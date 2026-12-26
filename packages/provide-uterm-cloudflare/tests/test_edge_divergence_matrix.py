@@ -20,10 +20,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from cf_session_doubles import Registry, request, signed_in
+from cf_session_doubles import WORKER_BEARER, Edge, Registry, bearer, request, signed_in
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.config import CloudflareConfig
+from provide.uterm.cloudflare.do._outbound import leads_inside
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.registry import _extract_worker_id
@@ -311,23 +312,21 @@ async def test_edge_durable_object_health_payload_is_minimal() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Row: tunnel transport has no multiplexed WebSocket route at the edge
+# Row: the control channel of a tunnel is read in part
 # ---------------------------------------------------------------------------
 
 
-def test_edge_tunnel_path_upgrades_as_a_plain_worker_socket() -> None:
-    """Matrix row "Tunnel transport": ``/tunnel/{id}`` is a worker term socket.
-
-    FastAPI's ``/tunnel/{worker_id}`` registers a *tunnel* worker
-    (``is_tunnel_worker=True``) that speaks the binary multiplexed channel
-    framing. The Worker routes the same path to the Durable Object and
-    classifies it as an ordinary worker socket, so the mux transport — and the
-    fragmentation semantics layered on it — is unserved at the edge.
-    """
+async def test_edge_tunnel_control_channel_sets_no_mode_and_no_screen() -> None:
+    """Matrix row "Tunnel transport": the hosted server takes both from the agent."""
     assert _extract_worker_id("/tunnel/tunnel-worker") == "tunnel-worker"
 
-    offenders = [path.name for path in _cf_source_files() if "is_tunnel_worker" in path.read_text(encoding="utf-8")]
-    assert offenders == []
+    edge = Edge()
+    agent = await edge.join("/tunnel/s1", bearer(WORKER_BEARER))
+    before = edge.runtime.input_mode
+    other = "open" if before == "hijack" else "hijack"
+    for control in ({"type": "open", "input_mode": other}, {"type": "snapshot", "screen": "here"}):
+        await edge.runtime.webSocketMessage(agent, b"\0\0" + json.dumps(control).encode())
+    assert (edge.runtime.input_mode, edge.runtime.last_snapshot) == (before, None)
 
 
 def test_edge_tunnel_fragmentation_is_declared_unserved_in_the_shared_contract() -> None:
@@ -366,6 +365,25 @@ def test_edge_lifecycle_refusals_match_the_shared_contract() -> None:
         assert cell["expected"]["status_code"] == 501, operation
     assert refusals["browser_quota"]["expected"]["error"] == "per_principal_browser_quota_unsupported"
     assert refusals["governed_input"]["expected"]["error"] == "unsupported_governance"
+
+
+# ---------------------------------------------------------------------------
+# Row: a name that leads inside
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("url", "refused"),
+    [
+        ("http://inside.example/", False),
+        ("http://10.0.0.5/", True),
+        ("http://intranet/", True),
+        ("http://metadata.google.internal/", True),
+    ],
+)
+def test_edge_does_not_know_where_a_name_leads(url: str, refused: bool) -> None:
+    """Matrix row "A name that leads inside": a Worker cannot resolve one."""
+    assert leads_inside(url) is refused
 
 
 # ---------------------------------------------------------------------------

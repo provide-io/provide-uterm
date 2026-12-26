@@ -76,6 +76,8 @@ export interface CloudflareConfig {
   security_x_content_type_options: string | null;
   security_referrer_policy: string | null;
   security_permissions_policy: string | null;
+  /** Whether what a shell asks the web for has to be on the internet. Off, an admin asks whatever a Worker reaches. */
+  security_ushell_block_private_addresses: boolean;
   deckmux_auto_transfer_idle_s: number;
   deckmux_keystroke_queue: string;
   resume_ttl_s: number;
@@ -131,6 +133,7 @@ const PLACEHOLDER_SECRET_MARKERS: readonly string[] = [
 
 /** The words that mean yes. */
 const TRUTHY: ReadonlySet<string> = new Set(["1", "true", "yes", "y", "on"]);
+const FALSY: ReadonlySet<string> = new Set(["0", "false", "no", "n", "off"]);
 
 /**
  * Refuse a placeholder or low-entropy worker bearer token.
@@ -222,6 +225,7 @@ export function defaultConfig(): CloudflareConfig {
     security_x_content_type_options: null,
     security_referrer_policy: null,
     security_permissions_policy: null,
+    security_ushell_block_private_addresses: false,
     // Imported rather than repeated: the reference restates it only because
     // its Cloudflare package cannot import from the core one.
     deckmux_auto_transfer_idle_s: DEFAULT_AUTO_TRANSFER_IDLE_S,
@@ -265,6 +269,15 @@ function readFloat(raw: string | null, fallback: string, floor: number, name: st
 /** Read a flag, defaulting per-variable rather than globally. */
 function readBoolean(raw: string | null, fallback: boolean): boolean {
   return TRUTHY.has((raw ?? (fallback ? "1" : "0")).trim().toLowerCase());
+}
+
+/** Read a guard, off by default. A word that is neither would leave it off, so that is refused. */
+function readYesOrNo(raw: string | null, name: string): boolean {
+  const word = (raw ?? "false").trim().toLowerCase();
+  if (!TRUTHY.has(word) && !FALSY.has(word)) {
+    throw new CloudflareConfigError(`${name} must be true or false`);
+  }
+  return TRUTHY.has(word);
 }
 
 /** A mapping from IdP group to role, or nothing usable. */
@@ -395,6 +408,10 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     security_x_content_type_options: get("SECURITY_X_CONTENT_TYPE_OPTIONS"),
     security_referrer_policy: get("SECURITY_REFERRER_POLICY"),
     security_permissions_policy: get("SECURITY_PERMISSIONS_POLICY"),
+    security_ushell_block_private_addresses: readYesOrNo(
+      get("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES"),
+      "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
+    ),
     deckmux_auto_transfer_idle_s: readInt(
       get("DECKMUX_AUTO_TRANSFER_IDLE_S"),
       String(DEFAULT_AUTO_TRANSFER_IDLE_S),

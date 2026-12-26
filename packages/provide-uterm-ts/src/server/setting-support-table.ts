@@ -88,10 +88,6 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
     "holds the token secret to the reference's floor on a loopback address too",
   ),
   "auth.trusted_proxy_ips": applied("whose identity headers are believed, with auth.mode='header'"),
-  "auth.upstream_proxy_secret": warned("no server reads what a gateway signs with it"),
-  "auth.require_upstream_proxy_secret": refused(
-    "it checks no upstream proxy's signature, and neither does another server",
-  ),
   "auth.identity_provider": applied("who says who a caller is"),
   "auth.delegate_roles": applied("which role of a caller the policy webhook is told"),
   "auth.webhook_idp_url": applied("the service that says who a caller is"),
@@ -104,6 +100,8 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.allow_adhoc_browser_observers": applied(
     "whether others than a global admin may watch a worker that has no session",
   ),
+  "auth.gateways": refused("it lets nobody in through an SSH gateway"),
+  "auth.ssh_key_max_idle_days": warned("it lets nobody in through an SSH gateway"),
 
   "control_plane.backend": refused("it keeps its state in memory only, so nothing would be stored"),
   "control_plane.database_url": warned("it keeps its state in memory only"),
@@ -121,7 +119,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "recording.enabled_by_default": applied("whether a session that does not say records"),
   "recording.directory": applied("where the local store writes"),
   "recording.max_bytes": applied("where a recording stops"),
-  "recording.retention_s": refused("it deletes no old recording"),
+  "recording.retention_s": applied("how old a recording gets"),
   "recording.control_channel_mode": applied("whether raw frames are recorded"),
   "recording.redact_sensitive": applied("whether credentials are taken out of a recording"),
   "recording.store_type": applied("where recordings go", ["local", "memory", "null"]),
@@ -143,7 +141,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.referrer_policy": applied(RESPONSE_HEADER),
   "security.permissions_policy": applied(RESPONSE_HEADER),
   "security.block_private_connector_targets": applied("which addresses a session may connect to"),
-  "security.ushell_block_private_addresses": warned("no session here runs the commands of ushell"),
+  "security.ushell_block_private_addresses": applied("which addresses the commands of ushell may ask"),
   "security.default_session_visibility": applied("who may see a session that was made without saying"),
   "security.egress_proxy_url": applied("what webhooks and key sets are reached through"),
 
@@ -220,8 +218,8 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
 
   graphical_targets: applied("the consoles that are there from the start"),
 
-  session_idle_timeout_s: refused("it disconnects no idle session"),
-  session_retention_s: warned("it removes a stopped session only when it is asked to"),
+  session_idle_timeout_s: applied("how long a session nobody watches may be silent"),
+  session_retention_s: applied("how long a stopped session is kept"),
   browser_rate_limit_per_sec: applied("how much one browser may type"),
   rest_acquire_rate_limit_per_sec: applied("how many leases one address may ask for"),
   rest_send_rate_limit_per_sec: applied("how much one address may type"),

@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger, get_tracer
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub import connection_hijack
 from provide.uterm.server.bridge.hub.ext import (
     EVENT_RATE_LIMIT_TRIGGERED,
@@ -359,8 +360,8 @@ class ConnectionManager:
     # -- Browser connection lifecycle ------------------------------------
 
     @staticmethod
-    def _browser_principal_subject_id(ws: Any) -> str | None:
-        """Return the principal subject_id for quota tracking, or ``None`` if exempt.
+    def _counted_person(ws: Any) -> str | None:
+        """Who the browser's connection counts for (``identity_of``), or ``None`` if exempt.
 
         Returns ``None`` (exempt — no count) for:
         * WebSockets with no ``state.uterm_principal`` attribute.
@@ -373,7 +374,7 @@ class ConnectionManager:
         subject_id = getattr(principal, "subject_id", None)
         if not isinstance(subject_id, str) or subject_id == "anonymous" or not subject_id:
             return None
-        return subject_id
+        return identity_of(principal)
 
     async def register_browser(
         self, worker_id: str, ws: WebSocket, role: str, *, defer_broadcast: bool = False
@@ -397,9 +398,9 @@ class ConnectionManager:
                 # The quota gate runs BEFORE minting the resume token so a
                 # rejected connection never orphans a token in the resume store
                 # (which would otherwise linger until TTL/retention).
-                subject_id = self._browser_principal_subject_id(ws)
-                if subject_id is not None:
-                    current = hub._principal_browser_counts.get(subject_id, 0)
+                person = self._counted_person(ws)
+                if person is not None:
+                    current = hub._principal_browser_counts.get(person, 0)
                     if current >= hub.max_connections_per_principal:
                         from fastapi import WebSocketException
 
@@ -407,8 +408,8 @@ class ConnectionManager:
                             code=1008,
                             reason="too many connections",
                         )
-                    hub._principal_browser_counts[subject_id] = current + 1
-                    hub._ws_principal[ws] = subject_id
+                    hub._principal_browser_counts[person] = current + 1
+                    hub._ws_principal[ws] = person
                 # -----------------------------------------------------------
                 # Everything past the increment is wrapped so a raise here
                 # (e.g. ``resume_store.create()`` throwing an sqlite IO error or
@@ -463,10 +464,9 @@ class ConnectionManager:
         """Allow broadcasts to a browser after its startup frames have been sent.
 
         Delegated whole: releasing the socket is inseparable from delivering
-        what it missed while it was held, and the buffering half already lives
-        in ``router_broadcast`` next to the broadcast that fills it.
+        what it missed while it was held; see ``startup_backlog``.
         """
-        from provide.uterm.server.bridge.hub.router_broadcast import activate_browser_broadcasts
+        from provide.uterm.server.bridge.hub.startup_backlog import activate_browser_broadcasts
 
         await activate_browser_broadcasts(self._hub, worker_id, ws)
 
@@ -489,13 +489,13 @@ class ConnectionManager:
         # socket, so any waiter must be released here or it would block for the
         # full wait_resume_token_ready bound.
         hub._detach_resume_token_locked(hub._ws_to_resume_token.pop(ws, None))
-        subject_id = hub._ws_principal.pop(ws, None)
-        if subject_id is not None:
-            remaining = hub._principal_browser_counts.get(subject_id, 0) - 1
+        person = hub._ws_principal.pop(ws, None)
+        if person is not None:
+            remaining = hub._principal_browser_counts.get(person, 0) - 1
             if remaining <= 0:
-                hub._principal_browser_counts.pop(subject_id, None)
+                hub._principal_browser_counts.pop(person, None)
             else:
-                hub._principal_browser_counts[subject_id] = remaining
+                hub._principal_browser_counts[person] = remaining
 
     @staticmethod
     def _scan_events_for_resume(st: Any) -> bool:
@@ -527,13 +527,13 @@ class ConnectionManager:
         resume_without_owner = False
         st.browsers.pop(ws, None)
         # Decrement per-principal browser count if this ws was counted.
-        subject_id = hub._ws_principal.pop(ws, None)
-        if subject_id is not None:
-            remaining = hub._principal_browser_counts.get(subject_id, 0) - 1
+        person = hub._ws_principal.pop(ws, None)
+        if person is not None:
+            remaining = hub._principal_browser_counts.get(person, 0) - 1
             if remaining <= 0:
-                hub._principal_browser_counts.pop(subject_id, None)
+                hub._principal_browser_counts.pop(person, None)
             else:
-                hub._principal_browser_counts[subject_id] = remaining
+                hub._principal_browser_counts[person] = remaining
         if was_owner:
             st.hijack_owner = None
             st.hijack_owner_expires_at = None

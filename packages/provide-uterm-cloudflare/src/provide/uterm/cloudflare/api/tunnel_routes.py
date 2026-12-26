@@ -15,6 +15,9 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, loads
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
@@ -25,6 +28,7 @@ _CHANNEL_DATA = 0x01
 _CHANNEL_HTTP = 0x03
 _FLAG_EOF = 0x01
 _MIN_FRAME = 2
+_HTTP_COMMANDS = frozenset({"http_action", "http_intercept_toggle", "http_inspect_toggle"})
 
 
 def is_tunnel_message(message: Any) -> bool:
@@ -39,15 +43,19 @@ def decode_tunnel_frame(data: bytes) -> tuple[int, int, bytes]:
     return (data[0], data[1], data[_MIN_FRAME:])
 
 
-def encode_tunnel_input(data: str, channel: int = _CHANNEL_DATA) -> bytes:
-    """Encode browser input as a tunnel frame to send to the agent."""
-    return bytes([channel, 0x00]) + data.encode("utf-8")
+def encode_for_agent(message: dict[str, Any]) -> bytes | None:
+    """What a session tells its worker, as a frame for the agent of a tunnel.
 
-
-def encode_tunnel_control(msg: dict[str, Any]) -> bytes:
-    """Encode a control message as a tunnel frame for the agent."""
-    payload = json.dumps(msg, separators=(",", ":")).encode()
-    return bytes([_CHANNEL_CONTROL, 0x00]) + payload
+    As on the hosted server: what is typed on the terminal's channel, a command
+    of the HTTP inspection on that one, and ``None`` for all that an agent has
+    no use for.
+    """
+    kind = message.get("type")
+    if kind == "input":
+        return bytes([_CHANNEL_DATA, 0]) + str(message.get("data", "")).encode("utf-8")
+    if kind in _HTTP_COMMANDS:
+        return bytes([_CHANNEL_HTTP, 0]) + json.dumps(message, separators=(",", ":")).encode("utf-8")
+    return None
 
 
 async def handle_tunnel_message(
@@ -67,11 +75,11 @@ async def handle_tunnel_message(
         return
 
     if channel == _CHANNEL_HTTP and payload:
-        http_msg = _object(payload)
+        http_msg = _http_message(payload)
         if http_msg is None:
             logger.warning("tunnel_bad_http_frame worker_id=%s", runtime.worker_id)
             return
-        await runtime.broadcast_worker_frame({**http_msg, "_channel": "http"})
+        await runtime.broadcast_worker_frame(http_msg)
         return
 
     if channel >= _CHANNEL_DATA and payload:
@@ -87,11 +95,31 @@ async def handle_tunnel_message(
             runtime.last_snapshot = {"type": "snapshot", "screen": screen, "ts": time.time()}
 
 
+def _http_message(payload: bytes) -> dict[str, Any] | None:
+    """The message of an HTTP frame, as it goes to the browsers, or ``None``.
+
+    None but those of HTTP inspection, whose type begins with ``http``: a
+    browser takes any other for the session's own word, ``hijack_state`` for
+    one. And none that a browser could not read, for that would end its
+    connection, and sending one the tunnel's.
+    """
+    message = _object(payload)
+    kind = message.get("type", "http") if message is not None else None
+    if message is None or not isinstance(kind, str) or not kind.startswith("http"):
+        return None
+    message["_channel"] = "http"
+    try:
+        ControlFrameDecoder().feed(encode_control_frame(message))
+    except (ValueError, RecursionError):
+        return None
+    return message
+
+
 def _object(payload: bytes) -> dict[str, Any] | None:
     """What a tunnel agent says in JSON, or ``None`` if that is not an object."""
     try:
-        value = json.loads(payload)
-    except ValueError:
+        value = loads(payload, MAX_FRAME_NESTING)
+    except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 

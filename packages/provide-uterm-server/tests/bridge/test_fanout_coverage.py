@@ -52,7 +52,7 @@ def _make_group(worker_ids: list[str], mode: str = "parallel", **kwargs: object)
         group_id="g1",
         name="test-group",
         worker_ids=worker_ids,
-        created_by="admin",
+        created_by="/admin",
         created_at=time.time(),
         mode=mode,
         quiesce_ms=300,
@@ -196,21 +196,21 @@ class TestGrantAccessDuplicate:
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
         group = _make_group(["w1"])
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
-        await ctrl.grant_access("g1", "bob", principal="admin")
-        await ctrl.grant_access("g1", "bob", principal="admin")  # duplicate
+        await ctrl.grant_access("g1", "/bob", principal="/admin")
+        await ctrl.grant_access("g1", "/bob", principal="/admin")  # duplicate
 
-        fetched = await ctrl.get_group("g1", principal="admin")
+        fetched = await ctrl.get_group("g1", principal="/admin")
         assert fetched is not None
-        assert fetched.grants.count("bob") == 1
+        assert fetched.grants.count("/bob") == 1
 
     async def test_grant_access_nonexistent_group_noop(self) -> None:
         """grant_access on a missing group is a no-op (returns without error)."""
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
         # Should not raise.
-        await ctrl.grant_access("nonexistent", "bob", principal="admin")
+        await ctrl.grant_access("nonexistent", "/bob", principal="/admin")
 
 
 class TestParallelDivergence:
@@ -221,7 +221,7 @@ class TestParallelDivergence:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"], divergence_threshold=0.5)
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         _orig_send = hub.send_worker
         _bg: list[asyncio.Task[None]] = []
@@ -263,7 +263,7 @@ class TestSequentialSendFailure:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"], mode="sequential")
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         async def _fail_w2(wid: str, msg: dict) -> bool:  # type: ignore[type-arg]
             return wid != "w2"
@@ -309,7 +309,7 @@ class TestSequentialDivergence:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"], mode="sequential")
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         # Make all sends fail.
         async def _always_fail(wid: str, msg: dict) -> bool:  # type: ignore[type-arg]
@@ -450,9 +450,9 @@ class TestFanoutSendWsDispatch:
         # Create a group.
 
         group = _make_group(["w-missing"])
-        # Browser WS resolves to principal="anonymous" (no auth state in test),
+        # Browser WS resolves to principal="/anonymous" (no auth state in test),
         # so the group must be owned by that same principal to pass get_group auth.
-        asyncio.run(ctrl.create_group(group, principal="anonymous"))
+        asyncio.run(ctrl.create_group(group, principal="/anonymous"))
 
         with TestClient(app) as client, connect_test_ws(client, "/ws/browser/bot1/term") as browser:
             _read_initial_browser(browser)
@@ -582,7 +582,7 @@ class TestSequentialResponseDeadline:
         hub = await _make_hub_with_workers("w1")
         ctrl = FanOutController(hub)
         group = _make_group(["w1"], mode="sequential")
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         async def _cut_short(self: OutputCapture, **kwargs: object) -> tuple[str, int]:
             self.deadline_exceeded = True
@@ -613,7 +613,7 @@ class TestQuiesceLongerThanBudget:
         hub = await _make_hub_with_workers("w1")
         ctrl = FanOutController(hub)
         group = _make_group(["w1"])
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         _orig_send = hub.send_worker
 

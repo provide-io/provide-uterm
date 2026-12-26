@@ -51,13 +51,16 @@ def _build_control_plane(config: ServerConfig) -> SharedControlPlane:
 def _build_durability_capabilities(config: ServerConfig) -> DurabilityCapabilities:
     backend = str(config.control_plane.backend)
     durable_state: tuple[str, ...] = ()
+    # Without a gateway there are no registered SSH keys, kept or not.
+    ssh_keys: tuple[str, ...] = ("ssh_keys",) if config.auth.gateways else ()
     if backend == "sqlite":
-        # Only the resume-token store is wired into the reference server (via
-        # ControlPlaneResumeStore -> token_store). Session records are NOT
+        # The resume-token store is wired into the reference server (via
+        # ControlPlaneResumeStore -> token_store), and so is the store of the
+        # SSH keys that people log in with through a gateway. Session records are NOT
         # written to the control plane (no ControlPlaneSessionStore), approvals
         # use the InMemoryApprovalStore, and leases live in WorkerTermState — so
-        # the resume-token store is the sole durable surface.
-        durable_state = ("resume_tokens",)
+        # those two are the whole durable surface.
+        durable_state = ("resume_tokens", *ssh_keys)
     process_local_state = (
         "tunnel_tokens",
         "webhook_registrations",
@@ -66,9 +69,11 @@ def _build_durability_capabilities(config: ServerConfig) -> DurabilityCapabiliti
         "leases",
         "live_session_arbitration",
         "session_registry_runtime_state",
+        *(ssh_keys if backend != "sqlite" else ()),
     )
     notes = (
-        "SQLite mode persists only the resume-token store wired into the factory.",
+        "SQLite mode persists only the resume-token store"
+        + (" and the registered SSH keys." if ssh_keys else " wired into the factory."),
         "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
         "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
         "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",

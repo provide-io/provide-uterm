@@ -19,11 +19,12 @@ import pytest
 from cf_js_values import JsNull
 from cf_session_doubles import Edge, Registry, Socket, _js, bearer, signed_in
 from provide.uterm.cloudflare.api._tunnel_api import handle_tunnel_revoke_tokens, handle_tunnel_rotate_tokens
+from provide.uterm.cloudflare.auth.jwt import Principal
 
 from provide.uterm.tunnel.token_hash import hash_token
 
 AGENT, SHARE = "the-token-of-the-agent", "the-token-of-the-share-link"
-ADMIN = SimpleNamespace(roles=("admin",), subject_id="an-admin")
+ADMIN = Principal(roles=("admin",), subject_id="an-admin")
 
 
 class _LaggingRegistry(Registry):

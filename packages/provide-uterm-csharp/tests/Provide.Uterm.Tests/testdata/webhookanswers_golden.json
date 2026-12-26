@@ -193,7 +193,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -230,7 +231,8 @@
           "a",
           "b"
         ],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -244,7 +246,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": " alice "
+        "subject_id": " alice ",
+        "tenant_id": null
       }
     },
     {
@@ -317,7 +320,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -334,7 +338,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -352,7 +357,8 @@
           "admin"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -369,7 +375,8 @@
           "admin"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -386,7 +393,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -469,7 +477,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -488,7 +497,8 @@
         "scopes": [
           "*"
         ],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -564,7 +574,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -609,6 +620,128 @@
     },
     {
       "answer": {
+        "subject_id": "alice",
+        "tenant_id": "acme"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice",
+        "tenant_id": "acme"
+      }
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": "A.c-m_e"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice",
+        "tenant_id": "A.c-m_e"
+      }
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice",
+        "tenant_id": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      }
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": ""
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": " "
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": " acme"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": "acme/x"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": ".acme"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": null
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice",
+        "tenant_id": null
+      }
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": 7
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "alice",
+        "tenant_id": [
+          "acme"
+        ]
+      },
+      "principal": null
+    },
+    {
+      "answer": {
         "display_name": "",
         "subject_id": "alice"
       },
@@ -619,7 +752,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {
@@ -634,7 +768,8 @@
           "viewer"
         ],
         "scopes": [],
-        "subject_id": "alice"
+        "subject_id": "alice",
+        "tenant_id": null
       }
     },
     {

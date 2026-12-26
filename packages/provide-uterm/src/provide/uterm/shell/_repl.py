@@ -22,7 +22,7 @@ Protocol notes
 
 from __future__ import annotations
 
-_CTRL_C = "\x03"
+CTRL_C = "\x03"
 _CTRL_D = "\x04"
 
 
@@ -68,10 +68,10 @@ class LineBuffer:
                     self._echo.append("\x08 \x08")
                 i += 1
 
-            elif ch == _CTRL_C:
+            elif ch == CTRL_C:
                 self._buf.clear()
                 self._echo.append("^C\r\n")
-                self._completed.append(_CTRL_C)
+                self._completed.append(CTRL_C)
                 i += 1
 
             elif ch == _CTRL_D:

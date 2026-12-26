@@ -27,6 +27,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes import rest_gui
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
@@ -340,6 +341,27 @@ class TestAttach:
         assert closed == ["closed"]
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
+    async def test_the_console_that_was_dialled_is_the_one_of_the_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        state = WorkerTermState()
+        hub = _hub(worker_state=state)
+        console = MagicMock()
+        connect = MagicMock(return_value=console)
+        monkeypatch.setattr(RfbGraphicalSession, "connect", connect)
+        targets = InMemoryGraphicalTargetRegistry()
+        lab = GraphicalTargetDefinition(
+            target_id="lab", tenant_id="acme", protocol="rfb", endpoint="93.184.215.14:5900"
+        )
+        targets.add_static(lab)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+        assert await _endpoint(hub, ATTACH)(req, WID) == {"ok": True, "target_id": "lab"}
+        assert state.graphical_session is console
+        console.close.assert_not_called()
+        ((target, addresses), _) = connect.call_args
+        assert target.target_id == "lab"
+        assert list(addresses) == ["93.184.215.14"]
+
     async def test_a_session_deleted_while_its_console_is_dialled_gets_none(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -424,13 +446,18 @@ class TestScreenshot:
     async def test_the_lease_is_its_owners(self) -> None:
         """Knowing the hijack id is not enough to read somebody else's console."""
         st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))
-        lease = SimpleNamespace(lease_expires_at=time.monotonic() + 60, acquired_by="alice")
+        lease = SimpleNamespace(lease_expires_at=time.monotonic() + 60, acquired_by="acme/alice")
         ep = _endpoint(_hub(rest_session=lease, worker_state=st), SHOT)
-        for caller in (SimpleNamespace(subject_id="bob"), None):
+        for caller in (
+            Principal("bob", tenant_id="acme"),
+            Principal("alice", tenant_id="globex"),
+            Principal("alice"),
+            None,
+        ):
             resp = await ep(_FakeRequest(principal=caller), WID, HID)
             assert _status(resp) == 403
             assert _body(resp) == {"error": "hijack lease not owned by caller"}
-        assert (await ep(_FakeRequest(principal=SimpleNamespace(subject_id="alice")), WID, HID))["ok"] is True
+        assert (await ep(_FakeRequest(principal=Principal("alice", tenant_id="acme")), WID, HID))["ok"] is True
 
     async def test_success_returns_png(self) -> None:
         st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))

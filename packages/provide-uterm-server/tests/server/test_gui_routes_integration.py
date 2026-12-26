@@ -40,7 +40,7 @@ def _client() -> TestClient:
 
 def _register_session(client: TestClient, *, owner: str = "u1") -> None:
     client.app.state.uterm_registry._sessions[WID] = SessionDefinition(
-        session_id=WID, connector_type="shell", visibility="public", owner=owner
+        session_id=WID, connector_type="shell", visibility="public", owner=owner, tenant_id="acme"
     )
 
 

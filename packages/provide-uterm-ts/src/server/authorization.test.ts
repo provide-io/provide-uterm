@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type AuthorizableSession,
+  browserRoleFor,
   canMutateSession,
   canReadSession,
   capabilitiesFor,
@@ -197,4 +198,23 @@ describe("who may change a session, as against who may watch it", () => {
       ),
     ).toBe(false);
   });
+});
+
+describe("what a browser is in a session", () => {
+  const session = (visibility: string, owner: string | null = "owner") =>
+    ({ session_id: "s", owner, visibility }) as AuthorizableSession;
+  const caller = (role: string, subject_id = "somebody") => ({
+    subject_id,
+    roles: new Set([role]),
+    scopes: new Set<string>(),
+  });
+
+  it.each([
+    ["an operator who may not read it", caller("operator"), session("private"), "viewer"],
+    ["an operator who may", caller("operator"), session("public"), "operator"],
+    ["a viewer who may", caller("viewer"), session("public"), "viewer"],
+    ["its owner, who is a viewer elsewhere", caller("viewer", "owner"), session("private"), "operator"],
+    ["its owner, whose role takes no session over", caller("operator", "owner"), session("private"), "operator"],
+    ["an admin", caller("admin"), session("private"), "admin"],
+  ] as const)("%s", (_name, principal, of, role) => expect(browserRoleFor(principal, of)).toBe(role));
 });

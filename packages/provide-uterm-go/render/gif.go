@@ -79,8 +79,9 @@ func colorOf(picture *image.Paletted, index byte) color.Color {
 
 // gifHiddenColors has an entry for each picture of a GIF, as far as the file goes,
 // without decoding any: the colour that its table has for its transparent pixels,
-// and nil for a picture that has no such pixels.
-func gifHiddenColors(data []byte) []*color.RGBA {
+// and nil for a picture that has no such pixels. fit is whether all of them lie on
+// the screen that the file states.
+func gifHiddenColors(data []byte) (pictures []*color.RGBA, fit bool) {
 	const (
 		header    = 13
 		extension = 0x21
@@ -100,7 +101,8 @@ func gifHiddenColors(data []byte) []*color.RGBA {
 		}
 		return 0
 	}
-	var pictures []*color.RGBA
+	size := func(i int) int { return int(at(i)) | int(at(i+1))<<8 }
+	fit = true
 	hidden := -1 // the index that the next picture does not draw
 	for i := header + table(at(10)); ; {
 		switch at(i) {
@@ -110,6 +112,7 @@ func gifHiddenColors(data []byte) []*color.RGBA {
 			}
 			i += 2 // and its label
 		case picture:
+			fit = fit && size(i+1)+size(i+5) <= size(6) && size(i+3)+size(i+7) <= size(8)
 			start, length := header, table(at(10))
 			if own := table(at(i + 9)); own > 0 {
 				start, length = i+10, own
@@ -125,7 +128,7 @@ func gifHiddenColors(data []byte) []*color.RGBA {
 			hidden = -1
 			i += 10 + table(at(i+9)) + 1 // the place, the colours and the code size
 		default:
-			return pictures
+			return pictures, fit
 		}
 		for at(i) != 0 {
 			i += 1 + int(at(i))

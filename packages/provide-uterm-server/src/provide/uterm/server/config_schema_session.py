@@ -28,6 +28,7 @@ from unicodedata import category
 from pydantic import Field, field_validator, model_validator
 
 from provide.uterm.bridge.contracts import InputMode, Visibility  # noqa: TC001
+from provide.uterm.server.api_keys import configured_tenant_id
 from provide.uterm.server.config_schema_base import SERVER_BUILTIN_CONNECTOR_TYPES, ServerBaseModel
 from provide.uterm.server.connector_secrets import masked_connector_config
 
@@ -64,6 +65,9 @@ class SessionDefinition(ServerBaseModel):
     recording_enabled: bool | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     owner: str | None = None
+    # Whose the session is: people of another tenant do not reach it, and an
+    # owner is somebody of this one. Without it, it belongs to no tenant.
+    tenant_id: str | None = None
     visibility: Visibility = "public"
     ephemeral: bool = False
     presence: bool = False
@@ -109,6 +113,11 @@ class SessionDefinition(ServerBaseModel):
         if len(session_id.encode("utf-8")) > MAX_SESSION_ID_BYTES:
             raise ValueError(f"session_id must be at most {MAX_SESSION_ID_BYTES} bytes (UTF-8), got: {session_id!r}")
         return session_id
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _validate_tenant_id(cls, value: str | None) -> str | None:
+        return configured_tenant_id(value)
 
     @field_validator("connector_type")
     @classmethod

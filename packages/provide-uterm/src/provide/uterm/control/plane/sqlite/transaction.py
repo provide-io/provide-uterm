@@ -20,6 +20,10 @@ class SqliteTransaction(Transaction):
         self._on_close = on_close
         self._closed = False
 
+    @property
+    def conn(self) -> aiosqlite.Connection:
+        return self._conn
+
     async def commit(self) -> None:
         if not self._closed:
             try:

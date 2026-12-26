@@ -13,7 +13,7 @@ import { ByteReader, writeAll } from "./byte-reader.ts";
 import { dialTarget, type TargetPolicy } from "./dial-target.ts";
 
 /** A socket, as the telnet client drives one. */
-function telnetSocket(socket: Socket): TelnetSocket {
+export function telnetSocket(socket: Socket): TelnetSocket {
   const reader = new ByteReader(socket);
   const address = socket.remoteAddress;
   return {

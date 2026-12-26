@@ -681,7 +681,6 @@ public class CoverageTo95Wave2Tests
         _ = disp.Dispatch("help");
         _ = disp.Dispatch("clear");
         _ = disp.Dispatch("env");
-        _ = disp.Dispatch("py");
         _ = disp.Dispatch("nope");
 
         var scr = new Vt.Screen(8, 3);

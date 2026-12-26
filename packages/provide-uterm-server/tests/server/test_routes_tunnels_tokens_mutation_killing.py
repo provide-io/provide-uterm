@@ -29,6 +29,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.tunnels"
 _TID = "tunnel-abc123"
 _NOW = 2_000_000.0
@@ -52,7 +54,7 @@ def _config(*, token_ttl_s: int = _TTL, ip_binding: bool = False, public_base_ur
 
 
 def _authz(*, admin: bool = False, owner: bool = False) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.is_owner = AsyncMock(return_value=owner)
     return az
@@ -83,7 +85,7 @@ def _request(
         uterm_tunnel_tokens=tokens,
         uterm_tunnel_invites=invites,
     )
-    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=subject_id))
+    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id="globex", subject_id=subject_id))
     req.base_url = base_url
     req.client = SimpleNamespace(host=client_host) if client_host is not None else None
     return req
@@ -166,7 +168,7 @@ class TestRevokeAuthorization:
     async def test_a_stranger_may_not_revoke_a_live_tunnel(self) -> None:
         exc = await _expect_http_error(
             "tunnels.revoke_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=False, owner=False),
             tokens=_live_tokens(),
         )
@@ -178,7 +180,7 @@ class TestRevokeAuthorization:
         env = _Env()
         env.tokens.update(_live_tokens())
         req = _request(
-            registry=_registry(SimpleNamespace()),
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
             authz_obj=_authz(),
             tokens=env.tokens,
             invites=env.invites,
@@ -192,7 +194,7 @@ class TestRevokeAuthorization:
     async def test_an_admin_may_revoke(self) -> None:
         env = await _run(
             "tunnels.revoke_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -201,7 +203,7 @@ class TestRevokeAuthorization:
     async def test_the_owner_may_revoke(self) -> None:
         env = await _run(
             "tunnels.revoke_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(owner=True),
             tokens=_live_tokens(),
         )
@@ -210,7 +212,7 @@ class TestRevokeAuthorization:
     async def test_ownership_is_checked_for_this_principal_against_this_session(self) -> None:
         """Both arguments matter: a dropped or nulled one authorizes the wrong
         subject, or checks ownership of the wrong record."""
-        session = SimpleNamespace(name="definition")
+        session = SimpleNamespace(name="definition", tenant_id="acme")
         az = _authz(admin=False, owner=True)
         env = _Env()
         env.tokens.update(_live_tokens())
@@ -259,7 +261,7 @@ class TestRevokeEffects:
     async def test_the_tokens_are_dropped(self) -> None:
         env = await _run(
             "tunnels.revoke_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -268,7 +270,7 @@ class TestRevokeEffects:
     async def test_the_pending_invites_are_discarded(self) -> None:
         env = await _run(
             "tunnels.revoke_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -281,7 +283,7 @@ class TestRevokeEffects:
     async def test_the_log_records_whether_tokens_were_actually_found(self) -> None:
         env = await _run(
             "tunnels.revoke_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -318,7 +320,9 @@ class TestRevokeEffects:
         env.audit.assert_called_once_with(
             "tunnel.tokens.revoke",
             principal="dana",
+            tenant_id="globex",
             session_id=_TID,
+            session_tenant_id=None,
             source_ip="10.0.0.9",
         )
 
@@ -338,7 +342,7 @@ class TestRotateRejections:
     async def test_a_stranger_may_not_rotate(self) -> None:
         exc = await _expect_http_error(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=False, owner=False),
             tokens=_live_tokens(),
         )
@@ -352,7 +356,7 @@ class TestRotateRejections:
         does not exist."""
         exc = await _expect_http_error(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens={},
         )
@@ -365,7 +369,7 @@ class TestRotateRejections:
         env.tokens.update(_live_tokens())
         before = dict(env.tokens[_TID])
         req = _request(
-            registry=_registry(SimpleNamespace()),
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
             authz_obj=_authz(),
             tokens=env.tokens,
             invites=env.invites,
@@ -381,7 +385,7 @@ class TestRotateEffects:
     async def test_the_stored_digests_are_replaced(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -394,7 +398,7 @@ class TestRotateEffects:
     async def test_no_plaintext_token_is_stored(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -403,7 +407,7 @@ class TestRotateEffects:
     async def test_the_lease_restarts_from_now_on_the_server_default(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -415,7 +419,7 @@ class TestRotateEffects:
     async def test_the_tunnel_type_carries_over_from_the_previous_tokens(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -426,7 +430,7 @@ class TestRotateEffects:
     async def test_a_previous_record_without_a_type_falls_back_to_terminal(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens={_TID: {}},
         )
@@ -437,14 +441,14 @@ class TestRotateEffects:
     async def test_the_source_ip_is_rebound_only_when_binding_is_on(self) -> None:
         off = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             client_host="10.0.0.9",
         )
         on = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             config=_config(ip_binding=True),
@@ -463,7 +467,7 @@ class TestRotateEffects:
         env.discard.side_effect = lambda *_a, **_k: order.append("discard")
         env.issue.side_effect = lambda *_a, **_k: (order.append("issue"), ("S", "C"))[1]
         req = _request(
-            registry=_registry(SimpleNamespace()),
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
             authz_obj=_authz(admin=True),
             tokens=env.tokens,
             invites=env.invites,
@@ -483,7 +487,7 @@ class TestRotateEffects:
     async def test_the_invite_issuer_receives_the_new_tokens_and_deadline(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -505,7 +509,7 @@ class TestRotateArgumentForwarding:
         env = _Env()
         env.tokens.update(_live_tokens())
         req = _request(
-            registry=_registry(SimpleNamespace()),
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
             authz_obj=_authz(admin=True),
             tokens=env.tokens,
             invites=env.invites,
@@ -523,7 +527,7 @@ class TestRotateArgumentForwarding:
         req.app.state.uterm_registry.get_definition.assert_awaited_once_with(_TID)
 
     async def test_ownership_is_checked_for_this_principal_against_this_session(self) -> None:
-        session = SimpleNamespace(name="definition")
+        session = SimpleNamespace(name="definition", tenant_id="acme")
         az = _authz(admin=False, owner=True)
         env = _Env()
         env.tokens.update(_live_tokens())
@@ -547,7 +551,7 @@ class TestRotateArgumentForwarding:
         invites survive the rotation and keep granting the revoked tokens."""
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -559,7 +563,7 @@ class TestRotateArgumentForwarding:
         env = _Env()
         env.tokens.update(_live_tokens())
         req = _request(
-            registry=_registry(SimpleNamespace()),
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
             authz_obj=_authz(admin=True),
             tokens=env.tokens,
             invites=env.invites,
@@ -580,7 +584,7 @@ class TestRotateArgumentForwarding:
     async def test_the_bound_ip_reaches_the_invite_issuer(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             config=_config(ip_binding=True),
@@ -596,7 +600,7 @@ class TestRotateObservabilityAndResponse:
         hostname characters. A host ending in ``X`` proves the set is exactly "/"."""
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             base_url="http://hostX/",
@@ -610,7 +614,7 @@ class TestRotateObservabilityAndResponse:
         env = _Env()
         env.tokens.update(_live_tokens())
         req = _request(
-            registry=_registry(SimpleNamespace()),
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
             authz_obj=_authz(admin=True),
             tokens=env.tokens,
             invites=env.invites,
@@ -632,7 +636,7 @@ class TestRotateObservabilityAndResponse:
     async def test_the_rotation_is_logged_with_the_session_and_source(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             client_host="10.0.0.9",
@@ -642,7 +646,7 @@ class TestRotateObservabilityAndResponse:
     async def test_the_audit_record_names_the_event_principal_session_and_source(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             subject_id="erin",
@@ -651,14 +655,16 @@ class TestRotateObservabilityAndResponse:
         env.audit.assert_called_once_with(
             "tunnel.tokens.rotate",
             principal="erin",
+            tenant_id="globex",
             session_id=_TID,
+            session_tenant_id="acme",
             source_ip="10.0.0.9",
         )
 
     async def test_the_response_carries_the_new_worker_token_and_invite_urls(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
         )
@@ -675,7 +681,7 @@ class TestRotateObservabilityAndResponse:
     async def test_a_configured_public_base_url_wins_over_the_request(self) -> None:
         env = await _run(
             "tunnels.rotate_token",
-            session=SimpleNamespace(),
+            session=SimpleNamespace(tenant_id="acme"),
             authz_obj=_authz(admin=True),
             tokens=_live_tokens(),
             config=_config(public_base_url="https://public.example"),

@@ -144,7 +144,7 @@ def test_parse_channel_hello_returns_none_when_decoder_raises() -> None:
     from provide.uterm.control_channel import DLE, STX
 
     inner: object = 1
-    for _ in range(40):  # > _MAX_CONTROL_FRAME_DEPTH (32)
+    for _ in range(40):  # > MAX_FRAME_NESTING (32)
         inner = {"x": inner}
     serialized = json.dumps({"type": "hello", "channels": inner})
     raw = f"{DLE}{STX}{len(serialized.encode('utf-8')):08x}:{serialized}"

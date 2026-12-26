@@ -118,7 +118,7 @@ The Fan-Out controller allows an authenticated global administrator to broadcast
 3. **Worker Dispatch**: Input bytes are forwarded to the Worker (Agent).
 4. **Agent/PTY**: The local agent writes the bytes to the UNIX PTY.
 5. **Execution & Output**: The PTY emits ANSI output, which the agent captures.
-6. **Snapshot & Broadcast**: The Hub updates its emulator, captures a screen snapshot, and broadcasts raw bytes and metadata to all observers via the `DeckMux` layer.
+6. **Snapshot & Broadcast**: The Hub updates its emulator, captures a screen snapshot, and broadcasts raw bytes and metadata to all observers via the `DeckMux` layer. Each browser has an outbox of its own (`bridge/browser_outbox.py`), so one that reads slowly holds up nobody else; what may wait for it is bounded, and past the bound it is sent the last screen when it reads again.
 
 ```mermaid
 flowchart LR

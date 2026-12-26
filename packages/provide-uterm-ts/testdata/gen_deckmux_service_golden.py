@@ -68,8 +68,9 @@ class _Socket:
 class _Principal:
     """An authenticated principal, as the hub hands them over."""
 
-    def __init__(self, subject_id: str, display_name: str | None = None) -> None:
+    def __init__(self, subject_id: str, display_name: str | None = None, tenant_id: str | None = "acme") -> None:
         self.subject_id = subject_id
+        self.tenant_id = tenant_id
         if display_name is not None:
             self.display_name = display_name
 
@@ -474,6 +475,37 @@ async def _scenario_tabs() -> dict[str, Any]:
     return {"second_sync": second_sync, "broadcast_after_second": after_second, "closed": closed}
 
 
+async def _scenario_namesakes() -> dict[str, Any]:
+    """People of one name who are of two tenants, or of none, are not each other.
+
+    The ``user_id`` is the tenant, a slash and the name; the tenant is empty for
+    whoever has none. The name that is shown stays the name.
+    """
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    people = [_Principal("alice", tenant_id=tenant) for tenant in ("acme", "globex", None)]
+    people.append(_Principal("acme/alice", tenant_id=None))
+    tabs = [_Socket() for _ in people]
+    syncs = [
+        await service.on_browser_connect("w1", tab, "viewer", person) for tab, person in zip(tabs, people, strict=True)
+    ]
+    _wire(hub)
+    steps = {}
+    for name, index, message in (
+        ("asks", 0, {"type": "control_request"}),
+        # Somebody else holds it: nothing happens.
+        ("a_namesake_asks", 1, {"type": "control_request"}),
+        ("one_without_a_tenant_asks", 2, {"type": "control_request"}),
+        ("a_namesake_moves", 1, {"type": "presence_update", "scroll_line": 7}),
+        ("types", 2, {"type": "queued_input", "keys": "ls"}),
+        ("gives_it_back", 0, {"type": "control_request"}),
+    ):
+        await service.handle_message("w1", tabs[index], message, people[index])
+        steps[name] = _wire(hub)
+    await service.on_browser_disconnect("w1", tabs[2])
+    return {"last_sync": syncs[-1], "steps": steps, "broadcast_on_leave": _wire(hub)}
+
+
 async def _scenario_last_one_out() -> dict[str, Any]:
     """Nothing of a session is kept once nobody is in it.
 
@@ -535,6 +567,7 @@ async def _build() -> dict[str, Any]:
         "idle": _scenario_idle,
         "tabs": _scenario_tabs,
         "last_one_out": _scenario_last_one_out,
+        "namesakes": _scenario_namesakes,
         "containers": _scenario_containers,
     }
     recorded: dict[str, Any] = {}

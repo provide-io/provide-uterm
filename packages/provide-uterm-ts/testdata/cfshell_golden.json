@@ -13,6 +13,11 @@
       "subject": "dave",
       "role": "viewer"
     },
+    "an admin of this session only": {
+      "subject": "eve",
+      "role": "admin",
+      "admin_session_scope": "ushell-1"
+    },
     "an admin": {
       "subject": "carol",
       "role": "admin"
@@ -896,6 +901,66 @@
       "status": 403
     },
     {
+      "who": "an admin of this session only",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": "operator",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": null,
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
+      "visibility": null,
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
       "who": "an admin",
       "visibility": "private",
       "method": "GET",
@@ -1081,6 +1146,40 @@
     },
     {
       "who": "a viewer",
+      "link": "control",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin of this session only",
+      "link": "share",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
+      "link": "share",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin of this session only",
+      "link": "control",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
       "link": "control",
       "visibility": "public",
       "method": "WS",
@@ -1224,6 +1323,28 @@
     },
     {
       "who": "the owner",
+      "method": "GET",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "the owner",
+      "method": "PUT",
+      "path": "/api/profiles/profile-1",
+      "body": {},
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "the owner",
+      "method": "DELETE",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "the owner",
       "method": "POST",
       "path": "/api/profiles/profile-1/connect",
       "status": 403,
@@ -1274,6 +1395,28 @@
     },
     {
       "who": "an operator",
+      "method": "GET",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an operator",
+      "method": "PUT",
+      "path": "/api/profiles/profile-1",
+      "body": {},
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an operator",
+      "method": "DELETE",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an operator",
       "method": "POST",
       "path": "/api/profiles/profile-1/connect",
       "status": 403,
@@ -1324,6 +1467,28 @@
     },
     {
       "who": "a viewer",
+      "method": "GET",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "a viewer",
+      "method": "PUT",
+      "path": "/api/profiles/profile-1",
+      "body": {},
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "a viewer",
+      "method": "DELETE",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "a viewer",
       "method": "POST",
       "path": "/api/profiles/profile-1/connect",
       "status": 403,
@@ -1338,6 +1503,78 @@
     },
     {
       "who": "a viewer",
+      "method": "DELETE",
+      "path": "/api/tunnels/ushell-1/tokens",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "shell"
+      },
+      "status": 200
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "POST",
+      "path": "/api/profiles",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "GET",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "PUT",
+      "path": "/api/profiles/profile-1",
+      "body": {},
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "DELETE",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "POST",
+      "path": "/api/profiles/profile-1/connect",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an admin of this session only",
+      "method": "POST",
+      "path": "/api/tunnels/ushell-1/tokens/rotate",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "an admin of this session only",
       "method": "DELETE",
       "path": "/api/tunnels/ushell-1/tokens",
       "status": 404,
@@ -1369,6 +1606,27 @@
         "connector_type": "ushell"
       },
       "status": 200
+    },
+    {
+      "who": "an admin",
+      "method": "GET",
+      "path": "/api/profiles/profile-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "method": "PUT",
+      "path": "/api/profiles/profile-1",
+      "body": {},
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an admin",
+      "method": "DELETE",
+      "path": "/api/profiles/profile-1",
+      "status": 403,
+      "detail": "insufficient privileges"
     },
     {
       "who": "an admin",
@@ -1471,6 +1729,9 @@
       "s1"
     ],
     "a viewer": [
+      "s1"
+    ],
+    "an admin of this session only": [
       "s1"
     ],
     "an admin": [

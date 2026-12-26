@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote
 
 from provide.telemetry import get_logger
+from provide.uterm.json_nesting import check_token
 from provide.uterm.server.api_keys import canonical_tenant_id
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.auth_roles import (
@@ -172,7 +173,7 @@ class LocalIdentityProvider(IdentityProvider):
             audit_event("auth.failure", detail={"error": str(exc)})
             return self._anonymous_principal()
 
-        audit_event("auth.success", principal=principal.subject_id)
+        audit_event("auth.success", principal=principal.subject_id, tenant_id=principal.tenant_id)
         return principal
 
     @staticmethod
@@ -239,6 +240,7 @@ class LocalIdentityProvider(IdentityProvider):
     def _principal_from_jwt_token(self, token: str) -> Principal:
         import jwt
 
+        check_token(token)
         key = self._resolve_jwt_key(token)
         claims = jwt.decode(
             token,
@@ -348,7 +350,7 @@ class LocalIdentityProvider(IdentityProvider):
                 },
             )
             return None
-        audit_event("auth.success", principal=record.key_id, detail={"method": "api_key"})
+        audit_event("auth.success", principal=record.key_id, tenant_id=tenant, detail={"method": "api_key"})
         return Principal(
             subject_id=f"apikey:{record.key_id}",
             tenant_id=tenant,

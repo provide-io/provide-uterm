@@ -215,6 +215,15 @@ describe("a reader over a manager's file", () => {
     }
   });
 
+  it("asks for no more of the file than it needs, and for a line at least", () => {
+    const asked: number[] = [];
+    const reader = new TimeseriesReader({ read: (lines) => void asked.push(lines) });
+    for (const limit of [7.9, 0, -3, Number.NaN]) {
+      expect(reader.readTail(limit)).toEqual([]);
+    }
+    expect(asked).toEqual([7, 1, 1, 1]);
+  });
+
   it("describes itself for an operator asking", () => {
     const reader = readerOf("", { path: "/logs/metrics/swarm.jsonl", intervalS: 30 });
     expect(reader.getInfo()).toEqual({

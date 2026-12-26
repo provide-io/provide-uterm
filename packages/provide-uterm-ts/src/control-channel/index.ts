@@ -4,4 +4,5 @@
 //
 
 export * from "./control-channel.ts";
+export * from "./nesting.ts";
 export * from "./ws-bytes.ts";

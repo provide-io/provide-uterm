@@ -17,6 +17,8 @@ import { join } from "node:path";
 
 /** Default telnet host. */
 export const TELNET_HOST = "127.0.0.1";
+/** This machine, as nobody else reaches it. */
+export const LOOPBACK = "127.0.0.1";
 /** Default telnet port. */
 export const TELNET_PORT = 2102;
 /** Default SSH port. */
@@ -41,6 +43,10 @@ export const PROXY_POLL_MS = 50;
 export const SERVER_HOST = "127.0.0.1";
 /** provide-uterm-server default port. */
 export const SERVER_PORT = 8780;
+/** `uterm-ts manager` default port. */
+export const MANAGER_PORT = 2272;
+/** The page that may call the manager from another origin by default. */
+export const MANAGER_CORS_ORIGIN = `http://localhost:${MANAGER_PORT}`;
 /** Default remote telnet port (connect-to). */
 export const TELNET_REMOTE_PORT = 23;
 /** Default remote SSH port (connect-to). */

@@ -285,7 +285,7 @@ describe("a worker", () => {
     const browser = await app.browser();
     const first = await app.worker();
     const second = await app.worker();
-    expect(first.closed).toEqual([{ code: 1012, reason: "worker replaced" }]);
+    expect(first.closed).toEqual([{ code: 4409, reason: "another connection of this worker took over" }]);
     browser.take();
 
     await app.hangUp(first);
@@ -294,7 +294,8 @@ describe("a worker", () => {
 
     first.readyState = 1;
     await app.say(first, "late");
-    expect(first.closed.at(-1)).toEqual({ code: 1008, reason: "stale worker generation" });
+    expect(first.closed.at(-1)).toEqual({ code: 4409, reason: "another connection of this worker took over" });
+    expect(first.closed).toHaveLength(3);
     expect(browser.take()).toEqual([]);
 
     await app.say(second, "now");
@@ -324,6 +325,7 @@ describe("a worker", () => {
     const second = await app.worker();
     expect(second.take()).toEqual([
       { type: "control", action: "pause", owner: "browser", lease_s: 40, ts: START + 20 },
+      { type: "control", action: "flow_resume", ts: START + 20 },
     ]);
   });
 
@@ -383,6 +385,7 @@ describe("a plain terminal", () => {
     await app.say(worker, { type: "snapshot", screen: "$ ls", ts: 1 });
     const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
     expect(raw.sent.splice(0)).toEqual(["$ ls"]);
+    worker.take();
     await app.say(worker, "file\r\n");
     await app.say(worker, { type: "snapshot", screen: "$ ", ts: 2 });
     await app.say(worker, { type: "analysis", formatted: "a prompt", ts: 2 });
@@ -399,6 +402,7 @@ describe("a plain terminal", () => {
     const app = new Deployment("s1", { MAX_WS_MESSAGE_BYTES: "1024" });
     const worker = await app.worker();
     const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    worker.take();
     await app.say(raw, "\u00e9".repeat(512));
     expect(worker.take()).toHaveLength(1);
     await app.say(raw, "\u00e9".repeat(513));
@@ -465,6 +469,15 @@ describe("after hibernation", () => {
     expect(browserNow.take()).toEqual([{ type: "term", data: "out" }]);
   });
 
+  it("does not listen to a worker of which nothing is known", async () => {
+    const app = new Deployment();
+    await app.worker();
+    app.ctx.db.exec("DELETE FROM session_state");
+    const [worker] = app.evict() as [FakeSocket];
+    await app.say(worker, "who am I");
+    expect(worker.closed).toEqual([{ code: 1008, reason: "stale worker generation" }]);
+  });
+
   it("does not listen to a worker that was replaced", async () => {
     const app = new Deployment();
     const old = await app.worker();
@@ -475,7 +488,8 @@ describe("after hibernation", () => {
     browser.take();
     await app.say(oldNow, "late");
     expect(browser.take()).toEqual([]);
-    expect(oldNow.closed.at(-1)).toEqual({ code: 1008, reason: "stale worker generation" });
+    expect(oldNow.closed).toHaveLength(2);
+    expect(oldNow.closed.at(-1)).toEqual({ code: 4409, reason: "another connection of this worker took over" });
   });
 
   it("does not give a browser a hijack that has gone to somebody else", async () => {

@@ -20,6 +20,8 @@
  * body it has already read is memory it has already spent.
  */
 
+import { parseJson } from "../control-channel/index.ts";
+
 /** How much of a request body will be read before it is refused. */
 export const MAX_REQUEST_BODY = 65_536;
 
@@ -85,7 +87,7 @@ export function requestJson(contentType: string | undefined, body: string): Reco
   }
   let value: unknown;
   try {
-    value = JSON.parse(body);
+    value = parseJson(body);
   } catch {
     return {};
   }

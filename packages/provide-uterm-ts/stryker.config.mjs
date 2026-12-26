@@ -43,14 +43,19 @@ export default {
   mutate: [
     "src/audit/chain.ts",
     "src/audit/startup.ts",
+    "src/cloudflare/assets.ts",
     "src/cloudflare/body.ts",
     "src/cloudflare/event-routes.ts",
     "src/cloudflare/fleet.ts",
     "src/cloudflare/global-access.ts",
+    "src/cloudflare/guest.ts",
     "src/cloudflare/hijack-routes.ts",
     "src/cloudflare/http.ts",
+    "src/cloudflare/invitations.ts",
     "src/cloudflare/jwt.ts",
     "src/cloudflare/jwt-verify.ts",
+    "src/cloudflare/numbers.ts",
+    "src/cloudflare/pages.ts",
     "src/cloudflare/pam-events.ts",
     "src/cloudflare/principal.ts",
     "src/cloudflare/profiles.ts",
@@ -58,13 +63,18 @@ export default {
     "src/cloudflare/session-access.ts",
     "src/cloudflare/session-auth.ts",
     "src/cloudflare/session-entry.ts",
+    "src/cloudflare/session-id.ts",
+    "src/cloudflare/session-internal.ts",
     "src/cloudflare/session-messages.ts",
     "src/cloudflare/session-routes.ts",
     "src/cloudflare/session-runtime.ts",
+    "src/cloudflare/session-stub.ts",
     "src/cloudflare/tunnel-routes.ts",
+    "src/cloudflare/tunnel-socket.ts",
     "src/cloudflare/webhook-delivery.ts",
     "src/cloudflare/webhook-routes.ts",
     "src/cloudflare/worker.ts",
+    "src/control-channel/nesting.ts",
     "src/egress/egress.ts",
     "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",
@@ -74,9 +84,22 @@ export default {
     "src/patterns/parser.ts",
     "src/patterns/source.ts",
     "src/patterns/steps.ts",
+    "src/server/authorization.ts",
     "src/server/bootstrap.ts",
     "src/server/config-guards.ts",
+    "src/server/policy-role.ts",
     "src/server/setting-support.ts",
+    "src/serverauth/api-keys.ts",
+    "src/serverauth/dev-idp.ts",
+    "src/serverauth/digests.ts",
+    "src/serverauth/header-auth.ts",
+    "src/serverauth/jwt.ts",
+    "src/serverauth/principal.ts",
+    "src/serverauth/public-key.ts",
+    "src/serverauth/roles.ts",
+    "src/serverauth/signature-key.ts",
+    "src/serverauth/token-hash.ts",
+    "src/serverauth/webhook-signing.ts",
     "src/serverconfig/defaults.ts",
     "src/serverconfig/loader.ts",
     "src/serverconfig/posture.ts",
@@ -116,6 +139,12 @@ export default {
   // ignored below (equivalent mutants) is enumerated with a one-line reason
   // in mutation_equivalents.toml, not silently dropped here.
   ignoreStatic: true,
+
+  // Run every test that covers a mutant, also after the first has failed. With
+  // Stryker's own stop at the first failure, vitest 4 ends the other files that
+  // run, and the failure is lost with them: a mutant that several test files
+  // cover comes back as survived although a test has failed for it.
+  disableBail: true,
 
   // inPlace (mutate the working tree, restore afterwards) rather than Stryker's
   // default sandbox copy. The sandbox contains only this package, but

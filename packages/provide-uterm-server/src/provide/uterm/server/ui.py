@@ -366,6 +366,28 @@ def connect_page_html(
     )
 
 
+def ssh_keys_page_html(title: str, assets_path: str, app_path: str) -> str:
+    """Return the page where a person registers their SSH keys.
+
+    What runs in it can open the server to somebody else for good, so it loads
+    nothing from another host. It shows no terminal and needs none of it.
+    """
+    bootstrap = {
+        "page_kind": "ssh-keys",
+        "title": title,
+        "app_path": app_path,
+        "assets_path": assets_path,
+    }
+    body = (
+        "<body>"
+        "<div id='app-root'></div>"
+        "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>"
+        f"{_bootstrap_tag(bootstrap)}"
+        "</body>"
+    )
+    return _shell(title, assets_path, body)
+
+
 def inspect_page_html(
     title: str,
     assets_path: str,

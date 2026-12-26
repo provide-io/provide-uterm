@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Patterns;
 using Provide.Uterm.Tests.Coverage100;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
@@ -20,6 +21,7 @@ namespace Provide.Uterm.Tests.Hub;
 public sealed class HijackGuardTests
 {
     private const string File = "rest_helpers_golden.json";
+    private const PatternFlags Flags = PatternFlags.IgnoreCase | PatternFlags.Multiline;
     private const string Send = "/worker/demo/hijack/h1/send";
 
     private static Dictionary<string, object?>? Snapshot(JsonElement row) =>
@@ -42,9 +44,9 @@ public sealed class HijackGuardTests
     [Fact]
     public void A_screen_satisfies_a_guard_as_in_the_reference()
     {
-        foreach (var row in Rows(File, "matches", 19))
+        foreach (var row in Rows(File, "matches", 22))
         {
-            var pattern = PollingCoordinator.CompileGuard(Text(row, "expect_regex"));
+            var pattern = BoundedPattern.CompileExpected(Text(row, "expect_regex"), Flags);
             var matched = PollingCoordinator.Matches(Snapshot(row), Text(row, "expect_prompt_id"), pattern);
             Assert.Equal((Text(row, "name"), row.GetProperty("matched").GetBoolean()), (Text(row, "name"), matched));
         }
@@ -53,11 +55,11 @@ public sealed class HijackGuardTests
     [Fact]
     public void A_guard_is_refused_as_in_the_reference()
     {
-        foreach (var row in Rows(File, "compiles", 12))
+        foreach (var row in Rows(File, "compiles", 13))
         {
             var name = Text(row, "name");
             var compiled = default(Regex);
-            var error = Record.Exception(() => compiled = PollingCoordinator.CompileGuard(Text(row, "pattern")));
+            var error = Record.Exception(() => compiled = BoundedPattern.CompileExpected(Text(row, "pattern"), Flags));
             Assert.Equal((name, row.GetProperty("ok").GetBoolean()), (name, error is null));
             if (error is null)
             {
@@ -65,10 +67,7 @@ public sealed class HijackGuardTests
                 continue;
             }
 
-            // What is wrong with a pattern that does not compile is told in this engine's words.
-            var expected = Text(row, "message")!;
-            if (Text(row, "kind") == "invalid") Assert.StartsWith("invalid expect_regex: ", error.Message);
-            else Assert.Equal(expected, error.Message);
+            Assert.Equal(Text(row, "message"), error.Message);
         }
     }
 
@@ -166,7 +165,7 @@ public sealed class HijackGuardTests
     [InlineData("""{"keys":"yes\n","expect_prompt_id":"never","timeout_ms":100}""", "prompt_guard_not_satisfied", "shell")]
     [InlineData("""{"keys":"yes\n","expect_regex":"^password:","timeout_ms":100}""", "prompt_guard_not_satisfied", "shell")]
     [InlineData("""{"keys":"yes\n","expect_prompt_id":"shell","expect_regex":"^password:","timeout_ms":100}""", "prompt_guard_not_satisfied", "shell")]
-    [InlineData("""{"keys":"yes\n","expect_regex":"(a+)+"}""", "unsafe expect_regex: unsafe watch pattern: nested quantified groups are not allowed", null)]
+    [InlineData("""{"keys":"yes\n","expect_regex":"(a+)+"}""", "unsafe expect_regex: may take too long", null)]
     public async Task Keys_are_not_typed_at_another_prompt(string body, string error, string? prompt)
     {
         var (s, worker, http) = await LeasedAsync();

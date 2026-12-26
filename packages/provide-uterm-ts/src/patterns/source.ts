@@ -41,14 +41,17 @@ const LETTERS_I = "[iI\\u{130}\\u{131}]";
 
 const written = (code: number): string => {
   const character = String.fromCodePoint(code);
-  return /^[a-z0-9]$/i.test(character) ? character : `\\u{${code.toString(16)}}`;
+  return /[a-z0-9]/i.test(character) ? character : `\\u{${code.toString(16)}}`;
 };
 
 const isWithoutCase = (flags: number): boolean => (flags & IGNORECASE) !== 0;
 
 const rangeSource = (first: number, last: number): string => `${written(first)}-${written(last)}`;
 
-/** The letters that differ from those of the range in case only, where ASCII is all there is. */
+/**
+ * The letters that differ from those of the range in case only, of the ASCII ones. The others are left to the engine,
+ * where there are others.
+ */
 function otherCases(first: number, last: number): string {
   const moved = (from: number, to: number, by: number): string => {
     const [begin, end] = [Math.max(first, from), Math.min(last, to)];
@@ -65,8 +68,7 @@ function namedSource(members: readonly Member[], flags: number): string {
         return "";
       }
       const [first, last] = member.op === "range" ? [member.first, member.last] : [member.code, member.code];
-      const isAscii = (flags & ASCII) !== 0;
-      return rangeSource(first, last) + (isWithoutCase(flags) && isAscii ? otherCases(first, last) : "");
+      return rangeSource(first, last) + (isWithoutCase(flags) ? otherCases(first, last) : "");
     })
     .join("");
 }
@@ -105,7 +107,7 @@ function singleSource(part: Single, flags: number): string {
     case "in":
       return setSource(part.members, part.not, flags);
     default:
-      return setSource([{ op: "literal", code: part.code }], part.op === "not_literal", flags);
+      return setSource([{ op: "range", first: part.code, last: part.code }], part.op === "not_literal", flags);
   }
 }
 
@@ -183,12 +185,12 @@ function placeSource(place: Extract<Part, { op: "at" }>["place"], flags: number)
   const word = `[${MEMBERS.word[(flags & ASCII) === 0 ? 0 : 1]}]`;
   switch (place) {
     case "beginning":
-      return isInLines ? "(?<![^\\n])" : "^";
+      return isInLines ? "(?<=^|\\n)" : "^";
     case "beginning_string":
       return "^";
     case "end":
       // Before the last newline as well.
-      return isInLines ? "(?![^\\n])" : "(?=\\n?$)";
+      return isInLines ? "(?=$|\\n)" : "(?=\\n?$)";
     case "end_string":
       return "$";
     case "boundary":

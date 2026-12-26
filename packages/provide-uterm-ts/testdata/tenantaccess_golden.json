@@ -1,0 +1,4901 @@
+{
+  "adhoc": {
+    "false": {
+      "alice of acme": null,
+      "alice of globex": null,
+      "alice of none": null,
+      "bob of acme": null,
+      "boss of acme": null,
+      "boss of globex": null,
+      "root": "admin",
+      "vic of acme": null
+    },
+    "true": {
+      "alice of acme": "viewer",
+      "alice of globex": "viewer",
+      "alice of none": "operator",
+      "bob of acme": "viewer",
+      "boss of acme": "viewer",
+      "boss of globex": "viewer",
+      "root": "admin",
+      "vic of acme": "viewer"
+    }
+  },
+  "approvals": {
+    "people": {
+      "alice of acme": {
+        "rejects": {
+          "both": "refused",
+          "gone": "refused",
+          "of no tenant": "refused",
+          "one": "refused",
+          "one and one that is gone": "refused",
+          "public": "refused"
+        },
+        "sees": "refused"
+      },
+      "alice of globex": {
+        "rejects": {
+          "both": "refused",
+          "gone": "refused",
+          "of no tenant": "refused",
+          "one": "refused",
+          "one and one that is gone": "refused",
+          "public": "refused"
+        },
+        "sees": "refused"
+      },
+      "alice of none": {
+        "rejects": {
+          "both": "refused",
+          "gone": "refused",
+          "of no tenant": "refused",
+          "one": "refused",
+          "one and one that is gone": "refused",
+          "public": "refused"
+        },
+        "sees": "refused"
+      },
+      "bob of acme": {
+        "rejects": {
+          "both": "refused",
+          "gone": "refused",
+          "of no tenant": "refused",
+          "one": "refused",
+          "one and one that is gone": "refused",
+          "public": "refused"
+        },
+        "sees": "refused"
+      },
+      "boss of acme": {
+        "rejects": {
+          "both": "not there",
+          "gone": "not there",
+          "of no tenant": "not there",
+          "one": 200,
+          "one and one that is gone": 200,
+          "public": 200
+        },
+        "sees": [
+          "one",
+          "one and one that is gone",
+          "public"
+        ]
+      },
+      "boss of globex": {
+        "rejects": {
+          "both": "not there",
+          "gone": "not there",
+          "of no tenant": "not there",
+          "one": "not there",
+          "one and one that is gone": "not there",
+          "public": "not there"
+        },
+        "sees": []
+      },
+      "root": {
+        "rejects": {
+          "both": 200,
+          "gone": 200,
+          "of no tenant": 200,
+          "one": 200,
+          "one and one that is gone": 200,
+          "public": 200
+        },
+        "sees": [
+          "both",
+          "gone",
+          "of no tenant",
+          "one",
+          "one and one that is gone",
+          "public"
+        ]
+      },
+      "vic of acme": {
+        "rejects": {
+          "both": "refused",
+          "gone": "refused",
+          "of no tenant": "refused",
+          "one": "refused",
+          "one and one that is gone": "refused",
+          "public": "refused"
+        },
+        "sees": "refused"
+      }
+    },
+    "waiting": {
+      "both": [
+        "acmes-private",
+        "nobodys-private"
+      ],
+      "gone": [
+        "gone"
+      ],
+      "of no tenant": [
+        "nobodys-private"
+      ],
+      "one": [
+        "acmes-private"
+      ],
+      "one and one that is gone": [
+        "acmes-private",
+        "gone"
+      ],
+      "public": [
+        "acmes-public"
+      ]
+    }
+  },
+  "connections": [
+    {
+      "first": "alice of acme",
+      "refused": true,
+      "second": "alice of acme"
+    },
+    {
+      "first": "alice of acme",
+      "refused": false,
+      "second": "alice of globex"
+    },
+    {
+      "first": "alice of acme",
+      "refused": false,
+      "second": "alice of none"
+    },
+    {
+      "first": "alice of acme",
+      "refused": false,
+      "second": "bob of acme"
+    }
+  ],
+  "doors": [
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "display_name": "renamed"
+      },
+      "method": "PATCH",
+      "path": "/api/sessions/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/connect",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/disconnect",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/restart",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/clear",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": 200,
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/analyze",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "input_mode": "open"
+      },
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/mode",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "label": "here"
+      },
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/annotate",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/snapshot",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/events",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/events/watch?timeout_ms=100",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/events/stream",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": 200,
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/recording",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": 200,
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/recording/entries",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": 404
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": 404,
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/recording/download",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/viewers/revoke",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "url": "http://127.0.0.1:9/hook"
+      },
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}/webhooks/{webhook_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "DELETE",
+      "path": "/api/tunnels/{tunnel_id}/tokens",
+      "unknown": {
+        "body": {
+          "ok": true,
+          "session_id": "*"
+        },
+        "status": 200
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/api/tunnels/{tunnel_id}/tokens/rotate",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/app/session/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/app/operator/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/app/replay/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 200,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 200,
+          "alice of globex": 200,
+          "alice of none": 200,
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": 200,
+          "root": 200,
+          "vic of acme": 200
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/app/inspect/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-private": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/worker/{worker_id}/disconnect_worker",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "input_mode": "open"
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/input_mode",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 422,
+          "boss of globex": "not there",
+          "root": 422,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 422,
+          "boss of globex": "not there",
+          "root": 422,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 422,
+          "boss of globex": "refused",
+          "root": 422,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 422,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 422,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 422,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {},
+      "method": "POST",
+      "path": "/worker/{worker_id}/gui/attach",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 409,
+          "boss of globex": "not there",
+          "root": 409,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 409,
+          "boss of globex": "not there",
+          "root": 409,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 409,
+          "boss of globex": "refused",
+          "root": 409,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 409,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 409,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 409,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "lease_s": 60
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/acquire",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "lease_s": 60
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/heartbeat",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/release",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "keys": "x"
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/send",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/step",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": 404,
+          "alice of none": 404,
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": 404,
+          "root": 404,
+          "vic of acme": 404
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 404,
+          "alice of globex": 404,
+          "alice of none": 404,
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": 404,
+          "root": 404,
+          "vic of acme": 404
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/snapshot",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": 404,
+          "alice of none": 404,
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": 404,
+          "root": 404,
+          "vic of acme": 404
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 404,
+          "alice of globex": 404,
+          "alice of none": 404,
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": 404,
+          "root": 404,
+          "vic of acme": 404
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/events",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": 404,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": 404,
+          "alice of globex": 404,
+          "alice of none": 404,
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": 404,
+          "root": 404,
+          "vic of acme": 404
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": 404,
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": 404,
+          "alice of globex": 404,
+          "alice of none": 404,
+          "bob of acme": 404,
+          "boss of acme": 404,
+          "boss of globex": 404,
+          "root": 404,
+          "vic of acme": 404
+        }
+      },
+      "body": null,
+      "method": "GET",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "x": 1,
+        "y": 1
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "end_x": 2,
+        "end_y": 2,
+        "start_x": 1,
+        "start_y": 1
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/drag",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "key": "Return"
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/key",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 404,
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 404,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 404,
+          "vic of acme": "refused"
+        }
+      },
+      "body": {
+        "text": "x"
+      },
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/type",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-private": {
+          "alice of acme": "refused",
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "acmes-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "nobodys-operator": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-private": {
+          "alice of acme": "not there",
+          "alice of globex": "not there",
+          "alice of none": "refused",
+          "bob of acme": "not there",
+          "boss of acme": "not there",
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "not there"
+        },
+        "nobodys-public": {
+          "alice of acme": "refused",
+          "alice of globex": "refused",
+          "alice of none": "refused",
+          "bob of acme": "refused",
+          "boss of acme": "refused",
+          "boss of globex": "refused",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "body": null,
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}",
+      "unknown": {
+        "body": {
+          "detail": "unknown session: *"
+        },
+        "status": 404
+      }
+    }
+  ],
+  "events": {
+    "insiders": [
+      "alice of acme",
+      "bob of acme",
+      "vic of acme",
+      "boss of acme",
+      "root"
+    ],
+    "session_id": "acmes-public",
+    "written": [
+      {
+        "data": {
+          "hijack_id": "h1",
+          "lease_s": 60,
+          "owner": "alice"
+        },
+        "type": "hijack_acquired",
+        "watching": {
+          "hijack_id": "h1",
+          "lease_s": 60
+        }
+      },
+      {
+        "data": {
+          "hijack_id": "h1",
+          "lease_s": 60
+        },
+        "type": "hijack_heartbeat",
+        "watching": {
+          "hijack_id": "h1",
+          "lease_s": 60
+        }
+      },
+      {
+        "data": {
+          "hijack_id": "h1",
+          "owner": "alice"
+        },
+        "type": "hijack_released",
+        "watching": {
+          "hijack_id": "h1"
+        }
+      },
+      {
+        "data": {
+          "keys": "ls",
+          "owner": "dashboard_ws"
+        },
+        "type": "input_send",
+        "watching": {
+          "keys": "ls"
+        }
+      },
+      {
+        "data": {
+          "description": "",
+          "label": "here",
+          "principal": "alice",
+          "severity": "info",
+          "source": "agent"
+        },
+        "type": "annotation",
+        "watching": {
+          "description": "",
+          "label": "here",
+          "severity": "info",
+          "source": "agent"
+        }
+      },
+      {
+        "data": {
+          "command": "reboot",
+          "group_id": "g",
+          "principal": "alice",
+          "request_id": "r1"
+        },
+        "type": "terminal.fanout.hold",
+        "watching": null
+      },
+      {
+        "data": {
+          "detail": "not today",
+          "outcome": "rejected",
+          "request_id": "r1"
+        },
+        "type": "approval_resolved",
+        "watching": null
+      },
+      {
+        "data": {
+          "n": 1,
+          "nested": {
+            "owner": "stays"
+          },
+          "owner": null,
+          "principal": "alice"
+        },
+        "type": "anything",
+        "watching": {
+          "n": 1,
+          "nested": {
+            "owner": "stays"
+          }
+        }
+      },
+      {
+        "data": {},
+        "type": "anything",
+        "watching": {}
+      }
+    ]
+  },
+  "frames": {
+    "analysis": true,
+    "control_transfer": false,
+    "fanout_input": false,
+    "http_req": true,
+    "input_mode_changed": true,
+    "presence_leave": false,
+    "presence_sync": false,
+    "presence_update": false,
+    "snapshot": true,
+    "worker_connected": true
+  },
+  "groups": {
+    "made": [
+      {
+        "by": "boss of acme",
+        "error": null,
+        "members": [
+          "acmes-private"
+        ],
+        "status": 200
+      },
+      {
+        "by": "boss of acme",
+        "error": null,
+        "members": [
+          "acmes-operator"
+        ],
+        "status": 200
+      },
+      {
+        "by": "boss of acme",
+        "error": null,
+        "members": [
+          "acmes-public"
+        ],
+        "status": 200
+      },
+      {
+        "by": "boss of acme",
+        "error": "unknown fan-out session: nobodys-private",
+        "members": [
+          "nobodys-private"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of acme",
+        "error": "unknown fan-out session: nobodys-operator",
+        "members": [
+          "nobodys-operator"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of acme",
+        "error": "forbidden: no read access to session nobodys-public",
+        "members": [
+          "nobodys-public"
+        ],
+        "status": 403
+      },
+      {
+        "by": "boss of acme",
+        "error": "unknown fan-out session: nowhere",
+        "members": [
+          "nowhere"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of globex",
+        "error": "unknown fan-out session: acmes-private",
+        "members": [
+          "acmes-private"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of globex",
+        "error": "unknown fan-out session: acmes-operator",
+        "members": [
+          "acmes-operator"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of globex",
+        "error": "forbidden: no read access to session acmes-public",
+        "members": [
+          "acmes-public"
+        ],
+        "status": 403
+      },
+      {
+        "by": "boss of globex",
+        "error": "unknown fan-out session: nobodys-private",
+        "members": [
+          "nobodys-private"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of globex",
+        "error": "unknown fan-out session: nobodys-operator",
+        "members": [
+          "nobodys-operator"
+        ],
+        "status": 400
+      },
+      {
+        "by": "boss of globex",
+        "error": "forbidden: no read access to session nobodys-public",
+        "members": [
+          "nobodys-public"
+        ],
+        "status": 403
+      },
+      {
+        "by": "boss of globex",
+        "error": "unknown fan-out session: nowhere",
+        "members": [
+          "nowhere"
+        ],
+        "status": 400
+      },
+      {
+        "by": "root",
+        "error": null,
+        "members": [
+          "acmes-private"
+        ],
+        "status": 200
+      },
+      {
+        "by": "root",
+        "error": null,
+        "members": [
+          "acmes-operator"
+        ],
+        "status": 200
+      },
+      {
+        "by": "root",
+        "error": null,
+        "members": [
+          "acmes-public"
+        ],
+        "status": 200
+      },
+      {
+        "by": "root",
+        "error": null,
+        "members": [
+          "nobodys-private"
+        ],
+        "status": 200
+      },
+      {
+        "by": "root",
+        "error": null,
+        "members": [
+          "nobodys-operator"
+        ],
+        "status": 200
+      },
+      {
+        "by": "root",
+        "error": null,
+        "members": [
+          "nobodys-public"
+        ],
+        "status": 200
+      },
+      {
+        "by": "root",
+        "error": "unknown fan-out session: nowhere",
+        "members": [
+          "nowhere"
+        ],
+        "status": 400
+      }
+    ],
+    "seen": {
+      "ann of acme": {
+        "deletes": 403,
+        "grants": 403,
+        "lists": true,
+        "sends": 200
+      },
+      "ann of globex": {
+        "deletes": 404,
+        "grants": 404,
+        "lists": false,
+        "sends": 404
+      },
+      "boss of acme": {
+        "deletes": 204,
+        "grants": 204,
+        "lists": true,
+        "sends": 200
+      },
+      "boss of globex": {
+        "deletes": 404,
+        "grants": 404,
+        "lists": false,
+        "sends": 404
+      },
+      "root": {
+        "deletes": 404,
+        "grants": 404,
+        "lists": false,
+        "sends": 404
+      }
+    }
+  },
+  "leases": [
+    {
+      "held_by": "boss of acme",
+      "link": false,
+      "released_by": "boss of acme",
+      "status": 200
+    },
+    {
+      "held_by": "boss of acme",
+      "link": false,
+      "released_by": "alice of acme",
+      "status": 403
+    },
+    {
+      "held_by": "boss of acme",
+      "link": false,
+      "released_by": "bob of acme",
+      "status": 403
+    },
+    {
+      "held_by": "boss of acme",
+      "link": false,
+      "released_by": "root",
+      "status": 200
+    },
+    {
+      "held_by": "boss of acme",
+      "link": true,
+      "released_by": "alice of globex",
+      "status": 403
+    },
+    {
+      "held_by": "boss of acme",
+      "link": true,
+      "released_by": "boss of globex",
+      "status": 403
+    },
+    {
+      "held_by": "boss of acme",
+      "link": true,
+      "released_by": "alice of none",
+      "status": 403
+    },
+    {
+      "held_by": "alice of globex",
+      "link": true,
+      "released_by": "alice of globex",
+      "status": 200
+    },
+    {
+      "held_by": "alice of globex",
+      "link": false,
+      "released_by": "boss of acme",
+      "status": 200
+    },
+    {
+      "held_by": "alice of globex",
+      "link": false,
+      "released_by": "alice of acme",
+      "status": 403
+    },
+    {
+      "held_by": "alice of globex",
+      "link": false,
+      "released_by": "bob of acme",
+      "status": 403
+    },
+    {
+      "held_by": "alice of globex",
+      "link": false,
+      "released_by": "root",
+      "status": 200
+    },
+    {
+      "held_by": "alice of globex",
+      "link": true,
+      "released_by": "boss of globex",
+      "status": 403
+    },
+    {
+      "held_by": "alice of globex",
+      "link": true,
+      "released_by": "alice of none",
+      "status": 403
+    }
+  ],
+  "lists": {
+    "alice of acme": {
+      "bulk_delete": 403,
+      "deleted": [],
+      "listed": [
+        "acmes-operator",
+        "acmes-private",
+        "acmes-public",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-private": "alice",
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
+    },
+    "alice of globex": {
+      "bulk_delete": 403,
+      "deleted": [],
+      "listed": [
+        "acmes-public",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-public": null,
+        "nobodys-public": null
+      }
+    },
+    "alice of none": {
+      "bulk_delete": 403,
+      "deleted": [],
+      "listed": [
+        "acmes-public",
+        "nobodys-operator",
+        "nobodys-private",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-public": null,
+        "nobodys-operator": null,
+        "nobodys-private": "alice",
+        "nobodys-public": null
+      }
+    },
+    "bob of acme": {
+      "bulk_delete": 403,
+      "deleted": [],
+      "listed": [
+        "acmes-operator",
+        "acmes-public",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
+    },
+    "boss of acme": {
+      "bulk_delete": 200,
+      "deleted": [
+        "acmes-operator",
+        "acmes-private",
+        "acmes-public"
+      ],
+      "listed": [
+        "acmes-operator",
+        "acmes-private",
+        "acmes-public",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-private": "alice",
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
+    },
+    "boss of globex": {
+      "bulk_delete": 200,
+      "deleted": [],
+      "listed": [
+        "acmes-public",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-public": null,
+        "nobodys-public": null
+      }
+    },
+    "root": {
+      "bulk_delete": 200,
+      "deleted": [
+        "acmes-operator",
+        "acmes-private",
+        "acmes-public",
+        "nobodys-operator",
+        "nobodys-private",
+        "nobodys-public"
+      ],
+      "listed": [
+        "acmes-operator",
+        "acmes-private",
+        "acmes-public",
+        "nobodys-operator",
+        "nobodys-private",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-private": "alice",
+        "acmes-public": "alice",
+        "nobodys-operator": null,
+        "nobodys-private": "alice",
+        "nobodys-public": null
+      }
+    },
+    "vic of acme": {
+      "bulk_delete": 403,
+      "deleted": [],
+      "listed": [
+        "acmes-public",
+        "nobodys-public"
+      ],
+      "owners": {
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
+    }
+  },
+  "logins": [
+    {
+      "by": "alice of acme",
+      "event": "open",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "alice of acme",
+      "event": "close",
+      "status": 200,
+      "there": false
+    },
+    {
+      "by": "bob of acme",
+      "event": "open",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "bob of acme",
+      "event": "close",
+      "status": 200,
+      "there": false
+    },
+    {
+      "by": "vic of acme",
+      "event": "open",
+      "status": 403,
+      "there": true
+    },
+    {
+      "by": "vic of acme",
+      "event": "close",
+      "status": 403,
+      "there": true
+    },
+    {
+      "by": "boss of acme",
+      "event": "open",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "boss of acme",
+      "event": "close",
+      "status": 200,
+      "there": false
+    },
+    {
+      "by": "alice of globex",
+      "event": "open",
+      "status": 409,
+      "there": true
+    },
+    {
+      "by": "alice of globex",
+      "event": "close",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "boss of globex",
+      "event": "open",
+      "status": 409,
+      "there": true
+    },
+    {
+      "by": "boss of globex",
+      "event": "close",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "alice of none",
+      "event": "open",
+      "status": 409,
+      "there": true
+    },
+    {
+      "by": "alice of none",
+      "event": "close",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "root",
+      "event": "open",
+      "status": 200,
+      "there": true
+    },
+    {
+      "by": "root",
+      "event": "close",
+      "status": 200,
+      "there": false
+    }
+  ],
+  "makes": [
+    {
+      "body": {
+        "connector_type": "shell",
+        "session_id": "made"
+      },
+      "method": "POST",
+      "path": "/api/sessions",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": {
+        "alice of acme": "acme",
+        "alice of none": null,
+        "boss of acme": "acme",
+        "root": null
+      }
+    },
+    {
+      "body": {
+        "connector_type": "shell"
+      },
+      "method": "POST",
+      "path": "/api/connect",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": {
+        "alice of acme": "acme",
+        "alice of none": null,
+        "boss of acme": "acme",
+        "root": null
+      }
+    },
+    {
+      "body": {},
+      "method": "POST",
+      "path": "/api/tunnels",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": {
+        "alice of acme": "acme",
+        "alice of none": null,
+        "boss of acme": "acme",
+        "root": null
+      }
+    },
+    {
+      "body": {
+        "event": "open",
+        "tty": "pts/7",
+        "username": "alice"
+      },
+      "method": "POST",
+      "path": "/api/pam-events",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": {
+        "alice of acme": "acme",
+        "alice of none": null,
+        "boss of acme": "acme",
+        "root": null
+      }
+    },
+    {
+      "body": {
+        "connector_type": "ssh",
+        "host": "192.0.2.1",
+        "name": "p"
+      },
+      "method": "POST",
+      "path": "/api/profiles",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": {
+        "alice of acme": "acme",
+        "alice of none": null,
+        "boss of acme": "acme",
+        "root": null
+      }
+    },
+    {
+      "body": {},
+      "method": "POST",
+      "path": "/api/profiles/{profile_id}/connect",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": {
+        "alice of acme": "acme",
+        "alice of none": null,
+        "boss of acme": "acme",
+        "root": null
+      }
+    },
+    {
+      "body": {},
+      "method": "PATCH",
+      "path": "/api/sessions/acmes-private",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": null
+    },
+    {
+      "body": {},
+      "method": "PUT",
+      "path": "/api/profiles/{profile_id}",
+      "refused": {
+        "body": {
+          "detail": "tenant_id is server-assigned and cannot be supplied"
+        },
+        "status": 422
+      },
+      "tenant_id": null
+    }
+  ],
+  "people": {
+    "alice of acme": {
+      "role": "operator",
+      "subject": "alice",
+      "tenant": "acme"
+    },
+    "alice of globex": {
+      "role": "operator",
+      "subject": "alice",
+      "tenant": "globex"
+    },
+    "alice of none": {
+      "role": "operator",
+      "subject": "alice",
+      "tenant": null
+    },
+    "ann of acme": {
+      "role": "admin",
+      "subject": "ann",
+      "tenant": "acme"
+    },
+    "ann of globex": {
+      "role": "admin",
+      "subject": "ann",
+      "tenant": "globex"
+    },
+    "bob of acme": {
+      "role": "operator",
+      "subject": "bob",
+      "tenant": "acme"
+    },
+    "boss of acme": {
+      "role": "admin",
+      "subject": "boss",
+      "tenant": "acme"
+    },
+    "boss of globex": {
+      "role": "admin",
+      "subject": "boss",
+      "tenant": "globex"
+    },
+    "root": {
+      "role": "admin",
+      "subject": "root",
+      "tenant": null
+    },
+    "vic of acme": {
+      "role": "viewer",
+      "subject": "vic",
+      "tenant": "acme"
+    }
+  },
+  "previous": {
+    "ended": [
+      {
+        "owner": "alice",
+        "session_id": "pam-alice-capture-1-10",
+        "tenant_id": "acme",
+        "visibility": "private"
+      },
+      {
+        "owner": "alice",
+        "session_id": "pam-alice-capture-2-10",
+        "tenant_id": "acme",
+        "visibility": "operator"
+      },
+      {
+        "owner": "alice",
+        "session_id": "pam-alice-capture-3-10",
+        "tenant_id": "acme",
+        "visibility": "public"
+      }
+    ],
+    "people": {
+      "alice of acme": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": 200,
+            "pam-alice-capture-2-10": 200,
+            "pam-alice-capture-3-10": 200
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": "refused",
+            "pam-alice-capture-2-10": "refused",
+            "pam-alice-capture-3-10": "refused"
+          }
+        },
+        "listed": [
+          "pam-alice-capture-1-10",
+          "pam-alice-capture-2-10",
+          "pam-alice-capture-3-10"
+        ]
+      },
+      "alice of globex": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": "not there",
+            "pam-alice-capture-2-10": "not there",
+            "pam-alice-capture-3-10": "not there"
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": "not there",
+            "pam-alice-capture-2-10": "not there",
+            "pam-alice-capture-3-10": "not there"
+          }
+        },
+        "listed": []
+      },
+      "alice of none": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": "not there",
+            "pam-alice-capture-2-10": "not there",
+            "pam-alice-capture-3-10": "not there"
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": "not there",
+            "pam-alice-capture-2-10": "not there",
+            "pam-alice-capture-3-10": "not there"
+          }
+        },
+        "listed": []
+      },
+      "bob of acme": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": "refused",
+            "pam-alice-capture-2-10": 200,
+            "pam-alice-capture-3-10": 200
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": "refused",
+            "pam-alice-capture-2-10": "refused",
+            "pam-alice-capture-3-10": "refused"
+          }
+        },
+        "listed": [
+          "pam-alice-capture-2-10",
+          "pam-alice-capture-3-10"
+        ]
+      },
+      "boss of acme": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": 200,
+            "pam-alice-capture-2-10": 200,
+            "pam-alice-capture-3-10": 200
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": 200,
+            "pam-alice-capture-2-10": 200,
+            "pam-alice-capture-3-10": 200
+          }
+        },
+        "listed": [
+          "pam-alice-capture-1-10",
+          "pam-alice-capture-2-10",
+          "pam-alice-capture-3-10"
+        ]
+      },
+      "boss of globex": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": "not there",
+            "pam-alice-capture-2-10": "not there",
+            "pam-alice-capture-3-10": "not there"
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": "not there",
+            "pam-alice-capture-2-10": "not there",
+            "pam-alice-capture-3-10": "not there"
+          }
+        },
+        "listed": []
+      },
+      "root": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": 200,
+            "pam-alice-capture-2-10": 200,
+            "pam-alice-capture-3-10": 200
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": 200,
+            "pam-alice-capture-2-10": 200,
+            "pam-alice-capture-3-10": 200
+          }
+        },
+        "listed": [
+          "pam-alice-capture-1-10",
+          "pam-alice-capture-2-10",
+          "pam-alice-capture-3-10"
+        ]
+      },
+      "vic of acme": {
+        "answers": {
+          "GET": {
+            "pam-alice-capture-1-10": "refused",
+            "pam-alice-capture-2-10": "refused",
+            "pam-alice-capture-3-10": "refused"
+          },
+          "PATCH": {
+            "pam-alice-capture-1-10": "refused",
+            "pam-alice-capture-2-10": "refused",
+            "pam-alice-capture-3-10": "refused"
+          }
+        },
+        "listed": []
+      }
+    }
+  },
+  "profiles": [
+    {
+      "answers": {
+        "DELETE /api/profiles/{profile_id}": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "GET /api/profiles/{profile_id}": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "POST /api/profiles/{profile_id}/connect": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "PUT /api/profiles/{profile_id}": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "listed": {
+        "alice of acme": true,
+        "alice of globex": false,
+        "alice of none": false,
+        "bob of acme": false,
+        "boss of acme": true,
+        "boss of globex": false,
+        "root": true,
+        "vic of acme": false
+      },
+      "visibility": "private"
+    },
+    {
+      "answers": {
+        "DELETE /api/profiles/{profile_id}": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "GET /api/profiles/{profile_id}": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": 200
+        },
+        "POST /api/profiles/{profile_id}/connect": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": 200,
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        },
+        "PUT /api/profiles/{profile_id}": {
+          "alice of acme": 200,
+          "alice of globex": "not there",
+          "alice of none": "not there",
+          "bob of acme": "refused",
+          "boss of acme": 200,
+          "boss of globex": "not there",
+          "root": 200,
+          "vic of acme": "refused"
+        }
+      },
+      "listed": {
+        "alice of acme": true,
+        "alice of globex": false,
+        "alice of none": false,
+        "bob of acme": true,
+        "boss of acme": true,
+        "boss of globex": false,
+        "root": true,
+        "vic of acme": true
+      },
+      "visibility": "shared"
+    }
+  ],
+  "sessions": [
+    {
+      "owner": "alice",
+      "session_id": "acmes-private",
+      "tenant_id": "acme",
+      "visibility": "private"
+    },
+    {
+      "owner": "alice",
+      "session_id": "acmes-operator",
+      "tenant_id": "acme",
+      "visibility": "operator"
+    },
+    {
+      "owner": "alice",
+      "session_id": "acmes-public",
+      "tenant_id": "acme",
+      "visibility": "public"
+    },
+    {
+      "owner": "alice",
+      "session_id": "nobodys-private",
+      "tenant_id": null,
+      "visibility": "private"
+    },
+    {
+      "owner": null,
+      "session_id": "nobodys-operator",
+      "tenant_id": null,
+      "visibility": "operator"
+    },
+    {
+      "owner": null,
+      "session_id": "nobodys-public",
+      "tenant_id": null,
+      "visibility": "public"
+    }
+  ],
+  "sockets": [
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": {
+            "presence": true,
+            "role": "operator"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "bob of acme": {
+            "presence": true,
+            "role": "operator"
+          },
+          "boss of acme": {
+            "presence": true,
+            "role": "admin"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "acmes-private": {
+          "alice of acme": {
+            "presence": true,
+            "role": "operator"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of acme": {
+            "presence": true,
+            "role": "admin"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "acmes-public": {
+          "alice of acme": {
+            "presence": true,
+            "role": "operator"
+          },
+          "alice of globex": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "alice of none": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "bob of acme": {
+            "presence": true,
+            "role": "operator"
+          },
+          "boss of acme": {
+            "presence": true,
+            "role": "admin"
+          },
+          "boss of globex": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "presence": true,
+            "role": "viewer"
+          }
+        },
+        "nobodys-operator": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of none": {
+            "presence": true,
+            "role": "operator"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "nobodys-private": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of none": {
+            "presence": true,
+            "role": "operator"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "nobodys-public": {
+          "alice of acme": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "alice of globex": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "alice of none": {
+            "presence": true,
+            "role": "operator"
+          },
+          "bob of acme": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "boss of acme": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "boss of globex": {
+            "presence": false,
+            "role": "viewer"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "presence": false,
+            "role": "viewer"
+          }
+        },
+        "nowhere": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          },
+          "root": {
+            "presence": true,
+            "role": "admin"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        }
+      },
+      "path": "/ws/browser/{worker_id}/term"
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "acmes-private": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "acmes-public": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "nobodys-operator": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "nobodys-private": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "nobodys-public": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        },
+        "nowhere": {
+          "alice of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "alice of none": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "bob of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of acme": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "boss of globex": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "root": {
+            "code": 1008,
+            "reason": "invalid or expired hijack session"
+          },
+          "vic of acme": {
+            "code": 1008,
+            "reason": "insufficient privileges"
+          }
+        }
+      },
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc"
+    }
+  ]
+}

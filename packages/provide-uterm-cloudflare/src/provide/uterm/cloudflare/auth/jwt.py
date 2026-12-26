@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import math
+import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+
+from provide.uterm.json_nesting import loads
 
 # Module-level JWKS cache: url → (fetched_at, jwks_dict).
 # Avoids a network round-trip on every authenticated request within the same
@@ -57,10 +59,19 @@ class JwtValidationError(ValueError):
     pass
 
 
+_ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
+_ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
 @dataclass(slots=True)
 class Principal:
     subject_id: str
+    # What they are everywhere. Whoever is an admin of one session only is none here.
     roles: tuple[str, ...]
+    admin_of: str | None = None
+
+    def is_admin_of(self, session_id: str) -> bool:
+        return "admin" in self.roles or self.admin_of == session_id
 
 
 def _b64url_decode(data: str) -> bytes:
@@ -76,8 +87,8 @@ def _parse_jwt_parts(token: str) -> tuple[dict[str, Any], dict[str, Any], bytes,
     parts = token.split(".")
     if len(parts) != 3:
         raise JwtValidationError("malformed JWT: expected 3 parts")
-    header = json.loads(_b64url_decode(parts[0]))
-    payload = json.loads(_b64url_decode(parts[1]))
+    header = loads(_b64url_decode(parts[0]))
+    payload = loads(_b64url_decode(parts[1]))
     signature = _b64url_decode(parts[2])
     signing_input = f"{parts[0]}.{parts[1]}".encode()
     return header, payload, signature, signing_input
@@ -100,7 +111,7 @@ async def _request_jwks(url: str) -> dict[str, Any]:
         answer = await asyncio.wait_for(asyncio.to_thread(_read_with_urllib, url), _JWKS_FETCH_TIMEOUT_S)
     else:
         answer = await _read_with_js(js, url)
-    result = json.loads(answer)
+    result = loads(answer)
     if not isinstance(result, dict):
         raise ConnectionError("the JWKS endpoint answered no key set")
     return result
@@ -310,6 +321,8 @@ async def _resolve_signing_key(token: str, config: JwtConfig) -> Any:
 
 async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
     """Verify and decode a JWT using PyJWT (tests / local dev)."""
+    # PyJWT parses the parts itself, so their nesting is checked first.
+    _parse_jwt_parts(token)
     import jwt
     from jwt import InvalidTokenError
 
@@ -353,7 +366,11 @@ async def decode_jwt(token: str, config: JwtConfig) -> Principal:
         raise
     except Exception as exc:
         raise JwtValidationError(f"failed to verify token: {exc}") from exc
+    return _principal_from_claims(claims, config)
 
+
+def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Principal:
+    """Whom a verified token is about, and what they may do."""
     sub = str(claims.get("sub") or "")
     common_name = str(claims.get("common_name") or "")
     # CF Access service-token JWTs carry a ``common_name`` claim and no human
@@ -374,7 +391,25 @@ async def decode_jwt(token: str, config: JwtConfig) -> Principal:
         roles: tuple[str, ...] = ("admin",)
     else:
         roles = _extract_roles(claims, config)
-    return Principal(subject_id=sub, roles=roles)
+    scope = _admin_session_scope(claims)
+    if scope is None or "admin" not in roles:
+        return Principal(subject_id=sub, roles=roles)
+    return Principal(subject_id=sub, roles=tuple(role for role in roles if role != "admin"), admin_of=scope)
+
+
+def _admin_session_scope(claims: dict[str, Any]) -> str | None:
+    """The only session that a token's admin role is for, or ``None`` if it is for all.
+
+    As on the hosted server. A claim that cannot be read was meant to confine
+    the role too, so the token is refused.
+    """
+    if _ADMIN_SESSION_SCOPE_CLAIM not in claims:
+        return None
+    raw = claims[_ADMIN_SESSION_SCOPE_CLAIM]
+    scope = raw.strip() if isinstance(raw, str) else ""
+    if not _ADMIN_SESSION_SCOPE.fullmatch(scope):
+        raise JwtValidationError(f"invalid {_ADMIN_SESSION_SCOPE_CLAIM} claim")
+    return scope
 
 
 def _parse_roles_claim(raw: object) -> tuple[str, ...]:
@@ -407,6 +442,7 @@ def _extract_roles(claims: dict[str, Any], config: JwtConfig) -> tuple[str, ...]
 
 
 def resolve_role(principal: Principal) -> str:
+    """The highest role that a principal has everywhere."""
     role_set = set(principal.roles)
     if "admin" in role_set:
         return "admin"

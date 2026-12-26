@@ -121,7 +121,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         normalized["lease_expires_at"] = _finite(value.get("lease_expires_at"))
     elif frame_type == "worker_hello":
         mode = value.get("input_mode")
-        if mode in {"hijack", "open"}:
+        if mode in ("hijack", "open"):  # a tuple: a list is in no set
             normalized["mode"] = mode
         # Protocol range block ({min, max[, preferred]}) — preferred negotiation path.
         # Coerce min/max to ints so ws_routes can compare numerically.

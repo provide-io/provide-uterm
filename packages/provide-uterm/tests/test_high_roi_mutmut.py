@@ -12,7 +12,6 @@ mutant id it targets.
 
 from __future__ import annotations
 
-import base64
 import logging
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,7 +19,6 @@ import pytest
 
 from provide.uterm.auth import (
     _coerce_to_binary_pubkey,
-    _parse_authorized_keys_line,
 )
 from provide.uterm.control_channel import (
     ControlChunk,
@@ -200,20 +198,6 @@ class TestAuthSplitLimits:
         """The comment can contain arbitrary content — split limit=2 keeps it together."""
         pytest.skip("equivalent mutants — split-limit doesn't affect parts[1]")
 
-    def test_parse_line_keeps_multi_word_comment(self) -> None:
-        """``parts = rest.split(None, 2)`` with limit=2 keeps a 3+ token comment.
-
-        Targets: auth._parse_authorized_keys_line__mutmut_23 (limit dropped),
-        _mutmut_25 (limit=3).
-        """
-        key = b"k"
-        line = f"ssh-ed25519 {base64.b64encode(key).decode()} alice host laptop"
-        entry = _parse_authorized_keys_line(line)
-        # If limit=2 is preserved, parts[2] == "alice host laptop", which
-        # becomes the subject. If the mutation drops the limit, parts[2]
-        # would just be "alice" and the rest of the comment is lost.
-        assert entry.subject == "alice host laptop"
-
 
 # ---------------------------------------------------------------------------
 # B64_VALIDATE (3) — auth._coerce_to_binary_pubkey
@@ -373,30 +357,6 @@ class TestSliceSigns:
         assert no_match_logs
         preview = no_match_logs[0].getMessage().split("screen_preview=")[-1]
         assert "M" not in preview, f"preview contains middle marker — slice direction wrong: {preview[:200]!r}"
-
-
-# ---------------------------------------------------------------------------
-# STRIP_SIDE (1) — auth._parse_authorized_keys_line
-# ---------------------------------------------------------------------------
-
-
-class TestParseLineLstrip:
-    """``rest = line[first_token_end:].lstrip()`` — must strip from the LEFT.
-
-    Targets: auth._parse_authorized_keys_line__mutmut_19
-    """
-
-    def test_options_followed_by_extra_leading_whitespace(self) -> None:
-        """After consuming the options token, leading whitespace before the
-        keytype must be stripped (``lstrip``) so the next ``split`` finds the
-        keytype correctly. ``rstrip`` here would strip trailing whitespace
-        from the comment instead, fragmenting the comment."""
-        key = b"k"
-        # Two spaces between options and keytype — lstrip removes both.
-        line = f'subject="alice"  ssh-ed25519 {base64.b64encode(key).decode()}'
-        entry = _parse_authorized_keys_line(line)
-        assert entry.subject == "alice"
-        assert entry.fingerprint.startswith("SHA256:")
 
 
 # ---------------------------------------------------------------------------

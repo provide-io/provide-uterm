@@ -12,6 +12,8 @@
 * ``cookies``: the ``Set-Cookie`` values of a page, in order. ``name`` is the
   principal's, ``headers`` the request's, and ``share`` the token of the share
   link the page was reached with, null without one.
+* ``terminal``: the page of ``uterm proxy``, a bare terminal on the socket at
+  ``path``: its whole ``html``, or null when the build has no terminal.
 
 # uv-package: provide-uterm-server
 
@@ -39,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "pages_golden.json"
 CSHARP = HERE.parents[1] / "provide-uterm-csharp/tests/Provide.Uterm.Tests/testdata/pages_golden.json"
 
-KINDS = ("dashboard", "connect", "session", "operator", "replay", "inspect")
+KINDS = ("dashboard", "connect", "session", "operator", "replay", "inspect", "ssh-keys")
 SESSION_ID = "s-1"
 
 REACT: dict[str, Any] = {"src/main.tsx": {"file": "assets/main-1.js", "css": ["assets/a.css", "assets/b.css"]}}
@@ -76,6 +78,8 @@ def _page(kind: str, title: str, settings: UiConfig) -> str:
     }
     if kind == "dashboard":
         return ui.operator_dashboard_html(title, where["app_path"], settings.assets_path, **loads)
+    if kind == "ssh-keys":
+        return ui.ssh_keys_page_html(title, settings.assets_path, where["app_path"])
     if kind == "connect":
         return ui.connect_page_html(title, settings.assets_path, where["app_path"], **loads)
     if kind == "replay":
@@ -87,7 +91,9 @@ def _page(kind: str, title: str, settings: UiConfig) -> str:
 
 def _pages() -> list[dict[str, Any]]:
     asked = [(kind, "Lab", build, {}) for kind in KINDS for build in BUILDS]
-    asked += [(kind, "Lab", BUILDS[0], settings) for kind in ("dashboard", "session") for settings in SETTINGS[1:]]
+    asked += [
+        (kind, "Lab", BUILDS[0], settings) for kind in ("dashboard", "session", "ssh-keys") for settings in SETTINGS[1:]
+    ]
     asked += [(kind, title, BUILDS[1], {}) for kind in ("connect", "session", "replay") for title in TITLES]
     rows = []
     for kind, title, (vite, vanilla), settings in asked:
@@ -146,8 +152,33 @@ def _cookies() -> list[dict[str, Any]]:
     return rows
 
 
+def _terminals() -> list[dict[str, Any]]:
+    script = {"file": "assets/terminal-1.js"}
+    both = {"src/terminal.ts": script, "terminal.html": {"css": ["assets/t.css", "a'<.css"]}}
+    asked: list[dict[str, Any]] = [
+        {"vanilla": both},
+        {"vanilla": {"src/terminal.ts": script}},
+        {"vanilla": {"src/terminal.ts": script, "terminal.html": "text"}},
+        {"vanilla": {"src/terminal.ts": {"file": 7}, "terminal.html": {"css": "text"}}},
+        {"vanilla": {"src/terminal.ts": {}}},
+        {"vanilla": {"src/terminal.ts": "text"}},
+        {"vanilla": {"terminal.html": {"css": ["a.css"]}}},
+        {"vanilla": None},
+        {"vanilla": both, "path": "/ws/</script>'\"&\u2028", "title": "uterm \u2014 <h>:23 & 'co'"},
+        {"vanilla": both, "assets": "/a'b", "ui": SETTINGS[3]},
+        {"vanilla": both, "ui": SETTINGS[4]},
+    ]
+    rows = []
+    for given in asked:
+        row = {"title": "uterm", "assets": "/static", "path": "/ws/terminal", "ui": {}} | given
+        ui._vanilla_manifest, ui._vanilla_manifest_loaded = row["vanilla"], True
+        html = ui.terminal_page_html(row["title"], row["assets"], row["path"], UiConfig(**row["ui"]))
+        rows.append(row | {"html": html})
+    return rows
+
+
 def main() -> None:
-    corpus = {"pages": _pages(), "cookies": _cookies()}
+    corpus = {"pages": _pages(), "cookies": _cookies(), "terminal": _terminals()}
     text = json.dumps(corpus, indent=2, ensure_ascii=True) + "\n"
     for path in (OUTPUT, CSHARP):
         path.write_text(text, encoding="utf-8")

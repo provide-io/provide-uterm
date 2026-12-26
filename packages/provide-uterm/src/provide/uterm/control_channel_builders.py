@@ -11,9 +11,6 @@ so the serialised JSON stays lean.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -22,79 +19,6 @@ from provide.uterm.bridge import schemas
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-
-
-def identity_signature_payload(
-    *,
-    version: object,
-    subject: str,
-    fingerprint: str,
-    transport: str,
-    claims: Mapping[str, Any],
-) -> bytes:
-    """The bytes an ``identity`` frame's HMAC-SHA256 signature covers.
-
-    The compact JSON array ``[version,subject,fingerprint,transport,claims]``,
-    as CPython's ``json.dumps`` writes it: object keys sorted by code point at
-    every depth, no whitespace, and everything outside printable ASCII escaped.
-    The quoting marks where each field ends, so no text can move from one field
-    to the next under the same signature. Numbers keep their JSON type: a
-    version or claim of ``1``, ``1.0`` and ``true`` are three different texts.
-    """
-    fields = [version, subject, fingerprint, transport, claims]
-    return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
-
-
-def make_identity(
-    subject: str,
-    claims: Mapping[str, Any] | None = None,
-    fingerprint: str | None = None,
-    transport: str | None = None,
-    secret: str | bytes | None = None,
-) -> dict[str, Any]:
-    """Build an ``identity`` control message.
-
-    Args:
-        subject: Non-empty identity subject string (e.g. ``"user:alice"``).
-        claims: Optional mapping of additional identity claims. Omitted when ``None``.
-        fingerprint: SSH key fingerprint or empty string.
-        transport: Transport type string (default ``"ssh"``).
-        secret: Key to sign the frame with; see :func:`identity_signature_payload`
-            for what the signature covers. Unsigned when ``None`` or empty.
-
-    Returns:
-        A dict ready for ``encode_control_frame()``.
-
-    Raises:
-        ValueError: If *subject* is empty.
-    """
-    if not subject:
-        raise ValueError("make_identity: 'subject' must be a non-empty string")
-    fingerprint_value = "" if fingerprint is None else fingerprint
-    transport_value = "ssh" if transport is None else transport
-    msg: dict[str, Any] = {
-        "type": "identity",
-        "version": 1,
-        "subject": subject,
-        "fingerprint": fingerprint_value,
-        "transport": transport_value,
-    }
-    if claims is not None:
-        msg["claims"] = dict(claims)
-
-    if secret:
-        secret_bytes = secret if isinstance(secret, bytes) else secret.encode()
-        payload = identity_signature_payload(
-            version=msg["version"],
-            subject=msg["subject"],
-            fingerprint=fingerprint_value,
-            transport=transport_value,
-            claims=msg.get("claims", {}),
-        )
-        signature = hmac.new(secret_bytes, payload, hashlib.sha256).hexdigest()
-        msg["signature"] = signature
-
-    return schemas.IdentityFrame.model_validate(msg).model_dump(exclude_none=True)
 
 
 def make_session_token(token: str, player_id: int | None = None) -> dict[str, Any]:

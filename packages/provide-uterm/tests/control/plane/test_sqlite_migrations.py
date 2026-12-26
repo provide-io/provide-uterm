@@ -39,4 +39,5 @@ async def test_sqlite_migrate_bootstraps_schema(tmp_path: Path) -> None:
     assert "cp_leases" in tables
     assert "cp_audit_head" in tables
     assert "cp_graphical_targets" in tables
-    assert version_rows == [(1,), (2,), (3,)]
+    assert "cp_ssh_keys" in tables
+    assert version_rows == [(1,), (2,), (3,), (4,)]

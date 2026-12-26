@@ -18,6 +18,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { parseJson } from "../control-channel/index.ts";
 
 /** What the terminal is reset with before each frame. */
 export const CLEAR_SCREEN = "\x1b[2J\x1b[H";
@@ -101,7 +102,7 @@ export async function replayLogText(text: string, options: ReplayOptions = {}): 
     }
     let record: LogRecord;
     try {
-      const parsed: unknown = JSON.parse(line);
+      const parsed = parseJson(line);
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         // Matching the reference, which reaches for `.get` on whatever the
         // line parsed to and raises there.

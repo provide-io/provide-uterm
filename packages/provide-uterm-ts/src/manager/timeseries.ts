@@ -134,8 +134,8 @@ function splitLines(contents: string): string[] {
 
 /** Where the samples are and how they are read. */
 export interface TimeseriesSource {
-  /** The whole file, or nothing when there is none. */
-  read(): string | undefined;
+  /** The file, of a long one at least the last `lines` lines, or nothing when there is none. */
+  read(lines: number): string | undefined;
 }
 
 /** What a manager says about its own timeseries. */
@@ -167,7 +167,7 @@ export class TimeseriesReader {
 
   /** The last `limit` rows, or nothing when there is no file yet. */
   readTail(limit: number): SampleRow[] {
-    const contents = this.#source.read();
+    const contents = this.#source.read(Math.max(1, Math.trunc(limit) || 0));
     if (contents === undefined) {
       // No file is not an error: a manager that has not sampled yet has
       // nothing to show, which is different from having failed.

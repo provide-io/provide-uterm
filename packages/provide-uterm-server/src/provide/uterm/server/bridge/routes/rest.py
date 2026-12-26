@@ -70,6 +70,7 @@ except ImportError as _e:  # pragma: no cover
 
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.bridge.models import (
@@ -93,23 +94,24 @@ def _mono_to_wall(mono_ts: float) -> float:
     return time.time() + (mono_ts - time.monotonic())
 
 
-def _principal_subject(http_request: Request) -> str | None:
-    """The authenticated principal's subject_id, or None (unauthenticated/legacy)."""
-    subject = getattr(getattr(http_request.state, "uterm_principal", None), "subject_id", None)
-    return str(subject) if subject is not None else None
-
-
 async def _may_release_lease(http_request: Request, worker_id: str, hs: Any) -> bool:
     """REST lease-release ownership: the acquiring principal, the session owner, or a
     global admin may release. ``acquired_by is None`` (legacy/unauthenticated leases)
     keeps the prior capability model — possession of the unguessable hijack_id."""
-    requester = _principal_subject(http_request)
-    if hs.acquired_by is None or requester == hs.acquired_by:
+    if hs.acquired_by is None:
         return True
+    principal = http_request.state.uterm_principal
+    if identity_of(principal) == hs.acquired_by:
+        return True
+    authz = http_request.app.state.uterm_authz
     session = await http_request.app.state.uterm_registry.get_definition(worker_id)
-    if session is not None and session.owner == requester:
-        return True
-    return bool(await http_request.app.state.uterm_authz.is_admin(http_request.state.uterm_principal))
+    if session is None:
+        return bool(await authz.is_admin(principal))
+    # A link lets somebody of another tenant drive, whose admin is none here.
+    return bool(
+        await authz.belongs(principal, session)
+        and (await authz.is_owner(principal, session) or await authz.is_admin(principal))
+    )
 
 
 if TYPE_CHECKING:
@@ -176,7 +178,7 @@ async def _hijack_acquire(
             now=mono_now,
             # The verified principal, not the self-declared ``owner`` label:
             # release checks against it.
-            acquired_by=_principal_subject(http_request),
+            acquired_by=identity_of(getattr(http_request.state, "uterm_principal", None)),
         )
         if not ok:
             if err == "already_hijacked":

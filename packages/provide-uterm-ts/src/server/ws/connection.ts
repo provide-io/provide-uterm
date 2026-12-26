@@ -34,14 +34,21 @@ export interface SocketConnection extends WorkerSocket {
   receiveMessage(idleS: number): Promise<string | Uint8Array | undefined>;
   /** Write one message. Rejects when the connection is over or its peer has stopped reading. */
   sendText(payload: string): Promise<void>;
+  /** Write one message, and wait until it is on its way. Rejects when the connection is over. */
+  deliver(payload: string): Promise<void>;
   /** Write one binary message, and wait until it is on its way. Rejects when the connection is over. */
   sendBytes(payload: Uint8Array): Promise<void>;
   /** End the connection. What was sent before goes out first. */
   close(code: number, reason?: string): void;
 }
 
-/** Holds one conversation. The connection is closed when it returns. */
-export type SocketHandler = (connection: SocketConnection) => Promise<void>;
+/**
+ * Holds one conversation. The connection is closed when it returns.
+ *
+ * `gone` is for one that waits for something else than its peer: it is aborted
+ * when the peer has left, or the server stops.
+ */
+export type SocketHandler = (connection: SocketConnection, gone: AbortSignal) => Promise<void>;
 
 /** `reason` as far as a close frame has room for it, never half a character. */
 export function closeReason(reason: string): string {

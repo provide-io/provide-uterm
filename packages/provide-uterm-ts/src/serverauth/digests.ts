@@ -16,8 +16,8 @@ import { timingSafeEqual } from "node:crypto";
 
 /** Whether two hex digests are the same, without leaking where they differ. */
 export function digestsMatch(supplied: string, expected: string): boolean {
-  const left = Buffer.from(supplied, "utf8");
-  const right = Buffer.from(expected, "utf8");
+  const left = Buffer.from(supplied);
+  const right = Buffer.from(expected);
   // `timingSafeEqual` refuses different lengths. A length mismatch is already
   // a mismatch, and the length is not the secret.
   return left.length === right.length && timingSafeEqual(left, right);

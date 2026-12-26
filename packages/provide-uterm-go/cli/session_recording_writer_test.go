@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -98,6 +99,13 @@ func TestAConnectionEndRecordsTheError(t *testing.T) {
 	rec.AttemptEnded(errors.New("failed to read frame header: EOF"))
 	want := []string{"log_start", "runtime_started", "runtime_error", "log_stop"}
 	if got := eventNames(t, store); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	// That another worker took over is no error of the session.
+	rec, store = newTestRecorder(t, testRecordingConfig())
+	rec.AttemptStarted()
+	rec.AttemptEnded(bridge.ErrReplaced)
+	if got, want := eventNames(t, store), []string{"log_start", "log_stop"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
 }

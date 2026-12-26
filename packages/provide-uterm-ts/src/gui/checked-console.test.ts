@@ -64,7 +64,7 @@ describe("the addresses a console is dialled at", () => {
     const answer = await guiAttach(
       deps({
         blockPrivateConnectorTargets: row.block_private,
-        dialRfb: async (address, port) => {
+        connect: async (address, port) => {
           dialled.push(`${address}:${port}`);
           throw new Error("refused");
         },

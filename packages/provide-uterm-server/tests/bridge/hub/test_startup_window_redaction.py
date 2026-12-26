@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.server.bridge.browser_outbox import MAX_WAITING_CHARS
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
 from provide.uterm.server.bridge.hub.refusals import OutputPolicyUnavailableError
@@ -37,9 +38,11 @@ class _ViewerPolicy:
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str | None]] = []
+        self.actions: list[str] = []
 
     async def get_redaction_rules(self, context: Any) -> list[RedactionRule]:
         self.asked.append((context.worker_id, context.role))
+        self.actions.append(context.action)
         return [RedactionRule(pattern=r"sk_live_\w+", replacement="[X]")] if context.role == "viewer" else []
 
 
@@ -79,6 +82,33 @@ async def test_a_held_frame_that_is_not_a_screen_asks_the_policy_nothing() -> No
     gate = _ViewerPolicy()
     assert await _released(gate, "viewer", _HTTP_REQ) == [_HTTP_REQ]
     assert gate.asked == []
+
+
+async def test_held_output_is_redacted_and_the_policy_asked_once() -> None:
+    gate = _ViewerPolicy()
+    hub = TermHub(output_policy_gate=gate)
+    await hub.register_worker("w", AsyncMock())
+    browser = AsyncMock()
+    browser.state.uterm_principal = None
+    await hub.register_browser("w", browser, "viewer", defer_broadcast=True)
+    await hub.broadcast("w", {"type": "term", "data": f"one {_SECRET} "})
+    await hub.broadcast("w", {"type": "term", "data": f"two {_SECRET}"})
+    await hub.activate_browser_broadcasts("w", browser)
+    assert "".join(call.args[0] for call in browser.send_text.call_args_list) == "one [X] two [X]"
+    assert gate.asked == [("w", "viewer")]
+    assert gate.actions == ["output"]
+
+
+async def test_the_screen_for_dropped_output_is_redacted() -> None:
+    hub = TermHub(output_policy_gate=_ViewerPolicy())
+    await hub.register_worker("w", AsyncMock())
+    browser = AsyncMock()
+    browser.state.uterm_principal = None
+    await hub.register_browser("w", browser, "viewer", defer_broadcast=True)
+    hub.registry.get("w").last_snapshot = {"screen": f"key {_SECRET}"}
+    await hub.broadcast("w", {"type": "term", "data": "x" * (MAX_WAITING_CHARS + 1)})
+    await hub.activate_browser_broadcasts("w", browser)
+    assert _frames(browser) == [{"type": "snapshot", "screen": "key [X]"}]
 
 
 async def test_a_policy_that_fails_releases_nothing() -> None:

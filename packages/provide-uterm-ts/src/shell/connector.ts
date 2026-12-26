@@ -1,0 +1,212 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * A session that runs the shell, without another process.
+ *
+ * Port of `provide.uterm.shell.terminal._connector`. Unlike there, a command
+ * runs beside the input that started it: what is typed meanwhile is echoed at
+ * once, and nobody who sends input waits for the web. Lines run one after the
+ * other, and what they answer is polled.
+ */
+
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/contracts.ts";
+import type { SessionConnector, WorkerMessage } from "../connectors/base.ts";
+import { pyRepr } from "../pycompat/index.ts";
+import type { LoadCodec } from "../render/codecs.ts";
+import { shellCommands } from "./commands.ts";
+import { type AnimatedResult, CommandDispatcher, type ShellCommand } from "./dispatcher.ts";
+import { SHELL_COMMAND_HELP, SHELL_HELP } from "./help.ts";
+import { LineBuffer } from "./line-buffer.ts";
+import { BANNER, CLEAR_SCREEN, PROMPT } from "./output.ts";
+import { type Send, sendByFetch } from "./web.ts";
+
+/** The most messages that wait to be polled before an animation waits for them. */
+export const MAX_PENDING = 256;
+
+/** What the shell works with. */
+export interface UshellOptions {
+  /** What makes the requests of `fetch`, `render` and `cast`. The platform's `fetch` unless one is given. */
+  send?: Send | undefined;
+  /** Gives the decoders of JPEG and WebP to `render`, which reads none of them without it. */
+  codec?: LoadCodec | undefined;
+  /** Commands that only this host has, and those it has in place of the shell's own. */
+  commands?: Readonly<Record<string, ShellCommand>> | undefined;
+  /** What `env` lists. */
+  context?: Readonly<Record<string, string>> | undefined;
+  /** Wall clock in seconds. */
+  now?: (() => number) | undefined;
+}
+
+/** The shell as a session's connector. */
+export class UshellConnector implements SessionConnector {
+  readonly #sessionId: string;
+  readonly #now: () => number;
+  readonly #dispatcher: CommandDispatcher;
+  readonly #buffer = new LineBuffer();
+  /** Ends what runs when the session does. */
+  readonly #over = new AbortController();
+  #connected = false;
+  #flowPaused = false;
+  #pending: WorkerMessage[] = [];
+  /** The lines typed so far, each run after the one before it. */
+  #lines: Promise<void> = Promise.resolve();
+  #animation: AbortController | undefined;
+  /** The last output, which is what somebody who comes later sees. */
+  #lastScreen = "";
+
+  constructor(sessionId: string, options: UshellOptions = {}) {
+    this.#sessionId = sessionId;
+    this.#now = options.now ?? (() => Date.now() / 1000);
+    const make = options.send ?? sendByFetch;
+    const send: Send = (request) => make({ ...request, signal: AbortSignal.any([request.signal, this.#over.signal]) });
+    this.#dispatcher = new CommandDispatcher({
+      help: SHELL_HELP,
+      commandHelp: SHELL_COMMAND_HELP,
+      context: options.context ?? {},
+      commands: { ...shellCommands(send, options.codec), ...options.commands },
+    });
+  }
+
+  async start(): Promise<void> {
+    this.#connected = true;
+    this.#pending.push(this.#hello("open"), this.#term(BANNER + PROMPT));
+  }
+
+  async stop(): Promise<void> {
+    this.#connected = false;
+    this.#over.abort(new Error("the session ended"));
+    this.#animation?.abort();
+  }
+
+  isConnected(): boolean {
+    return this.#connected;
+  }
+
+  async pollMessages(): Promise<WorkerMessage[]> {
+    if (!this.#connected || this.#flowPaused) {
+      return [];
+    }
+    return this.#pending.splice(0);
+  }
+
+  async handleInput(data: string): Promise<WorkerMessage[]> {
+    this.#buffer.feed(data);
+    const echo = this.#buffer.takeEcho();
+    for (const line of this.#buffer.takeCompleted()) {
+      this.#lines = this.#lines.then(() => this.#run(line));
+    }
+    if (echo === "") {
+      return [];
+    }
+    this.#lastScreen = echo;
+    return [this.#term(echo)];
+  }
+
+  async #run(line: string): Promise<void> {
+    if (!this.#connected) {
+      return;
+    }
+    const result = await this.#dispatcher.dispatch(line);
+    if (Array.isArray(result)) {
+      for (const text of result) {
+        this.#show(text);
+      }
+    } else {
+      this.#animation?.abort();
+      this.#animation = new AbortController();
+      void this.#play(result, this.#animation.signal);
+    }
+  }
+
+  #show(text: string): void {
+    this.#lastScreen = text;
+    this.#pending.push(this.#term(text));
+  }
+
+  /** Play to the end, or until another animation takes its place. */
+  async #play({ frames, fps, loop }: AnimatedResult, stopped: AbortSignal): Promise<void> {
+    const wait = () =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          stopped.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, 1000 / fps);
+        stopped.addEventListener("abort", done);
+      });
+    do {
+      for (const frame of frames) {
+        do {
+          await wait();
+        } while (this.#pending.length >= MAX_PENDING && !stopped.aborted);
+        if (stopped.aborted) {
+          break;
+        }
+        this.#show(frame);
+      }
+    } while (loop && !stopped.aborted);
+    this.#pending.push(this.#term(PROMPT));
+  }
+
+  /** The shell is always interactive: of a lease's actions it takes no note. */
+  async handleControl(action: string): Promise<WorkerMessage[]> {
+    if (action === "flow_pause" || action === "flow_resume") {
+      this.#flowPaused = action === "flow_pause";
+    }
+    return action === "snapshot_request" ? [await this.getSnapshot()] : [];
+  }
+
+  async getSnapshot(): Promise<WorkerMessage> {
+    const current = this.#buffer.currentLine();
+    const screen = this.#lastScreen || `ushell ${this.#sessionId}\r\n${PROMPT}${current}`;
+    return {
+      type: "snapshot",
+      screen,
+      cursor: { x: [...PROMPT, ...current].length, y: 1 },
+      cols: 80,
+      rows: 24,
+      screen_hash: bytesToHex(sha256(utf8ToBytes(screen))).slice(0, 16),
+      cursor_at_end: true,
+      has_trailing_space: false,
+      prompt_detected: { prompt_id: "ushell_prompt" },
+      ts: this.#now(),
+    };
+  }
+
+  async getAnalysis(): Promise<string> {
+    return [
+      `[ushell analysis — session: ${this.#sessionId}]`,
+      `connected: ${this.#connected ? "True" : "False"}`,
+      `current_line: ${pyRepr(this.#buffer.currentLine())}`,
+    ].join("\n");
+  }
+
+  async clear(): Promise<WorkerMessage[]> {
+    this.#buffer.clear();
+    return [this.#term(CLEAR_SCREEN + PROMPT)];
+  }
+
+  /** It is open whatever it is told, and says the mode it is told. */
+  async setMode(mode: string): Promise<WorkerMessage[]> {
+    return [this.#hello(mode)];
+  }
+
+  #term(data: string): WorkerMessage {
+    return { type: "term", data, ts: this.#now() };
+  }
+
+  #hello(mode: string): WorkerMessage {
+    return {
+      type: "worker_hello",
+      input_mode: mode,
+      ts: this.#now(),
+      protocol: { min: MIN_PROTOCOL_VERSION, max: MAX_PROTOCOL_VERSION, preferred: PREFERRED_PROTOCOL_VERSION },
+    };
+  }
+}

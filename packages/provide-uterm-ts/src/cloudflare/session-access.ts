@@ -34,7 +34,7 @@ export interface Caller {
   subject: string | undefined;
   /** Whether the role is that of a link to this session, and not their own. */
   guest: boolean;
-  /** Whether they signed in as an admin of the deployment, whatever link they hold. */
+  /** Whether they signed in as an admin of the session, whatever link they hold. */
   admin: boolean;
 }
 
@@ -43,6 +43,8 @@ export interface SessionRequest {
   session: Session;
   request: Request;
   url: URL;
+  /** The path, decoded. */
+  path: string;
   caller: Caller;
 }
 
@@ -54,10 +56,12 @@ export type SessionHandler = (
 /** Who sent a request that was let in. */
 export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
   const now = wallNow();
+  const guest = shareRoleForRequest(request, context, now) !== undefined;
+  const role = (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole;
   const withoutLinks = { ...context, controlTokenHash: undefined, shareTokenHash: undefined };
   return {
-    guest: shareRoleForRequest(request, context, now) !== undefined,
-    role: (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole,
+    guest,
+    role,
     subject: await browserSubjectForRequest(request, context, decodeJwt),
     admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
   };
@@ -83,7 +87,7 @@ export function mayRead(caller: Caller, meta: SessionMeta): boolean {
 /**
  * Whether somebody may say what becomes of a session and its output.
  *
- * Its owner may and an admin of the deployment, by who they are. A link counts
+ * Its owner may and an admin of it, by who they are. A link counts
  * for nothing here, neither for its holder nor against them: a control link is
  * for typing in the session, not for giving it away.
  */

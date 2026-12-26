@@ -8,7 +8,9 @@ package serverauth
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"reflect"
 	"testing"
 )
 
@@ -60,6 +62,46 @@ func TestAnAnswerLetsOneCallerInCorpus(t *testing.T) {
 			if want := step.Subject; (want == nil && subject != "") || (want != nil && subject != *want) {
 				t.Errorf("%s: step %d lets %q in", row.Name, i+1, subject)
 			}
+		}
+	}
+}
+
+// What an answer holds is what it is described as, or it makes the caller nobody: a
+// list of scopes that went missing would be a grant nobody meant.
+func TestWhoAnAnswerNamesCorpus(t *testing.T) {
+	var corpus struct {
+		Rows []struct {
+			Answer    json.RawMessage
+			Principal *struct {
+				SubjectID   string  `json:"subject_id"`
+				DisplayName *string `json:"display_name"`
+				Roles       []string
+				Scopes      []string
+				Claims      map[string]any
+			}
+		} `json:"idp_principal"`
+	}
+	webhookAnswers(t, &corpus)
+	if len(corpus.Rows) == 0 {
+		t.Fatal("no rows")
+	}
+	unsigned := false
+	for _, row := range corpus.Rows {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(row.Answer) }))
+		got, err := newIDP(t, srv.URL, WebhookIDPOptions{RequireSignedResponse: &unsigned}, 0).Authenticate(t.Context(), &Request{})
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want *Principal
+		if named := row.Principal; named != nil {
+			want = &Principal{
+				SubjectID: named.SubjectID, DisplayName: named.DisplayName, Claims: named.Claims,
+				Roles: NewSet(named.Roles...), Scopes: NewSet(named.Scopes...),
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", row.Answer, got, want)
 		}
 	}
 }

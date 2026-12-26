@@ -69,13 +69,13 @@ async def test_default_fetch_api_connect_post() -> None:
     kv.put = AsyncMock()
     d = _make_default({"SESSION_REGISTRY": kv})
 
-    async def _json():
-        return {"connector_type": "telnet", "display_name": "Test"}
+    async def _text() -> str:
+        return json.dumps({"connector_type": "telnet", "display_name": "Test"})
 
     req = SimpleNamespace(
         url="https://x/api/connect",
         method="POST",
-        json=_json,
+        text=_text,
         headers=SimpleNamespace(get=lambda k, default=None: None),
     )
     resp = await d.fetch(req)

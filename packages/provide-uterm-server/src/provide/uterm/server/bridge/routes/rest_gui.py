@@ -43,6 +43,7 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
@@ -50,6 +51,8 @@ from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSe
 from provide.uterm.server.vnc_upstream import dial_config_from_target
 
 if TYPE_CHECKING:
+    from starlette.requests import HTTPConnection
+
     from provide.uterm.server.authorization import AuthorizationService
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.bridge.models import HijackSession
@@ -58,6 +61,9 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 CAP_ATTACH = "graphical.session.attach"
+# The capability for the session that the server's authz dependency asks for on
+# the way to these routes (``app/hub_authz.py``).
+CAP_DRIVE = "session.control.hijack"
 
 # What a refused or failed attach tells the caller. Fixed text on purpose: the
 # caller named a target id, not a host, so the egress guard's reason (which host,
@@ -130,6 +136,12 @@ def _block_private(request: Request) -> bool:
     return bool(getattr(security, "block_private_connector_targets", False))
 
 
+async def has_attach_capability(connection: HTTPConnection, principal: Any) -> bool:
+    """Whether *principal* may have the screen of a console at all, whichever session it is for."""
+    authz = cast("AuthorizationService", connection.app.state.uterm_authz)
+    return await authz.has_capability(principal, CAP_ATTACH)
+
+
 def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
     """Attach the ``/gui/`` REST routes to *router*.
 
@@ -144,8 +156,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
     ) -> Any:
         principal = request.state.uterm_principal
-        authz = cast("AuthorizationService", request.app.state.uterm_authz)
-        if not await authz.has_capability(principal, CAP_ATTACH):
+        if not await has_attach_capability(request, principal):
             return JSONResponse({"error": "insufficient privileges"}, status_code=403)
 
         body = await _read_json_object(request)
@@ -327,13 +338,10 @@ async def _leased_graphical_session(
     lease (not merely possess the hijack_id). Missing lease/session → 404;
     ownership mismatch → 403.
     """
-    from provide.uterm.server.bridge.routes.rest import _principal_subject
-
     hs = await hub.get_rest_session(worker_id, hijack_id)
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-    requester = _principal_subject(request)
-    if hs.acquired_by is not None and requester != hs.acquired_by:
+    if hs.acquired_by is not None and identity_of(request.state.uterm_principal) != hs.acquired_by:
         return JSONResponse({"error": "hijack lease not owned by caller"}, status_code=403)
     gui = _graphical_session(hub, worker_id)
     if gui is None:

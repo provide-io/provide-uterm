@@ -202,6 +202,7 @@ public sealed partial class UtermServer
         // test suite that boots one server per case — gets an IOException out of
         // the annotate route instead of a recording.
         (_recording as IDisposable)?.Dispose();
+        _ushellWeb?.Dispose();
     }
 
     /// <summary>Expose the request pipeline for in-process HttpClient tests.</summary>

@@ -30,15 +30,18 @@ export class FakeSocket implements SocketConnection {
   closed: { code: number; reason: string } | undefined;
   /** Whether what is sent to the peer still arrives. */
   broken = false;
+  /** While the peer reads nothing: until when. */
+  unread: Promise<void> | undefined;
   readonly #said: (string | Uint8Array)[] = [];
   readonly #decoder = new ControlFrameDecoder();
   #over = false;
+  readonly #gone = new AbortController();
   #wake: () => void = () => undefined;
   #held: Promise<void> = Promise.resolve();
 
   /** Let `handler` have the conversation. */
   serve(handler: SocketHandler): this {
-    this.#held = handler(this);
+    this.#held = handler(this, this.#gone.signal);
     // Looked at when the test ends the conversation.
     this.#held.catch(() => undefined);
     return this;
@@ -63,6 +66,11 @@ export class FakeSocket implements SocketConnection {
       throw new Error("connection closed");
     }
     this.received.push(...this.#decoder.feed(payload).map(asFrame));
+  }
+
+  async deliver(payload: string): Promise<void> {
+    await this.unread;
+    return this.sendText(payload);
   }
 
   async sendBytes(payload: Uint8Array): Promise<void> {
@@ -93,6 +101,7 @@ export class FakeSocket implements SocketConnection {
   /** Go away, and wait until the handler is done. */
   async leave(): Promise<void> {
     this.#over = true;
+    this.#gone.abort();
     this.#wake();
     await this.#held;
   }

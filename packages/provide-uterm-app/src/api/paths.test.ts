@@ -71,7 +71,7 @@ describe("building a call from the shared contract", () => {
     // entirely; one carrying a percent escape or a dot would address none.
     // Refusing here reports the bad value, where a 404 from the server
     // reports only that something was wrong.
-    for (const value of ["a/b", "a.b", "a b", "", "x".repeat(65), "../../etc/passwd"]) {
+    for (const value of ["a/b", "a.b", "a b", "", "x".repeat(201), "../../etc/passwd"]) {
       expect(() => routeCall("sessions.get", { session_id: value })).toThrow(UnusableParameterError);
     }
   });

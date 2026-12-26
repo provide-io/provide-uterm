@@ -50,7 +50,7 @@ public sealed class Coverage100ServerRestTests
     public async Task Api_key_creation_validates_scopes_and_expiry()
     {
         await using var s = await C100Server.StartAsync();
-        using var admin = s.Http(s.AdminToken);
+        using var admin = s.Http(s.TokenFor("admin", "acme", "admin"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsync("/api/keys", C100Server.Json(new { name = "k" }))).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsync("/api/keys", C100Server.Json(new { name = "k", scopes = new[] { "", " " } }))).StatusCode);
         var ok = await admin.PostAsync("/api/keys", C100Server.Json(new { name = "k", scopes = new[] { "viewer" }, expires_in_s = 120 }));

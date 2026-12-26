@@ -42,17 +42,11 @@ public sealed partial class UtermServer
         }
 
         List<string>? eventTypes = null;
-        if (body.TryGetValue("event_types", out var et) && et.ValueKind == JsonValueKind.Array)
+        if (body.TryGetValue("event_types", out var et) && et.ValueKind != JsonValueKind.Null)
         {
-            eventTypes = new List<string>();
-            foreach (var item in et.EnumerateArray())
-            {
-                if (item.ValueKind == JsonValueKind.String)
-                {
-                    var s = item.GetString();
-                    if (!string.IsNullOrEmpty(s)) eventTypes.Add(s);
-                }
-            }
+            // What is no name of a type is none, and the registry refuses it.
+            eventTypes = et.ValueKind != JsonValueKind.Array ? []
+                : [.. et.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String ? item.GetString()! : "")];
         }
 
         var pattern = Str(body, "pattern");

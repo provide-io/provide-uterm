@@ -13,7 +13,7 @@ compose=(docker compose -f docker/docker-compose.yml)
 
 services="$("${compose[@]}" config --services)"
 printf '%s\n' "${services}"
-for service in server server-go server-csharp server-rust; do
+for service in server server-go server-csharp server-rust server-typescript; do
   if ! grep -qx "${service}" <<<"${services}"; then
     echo "FAIL: compose has no ${service} service" >&2
     exit 1

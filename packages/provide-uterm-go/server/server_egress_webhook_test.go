@@ -7,7 +7,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +106,19 @@ func TestCheckWebhookDestinationResolutionFailureFailsClosed(t *testing.T) {
 	}, nil)
 	if _, _, err := garbage.CheckWebhookDestination(context.Background(), "https://garbage.example/x", false); err == nil {
 		t.Error("a resolver answering with an unparseable address must fail closed")
+	}
+}
+
+// TestCheckWebhookDestinationRejectsAnUnparseableURL pins the parse-error arm as
+// a refusal: a URL the guard cannot even read has certainly not been cleared.
+func TestCheckWebhookDestinationRejectsAnUnparseableURL(t *testing.T) {
+	g := NewEgressGuard(fixedResolver("93.184.216.34"), nil)
+	_, _, err := g.CheckWebhookDestination(context.Background(), "http://[::1", false)
+	var blocked *EgressBlockedError
+	if !errors.As(err, &blocked) {
+		t.Fatalf("CheckWebhookDestination of a malformed URL = %v, want EgressBlockedError", err)
+	}
+	if !strings.Contains(blocked.Msg, "invalid") {
+		t.Errorf("refusal message = %q, want it to name the URL as invalid", blocked.Msg)
 	}
 }

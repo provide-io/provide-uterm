@@ -10,8 +10,13 @@
  * `render`.
  */
 
+export * from "./gif.ts";
 export * from "./image.ts";
 export * from "./palette.ts";
+export * from "./pauses.ts";
+export * from "./picture.ts";
+export * from "./png.ts";
+export * from "./resample.ts";
 export * from "./segments.ts";
 export * from "./sgr.ts";
 export * from "./terminal-state.ts";

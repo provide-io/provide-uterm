@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from provide.uterm.file_io import secure_open_append
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from io import TextIOWrapper
@@ -112,7 +113,7 @@ def _instance_on_file(path: Path) -> str | None:
     except OSError:  # a directory, or a file that cannot be read: not a recording we wrote
         return None
     try:
-        start = json.loads(first)
+        start = loads(first)
     except ValueError:
         return None
     if not isinstance(start, dict) or start.get("event") != "log_start":
@@ -355,7 +356,7 @@ class LocalFileRecordingStore(RecordingStore):
                 with path.open(encoding="utf-8") as f:
                     for line in f:
                         try:
-                            item = json.loads(line)
+                            item = loads(line)
                             if event and item.get("event") != event:
                                 continue
                             if skipped < skip:
@@ -371,7 +372,7 @@ class LocalFileRecordingStore(RecordingStore):
             with path.open(encoding="utf-8") as f:
                 for line in f:
                     try:
-                        item = json.loads(line)
+                        item = loads(line)
                         if event and item.get("event") != event:
                             continue
                         tail.append(item)

@@ -7,25 +7,54 @@
 
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
+import { noTerminal } from "../testing/command.ts";
 import { AUDIT_USAGE } from "./audit.ts";
+import { INSPECT_USAGE } from "./inspect-command.ts";
+import { LISTEN_USAGE } from "./listen.ts";
 import { runUterm } from "./main.ts";
+import { MANAGER } from "./manager.ts";
+import { PROXY_USAGE } from "./proxy.ts";
 import { SERVER_USAGE } from "./server.ts";
+import { SHARE_USAGE } from "./share-command.ts";
 import { shutdownSignal } from "./shutdown.ts";
+import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
+import { WATCH_USAGE } from "./watch-command.ts";
+
+const USAGES = [
+  SERVER_USAGE,
+  MANAGER.usage,
+  AUDIT_USAGE,
+  PROXY_USAGE,
+  LISTEN_USAGE,
+  SHARE_USAGE,
+  TUNNEL_COMMAND_USAGE,
+  INSPECT_USAGE,
+  WATCH_USAGE,
+];
 
 describe("uterm-ts", () => {
   const run = async (...argv: string[]) => {
     const said: string[] = [];
+    const printed: string[] = [];
     const code = await runUterm(argv, {
       env: {},
       say: (line) => said.push(line),
-      print: () => undefined,
+      print: (line) => printed.push(line),
+      terminal: noTerminal,
       until: async () => undefined,
     });
-    return { code, said };
+    return { code, said, printed };
   };
 
   it.each([[[]], [["serve"]]])("has no command %j", async (argv) => {
-    expect(await run(...argv)).toEqual({ code: 2, said: [SERVER_USAGE, AUDIT_USAGE] });
+    expect(await run(...argv)).toEqual({ code: 2, said: USAGES, printed: [] });
+  });
+
+  it.each(["--help", "-h"])("says how it is called when asked with %s", async (flag) => {
+    expect(await run(flag)).toEqual({ code: 0, said: [], printed: USAGES });
+    expect(await run("listen", "ws://h/", flag)).toEqual({ code: 0, said: [], printed: [LISTEN_USAGE] });
+    // Behind the marker it is an argument like any other.
+    expect((await run("listen", "--", "ws://h/", flag)).code).toBe(2);
   });
 
   it("hands a command what comes after it", async () => {

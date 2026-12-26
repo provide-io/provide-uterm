@@ -31,6 +31,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import HTTPException
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.webhooks"
 _SID = "s-1"
 _WID = "wh-1"
@@ -43,11 +45,11 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_mutate: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     return az
 

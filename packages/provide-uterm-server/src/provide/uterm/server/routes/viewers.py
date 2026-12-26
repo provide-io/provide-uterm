@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from provide.uterm.api_routes import HttpMethod
+from provide.uterm.identity import identity_of
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.authorization import (
     SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
@@ -82,12 +83,10 @@ async def _requested_subject(request: Request, session_id: str) -> str | None:
     # Decoded as strict UTF-8 first: ``json.loads`` given bytes would also take
     # UTF-16 and a byte-order mark, which the other ports refuse. UTF-8 is the
     # default codec; naming it would only give mutmut a case mutant that
-    # decodes the same. A deeply nested body can exhaust json's recursion (on
-    # Python 3.11 past 1000 levels, well inside the cap), which is as malformed
-    # as any other.
+    # decodes the same.
     try:
         body = json.loads(raw.decode())
-    except (ValueError, RecursionError):
+    except ValueError:
         raise _invalid_body() from None
     if body is None:
         return None
@@ -163,7 +162,9 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
     audit_event(
         "session.viewers.revoke",
         principal=p.subject_id,
+        tenant_id=p.tenant_id,
         session_id=session_id,
+        session_tenant_id=definition.tenant_id,
         detail=detail,
         source_ip=source_ip(request),
     )
@@ -187,7 +188,8 @@ async def _revoke_session(request: Request, session_id: str) -> float:
     az = authz(request)
     # The embedder's service token is a global admin and revokes for everyone,
     # so only other callers are held to a per-principal share of the table.
-    revoker = None if await az.is_admin(p) else p.subject_id
+    # An admin of a tenant is one of them: the table is the whole server's.
+    revoker = None if p.tenant_id is None and await az.is_admin(p) else identity_of(p)
     evicted: list[str] = []
     try:
         revoked_at = az.revoke_share_viewers(session_id, revoker=revoker, on_evict=evicted.append)
@@ -199,7 +201,9 @@ async def _revoke_session(request: Request, session_id: str) -> float:
         audit_event(
             "session.viewers.cutoff_evicted",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=gone,
+            session_tenant_id=registry(request).tenant_of(gone),
             detail={"revoked_session_id": session_id},
             source_ip=source_ip(request),
         )

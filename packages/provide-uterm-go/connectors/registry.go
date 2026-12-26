@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // Factory constructs a Connector from a session id, display name and connector
@@ -76,7 +78,7 @@ func Build(sessionID, displayName, connectorType string, config map[string]any) 
 		factory, ok = builtin[connectorType]
 	}
 	if !ok {
-		return nil, fmt.Errorf("unsupported connector_type: %q", connectorType)
+		return nil, fmt.Errorf("unsupported connector_type: %s", screen.PyStrRepr(connectorType))
 	}
 	return factory(sessionID, displayName, config)
 }

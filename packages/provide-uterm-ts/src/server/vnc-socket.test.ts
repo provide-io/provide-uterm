@@ -11,10 +11,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
 import { must } from "../testing/golden.ts";
-import { bearer, converse, serve } from "../testing/served.ts";
+import { litevirtHost } from "../testing/litevirt.ts";
+import { ask, bearer, converse, serve } from "../testing/served.ts";
+import { as, sharing } from "../testing/sharing.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
-import { CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
+import { CONSOLE_CLOSE_TIMEOUT_MS, CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
 
 vi.mock("../gui/index.ts", { spy: true });
 
@@ -24,6 +26,12 @@ const HELLO = [...SCREEN, 1, 1];
 const KEY = [4, 1, 0, 0, 0, 0, 0, 65];
 const CLICK = [5, 1, 0, 2, 0, 3];
 const PASTE = [6, 0, 0, 0, 0, 0, 0, 2, 104, 105];
+const KEY_UP = [4, 0, ...KEY.slice(2)];
+const SHIFT = [4, 1, 0, 0, 0, 0, 0xff, 0xe1];
+const SHIFT_UP = [4, 0, ...SHIFT.slice(2)];
+const CLICK_UP = [5, 0, ...CLICK.slice(2)];
+const MOVED = [5, 1, 0, 20, 0, 30];
+const MOVED_UP = [5, 0, ...MOVED.slice(2)];
 const UPDATE = [3, 0, 0, 0, 0, 0, 0, 8, 0, 4];
 
 afterEach(() => {
@@ -72,24 +80,125 @@ describe("a console in a browser", () => {
     await ended;
   });
 
+  it("is that of a litevirt host's machine as well", async () => {
+    const { endpoint, calls } = await litevirtHost((call) => call.accept().say(Buffer.from(SCREEN)));
+    const config = { vm_name: "vm1", insecure_no_tls: true };
+    const server = build("127.0.0.1:1", {
+      graphical_targets: [
+        { target_id: "console", tenant_id: "acme", protocol: "litevirt", target_address: endpoint, config },
+      ],
+    });
+    const lease = await takenOver(server, ROOT);
+    const socket = await open(server, `${lease}/gui/vnc?target_id=console`);
+    await vi.waitFor(() => expect(socket.bytes).toEqual(SCREEN));
+    await say(socket, ...HELLO, ...KEY);
+    const heard = () => typed([...Buffer.concat(calls[0]?.heard ?? [])]);
+    await vi.waitFor(() => expect(heard()).toBe(text(...HELLO, ...KEY)));
+    await socket.leave();
+    // What was held down is let go, and then the call is over.
+    await vi.waitFor(() => expect(heard()).toBe(text(...HELLO, ...KEY, ...KEY_UP)));
+    await vi.waitFor(() => expect(calls[0]?.hasEnded).toBe(true));
+  });
+
   const leaseOf = ({ hub }: BootstrappedServer) => must(hub.registry.get("s1")?.hijackSession, "the lease");
 
-  it.each<[string, (server: BootstrappedServer) => unknown]>([
+  const ENDINGS: [string, (server: BootstrappedServer) => unknown][] = [
     ["is released", ({ hub }) => hub.forceReleaseHijack("s1")],
     ["has expired", (server) => Object.assign(leaseOf(server), { leaseExpiresAt: server.hub.monotonic() })],
     ["is another's", (server) => Object.assign(leaseOf(server), { hijackId: "another" })],
     ["went with its worker", ({ hub }) => hub.registry.discard("s1")],
-  ])("hears nothing more once the lease %s, and is still shown", async (_what, end) => {
+  ];
+
+  /** A page with the lease, on a console that shows nothing new. */
+  async function held(...bytes: number[]) {
     const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
-    await say(socket, ...HELLO, ...KEY, ...CLICK, ...PASTE);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...PASTE)));
+    await say(socket, ...HELLO, ...bytes);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...bytes)));
+    return { server, socket, heard, console: must(sockets[0], "the console's socket") };
+  }
+
+  it.each(ENDINGS)("has let go of what was held down once the lease %s", async (_what, end) => {
+    const { server, socket, heard } = await held(...KEY, ...SHIFT, ...KEY, ...CLICK, ...MOVED);
     await end(server);
-    await say(socket, ...KEY, ...CLICK, ...PASTE, ...UPDATE);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...PASTE, ...UPDATE)));
+    const sent = [...HELLO, ...KEY, ...SHIFT, ...KEY, ...CLICK, ...MOVED, ...SHIFT_UP, ...KEY_UP, ...MOVED_UP];
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...sent)), { timeout: 500 });
+    // The holder's own release comes too late.
+    await say(socket, ...KEY_UP, ...CLICK_UP, ...UPDATE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...sent, ...UPDATE)));
+    await socket.leave();
+  });
+
+  it("has let go of it when the page is closed, and is closed too, though its picture stands still", async () => {
+    const { socket, heard, console } = await held(...KEY, ...CLICK);
+    const ended = once(console, "close");
+    await socket.leave();
+    await ended;
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...KEY_UP, ...CLICK_UP));
+  });
+
+  it.each([false, true])("hears that it was let go though it is still drawing, page gone: %s", async (gone) => {
+    const { socket, heard, console } = await held(...KEY);
+    const failed = vi.fn();
+    console.on("error", failed);
+    const drawing = setInterval(() => console.write(Buffer.alloc(65_536)), 0);
+    const ended = new Promise((resolve) => console.once("close", resolve));
+    await vi.waitFor(() => expect(socket.bytes.length).toBeGreaterThan(1e6));
+    // What is sent to it fails from now on.
+    socket.broken = gone;
+    await new Promise((resolve) => setTimeout(resolve, gone ? 20 : 0));
+    await socket.leave();
+    await ended;
+    clearInterval(drawing);
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
+    // Closed and not cut off, which could lose what was sent last.
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("is cut off when it does not close too", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const still = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() });
+    vi.mocked(gui.dialConsole).mockResolvedValue(still);
+    const socket = await open(server, path);
+    await say(socket, ...HELLO);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const left = socket.leave();
+    await vi.advanceTimersByTimeAsync(CONSOLE_CLOSE_TIMEOUT_MS - 1);
+    expect([still.writableEnded, still.destroyed]).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(still.destroyed).toBe(true);
+    await left;
+  });
+
+  it.each(ENDINGS)("hears nothing more once the lease %s, and is still shown", async (_what, end) => {
+    const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
+    const input = [...KEY, ...KEY_UP, ...CLICK, ...CLICK_UP, ...PASTE];
+    await say(socket, ...HELLO, ...input);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input)));
+    await end(server);
+    await say(socket, ...input, ...UPDATE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input, ...UPDATE)));
     sockets[0]?.write(Buffer.of(7));
     await vi.waitFor(() => expect(socket.bytes).toEqual([...SCREEN, 7]));
+    await socket.leave();
+  });
+
+  it.each([
+    ["operator", undefined, 1],
+    ["viewer", { code: 1008, reason: "insufficient privileges" }, 0],
+  ])("is had with a control link by an %s only who may have consoles", async (role, closed, dialled) => {
+    const { endpoint, sockets } = await listeningConsole(Buffer.from(SCREEN));
+    const target = { target_id: "console", tenant_id: "acme", protocol: "rfb", target_address: endpoint };
+    const { server, links } = await sharing({ graphical_targets: [target] });
+    const dave = { ...as("dave", role), "x-uterm-tenant": "acme", ...links.control };
+    const { status, body } = await ask(server, "POST", "/worker/s1/hijack/acquire", {}, dave);
+    expect(status).toBe(200);
+    const socket = await open(server, `/worker/s1/hijack/${body.hijack_id}/gui/vnc?target_id=console`, dave);
+    await vi.waitFor(() => expect([socket.closed, sockets.length]).toEqual([closed, dialled]));
     await socket.leave();
   });
 
@@ -112,6 +221,48 @@ describe("a console in a browser", () => {
     await vi.waitFor(() => expect(socket.bytes).toEqual(SCREEN));
     sockets[0]?.end();
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1000, reason: "eof" }));
+  });
+
+  it("is over when its session is deleted, and what was held down is let go", async () => {
+    const { server, socket, heard, console } = await held(...KEY);
+    const ended = once(console, "close");
+    expect((await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT)).status).toBe(200);
+    await ended;
+    expect(socket.closed).toEqual({ code: 1000, reason: "session ended" });
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
+  });
+
+  it("is over with its session when another page of it was closed before", async () => {
+    const { endpoint } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const pages = [await open(server, path), await open(server, path)] as const;
+    for (const page of pages) {
+      await say(page, ...HELLO);
+      await vi.waitFor(() => expect(page.bytes).toEqual(SCREEN));
+    }
+    await pages[0].leave();
+    await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT);
+    await vi.waitFor(() => expect(pages[1].closed).toEqual({ code: 1000, reason: "session ended" }));
+  });
+
+  it("is over when its session is deleted while it is dialled", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const late = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() });
+    let answer = (_console: Duplex): void => undefined;
+    vi.mocked(gui.dialConsole).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const socket = await open(server, path);
+    await vi.waitFor(() => expect(gui.dialConsole).toHaveBeenCalled());
+    await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT);
+    expect(socket.closed).toEqual({ code: 1000, reason: "session ended" });
+    answer(late);
+    await vi.waitFor(() => expect(late.destroyed).toBe(true), { timeout: 2 * CONSOLE_CLOSE_TIMEOUT_MS });
+    expect(late.writableLength).toBe(0);
   });
 
   it("is over when what the browser says is no RFB, or the browser is gone", async () => {
@@ -167,6 +318,29 @@ describe("a console that a browser does not get", () => {
     const server = build(endpoint);
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`, who);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason }));
+    expect(sockets).toHaveLength(0);
+  });
+
+  it.each([
+    ["graphical.session.attach", "session.control.hijack"],
+    ["session.control.hijack", "graphical.session.attach"],
+  ])("is refused to who has %s and not %s, before anything is dialled", async (has) => {
+    const { endpoint, sockets } = await listeningConsole();
+    const server = build(endpoint);
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const socket = await open(server, path, bearer("root", ["admin"], "acme", has));
+    await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));
+    expect(sockets).toHaveLength(0);
+  });
+
+  it("is refused to its owner who is no admin, who may not take the session over either", async () => {
+    const { endpoint, sockets } = await listeningConsole();
+    const server = build(endpoint, { sessions: [{ session_id: "s1", owner: "olga", input_mode: "hijack" }] });
+    await takenOver(server, ROOT);
+    must(server.hub.registry.get("s1")?.hijackSession, "the lease").acquiredBy = "olga";
+    const lease = `/worker/s1/hijack/${server.hub.registry.get("s1")?.hijackSession?.hijackId}`;
+    const socket = await open(server, `${lease}/gui/vnc?target_id=console`, bearer("olga", ["operator"], "acme"));
+    await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));
     expect(sockets).toHaveLength(0);
   });
 

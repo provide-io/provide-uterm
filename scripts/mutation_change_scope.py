@@ -76,7 +76,18 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
     ),
     Irrelevant(
         "packages/provide-uterm-ts/",
-        "The TypeScript port. StrykerJS gates it, and no Python test imports or reads it.",
+        "The TypeScript port. StrykerJS gates it, and no Python test imports it. The corpora that the bound"
+        " Python suites replay are excluded, and the generators that two of them drive.",
+        excluded=(
+            "packages/provide-uterm-ts/testdata/bulkdelete_golden.json",
+            "packages/provide-uterm-ts/testdata/gatewaylogin_golden.json",
+            "packages/provide-uterm-ts/testdata/gatewaypass_golden.json",
+            "packages/provide-uterm-ts/testdata/gen_jsonnesting_golden.py",
+            "packages/provide-uterm-ts/testdata/gen_slowbrowser_golden.py",
+            "packages/provide-uterm-ts/testdata/jsonnesting_golden.json",
+            "packages/provide-uterm-ts/testdata/slowbrowser_golden.json",
+            "packages/provide-uterm-ts/testdata/sshkeys_golden.json",
+        ),
     ),
     Irrelevant(
         "packages/provide-uterm-csharp/",
@@ -120,9 +131,13 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
     Irrelevant(
         "scripts/",
         "Repo tooling. The repo root is off sys.path in a test run (root conftest.py), so no test imports "
-        "it. The gate's own scripts are support files, classified first, and the two that conftest files "
+        "it. The gate's own scripts are support files, classified first, and the three that conftest files "
         "load by file path are excluded.",
-        excluded=("scripts/dev_token_isolation.py", "scripts/example_server.py"),
+        excluded=(
+            "scripts/dev_token_isolation.py",
+            "scripts/example_server.py",
+            "scripts/one_loop_per_app.py",
+        ),
     ),
     Irrelevant(
         "LICENSES/",

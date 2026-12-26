@@ -24,6 +24,7 @@
  */
 
 import { pyJsonLoads } from "../pycompat/index.ts";
+import { nestsDeeperThan } from "./nesting.ts";
 
 /** Data Link Escape — the control-frame introducer. */
 export const DLE = "\x10";
@@ -112,9 +113,6 @@ export function encodeTerminalData(data: string): string {
   return data.replaceAll(DLE, DLE + DLE);
 }
 
-/** Frames whose numbers keep the spelling Python reads and writes them with. */
-const EXACT_NUMBER_FRAMES: ReadonlySet<unknown> = new Set(["identity", "presence_update"]);
-
 /**
  * Encode a control payload for the inline stream.
  *
@@ -170,34 +168,23 @@ export function isControlFrame(message: string): boolean {
 }
 
 /**
- * Refuse a payload no peer may be sent: one nesting deeper than `maxDepth`, or
- * holding a number that is not finite.
+ * Refuse a payload no peer may be sent: one holding a number that is not finite.
  *
  * `1e999` is legal JSON but decodes to infinity, which no JSON number spells:
  * passed on, it would reach the session's other decoders as something else. An
  * integer past the largest double is refused with it, since `JSON.parse` reads
  * that as infinity too.
  *
- * Walks the decoded structure iteratively so a pathological payload cannot
- * blow the stack inside the check itself. Primitive leaves count as depth 0;
- * each object or array adds one.
+ * What is given here was found not to nest too deep before it was parsed.
  */
-function checkJsonValues(payload: Record<string, unknown>, maxDepth: number): void {
-  const stack: Array<{ node: object; depth: number }> = [{ node: payload, depth: 1 }];
-  for (;;) {
-    const entry = stack.pop();
-    if (entry === undefined) {
-      return;
-    }
-    const { node, depth } = entry;
-    if (depth > maxDepth) {
-      throw new ControlFrameProtocolError(`control payload nests deeper than ${maxDepth}`);
-    }
+function requireFinite(payload: Record<string, unknown>): void {
+  const stack: object[] = [payload];
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     // Only containers are ever pushed, so the popped node needs no re-check;
     // primitives and nulls are filtered here on the way in.
     for (const child of Array.isArray(node) ? node : Object.values(node)) {
       if (typeof child === "object" && child !== null) {
-        stack.push({ node: child, depth: depth + 1 });
+        stack.push(child);
       } else if (typeof child === "number" && !Number.isFinite(child)) {
         throw new ControlFrameProtocolError("invalid control json");
       }
@@ -286,6 +273,9 @@ export class ControlFrameDecoder {
 
   /** Parse and validate a control frame JSON payload. */
   #parseFramePayload(raw: string): Record<string, unknown> {
+    if (nestsDeeperThan(raw, this.#maxFrameDepth)) {
+      throw this.#reportError(`control payload nests deeper than ${this.#maxFrameDepth}`);
+    }
     let payload: unknown;
     try {
       payload = JSON.parse(raw);
@@ -297,15 +287,14 @@ export class ControlFrameDecoder {
     }
     const record = payload as Record<string, unknown>;
     try {
-      checkJsonValues(record, this.#maxFrameDepth);
+      requireFinite(record);
     } catch (error) {
       throw this.#reportError((error as Error).message);
     }
-    // An identity frame is signed over its numbers as Python prints them, and a
-    // presence update is measured and sent on that way, but `JSON.parse` has
-    // already lost whether a 3 was written 3.0. Every other frame's consumers
-    // want plain numbers.
-    return EXACT_NUMBER_FRAMES.has(record.type) ? (pyJsonLoads(raw) as Record<string, unknown>) : record;
+    // A presence update is measured and sent on with its numbers as Python
+    // prints them, but `JSON.parse` has already lost whether a 3 was written
+    // 3.0. Every other frame's consumers want plain numbers.
+    return record.type === "presence_update" ? (pyJsonLoads(raw) as Record<string, unknown>) : record;
   }
 
   /**

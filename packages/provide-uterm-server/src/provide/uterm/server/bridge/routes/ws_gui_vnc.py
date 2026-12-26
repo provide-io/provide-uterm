@@ -8,9 +8,11 @@ Registers::
 
     WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=…
 
-Authz mirrors GUI inject: authenticated principal, operator+/admin role
-(``session.control.hijack``), live REST hijack session, and ``acquired_by``
-principal bind. Browser→upstream RFB input is gated by the same lease and by
+Authz: an authenticated principal of role operator or admin, a live REST hijack
+session, ``acquired_by`` principal bind, and what ``POST gui/attach`` asks: the
+capability ``graphical.session.attach``, and ``session.control.hijack`` on the
+session, by who the caller is or by a control link. A lease does not stand for
+them, for it outlives the right that it was taken by. Browser→upstream RFB input is gated by the same lease and by
 :func:`provide.uterm.bridge.policy.can_inject`, for each key, click and paste:
 whoever's lease has ended goes on watching.
 
@@ -37,10 +39,14 @@ except ImportError as _e:  # pragma: no cover
 
 from provide.telemetry import get_logger
 from provide.uterm.bridge.policy import can_inject
+from provide.uterm.identity import identity_of
+from provide.uterm.server.bridge.routes.rest_gui import CAP_DRIVE, has_attach_capability
 from provide.uterm.vnc import DEFAULT_UPDATE_DRIVE_INTERVAL_S, run_human_relay_streams
 
 if TYPE_CHECKING:
+    from provide.uterm.server.authorization import AuthorizationService
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.registry import SessionRegistry
 
 logger = get_logger(__name__)
 
@@ -97,9 +103,11 @@ def check_vnc_relay_authz(
     principal: Any,
     hijack_session: Any | None,
     hijack_id: str,
+    may_attach: bool,
 ) -> VncRelayAuth | str:
     """Return :class:`VncRelayAuth` on success, else a stable denial reason string.
 
+    *may_attach* is the answer of :func:`_may_attach`.
     Pure helper for unit tests — no WebSocket / hub side effects.
     """
     if principal is None:
@@ -111,14 +119,31 @@ def check_vnc_relay_authz(
         return "invalid or expired hijack session"
     subject = principal_subject_id(principal)
     acquired_by = getattr(hijack_session, "acquired_by", None)
-    if acquired_by is not None and subject != acquired_by:
+    if acquired_by is not None and identity_of(principal) != acquired_by:
         return "hijack lease not owned by caller"
+    if not may_attach:
+        return "insufficient privileges"
     return VncRelayAuth(
         session_id=str(getattr(hijack_session, "hijack_id", hijack_id) or hijack_id),
         lease_id=str(getattr(hijack_session, "hijack_id", hijack_id) or hijack_id),
         principal_id=subject or "",
         principal_role=role,
     )
+
+
+async def _may_attach(websocket: WebSocket, principal: Any, worker_id: str) -> bool:
+    """Whether ``POST gui/attach`` would let *principal* through to a console for the session."""
+    state = websocket.app.state
+    try:
+        if not await has_attach_capability(websocket, principal):
+            return False
+        session = await cast("SessionRegistry", state.uterm_registry).get_definition(worker_id)
+        authz = cast("AuthorizationService", state.uterm_authz)
+        return session is not None and await authz.can_drive_session(principal, session, CAP_DRIVE)
+    except Exception as exc:
+        # A policy that cannot answer has not said yes.
+        logger.warning("gui_vnc_authz_error worker_id=%s error=%s", worker_id, exc)
+        return False
 
 
 def _may_inject(hub: TermHub, worker_id: str, auth: VncRelayAuth) -> bool:
@@ -164,6 +189,10 @@ class _HeldDown:
     def flush(self) -> None:
         self._upstream.flush()
 
+    def fileno(self) -> int:
+        """For the relay, which tells the console by it that nothing more comes."""
+        return self._upstream.fileno()
+
     def anything(self) -> bool:
         return bool(self._keys) or self._pointer is not None
 
@@ -190,9 +219,12 @@ def _close_quietly(obj: Any) -> None:
             close()
 
 
-def _shutdown_quietly(sock: socket.socket, how: int = socket.SHUT_RDWR) -> None:
-    with suppress(OSError):
-        sock.shutdown(how)
+def _shutdown_quietly(sock: socket.socket, *ways: int) -> None:
+    # Each way for itself: macOS refuses to shut down both of a socket that has
+    # been shut down in one, and whoever waits for it would wait on.
+    for way in ways or (socket.SHUT_RD, socket.SHUT_WR):
+        with suppress(OSError):
+            sock.shutdown(way)
 
 
 async def _close_ws(websocket: WebSocket, *, code: int, reason: str) -> None:
@@ -224,8 +256,11 @@ def register_gui_vnc_ws_routes(
         await websocket.accept()
 
         principal = getattr(getattr(websocket, "state", None), "uterm_principal", None)
+        # The lease is looked up last: a policy service may take its time, and
+        # the session must not end unseen in between.
+        may_attach = await _may_attach(websocket, principal, worker_id)
         hs = await hub.get_rest_session(worker_id, hijack_id)
-        auth = check_vnc_relay_authz(principal=principal, hijack_session=hs, hijack_id=hijack_id)
+        auth = check_vnc_relay_authz(principal=principal, hijack_session=hs, hijack_id=hijack_id, may_attach=may_attach)
         if isinstance(auth, str):
             logger.info(
                 "gui_vnc_denied worker_id=%s hijack_id=%s reason=%s",

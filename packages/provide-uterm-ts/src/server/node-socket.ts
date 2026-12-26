@@ -31,9 +31,13 @@ const CLOSE_TIMEOUT_MS = 5000;
 /** What a peer is told when the server stops: to come back to the next one. */
 const SERVICE_RESTART = 1012;
 
+/** What a conversation is given of a message: a string for text, bytes for a binary one. */
+export type ReadMessage = (message: string | Uint8Array) => string;
+
 /** One open socket. */
 export class NodeSocket implements SocketConnection {
   readonly #ws: WebSocket;
+  readonly #read: ReadMessage;
   readonly #unread: (string | Uint8Array)[] = [];
   readonly #ping: NodeJS.Timeout;
   #unreadBytes = 0;
@@ -41,9 +45,14 @@ export class NodeSocket implements SocketConnection {
   #answered = true;
   #wake: (() => void) | undefined;
 
-  constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS) {
+  constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS, read: ReadMessage = wsFrameToChannelStr) {
     this.#ws = ws;
+    this.#read = read;
     ws.on("message", (data: Buffer, isBinary) => {
+      if (this.#over) {
+        // Kept, it would stop the reading again, and the peer's goodbye is behind it.
+        return;
+      }
       this.#unread.push(isBinary ? data : data.toString("utf-8"));
       this.#unreadBytes += data.length;
       if (this.#unreadBytes > MAX_UNREAD_BYTES) {
@@ -68,7 +77,7 @@ export class NodeSocket implements SocketConnection {
 
   async receive(idleS: number): Promise<string | undefined> {
     const message = await this.receiveMessage(idleS);
-    return message === undefined ? undefined : wsFrameToChannelStr(message);
+    return message === undefined ? undefined : this.#read(message);
   }
 
   async receiveMessage(idleS: number): Promise<string | Uint8Array | undefined> {
@@ -99,7 +108,16 @@ export class NodeSocket implements SocketConnection {
     this.#ws.send(payload, () => undefined);
   }
 
+  deliver(payload: string): Promise<void> {
+    return this.#send(payload);
+  }
+
   sendBytes(payload: Uint8Array): Promise<void> {
+    return this.#send(payload);
+  }
+
+  /** Write one message, and wait until the platform has taken it. */
+  #send(payload: string | Uint8Array): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.#ws.readyState !== WebSocket.OPEN) {
         reject(new Error("connection closed"));
@@ -151,26 +169,33 @@ export class NodeSockets {
     clientTracking: false,
     maxPayload: MAX_WS_MESSAGE_BYTES,
   });
-  readonly #open = new Map<NodeSocket, Promise<void>>();
+  /** The conversations that are held: what ends their waits, and when they are over. */
+  readonly #open = new Map<NodeSocket, { gone: AbortController; over: Promise<unknown> }>();
   readonly #logger: Logger;
+  readonly #read: ReadMessage | undefined;
   #stopping = false;
 
-  constructor(logger: Logger) {
+  constructor(logger: Logger, read?: ReadMessage) {
     this.#logger = logger;
+    this.#read = read;
   }
 
   /** Complete an upgrade that was allowed, and have the conversation. */
   accept(message: IncomingMessage, raw: Duplex, head: Buffer, handler: SocketHandler): void {
     this.#server.handleUpgrade(message, raw, head, (ws) => {
-      const connection = new NodeSocket(ws);
+      const connection = new NodeSocket(ws, PING_INTERVAL_MS, this.#read);
       if (this.#stopping) {
         connection.close(SERVICE_RESTART, "server shutting down");
         return;
       }
+      const gone = new AbortController();
       const closed = new Promise<void>((resolve) => {
-        ws.once("close", () => resolve());
+        ws.once("close", () => {
+          gone.abort();
+          resolve();
+        });
       });
-      const held = handler(connection).then(
+      const held = handler(connection, gone.signal).then(
         () => connection.close(1000),
         (error: unknown) => {
           this.#logger.error({ error }, "ws_handler_failed");
@@ -180,17 +205,19 @@ export class NodeSockets {
       const over = Promise.all([held, closed]).then(() => {
         this.#open.delete(connection);
       });
-      this.#open.set(connection, over);
+      this.#open.set(connection, { gone, over });
     });
   }
 
   /** End every conversation, and wait until each has been cleaned up after. */
   async close(): Promise<void> {
     this.#stopping = true;
-    for (const connection of this.#open.keys()) {
+    const open = [...this.#open];
+    for (const [connection, { gone }] of open) {
       connection.close(SERVICE_RESTART, "server shutting down");
+      gone.abort();
     }
-    await Promise.all(this.#open.values());
+    await Promise.all(open.map(([, { over }]) => over));
   }
 }
 

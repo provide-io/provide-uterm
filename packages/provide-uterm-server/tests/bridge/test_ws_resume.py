@@ -309,7 +309,7 @@ class TestResumeHijackReclaim:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 
@@ -346,7 +346,7 @@ class TestResumeHijackReclaim:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 

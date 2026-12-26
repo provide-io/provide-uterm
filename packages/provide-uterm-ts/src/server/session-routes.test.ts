@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import type { SessionLifecycle } from "../bridge/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import type { Logger } from "../telemetry/index.ts";
 import { loadGolden } from "../testing/golden.ts";
@@ -16,6 +17,20 @@ import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/ser
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { matchesShape } from "./route-binding.ts";
 
+const { owner_changes: OWNER_CHANGES } = loadGolden<{
+  owner_changes: { body: Record<string, unknown>; status: number; records: Record<string, unknown>[] }[];
+}>("reports_golden.json");
+const BULK = loadGolden<{
+  sessions: { session_id: string; state: SessionLifecycle; stopped_ago_s: number | null }[];
+  cases: {
+    name: string;
+    body: string;
+    status: number;
+    deleted: number | null;
+    detail: string | null;
+    left: string[];
+  }[];
+}>("bulkdelete_golden.json");
 const { unusable: UNUSABLE, mode_changes: MODE_CHANGES } = loadGolden<{
   unusable: {
     name: string;
@@ -290,7 +305,7 @@ describe("a session's life", () => {
     const answer = await ask(serve(), "POST", "/api/sessions", { session_id: "s2", connector_type: "teapot" });
     expect(answer.status).toBe(422);
     expect(answer.body.detail).toMatch(
-      /^connector_type must be one of \['.+', 'telnet', 'websocket'\], got: 'teapot'$/,
+      /^connector_type must be one of \['.+', 'telnet', 'ushell', 'websocket'\], got: 'teapot'$/,
     );
   });
 
@@ -323,24 +338,15 @@ describe("a session's life", () => {
 });
 
 describe("removing many", () => {
-  const SESSIONS = [{ session_id: "a" }, { session_id: "b" }, { session_id: "c" }];
-
-  it.each([
-    [{}, []],
-    [{ filter: {} }, []],
-    [{ filter: { state: " error " } }, ["a", "b"]],
-    [{ filter: { older_than_s: 100 } }, ["b", "c"]],
-    [{ filter: { older_than_s: "101" } }, ["a", "b", "c"]],
-    [{ filter: { state: "stopped", older_than_s: 0 } }, ["b", "c"]],
-  ])("takes those that %j picks", async (body, left) => {
-    const server = serve(SESSIONS);
-    server.registry.setState("a", { lifecycle_state: "stopped", stopped_at: NOW - 100 });
-    server.registry.setState("c", { lifecycle_state: "error" });
-    expect(await ask(server, "DELETE", "/api/sessions", body)).toEqual({
-      status: 200,
-      body: { deleted: SESSIONS.length - left.length },
-    });
-    expect(await ids(server)).toEqual(left);
+  it.each(BULK.cases)("answers $status for $name", async ({ body, status, deleted, detail, left }) => {
+    const server = serve(BULK.sessions.map(({ session_id }) => ({ session_id })));
+    for (const { session_id, state, stopped_ago_s: ago } of BULK.sessions) {
+      server.registry.setState(session_id, { lifecycle_state: state, stopped_at: ago === null ? null : NOW - ago });
+    }
+    const answer = await ask(server, "DELETE", "/api/sessions", body);
+    expect(answer.status).toBe(status);
+    expect(answer.body).toEqual(status === 200 ? { deleted } : { detail: detail ?? expect.any(String) });
+    expect((await ids(server)).toSorted()).toEqual(left.toSorted());
   });
 });
 
@@ -396,19 +402,25 @@ describe("a note about a session", () => {
   });
 });
 
+/** A log that keeps what was done, and by whom. */
+function auditLog(): { said: Record<string, unknown>[]; logger: Logger } {
+  const said: Record<string, unknown>[] = [];
+  const quiet = () => undefined;
+  const logger: Logger = {
+    trace: quiet,
+    debug: quiet,
+    warn: quiet,
+    error: quiet,
+    info: (fields, message) =>
+      void (message === "audit_event" && fields.action !== "auth.success" && said.push(fields)),
+    child: () => logger,
+  };
+  return { said, logger };
+}
+
 describe("what is written down of who did what", () => {
   it("names each change", async () => {
-    const said: Record<string, unknown>[] = [];
-    const quiet = () => undefined;
-    const logger: Logger = {
-      trace: quiet,
-      debug: quiet,
-      warn: quiet,
-      error: quiet,
-      info: (fields, message) =>
-        void (message === "audit_event" && fields.action !== "auth.success" && said.push(fields)),
-      child: () => logger,
-    };
+    const { said, logger } = auditLog();
     const server = serve([], {}, { logger });
     await ask(server, "POST", "/api/sessions", { session_id: "s1" }, bearer("root", ["admin"]));
     await ask(server, "PATCH", S1, { owner: "eve" });
@@ -417,7 +429,7 @@ describe("what is written down of who did what", () => {
     await ask(server, "POST", "/api/sessions", { session_id: "s2" });
     await ask(server, "POST", "/api/sessions", { session_id: "s3" });
     await ask(server, "DELETE", "/api/sessions", { filter: { state: "stopped" } });
-    await ask(server, "DELETE", "/api/sessions", {});
+    await ask(server, "DELETE", "/api/sessions", { filter: {} });
     expect(said.map(({ action, session_id, detail }) => [action, session_id, detail])).toEqual([
       ["session.create", "s1", {}],
       ["session.owner_change", "s1", { from: null, to: "eve" }],
@@ -426,5 +438,14 @@ describe("what is written down of who did what", () => {
       ["session.create", "s3", {}],
       ["session.bulk_delete", "s2,s3", { count: 2, filter: { state: "stopped" } }],
     ]);
+  });
+
+  it.each(OWNER_CHANGES)("tells who took a session from whom: $body", async ({ body, status, records }) => {
+    const { said, logger } = auditLog();
+    const server = serve([{ session_id: "s1", owner: "ada" }], {}, { logger });
+    expect((await ask(server, "PATCH", S1, body, bearer("root", ["admin"]))).status).toBe(status);
+    expect(
+      said.map(({ action, detail, principal, session_id }) => ({ action, detail, principal, session_id })),
+    ).toEqual(records);
   });
 });

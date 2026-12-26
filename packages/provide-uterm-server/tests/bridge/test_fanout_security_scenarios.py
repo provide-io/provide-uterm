@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
+from provide.uterm.identity import identity_in
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
@@ -225,9 +226,9 @@ async def _build(
             group_id=group_data["id"],
             name="fixture-group",
             worker_ids=list(group_data["members"]),
-            created_by=group_data["creator"],
+            created_by=identity_in(None, group_data["creator"]),
             created_at=time.time(),
-            grants=list(group_data["grants"]),
+            grants=[identity_in(None, grantee) for grantee in group_data["grants"]],
             quiesce_ms=1,
             max_response_ms=input_data.get("max_response_ms", DEFAULT_MAX_RESPONSE_MS),
         ),

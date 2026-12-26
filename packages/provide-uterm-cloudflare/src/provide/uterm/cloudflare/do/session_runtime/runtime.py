@@ -13,7 +13,6 @@ the mixin modules in this package.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import secrets
 import time
@@ -21,6 +20,8 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_tracer
+
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -228,7 +229,7 @@ class SessionRuntime(
             return None
         try:
             raw = await kv_text(kv, f"session:{self.worker_id}")
-            entry = json.loads(raw) if raw is not None else {}
+            entry = loads(raw) if raw is not None else {}
         except Exception as exc:
             logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
             self._registry_unreadable = True

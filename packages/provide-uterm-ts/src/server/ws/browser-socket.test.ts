@@ -6,6 +6,7 @@
 /** What a browser is told when it joins, may ask while it is there, and leaves behind. */
 
 import { describe, expect, it, vi } from "vitest";
+import { MAX_WAITING_CHARS } from "../../hub/index.ts";
 import { loadSpec } from "../../testing/golden.ts";
 import { type FakeSocket, joinBrowser, joinWorker, known, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
@@ -115,6 +116,66 @@ describe("joining", () => {
     expect(browser.closed).toEqual({ code: 4410, reason: "gone" });
     expect(browser.received).toEqual([]);
     await done(browser, worker);
+  });
+});
+
+describe("what is broadcast while a browser is being greeted", () => {
+  /** A browser that joins, and what is broadcast in the middle of its greeting. */
+  async function meanwhile(broadcast: (hub: SessionHub) => Promise<void>, options: SessionHubOptions = {}) {
+    const built = await build(options);
+    await built.worker.say({ type: "snapshot", screen: "$ ", ts: 7 });
+    built.hub.browserJoinHooks.push(async () => broadcast(built.hub));
+    return { ...built, browser: await joinBrowser(built.hub, { role: "viewer" }) };
+  }
+
+  it("is told after the greeting, in order", async () => {
+    const { browser, worker } = await meanwhile(async (hub) => {
+      await hub.tell("w1", { type: "term", data: "one" });
+      await hub.tell("w1", { type: "http_req", _channel: "http" });
+    });
+    expect(browser.received.map(({ type }) => type)).toEqual(["hello", "hijack_state", "snapshot", "data", "http_req"]);
+    await done(browser, worker);
+  });
+
+  it("ends the connection when it is too much", async () => {
+    const { hub, browser, worker } = await meanwhile((sent) =>
+      sent.tell("w1", { type: "http_req", _channel: "http", body: "x".repeat(MAX_WAITING_CHARS) }),
+    );
+    expect(browser.closed).toEqual({ code: 1013, reason: "reading too slowly" });
+    expect(browser.of("http_req")).toEqual([]);
+    expect(hub.registry.get("w1")?.browsers.size).toBe(0);
+    await done(browser, worker);
+  });
+
+  it("is made up for by a screen when it is more output than waits for anybody", async () => {
+    const { browser, worker, orders } = await meanwhile(async (hub) => {
+      for (const data of ["x".repeat(MAX_WAITING_CHARS), "y", "end"]) {
+        await hub.tell("w1", { type: "term", data });
+      }
+    });
+    expect(browser.received.map(({ type }) => type)).toEqual(["hello", "hijack_state", "snapshot", "snapshot"]);
+    expect(orders().at(-1)).toBe("snapshot_req");
+    await done(browser, worker);
+  });
+
+  it("is not told as it stands when the policy cannot be asked", async () => {
+    let isDown = false;
+    const { browser } = await meanwhile(
+      async (hub) => {
+        isDown = true;
+        await hub.tell("w1", { type: "term", data: "one" });
+      },
+      {
+        outputPolicy: async () => {
+          if (isDown) {
+            throw new Error("no answer");
+          }
+          return [];
+        },
+      },
+    );
+    await expect(browser.leave()).rejects.toThrow("no answer");
+    expect(browser.received.map(({ type }) => type)).toEqual(["hello", "hijack_state", "snapshot"]);
   });
 });
 
@@ -352,5 +413,74 @@ describe("taking a worker over", () => {
     await second.leave();
     expect(onBrowsersGone).toHaveBeenCalledExactlyOnceWith("w1");
     await worker.leave();
+  });
+});
+
+describe("a browser that reads slowly", () => {
+  /** A slow browser and a quick one of the same session, and what makes the slow one read. */
+  async function two(options: SessionHubOptions = {}) {
+    const built = await build(options);
+    const [slow, quick] = [await joinBrowser(built.hub), await joinBrowser(built.hub, { role: "viewer" })];
+    let read = () => {};
+    slow.unread = new Promise((resolve) => {
+      read = resolve;
+    });
+    slow.news();
+    quick.news();
+    built.orders();
+    return { ...built, slow, quick, read };
+  }
+  const output = (socket: FakeSocket) => socket.news().filter(({ type }) => type !== "presence_update");
+
+  it("holds up nobody, and gets all of it in the end", async () => {
+    const { hub, worker, slow, quick, read } = await two();
+    for (const text of ["one", "two", "three"]) {
+      await worker.type(text);
+    }
+    const all = ["one", "two", "three"].map((data) => expect.objectContaining({ data }));
+    await vi.waitFor(() => expect(quick.received).toEqual(all));
+    expect(output(slow)).toEqual([]);
+    read();
+    await vi.waitFor(() => expect(slow.received).toEqual(all));
+    expect(hub.browserPaces.size).toBe(1);
+    await done(slow);
+    expect(hub.browserPaces.size).toBe(1);
+    await done(quick, worker);
+    expect(hub.browserPaces.size).toBe(0);
+  });
+
+  it("is sent the last screen, as it may see it, for what it missed", async () => {
+    const { hub, worker, orders, slow, quick, read } = await two();
+    const [reader] = hub.registry.get("w1")?.browsers.keys() ?? [];
+    const shown = vi.spyOn(hub, "getLastSnapshot");
+    await worker.say({ type: "snapshot", screen: "$ late", ts: 7 });
+    for (let sent = 0; sent <= MAX_WAITING_CHARS; sent += 2 ** 18) {
+      await worker.type("x".repeat(2 ** 18));
+    }
+    await worker.type("end");
+    await vi.waitFor(() => expect(quick.received.at(-1)).toMatchObject({ data: "end" }));
+    orders();
+    read();
+    // What was on its way when it stopped reading comes first.
+    await vi.waitFor(() => expect(output(slow).at(-1)).toMatchObject({ type: "snapshot", screen: "$ late" }));
+    expect(shown).toHaveBeenCalledWith("w1", reader);
+    expect(orders()).toEqual(["snapshot_req"]);
+    await worker.type("more");
+    await vi.waitFor(() => expect(output(slow)).toMatchObject([{ data: "more" }]));
+    await done(slow, quick, worker);
+  });
+
+  it("has a screen asked for when there was none yet", async () => {
+    const { worker, orders, slow, quick, read } = await two();
+    for (let sent = 0; sent <= MAX_WAITING_CHARS; sent += 2 ** 18) {
+      await worker.type("x".repeat(2 ** 18));
+    }
+    await worker.type("end");
+    await vi.waitFor(() => expect(quick.received.at(-1)).toMatchObject({ data: "end" }));
+    orders();
+    read();
+    await vi.waitFor(() => expect(orders()).toEqual(["snapshot_req"]));
+    expect(slow.of("snapshot")).toEqual([]);
+    await done(slow, quick, worker);
   });
 });

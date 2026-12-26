@@ -240,6 +240,25 @@
         "who": "admin"
       },
       {
+        "shown": [
+          {
+            "command": "echo own\n",
+            "request_id": "own",
+            "type": "approval_pending"
+          },
+          {
+            "command": "echo group\n",
+            "request_id": "group",
+            "type": "approval_pending"
+          }
+        ],
+        "who": "tenant_admin"
+      },
+      {
+        "shown": [],
+        "who": "outsider"
+      },
+      {
         "shown": [],
         "who": "session_admin"
       },
@@ -252,6 +271,12 @@
         "who": "viewer"
       }
     ],
+    "tenants": {
+      "secret": "acme",
+      "w1": "acme",
+      "w2": "acme",
+      "w3": null
+    },
     "typed": {
       "cases": [
         {
@@ -260,6 +285,18 @@
           ],
           "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
           "who": "admin"
+        },
+        {
+          "shown": [
+            "login --password=hunter2 now\n"
+          ],
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
+          "who": "tenant_admin"
+        },
+        {
+          "shown": [],
+          "terminal": "",
+          "who": "outsider"
         },
         {
           "shown": [
@@ -4875,7 +4912,9 @@
           "admin": [],
           "events": [],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [],
           "viewer": []
         },
         "w1": {
@@ -4903,7 +4942,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_partial_failure",
+              "outcome": "approved",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         },
         "w2": {
@@ -4931,7 +4984,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_partial_failure",
+              "outcome": "approved",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         }
       },
@@ -4951,7 +5018,9 @@
           "admin": [],
           "events": [],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [],
           "viewer": []
         },
         "w1": {
@@ -4979,7 +5048,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_error:frozen",
+              "outcome": "refused",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         },
         "w2": {
@@ -5007,7 +5090,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_error:frozen",
+              "outcome": "refused",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         }
       },
@@ -5027,7 +5124,9 @@
           "admin": [],
           "events": [],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [],
           "viewer": []
         },
         "w1": {
@@ -5055,7 +5154,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": null,
+              "outcome": "rejected",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         },
         "w2": {
@@ -5083,7 +5196,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": null,
+              "outcome": "rejected",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         }
       },
@@ -5103,7 +5230,9 @@
           "admin": [],
           "events": [],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [],
           "viewer": []
         },
         "w1": {
@@ -5131,7 +5260,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "expired",
+              "outcome": "timeout",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         },
         "w2": {
@@ -5159,7 +5302,21 @@
             }
           ],
           "operator": [],
+          "outsider": [],
           "session_admin": [],
+          "tenant_admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "expired",
+              "outcome": "timeout",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
           "viewer": []
         }
       },
@@ -5540,40 +5697,100 @@
       "admin": false,
       "name": "the acquirer",
       "requester": "alice",
+      "requester_tenant": "acme",
       "session_owner": "carol",
-      "status": 200
+      "status": 200,
+      "tenant": "acme"
     },
     {
       "acquired_by": "alice",
       "admin": false,
       "name": "a stranger who knows the id",
       "requester": "mallory",
+      "requester_tenant": "acme",
       "session_owner": "carol",
-      "status": 403
+      "status": 403,
+      "tenant": "acme"
     },
     {
       "acquired_by": "alice",
       "admin": false,
       "name": "the session's owner",
       "requester": "carol",
+      "requester_tenant": "acme",
       "session_owner": "carol",
-      "status": 200
+      "status": 200,
+      "tenant": "acme"
     },
     {
       "acquired_by": "alice",
       "admin": true,
       "name": "an admin",
       "requester": "root",
+      "requester_tenant": "acme",
       "session_owner": "carol",
-      "status": 200
+      "status": 200,
+      "tenant": "acme"
+    },
+    {
+      "acquired_by": "alice",
+      "admin": true,
+      "name": "an admin of the server",
+      "requester": "root",
+      "requester_tenant": null,
+      "session_owner": "carol",
+      "status": 200,
+      "tenant": "acme"
     },
     {
       "acquired_by": null,
       "admin": false,
       "name": "a lease nobody signed in for",
       "requester": "mallory",
+      "requester_tenant": "acme",
       "session_owner": "carol",
-      "status": 200
+      "status": 200,
+      "tenant": "acme"
+    },
+    {
+      "acquired_by": "alice",
+      "admin": false,
+      "name": "somebody of the acquirer's name in another tenant",
+      "requester": "alice",
+      "requester_tenant": "globex",
+      "session_owner": "carol",
+      "status": 403,
+      "tenant": "acme"
+    },
+    {
+      "acquired_by": "alice",
+      "admin": false,
+      "name": "somebody of the acquirer's name in no tenant",
+      "requester": "alice",
+      "requester_tenant": null,
+      "session_owner": "carol",
+      "status": 403,
+      "tenant": "acme"
+    },
+    {
+      "acquired_by": "alice",
+      "admin": false,
+      "name": "somebody of the owner's name in another tenant",
+      "requester": "carol",
+      "requester_tenant": "globex",
+      "session_owner": "carol",
+      "status": 403,
+      "tenant": "acme"
+    },
+    {
+      "acquired_by": "alice",
+      "admin": true,
+      "name": "an admin of another tenant",
+      "requester": "root",
+      "requester_tenant": "globex",
+      "session_owner": "carol",
+      "status": 403,
+      "tenant": "acme"
     }
   ],
   "jwks_cache": [
@@ -14514,126 +14731,6 @@
       "app_path": "/",
       "path": "/worker/s1/hijack/acquire",
       "session": "s1"
-    }
-  ],
-  "ssh_gateway": [
-    {
-      "accepted_key": "alice",
-      "identity": {
-        "fingerprint": "SHA256:alice",
-        "subject": "user:alice"
-      },
-      "name": "a signed key",
-      "requests": [
-        "probe:alice",
-        "signed:alice"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": "alice",
-      "identity": {
-        "fingerprint": "SHA256:alice",
-        "subject": "user:alice"
-      },
-      "name": "a signed key without a probe",
-      "requests": [
-        "signed:alice"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": null,
-      "identity": null,
-      "name": "a probe, then a password",
-      "requests": [
-        "probe:alice",
-        "password"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": null,
-      "identity": null,
-      "name": "a probe, then keyboard-interactive",
-      "requests": [
-        "probe:alice",
-        "keyboard-interactive"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": null,
-      "identity": null,
-      "name": "a bad signature, then a password",
-      "requests": [
-        "probe:alice",
-        "badsig:alice",
-        "password"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": "bob",
-      "identity": {
-        "fingerprint": "SHA256:bob",
-        "subject": "user:bob"
-      },
-      "name": "a probe of one key, signed with another",
-      "requests": [
-        "probe:alice",
-        "signed:bob"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": "mallory",
-      "identity": null,
-      "name": "a probe of a known key, signed with an unknown one",
-      "requests": [
-        "probe:alice",
-        "signed:mallory"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": "mallory",
-      "identity": null,
-      "name": "an unknown key",
-      "requests": [
-        "probe:mallory",
-        "signed:mallory"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": null,
-      "identity": null,
-      "name": "a password alone",
-      "requests": [
-        "password"
-      ],
-      "resolver": true
-    },
-    {
-      "accepted_key": "alice",
-      "identity": null,
-      "name": "no resolver, a signed key",
-      "requests": [
-        "probe:alice",
-        "signed:alice"
-      ],
-      "resolver": false
-    },
-    {
-      "accepted_key": null,
-      "identity": null,
-      "name": "no resolver, a probe, then a password",
-      "requests": [
-        "probe:alice",
-        "password"
-      ],
-      "resolver": false
     }
   ],
   "typed_events": [

@@ -33,7 +33,7 @@ from fastapi.responses import JSONResponse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.registry import SessionValidationError
-from provide.uterm.server.routes._helpers import authz, principal, registry
+from provide.uterm.server.routes._helpers import authz, principal, refuse_tenant, registry
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
 if TYPE_CHECKING:
@@ -83,6 +83,7 @@ def pam_event_capability_handlers() -> dict[str, Callable[..., object]]:
             return JSONResponse({"error": "invalid_json"}, status_code=400)
         body: dict[str, Any] = raw
 
+        refuse_tenant(body)
         event = str(body.get("event") or "")
         if event not in {"open", "close"}:
             return JSONResponse({"error": "unknown_event", "event": event}, status_code=422)
@@ -93,7 +94,10 @@ def pam_event_capability_handlers() -> dict[str, Callable[..., object]]:
         tty = str(body.get("tty") or "")
         session_id = f"pam-{username}-{_tty_slug(tty)}"
         if event == "close":
-            await registry(request).delete_session(session_id)
+            login = await registry(request).get_definition(session_id)
+            # One of another tenant is not there: its login has not ended.
+            if login is None or await authz(request).belongs(p, login):
+                await registry(request).delete_session(session_id)
             return {"ok": True, "session_id": session_id, "action": "deleted"}
 
         # This endpoint is the relay destination: create only the local observer
@@ -111,6 +115,7 @@ def pam_event_capability_handlers() -> dict[str, Callable[..., object]]:
             "tags": ["pam", str(body.get("mode") or "notify"), username],
             "recording_enabled": False,
             "owner": username,
+            "tenant_id": p.tenant_id,
             "visibility": "operator",
         }
         try:
@@ -120,7 +125,8 @@ def pam_event_capability_handlers() -> dict[str, Callable[..., object]]:
         except ValueError as exc:
             # Cloudflare KV ``put`` overwrites an existing entry; retain its
             # idempotent open-event response when the observer already exists.
-            if await registry(request).get_definition(session_id) is None:
+            there = await registry(request).get_definition(session_id)
+            if there is None or not await authz(request).belongs(p, there):
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"ok": True, "session_id": session_id, "action": "created"}
 

@@ -122,7 +122,7 @@ public sealed class Coverage100HumanVncTests
             var ws = new ScriptedWebSocket { CloseError = new WebSocketException("gone") };
             var upstream = new ScriptedDuplexStream();
             upstream.EnqueueEof();
-            await UtermServer.RunHumanVncRelayAsync(ws, upstream, "s", "l", "p", "operator", CancellationToken.None)
+            await UtermServer.RunHumanVncRelayAsync(ws, upstream, null, "s", "l", "p", "operator", CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(10));
             // Once when the upstream ended (announcement), once in the final close.
             Assert.Equal(2, ws.CloseCalls);
@@ -135,7 +135,7 @@ public sealed class Coverage100HumanVncTests
             var ws = new ScriptedWebSocket();
             ws.EnqueueClose(); // the browser hangs up first
             var upstream = new ScriptedDuplexStream(); // parked until the relay cancels it
-            await UtermServer.RunHumanVncRelayAsync(ws, upstream, "s", "l", "p", "operator", CancellationToken.None)
+            await UtermServer.RunHumanVncRelayAsync(ws, upstream, null, "s", "l", "p", "operator", CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(10));
             // No close announcement (the socket was no longer open), one answering close.
             Assert.Equal(1, ws.CloseCalls);
@@ -172,44 +172,36 @@ public sealed class Coverage100HumanVncTests
     }
 
     [Fact]
-    public async Task Vnc_route_refuses_unsupported_protocols_and_bad_endpoints()
+    public async Task Vnc_route_tears_down_each_upstream_kind_after_its_page_has_gone()
     {
-        var targets = new StubTargets();
-        var (s, http, path) = await LeasedAsync(targets);
+        var (s, http, path) = await LeasedAsync(new StubTargets { Get = _ => Def("rfb", "no-port") });
         await using (s)
         using (http)
         {
-            targets.Get = _ => Def("spice", null);
-            Assert.Equal(HttpStatusCode.NotImplemented, (await http.GetAsync(path)).StatusCode);
-            targets.Get = _ => Def("rfb", "no-port");
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.GetAsync(path)).StatusCode);
-        }
-    }
+            var who = ("Authorization", http.DefaultRequestHeaders.Authorization!.ToString());
 
-    [Fact]
-    public async Task Vnc_route_tears_down_each_upstream_kind_after_a_non_websocket_request()
-    {
-        await using var rfb = new FakeRfbServer();
-        var targets = new StubTargets { Get = _ => Def("rfb", $"127.0.0.1:{rfb.Port}") };
-        var (s, http, path) = await LeasedAsync(targets);
-        await using (s)
-        using (http)
-        {
-            // Dialled TCP upstream: the dial succeeds, the plain GET is refused.
-            Assert.Equal(HttpStatusCode.BadRequest, (await http.GetAsync(path)).StatusCode);
-            await rfb.Accepted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // No upstream at all: its endpoint is none.
+            Assert.Equal((1013, "upstream unavailable"), await Vnc.VncDoorTests.KnockAsync(s.BaseUrl, path, who));
 
             // Factory upstream with a lifetime whose dispose throws.
             var life = new ThrowingLifetime();
-            s.Server.HumanVncUpstreamFactory = _ => Task.FromResult<(Stream, IAsyncDisposable?)>((new MemoryStream(), life));
-            Assert.Equal(HttpStatusCode.BadRequest, (await http.GetAsync(path)).StatusCode);
-            Assert.True(life.Disposed);
+            var ended = new ScriptedDuplexStream();
+            ended.EnqueueEof();
+            s.Server.HumanVncUpstreamFactory = _ => Task.FromResult<(Stream, IAsyncDisposable?)>((ended, life));
+            Assert.Equal((1000, "relay closed"), await Vnc.VncDoorTests.KnockAsync(s.BaseUrl, path, who));
+            await UntilAsync(() => life.Disposed);
 
             // Factory upstream without a lifetime: the stream itself is disposed (and throws).
             var stream = new FaultingStream(new IOException("unused"));
             s.Server.HumanVncUpstreamFactory = _ => Task.FromResult<(Stream, IAsyncDisposable?)>((stream, null));
-            Assert.Equal(HttpStatusCode.BadRequest, (await http.GetAsync(path)).StatusCode);
-            Assert.True(stream.Disposed);
+            Assert.Equal((1000, "relay closed"), await Vnc.VncDoorTests.KnockAsync(s.BaseUrl, path, who));
+            await UntilAsync(() => stream.Disposed);
         }
+    }
+
+    private static async Task UntilAsync(Func<bool> done)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (!done()) await Task.Delay(5, limit.Token);
     }
 }

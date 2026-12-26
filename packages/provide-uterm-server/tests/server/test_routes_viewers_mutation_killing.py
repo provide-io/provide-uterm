@@ -22,27 +22,30 @@ from fastapi import APIRouter, HTTPException
 
 from provide.uterm.server.routes import viewers
 
+from .tenant_helpers import authz_in_tenant
+
 _SID = "s-1"
 
 
 def _request(
     *, can_mutate: bool = True, definition: Any = "present", admin: bool = False, body: bytes | list[bytes] = b""
 ) -> SimpleNamespace:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     az.is_admin = AsyncMock(return_value=admin)
     az.revoke_share_viewers = MagicMock(return_value=123.5)
     az.revoke_share_viewer_subject = MagicMock(return_value=124.5)
     az.share_viewer_revoked_sessions = MagicMock(return_value=[])
     registry = MagicMock(name="registry")
-    resolved = SimpleNamespace(session_id=_SID) if definition == "present" else definition
+    resolved = SimpleNamespace(session_id=_SID, tenant_id="acme") if definition == "present" else definition
     registry.get_definition = AsyncMock(return_value=resolved)
+    registry.tenant_of = {"s-old": "acme"}.get
     registry.unknown_sessions = AsyncMock(return_value=[])
     hub = object()
     state = SimpleNamespace(uterm_authz=az, uterm_registry=registry, uterm_hub=hub)
     return SimpleNamespace(
         app=SimpleNamespace(state=state),
-        state=SimpleNamespace(uterm_principal=SimpleNamespace(subject_id="owner-1", roles=set())),
+        state=SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id="globex", subject_id="owner-1", roles=set())),
         client=SimpleNamespace(host="10.0.0.9"),
         stream=_Stream([body] if isinstance(body, bytes) else body),
     )
@@ -106,7 +109,7 @@ async def test_revoke_records_the_cutoff_then_closes_through_the_hub(
     request = _request()
     result = await viewers.revoke_viewers(request, _SID)  # type: ignore[arg-type]
     az = request.app.state.uterm_authz
-    az.revoke_share_viewers.assert_called_once_with(_SID, revoker="owner-1", on_evict=ANY)
+    az.revoke_share_viewers.assert_called_once_with(_SID, revoker="globex/owner-1", on_evict=ANY)
     closer.assert_awaited_once_with(request.app.state.uterm_hub, az, _SID)
     # Event streams are ended too, and counted with the sockets: 2 + 3.
     streams.finder.assert_called_once_with(request.app)
@@ -122,6 +125,7 @@ async def test_revoke_records_the_cutoff_then_closes_through_the_hub(
 
 async def test_a_global_admins_revoke_is_not_counted_against_a_principal(closer: AsyncMock, audit: MagicMock) -> None:
     request = _request(admin=True)
+    request.state.uterm_principal.tenant_id = None
     await viewers.revoke_viewers(request, _SID)  # type: ignore[arg-type]
     az = request.app.state.uterm_authz
     az.is_admin.assert_awaited_once_with(request.state.uterm_principal)
@@ -133,7 +137,9 @@ async def test_revoke_leaves_an_audit_record(closer: AsyncMock, audit: MagicMock
     audit.assert_called_once_with(
         "session.viewers.revoke",
         principal="owner-1",
+        tenant_id="globex",
         session_id=_SID,
+        session_tenant_id="acme",
         detail={"closed": 5, "revoked_at": 123.5},
         source_ip="10.0.0.9",
     )
@@ -152,14 +158,18 @@ async def test_a_cutoff_the_cap_evicts_is_audited_by_session_and_principal(close
         call(
             "session.viewers.cutoff_evicted",
             principal="owner-1",
+            tenant_id="globex",
             session_id="s-old",
+            session_tenant_id="acme",
             detail={"revoked_session_id": _SID},
             source_ip="10.0.0.9",
         ),
         call(
             "session.viewers.revoke",
             principal="owner-1",
+            tenant_id="globex",
             session_id=_SID,
+            session_tenant_id="acme",
             detail={"closed": 5, "revoked_at": 123.5},
             source_ip="10.0.0.9",
         ),
@@ -211,7 +221,7 @@ async def test_cutoffs_of_deleted_sessions_are_forgotten_before_the_revoke(close
     registry.unknown_sessions.assert_awaited_once_with(["gone", "alive"])
     registry.get_definition.assert_awaited_once_with(_SID)
     assert order.mock_calls[0] == call.forget("gone")
-    assert order.mock_calls[1] == call.revoke(_SID, revoker="owner-1", on_evict=ANY)
+    assert order.mock_calls[1] == call.revoke(_SID, revoker="globex/owner-1", on_evict=ANY)
     assert len(order.mock_calls) == 2
 
 
@@ -253,7 +263,9 @@ async def test_a_subject_revoke_records_only_that_subjects_cutoff(
     audit.assert_called_once_with(
         "session.viewers.revoke",
         principal="owner-1",
+        tenant_id="globex",
         session_id=_SID,
+        session_tenant_id="acme",
         detail={"closed": 5, "revoked_at": 124.5, "subject": "share:s-1:blackbetty:7"},
         source_ip="10.0.0.9",
     )

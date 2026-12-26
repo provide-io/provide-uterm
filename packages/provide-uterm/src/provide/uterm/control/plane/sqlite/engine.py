@@ -15,6 +15,7 @@ from provide.uterm.control.plane.sqlite.graphical_target_store import SqliteGrap
 from provide.uterm.control.plane.sqlite.lease_store import SqliteLeaseStore
 from provide.uterm.control.plane.sqlite.migration import SqliteMigrationError, apply_migrations
 from provide.uterm.control.plane.sqlite.session_store import SqliteSessionStore
+from provide.uterm.control.plane.sqlite.ssh_key_store import SqliteSshKeyStore
 from provide.uterm.control.plane.sqlite.token_store import SqliteTokenStore
 from provide.uterm.control.plane.sqlite.transaction import SqliteTransaction
 
@@ -168,3 +169,6 @@ class SqliteControlPlane:
 
     def graphical_target_store(self, tx: SqliteTransaction) -> SqliteGraphicalTargetStore:
         return SqliteGraphicalTargetStore(tx)
+
+    def ssh_key_store(self, tx: SqliteTransaction) -> SqliteSshKeyStore:
+        return SqliteSshKeyStore(tx)

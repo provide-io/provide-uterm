@@ -35,6 +35,14 @@ def canonical_tenant_id(tenant_id: str | None) -> str | None:
     return text if _TENANT_PATTERN.match(text) else None
 
 
+def configured_tenant_id(tenant_id: str | None) -> str | None:
+    """The tenant that a setting names, ``None`` when it names none; one that cannot be is a ``ValueError``."""
+    tenant = canonical_tenant_id(tenant_id)
+    if tenant is None and (tenant_id or "").strip():
+        raise ValueError(f"tenant_id must match {_TENANT_PATTERN.pattern}, got: {tenant_id!r}")
+    return tenant
+
+
 @dataclass
 class ApiKey:
     """A single API key record (never stores the raw key)."""
@@ -123,6 +131,11 @@ class ApiKeyStore:
             self._keys[key_id].revoked = True
             return True
         return False
+
+    def tenant_of(self, key_id: str) -> str | None:
+        """The tenant that a key was made in."""
+        record = self._keys.get(key_id)
+        return None if record is None else record.tenant_id
 
     def list_keys(self) -> list[ApiKey]:
         """List all keys (never exposes the raw key or full hash)."""

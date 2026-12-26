@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -15,12 +15,8 @@ from provide.uterm.cli import _build_parser
 from provide.uterm.cli.tunnel import (
     _cmd_tunnel,
     _create_tunnel,
-    _handle_tcp_client,
     _read_token,
-    _relay_tcp_to_ws,
-    _relay_ws_to_tcp,
 )
-from provide.uterm.tunnel.protocol import CHANNEL_TCP, FLAG_EOF, TunnelFrame, decode_frame
 from provide.uterm.tunnel.types import TunnelCreateResponse, TunnelTokenState
 
 
@@ -84,7 +80,7 @@ class TestCreateTunnel:
                 "share_url": "http://x/s/tunnel-abc?token=st",
             }
         ).encode()
-        with patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open:
+        with patch("provide.uterm.cli.tunnel.open_named") as mock_open:
             mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda: resp)
             mock_open.return_value.__exit__ = MagicMock(return_value=False)
             result = _create_tunnel("https://example.com", "test", None, 8080)
@@ -93,7 +89,7 @@ class TestCreateTunnel:
     def test_with_token(self) -> None:
         """Line 71: Authorization header set when token provided."""
         resp = json.dumps({"tunnel_id": "t", "ws_endpoint": "ws://x", "worker_token": "w", "share_url": ""}).encode()
-        with patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open:
+        with patch("provide.uterm.cli.tunnel.open_named") as mock_open:
             mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda: resp)
             mock_open.return_value.__exit__ = MagicMock(return_value=False)
             _create_tunnel("https://example.com", "test", "my-bearer-token", 8080)
@@ -104,7 +100,7 @@ class TestCreateTunnel:
         import urllib.error
 
         with (
-            patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open,
+            patch("provide.uterm.cli.tunnel.open_named") as mock_open,
             pytest.raises(SystemExit),
         ):
             mock_open.side_effect = urllib.error.HTTPError(
@@ -120,7 +116,7 @@ class TestCreateTunnel:
         import urllib.error
 
         with (
-            patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open,
+            patch("provide.uterm.cli.tunnel.open_named") as mock_open,
             pytest.raises(SystemExit),
         ):
             mock_open.side_effect = urllib.error.URLError("no host")
@@ -135,89 +131,6 @@ class TestReadToken:
     def test_no_token(self) -> None:
         args = MagicMock(token=None, token_file="/nonexistent")
         assert _read_token(args) is None
-
-
-class TestRelayTcpToWs:
-    @pytest.mark.asyncio
-    async def test_sends_data_frames(self) -> None:
-        reader = AsyncMock()
-        reader.read = AsyncMock(side_effect=[b"hello", b"world", b""])
-        sent: list[bytes] = []
-        ws_send = AsyncMock(side_effect=lambda d: sent.append(d))
-
-        await _relay_tcp_to_ws(reader, ws_send)
-
-        assert len(sent) == 3  # 2 data + 1 EOF
-        # First two are data frames on channel 2
-        assert sent[0][0] == CHANNEL_TCP
-        assert sent[1][0] == CHANNEL_TCP
-        # Last is EOF
-        frame = decode_frame(sent[2])
-        assert frame.is_eof and frame.channel == CHANNEL_TCP
-
-    @pytest.mark.asyncio
-    async def test_handles_connection_error(self) -> None:
-        reader = AsyncMock()
-        reader.read = AsyncMock(side_effect=ConnectionError("gone"))
-        ws_send = AsyncMock()
-        await _relay_tcp_to_ws(reader, ws_send)  # should not raise
-
-
-class TestRelayWsToTcp:
-    @pytest.mark.asyncio
-    async def test_writes_to_tcp(self) -> None:
-        writer = MagicMock()
-        writer.drain = AsyncMock()
-        writer.close = MagicMock()
-        frames = [
-            TunnelFrame(channel=CHANNEL_TCP, flags=0, payload=b"hello"),
-            TunnelFrame(channel=CHANNEL_TCP, flags=FLAG_EOF, payload=b""),
-        ]
-        ws_recv = AsyncMock(side_effect=frames)
-
-        await _relay_ws_to_tcp(ws_recv, writer)
-
-        writer.write.assert_called_once_with(b"hello")
-        writer.drain.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_skips_non_tcp_channel(self) -> None:
-        writer = MagicMock()
-        writer.drain = AsyncMock()
-        writer.close = MagicMock()
-        frames = [
-            TunnelFrame(channel=0x01, flags=0, payload=b"terminal data"),
-            TunnelFrame(channel=CHANNEL_TCP, flags=FLAG_EOF, payload=b""),
-        ]
-        ws_recv = AsyncMock(side_effect=frames)
-
-        await _relay_ws_to_tcp(ws_recv, writer)
-
-        writer.write.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_handles_connection_error(self) -> None:
-        writer = MagicMock()
-        writer.drain = AsyncMock()
-        writer.close = MagicMock()
-        ws_recv = AsyncMock(side_effect=ConnectionError("broken"))
-        await _relay_ws_to_tcp(ws_recv, writer)  # should not raise
-
-
-class TestHandleTcpClient:
-    @pytest.mark.asyncio
-    async def test_bridges_reader_writer(self) -> None:
-        reader = AsyncMock()
-        reader.read = AsyncMock(side_effect=[b"data", b""])
-        writer = AsyncMock()
-        writer.close = MagicMock()
-        sent: list[bytes] = []
-        ws_send = AsyncMock(side_effect=lambda d: sent.append(d))
-        frames = [TunnelFrame(channel=CHANNEL_TCP, flags=FLAG_EOF, payload=b"")]
-        ws_recv = AsyncMock(side_effect=frames)
-
-        await _handle_tcp_client(reader, writer, ws_send, ws_recv)
-        assert len(sent) >= 1
 
 
 class TestCmdTunnel:
@@ -255,7 +168,9 @@ class TestCmdTunnel:
                     "share_url": "https://example.com/s/tunnel-abc",
                 },
             ),
-            patch("provide.uterm.cli.tunnel.asyncio.run", side_effect=_close_asyncio_run_coro) as mock_run,
+            patch(
+                "provide.uterm.cli.tunnel.asyncio.run", side_effect=_close_asyncio_run_coro_then_interrupt
+            ) as mock_run,
         ):
             _cmd_tunnel(args)
             mock_run.assert_called_once()
@@ -270,7 +185,7 @@ class TestCmdTunnel:
         )
         with (
             patch("provide.uterm.cli.tunnel._create_tunnel") as mock_create,
-            patch("provide.uterm.cli.tunnel.asyncio.run", side_effect=_close_asyncio_run_coro),
+            patch("provide.uterm.cli.tunnel.asyncio.run", side_effect=_close_asyncio_run_coro_then_interrupt),
         ):
             mock_create.return_value = {"ws_endpoint": "ws://x/tunnel/t", "worker_token": "", "share_url": ""}
             _cmd_tunnel(args)
@@ -296,6 +211,19 @@ class TestCmdTunnel:
             patch("provide.uterm.cli.tunnel.asyncio.run", side_effect=_close_asyncio_run_coro_then_interrupt),
         ):
             _cmd_tunnel(args)  # should not raise
+
+    def test_says_when_the_server_has_ended_it(self, capsys: pytest.CaptureFixture[str]) -> None:
+        args = MagicMock(
+            server="https://example.com", port=8080, display_name=None, token=None, token_file="/nonexistent"
+        )
+        with (
+            patch("provide.uterm.cli.tunnel._create_tunnel", return_value={"ws_endpoint": "ws://x/tunnel/t"}),
+            patch("provide.uterm.cli.tunnel.asyncio.run", side_effect=_close_asyncio_run_coro),
+            pytest.raises(SystemExit) as ended,
+        ):
+            _cmd_tunnel(args)
+        assert ended.value.code == 1
+        assert capsys.readouterr().err == "error: the server has ended the tunnel\n"
 
 
 class TestReadTokenEdge:

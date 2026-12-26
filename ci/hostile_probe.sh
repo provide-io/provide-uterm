@@ -51,6 +51,8 @@ case "${1:?usage: hostile_probe.sh <start|wait-health|burst|worker|oversized|slo
       # circuits the `&&` before the redirect that would create it.
       nohup dotnet run --project packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj -c Release \
         -- server --host "${host}" --port "${port}" >"${SERVER_LOG}" 2>&1 &
+    elif [ "$server_impl" = "typescript" ]; then
+      nohup node packages/provide-uterm-ts/bin/uterm-ts.mjs server --host "${host}" --port "${port}" >"${SERVER_LOG}" 2>&1 &
     else
       echo "unknown SERVER_IMPL: $server_impl" >&2
       exit 1

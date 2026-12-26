@@ -53,6 +53,12 @@ from provide.uterm.server.app.factory_tunnel_auth import (
     share_session_patterns,
     with_link,
 )
+from provide.uterm.server.app.gateways import (
+    _build_gateway_logins,
+    _validate_gateways,
+    admit_through_gateway,
+    follow_sign_in,
+)
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
     install_cors_security_telemetry,
@@ -180,6 +186,7 @@ def create_server_app(
     _validate_auth_config(config)
     _validate_security_config(config)
     _validate_environment_profile(config)
+    _validate_gateways(config)
     _api_only_env = os.environ.get("UTERM_API_ONLY", "").strip().lower() in {"1", "true", "yes"}
     if not api_only and not _api_only_env:
         _app_pkg._validate_frontend_assets()
@@ -233,6 +240,11 @@ def create_server_app(
 
     async def _require_authenticated(connection: HTTPConnection) -> None:
         async def _resolve_configured_principal(connection: HTTPConnection) -> Principal:
+            resolved = await _ask_identity_provider(connection)
+            await follow_sign_in(connection, resolved, gateway_logins)
+            return resolved
+
+        async def _ask_identity_provider(connection: HTTPConnection) -> Principal:
             # Keep the existing local-auth resolver path (including API-key
             # store lookups) and route webhook mode through the configured IDP.
             if isinstance(idp, LocalIdentityProvider):
@@ -244,6 +256,11 @@ def create_server_app(
             if resolved is None:
                 return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
             return resolved
+
+        # Before every other way in: whatever else a request with a pass brings
+        # counts for nothing.
+        if await admit_through_gateway(connection, gateway_logins, _inc_metric):
+            return
 
         # Multi-backend Playwright e2e (UTERM_TEST_MODE=1): mint admin principal
         # for WebSocket so browser pages need no JWT cookie — matches Go/C#
@@ -332,16 +349,20 @@ def create_server_app(
             # No registered SessionDefinition (worker connected ad-hoc). There
             # is no visibility policy to consult, so fail closed: only a global
             # admin may observe an unregistered worker. Operators/viewers are
-            # rejected unless the operator explicitly opts in.
-            if await authz.is_admin(principal):
+            # rejected unless the operator explicitly opts in. It is of no
+            # tenant, so whoever has one at most watches it.
+            here = principal.tenant_id is None
+            if here and await authz.is_admin(principal):
                 return "admin"
             if config.auth.allow_adhoc_browser_observers:
-                if "operator" in principal.roles:
+                ws.state.uterm_only_watches = not here
+                if here and "operator" in principal.roles:
                     return "operator"
                 return "viewer"
             raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
         if not await authz.can_read_session(principal, session):
             raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
+        ws.state.uterm_only_watches = not await authz.reaches(principal, session)
         return await policy.role_for(principal, session)
 
     # Choose Identity Provider + governance gates based on config.
@@ -355,6 +376,11 @@ def create_server_app(
     telemetry_sink = _gates.telemetry_sink
 
     control_plane = _build_control_plane(config)
+
+    def _session_tenant(session_id: str) -> str | None:
+        return registry.tenant_of(session_id) if registry is not None else None
+
+    gateway_logins = _build_gateway_logins(config, control_plane, _session_tenant)
     # The shared ``ControlPlane`` Protocol intentionally omits the resume-only
     # ``token_store`` method (kept out of the public Protocol so embedders can
     # ship plane backends without resume support).  Concrete plane engines we
@@ -378,6 +404,7 @@ def create_server_app(
         _hub_class = hub_class
     hub = _hub_class(
         resolve_browser_role=_resolve_browser_role,
+        session_tenant=_session_tenant,
         on_metric=_inc_metric,
         worker_token=config.auth.worker_bearer_token,
         worker_frame_on_invalid=config.worker_frame_on_invalid,
@@ -405,7 +432,8 @@ def create_server_app(
         return await registry.get_definition(worker_id) if registry is not None else None
 
     async def _authorize_fanout_session(principal: Principal, session: SessionDefinition) -> bool:
-        return await authz.can_read_session(principal, session)
+        # A group types, which whoever may only watch does not.
+        return await authz.belongs(principal, session) and await authz.can_read_session(principal, session)
 
     async def _authorize_fanout_admin(principal: Principal) -> bool:
         return await authz.is_admin(principal)
@@ -577,6 +605,7 @@ def create_server_app(
         # leave expired rows in place), so both need the reaper to physically
         # prune past the retention cutoff. Schedule it unconditionally.
         reap_task = asyncio.create_task(sweep_control_plane_reap(config=config, control_plane=control_plane))
+        gateway_tasks = [] if gateway_logins is None else [asyncio.create_task(gateway_logins.keep_rechecking())]
         pam_task: asyncio.Task[None] | None = None
         with contextlib.suppress(ImportError):
             from provide.uterm.server.pam_integration import run_pam_integration
@@ -622,6 +651,7 @@ def create_server_app(
                 approval_sweep_task,
                 sweep_task,
                 boot_task,
+                *gateway_tasks,
             )
             # coverage.py on Python 3.11 mis-tracks this async-generator resume after
             # the awaited cancel_and_drain (covered on 3.12+; run by every app-shutdown test).
@@ -658,6 +688,7 @@ def create_server_app(
     app.state.uterm_api_key_store = api_key_store
     app.state.uterm_graphical_targets = graphical_targets
     app.state.uterm_idp = idp
+    app.state.uterm_gateway_logins = gateway_logins
     app.state.uterm_startup_time = time.time()
 
     @app.get("/api/durability/capabilities", dependencies=[Depends(_require_authenticated)])

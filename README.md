@@ -185,6 +185,20 @@ Pluggable connectors behind a unified session model:
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.
 
+### Logging in over SSH
+
+`uterm gateway` lets people open sessions with a plain `ssh`, by public key alone.
+The server decides who may do what; the gateway only proves which key signed in.
+
+```bash
+uterm gateway init ./keys            # makes the keys, prints the [[auth.gateways]] lines for the server
+uterm gateway run --server https://uterm.example.com --id office --keys ./keys
+uterm ssh-key add ~/.ssh/id_ed25519.pub   # each person once; or on the page /app/ssh-keys
+ssh -p 2222 build@gateway.example.com     # the session "build"; without a name, a list to choose from
+```
+
+How it works and what it refuses: [`docs/ard-ssh-gateway-login.md`](docs/ard-ssh-gateway-login.md).
+
 ### Tunnel Sharing & HTTP Inspection
 
 Share terminals and inspect HTTP traffic through multiplexed binary tunnels.
@@ -236,8 +250,10 @@ Tools include `session_create`, `session_read`, `session_subscribe`, `hijack_beg
 Orchestrate fleets of terminal workers:
 
 ```bash
-uterm-manager --config swarm.yaml
+uterm-manager --host 127.0.0.1 --port 2272
 ```
+
+By itself it watches the agents that register with it. To start agents as well, build the manager with `create_manager_app` and a `worker_registry` that names your worker modules.
 
 Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-platform).
 
@@ -257,7 +273,9 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | Command | Description |
 |---------|-------------|
 | `proxy HOST PORT` | Browser WS → telnet/SSH proxy |
-| `listen WS_URL` | Telnet/SSH client → WebSocket |
+| `listen WS_URL` | Telnet client → WebSocket |
+| `gateway init DIR`, `gateway run` | SSH login: `ssh SESSION@host` opens a session for whoever's key is registered |
+| `ssh-key add\|list\|remove` | Your SSH keys at a server; an admin's own and everybody's |
 | `share [CMD]` | Share local terminal via tunnel |
 | `tunnel PORT` | Forward TCP port via tunnel |
 | `inspect PORT` | HTTP traffic inspection (add `--intercept` for pause/edit) |
@@ -300,9 +318,10 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 **Served server backends** — Python (FastAPI), Go, C#, Rust, and Cloudflare
 Workers/Durable Objects. The TypeScript package `provide-uterm-ts` is a
-**partial** backend: `uterm-ts server` serves sessions, their terminals over
-WebSockets, hijacking, recordings and approvals, and not yet fan-out, tunnels,
-graphical consoles or the web interface. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
+**partial** backend: `uterm-ts server` serves what the reference serves, but not
+yet PAM logins and their capture, or any state but the recordings and connection
+profiles that outlives the process. Its manager is
+`uterm-ts manager`. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
 mean one thing each across every parity table — see
 [Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md).
 

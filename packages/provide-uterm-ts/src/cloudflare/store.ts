@@ -19,98 +19,21 @@
  */
 
 import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+import type {
+  LeaseRecord,
+  RecordingEntry,
+  RecordingQuery,
+  ResumeTokenRecord,
+  RuntimeActivationRecord,
+  SessionEvent,
+  SessionMetaRecord,
+  SessionStateRecord,
+  WebhookRecord,
+} from "./store-records.ts";
 import { LATER_COLUMNS, SCHEMA } from "./store-schema.ts";
 
 /** Runs one statement and hands back whatever rows it produced. */
 export type SqlExecutor = (sql: string, ...params: unknown[]) => Iterable<Record<string, unknown>> | undefined;
-
-/** Who holds the right to type, and until when. */
-export interface LeaseRecord {
-  workerId: string;
-  hijackId: string;
-  owner: string;
-  leaseExpiresAt: number;
-  /** The connection that acquired the lease, when the caller says. */
-  acquiredBy?: string | null;
-}
-
-/** What a session says about itself. */
-export interface SessionMetaRecord {
-  display_name: string;
-  connector_type: string;
-  created_at: number;
-  tags: unknown[];
-  visibility: string;
-  owner: unknown;
-}
-
-/** A session's persisted state. */
-export interface SessionStateRecord {
-  worker_id: unknown;
-  hijack_id: unknown;
-  owner: unknown;
-  lease_expires_at: unknown;
-  last_snapshot: unknown;
-  event_seq: number;
-  input_mode: string;
-  deleted_at: unknown;
-  acquired_by: unknown;
-  worker_generation: unknown;
-}
-
-/** The witness one cold runtime leaves behind when it starts. */
-export interface RuntimeActivationRecord {
-  /** The runtime's own identifier for this incarnation. */
-  incarnation: string;
-  /** How many times a runtime has activated for this session, from one. */
-  activation_seq: number;
-}
-
-/** One thing that happened to a session. */
-export interface SessionEvent {
-  seq: number;
-  ts: number;
-  type: string;
-  data: unknown;
-}
-
-/** A registered webhook. */
-export interface WebhookRecord {
-  webhook_id: string;
-  session_id: string;
-  url: string;
-  event_types: unknown;
-  pattern: unknown;
-  secret: unknown;
-}
-
-/** A token that lets a browser pick a session back up. */
-export interface ResumeTokenRecord {
-  token: unknown;
-  worker_id: unknown;
-  role: string;
-  was_hijack_owner: boolean;
-  created_at: number;
-  expires_at: number;
-}
-
-/** One entry in the recording view of the log. */
-export interface RecordingEntry {
-  ts: number;
-  event: string;
-  data: unknown;
-}
-
-/** How a recording is queried. */
-export interface RecordingQuery {
-  limit?: number;
-  /** Where to start. Absent means the tail. */
-  offset?: number;
-  /** Only entries of this type. */
-  event?: string;
-  /** How much is read at most, in characters. One entry is read however long. */
-  maxChars?: number;
-}
 
 /** Options for {@link SqliteStateStore}. */
 export interface SqliteStateStoreOptions {
@@ -133,6 +56,17 @@ const ERASED_TABLES = [
   "webhooks",
   "tunnel_invite_state",
 ] as const;
+
+/** How many events are read at once by somebody who does not know how many it takes. */
+const EVENTS_AT_ONCE = 50;
+
+/** An event as it is stored. All of its columns are NOT NULL, but the payload may be empty. */
+const eventOf = (row: Record<string, unknown>): SessionEvent => ({
+  seq: Number(row.seq),
+  ts: Number(row.ts),
+  type: String(row.event_type),
+  data: JSON.parse(String(supplied(row.payload_json) ?? "{}")) as unknown,
+});
 
 /** Session state, persisted in the Durable Object's SQLite. */
 export class SqliteStateStore {
@@ -544,14 +478,39 @@ export class SqliteStateStore {
       Math.trunc(seq),
       Math.trunc(limit),
     );
-    return rows.map((row) => ({
-      // Both NOT NULL in the schema.
-      seq: Number(row.seq),
-      ts: Number(row.ts),
-      // NOT NULL, so there is nothing to fall back to.
-      type: String(row.event_type),
-      data: JSON.parse(String(supplied(row.payload_json) ?? "{}")) as unknown,
-    }));
+    return rows.map(eventOf);
+  }
+
+  /**
+   * All events, the newest first, read as far as somebody asks for them.
+   *
+   * @param maxChars How much is read at once at most. One event is read however long.
+   */
+  *newestEvents(workerId: string, maxChars: number): Generator<SessionEvent & { size: number }> {
+    let before = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const page = this.#within(
+        maxChars,
+        `
+                SELECT seq, ts, event_type, payload_json
+                FROM session_events
+                WHERE worker_id = ? AND seq < ?
+                ORDER BY seq DESC
+                LIMIT ?
+                `,
+        workerId,
+        before,
+        EVENTS_AT_ONCE,
+      );
+      if (page.length === 0) {
+        return;
+      }
+      for (const row of page) {
+        const event = eventOf(row);
+        before = event.seq;
+        yield { ...event, size: String(row.payload_json).length };
+      }
+    }
   }
 
   /**

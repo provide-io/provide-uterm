@@ -160,31 +160,16 @@ func TestResolveSharePrincipalIPBinding(t *testing.T) {
 	}
 }
 
-func TestShareRoleOf(t *testing.T) {
-	cases := []struct {
-		subject string
-		want    string
-	}{
-		{"share:s1:operator", "operator"},
-		{"share:s1:viewer", "viewer"},
-		{"admin1", ""},
-		{"share:", ""}, // trailing colon, no role
-	}
-	for _, c := range cases {
-		if got := shareRoleOf(&serverauth.Principal{SubjectID: c.subject}); got != c.want {
-			t.Errorf("shareRoleOf(%q)=%q want %q", c.subject, got, c.want)
+func TestSharePageRole(t *testing.T) {
+	for _, role := range []string{"operator", "viewer"} {
+		held := &serverauth.Principal{SubjectID: "ann", Link: &serverauth.Principal{SubjectID: "share:s1:" + role}}
+		if got := sharePageRole(held); got != role {
+			t.Errorf("a link of %s: %v", role, got)
 		}
 	}
-	if got := shareRoleOf(nil); got != "" {
-		t.Errorf("shareRoleOf(nil)=%q want empty", got)
-	}
-
-	// sharePageRole: non-empty role → the string; otherwise nil (JSON null).
-	if v := sharePageRole(&serverauth.Principal{SubjectID: "share:s1:viewer"}); v != "viewer" {
-		t.Errorf("sharePageRole(viewer)=%v want viewer", v)
-	}
-	if v := sharePageRole(&serverauth.Principal{SubjectID: "admin1"}); v != nil {
-		t.Errorf("sharePageRole(non-share)=%v want nil", v)
+	// A token of the embedder's for a viewer is no tunnel link.
+	if got := sharePageRole(&serverauth.Principal{SubjectID: "share:s1:viewer"}); got != nil {
+		t.Errorf("without a link: %v", got)
 	}
 }
 

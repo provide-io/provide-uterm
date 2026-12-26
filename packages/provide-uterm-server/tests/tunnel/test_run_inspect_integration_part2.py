@@ -243,6 +243,9 @@ class TestRunInspectIntegration:
         await mock_tunnel_ws._ws.send(encode_frame(CHANNEL_HTTP, b"not json"))
         # Send garbage text frame
         await mock_tunnel_ws._ws.send("not json at all")
+        # Nor what nests too deep.
+        await mock_tunnel_ws._ws.send(encode_frame(CHANNEL_HTTP, b"[" * 200_000))
+        await mock_tunnel_ws._ws.send("[" * 200_000)
         await asyncio.sleep(0.2)
 
         # Proxy should still work

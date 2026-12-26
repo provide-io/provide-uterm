@@ -167,9 +167,9 @@ async def _output_case(name: str, role: str, fields: dict[str, Any], outputs: di
     controller = FanOutController(
         hub, can_read_session=can_read_session, resolve_session=resolve_session, is_global_admin=is_global_admin
     )
-    group = FanOutGroup("g1", "g", list(outputs), "bob", NOW, **{"quiesce_ms": 20, **fields})
-    await controller.create_group(group, principal="bob")
+    group = FanOutGroup("g1", "g", list(outputs), "/bob", NOW, **{"quiesce_ms": 20, **fields})
     bob = Principal(subject_id="bob", roles=frozenset({role}))
+    await controller.create_group(group, principal=bob)
     with mock.patch.object(hub, "send_worker", send_worker):
         result = await controller.send("g1", "id\r", principal=bob)
     return {

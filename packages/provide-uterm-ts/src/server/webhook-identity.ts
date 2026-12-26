@@ -13,6 +13,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { parseJson } from "../control-channel/index.ts";
 import { displayUrl, failureText } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
 import { pyStr, pyStrip } from "../pycompat/index.ts";
@@ -133,31 +134,41 @@ export class WebhookIdentity implements IdentityProvider {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isListOfStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((one) => typeof one === "string");
+
 /** Who an answer says it is. What is not as described is refused and not guessed at. */
 function principalIn(body: Uint8Array, nonce: string, requireNonce: boolean): ServerPrincipal {
-  const answer: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  const answer = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(body));
   if (!isObject(answer)) {
     throw new Error("webhook IdP response is not a JSON object");
   }
   const { nonce: echoed = null, subject_id: subjectId, roles = [], scopes = [], claims = {} } = answer;
+  const { display_name: displayName = null } = answer;
   if (echoed === null ? requireNonce : !digestsMatch(pyStr(echoed), nonce)) {
     throw new Error("webhook IdP response nonce missing or mismatched");
   }
   if (typeof subjectId !== "string" || pyStrip(subjectId) === "") {
     throw new Error("webhook IdP response missing subject_id");
   }
-  if (!Array.isArray(scopes) || scopes.some((scope) => typeof scope !== "string")) {
+  if (!isListOfStrings(roles)) {
+    throw new Error("webhook IdP response roles must be a list of strings");
+  }
+  if (!isListOfStrings(scopes)) {
     // One that went missing would be a grant nobody meant.
     throw new Error("webhook IdP response scopes must be a list of strings");
   }
   if (!isObject(claims)) {
     throw new Error("webhook IdP response claims must be an object");
   }
+  if (displayName !== null && typeof displayName !== "string") {
+    throw new Error("webhook IdP response display_name must be a string");
+  }
   return {
     ...anonymousPrincipal(),
     subject_id: subjectId,
     roles: filterKnownRoles(roles),
-    scopes: new Set(scopes as string[]),
+    scopes: new Set(scopes),
     claims,
   };
 }

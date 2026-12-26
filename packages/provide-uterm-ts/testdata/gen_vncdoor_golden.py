@@ -17,7 +17,9 @@ There is one session, ``s1``, private and of ``alice``. Each of ``cases`` has
   null for nobody signed in, and ``link``: the tunnel link that comes along.
 * ``session``: whether the server knows the session. Its worker is there either way.
 * ``lease``: ``live``, ``expired``, or ``none`` where there is none under the id, and
-  ``lease_of``: the subject it belongs to, null for a lease of nobody's.
+  ``lease_of``: the subject it belongs to, of ``lease_tenant``, null for a lease
+  of nobody's.
+* ``session_tenant``: the session's tenant. Whoever asks is of acme.
 * ``policy``: null for the server's own rules; else what a policy service (the
   webhook authorization provider) answers for each action, no to one that is not
   listed. ``error`` is a service that cannot be reached.
@@ -64,6 +66,7 @@ EVE = {"subject": "eve", "role": "viewer", "scopes": []}
 def _case(who: dict[str, Any] | None, link: str | None = None, **more: Any) -> dict[str, Any]:
     lease_of = who["subject"] if who else None
     case = {"who": who, "link": link, "session": True, "lease": "live", "lease_of": lease_of, "policy": None}
+    case |= {"session_tenant": "acme", "lease_tenant": "acme"}
     return {**case, **more}
 
 
@@ -84,6 +87,14 @@ CASES = [
     _case(BOB, lease_of="alice"),
     _case(EVE, lease="none"),
     _case(ROOT, session=False, lease="none"),
+    # What is another tenant's: the lease of somebody of that name, and the session.
+    _case(ROOT, lease_tenant="globex"),
+    *(
+        _case(who, link, session_tenant=tenant)
+        for tenant in ("globex", None)
+        for who, link in ((ROOT, None), (ALICE, None), (ROOT, CONTROL), (ALICE, CONTROL), (BOB, SHARE))
+    ),
+    _case(ROOT, session_tenant="globex", policy={ATTACH: True, DRIVE: True}),
     # A policy service.
     *(
         _case(ROOT, policy=policy)
@@ -133,7 +144,7 @@ def _run(case: dict[str, Any], home: str) -> dict[str, Any]:
     config.recording.directory = Path(home) / "recordings"
     session = SessionDefinition(
         session_id="s1", connector_type="shell", auto_start=False, owner="alice", visibility="private"
-    )
+    ).model_copy(update={"tenant_id": case["session_tenant"]})
     config.sessions = [session] if case["session"] else []
     app = create_server_app(config, api_only=True)
     app.state.uterm_tunnel_tokens["s1"] = {f"{link}_token_hash": hash_token(link) for link in (SHARE, CONTROL)}
@@ -170,7 +181,7 @@ def _run(case: dict[str, Any], home: str) -> dict[str, Any]:
             hub.registry.get("s1").hijack_session = HijackSession(
                 hijack_id=HIJACK_ID,
                 owner="page",
-                acquired_by=case["lease_of"],
+                acquired_by=case["lease_of"] and f"{case['lease_tenant']}/{case['lease_of']}",
                 acquired_at=now - 120,
                 lease_expires_at=now + (600 if case["lease"] == "live" else -60),
                 last_heartbeat=now - 60,

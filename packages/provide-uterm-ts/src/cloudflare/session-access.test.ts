@@ -3,8 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
-import { type Caller, mayChange, mayRead, type SessionMeta } from "./index.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ENV, request, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { hashToken } from "../tunnel/index.ts";
+import { type Caller, callerOf, configFromEnv, mayChange, mayRead, type SessionMeta } from "./index.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const viewer = (subject?: string): Caller => ({ role: "viewer", subject, guest: false, admin: false });
 const sessionOf = (owner: unknown): SessionMeta => ({ owner, visibility: "private" }) as SessionMeta;
@@ -23,5 +30,18 @@ describe("a session's owner", () => {
       expect(mayRead(caller, sessionOf(owner))).toBe(false);
       expect(mayChange(caller, sessionOf(owner))).toBe(false);
     }
+  });
+});
+
+describe("a guest who also signed in", () => {
+  it("is a guest and nobody else while that cannot be verified", async () => {
+    await stubWorkerd();
+    const jwt = { ...configFromEnv(ENV).jwt, jwks_url: "https://down.example.test/jwks" };
+    const asked = request("/", {
+      token: await tokenFor("ann", ["admin"]),
+      headers: { Cookie: "uterm_tunnel_s1=guest" },
+    });
+    const context = { workerId: "s1", jwt, shareTokenHash: hashToken("guest"), owner: "ann" };
+    expect(await callerOf(asked, context)).toEqual({ guest: true, role: "viewer", subject: undefined, admin: false });
   });
 });

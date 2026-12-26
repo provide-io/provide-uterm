@@ -11,6 +11,7 @@
  * the Worker has no share-viewer grant to revoke.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import { type AppServices, malformedId, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
@@ -53,7 +54,7 @@ async function requestedSubject(request: Request, sessionId: string): Promise<st
     if (text === "") {
       return undefined;
     }
-    body = JSON.parse(text);
+    body = parseJson(text);
   } catch {
     return invalid();
   }

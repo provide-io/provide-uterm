@@ -175,13 +175,14 @@ class TestDecoderEdgeCases:
         assert any(hasattr(e, "data") for e in events) or events == []
 
 
-class TestCheckJsonValuesListBranch:
-    """``_check_json_values`` walks into a list without mistaking leaves for containers."""
+class TestAllFiniteListBranch:
+    """``_all_finite`` walks into a list without mistaking leaves for containers."""
 
     def test_list_of_primitives_does_not_extend_stack(self) -> None:
-        from provide.uterm.control_channel import _check_json_values
+        from provide.uterm.control_channel import _all_finite
 
-        _check_json_values({"items": [1, "two", 3.0, True, None]}, max_depth=2)
+        assert _all_finite({"items": [1, "two", 3.0, True, None]})
+        assert not _all_finite({"items": [1, [float("inf")]]})
 
 
 class TestDepthErrorWithOnErrorCallback:
@@ -190,7 +191,7 @@ class TestDepthErrorWithOnErrorCallback:
 
     def test_depth_violation_invokes_on_error_callback(self) -> None:
         """Covers line 192: on_error is invoked from _parse_frame_payload
-        when _check_json_values raises."""
+        when the payload nests too deep."""
         # Re-import locally — other tests in this file reload the module,
         # which can detach the top-level ControlFrameProtocolError binding
         # from the runtime class used by the decoder.

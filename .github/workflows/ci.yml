@@ -370,7 +370,7 @@ jobs:
       # a directory (not a fragile file→file bind).
       - name: Compose config inventory
         run: ci/check_compose_inventory.sh
-      # Build the four images, run each, and ask it for /healthz.
+      # Build the five images, run each, and ask it for /healthz.
       - name: Docker language-server smoke (build + /healthz)
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/uterm-docker-smoke
@@ -541,6 +541,31 @@ jobs:
       - run: npm run lint:ts
       - run: npm run test:ts:coverage
 
+  # The Cloudflare Worker in TypeScript, in a real workerd on the runner. It is
+  # never deployed, and nothing here signs in to Cloudflare.
+  typescript-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The repository, for the Worker and the Python tests that are run on it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Node pinned by .nvmrc, matching every other npm job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+      # uv installs the workspace that the Python tests come from.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+      # The Python that runs the shared contract and the end-to-end tests.
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.13"
+      # wrangler, which brings workerd, and the package's own dependencies.
+      - run: npm ci
+      # Every workspace package: those tests drive a worker of the hosted server.
+      - run: uv sync --frozen --all-packages --all-extras --group dev
+      # Its scenarios, the session-lifecycle contract and the end-to-end tests.
+      - run: bash ci/typescript_worker.sh
+
   manager-quality:
     runs-on: ubuntu-latest
     strategy:
@@ -705,10 +730,17 @@ jobs:
   # for weeks, because a file nobody touches is never re-checked.
   ts-mutation-gate:
     runs-on: ubuntu-latest
-    # Stryker mutates ~4500 mutants through the real vitest suite (the
-    # typescript-checker pre-filter is unavailable under tsgo, see the config).
-    timeout-minutes: 60
+    # Stryker runs its mutants through the real vitest suite (the
+    # typescript-checker pre-filter is unavailable under tsgo, see the config),
+    # so the perimeter is split by files to stay within the limit.
+    timeout-minutes: 30
+    strategy:
+      # One part's survivors say nothing about another's.
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
+      # The sources, and the shared corpora that tests read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Node pinned by .nvmrc, matching every other npm job.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -718,10 +750,12 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
+      # Install the locked packages, Stryker and vitest among them.
       - run: npm ci
-      # Runs Stryker, then scores its JSON report against the equivalent-mutant
-      # allowlist: any survivor without a written reason fails the job.
-      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py
+      # Runs Stryker on this part of the perimeter, then scores its JSON report
+      # against the equivalent-mutant allowlist: any survivor without a written
+      # reason fails the job.
+      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard ${{ matrix.shard }}
 
   # C# mutation gate: Policy + DeckMux + Colors/Sgr perimeter (local make target).
   csharp-mutation-gate:
@@ -797,7 +831,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server_impl: [python, go, csharp, rust]
+        server_impl: [python, go, csharp, rust, typescript]
     env:
       SERVER_IMPL: ${{ matrix.server_impl }}
     timeout-minutes: 40
@@ -886,7 +920,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [python, go, csharp, rust]
+        backend: [python, go, csharp, rust, typescript]
     steps:
       # The repository, with the suites and every backend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -920,9 +954,10 @@ jobs:
       # The browser, and the system libraries it needs.
       - run: uv run playwright install chromium --with-deps
       # The harness only starts a server that is already built: a first build
-      # takes longer than any start-up wait. Python's needs no build.
+      # takes longer than any start-up wait. Python's and TypeScript's run from
+      # source.
       - name: Prebuild the ${{ matrix.backend }} server
-        if: matrix.backend != 'python'
+        if: matrix.backend != 'python' && matrix.backend != 'typescript'
         run: make -C packages/provide-uterm-${{ matrix.backend }} build-server
       # Split multi-backend into two pytest processes so session-scoped dual-mode
       # servers + WorkerController load cannot starve later handshakes (stderr-pipe

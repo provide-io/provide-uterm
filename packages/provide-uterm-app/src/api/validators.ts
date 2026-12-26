@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import type { HttpInterceptStateFrame, HttpRequestEntry, HttpResponseEntry } from "./types";
+import type { HttpInterceptStateFrame, HttpRequestEntry, HttpResponseEntry, SshKey } from "./types";
 
 export class ValidationError extends Error {
   constructor(public readonly path: string, public readonly reason: string) {
@@ -102,6 +102,39 @@ export function parseRawSessionStatus(value: unknown, path = "session"): RawSess
 export function parseRawSessionStatusList(value: unknown, path = "sessions"): RawSessionStatus[] {
   if (!Array.isArray(value)) throw new ValidationError(path, "expected array");
   return value.map((item, i) => parseRawSessionStatus(item, `${path}[${i}]`));
+}
+
+function requireTime(obj: Record<string, unknown>, key: string, path: string): Date {
+  return new Date(requireNumber(obj, key, path) * 1000);
+}
+
+function nullableTime(obj: Record<string, unknown>, key: string, path: string): Date | null {
+  return obj[key] === null ? null : requireTime(obj, key, path);
+}
+
+export function parseSshKey(value: unknown, path = "key"): SshKey {
+  if (!isRecord(value)) throw new ValidationError(path, "expected object");
+  const { refused } = value;
+  if (refused !== null && refused !== "idle_key" && refused !== "expired_key") {
+    throw new ValidationError(`${path}.refused`, "expected null, idle_key or expired_key");
+  }
+  const createdBy = requireString(value, "created_by", path);
+  return {
+    fingerprint: requireString(value, "fingerprint", path),
+    keyType: requireString(value, "key_type", path),
+    name: requireString(value, "name", path),
+    role: requireString(value, "role", path),
+    createdAt: requireTime(value, "created_at", path),
+    givenBy: createdBy === requireString(value, "subject_id", path) ? null : createdBy,
+    lastUsedAt: nullableTime(value, "last_used_at", path),
+    expiresAt: nullableTime(value, "expires_at", path),
+    refused,
+  };
+}
+
+export function parseSshKeyList(value: unknown, path = "keys"): SshKey[] {
+  if (!Array.isArray(value)) throw new ValidationError(path, "expected array");
+  return value.map((item, i) => parseSshKey(item, `${path}[${i}]`));
 }
 
 export interface RawRecordingEntry {

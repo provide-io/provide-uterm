@@ -51,7 +51,9 @@ public sealed partial class UtermServer
     {
         if (ctx.Items[CallerKey] is not Principal caller)
         {
-            ctx.Items[CallerKey] = caller = TunnelVisitor(ctx) ?? await IdentifyAsync(ctx).ConfigureAwait(false);
+            caller = await IdentifyAsync(ctx).ConfigureAwait(false);
+            if (TunnelLink(ctx) is { } link) caller = caller.With(link);
+            ctx.Items[CallerKey] = caller;
         }
 
         return caller;

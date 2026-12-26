@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from fastapi import APIRouter
 
     from provide.uterm.bridge.contracts import InputMode
+    from provide.uterm.server.bridge.browser_outbox import SessionPace
     from provide.uterm.server.bridge.frames import HijackStateFrame
     from provide.uterm.server.bridge.hub.core_helpers import (
         BrowserRoleResolver,
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
     )
     from provide.uterm.server.bridge.hub.ext import PolicyContext
     from provide.uterm.server.bridge.hub.resume import ResumeTokenStore
+    from provide.uterm.server.bridge.hub.startup_backlog import StartupBacklog
     from provide.uterm.server.bridge.identity import IdentityProvider
     from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
@@ -627,6 +629,7 @@ class TermHub:
         resume_store: ResumeTokenStore | None = None,
         resume_ttl_s: float = 300,
         on_resume: ResumeCallback | None = None,
+        session_tenant: Callable[[str], str | None] | None = None,
         allow_stale_owner_role_resume: bool = False,
         event_bus: EventBus | None = None,
         ws_idle_timeout_s: float = 14400.0,
@@ -675,17 +678,16 @@ class TermHub:
         self._resume_store = resume_store
         self._resume_ttl_s = max(1.0, float(resume_ttl_s))
         self._on_resume = on_resume
+        self.session_tenant = session_tenant or (lambda _worker_id: None)
         self.allow_stale_owner_role_resume = bool(allow_stale_owner_role_resume)
         self._ws_to_resume_token: dict[WebSocket, str] = {}
         # token -> latch set once the socket holding it has committed its
         # disconnect bookkeeping (see _bind_resume_token_locked).
         self._resume_token_detached: dict[str, asyncio.Event] = {}
         self._startup_pending_browsers: set[WebSocket] = set()
-        # Frames that arrived while a browser was still inside its startup
-        # window, in arrival order, keyed by that browser's socket. Filled
-        # and drained by router_broadcast; see _survives_startup_window for
-        # which frames are kept and why the rest are still dropped.
-        self._startup_pending_frames: dict[WebSocket, list[dict[str, Any]]] = {}
+        self.browser_paces: dict[str, SessionPace] = {}
+        # What was broadcast while a browser was still being greeted.
+        self._startup_pending_frames: dict[WebSocket, StartupBacklog] = {}
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._event_bus = event_bus
         # Raw terminal content is available only to server-owned supervised
@@ -711,7 +713,7 @@ class TermHub:
         self.max_connections_per_principal = max(1, int(max_connections_per_principal))
         self.max_workers = max(1, int(max_workers))
         self._principal_browser_counts: dict[str, int] = {}
-        self._ws_principal: dict[Any, str] = {}  # WebSocket → principal subject_id (disconnect decrement)
+        self._ws_principal: dict[Any, str] = {}  # WebSocket → whom it counts for (disconnect decrement)
         self.router = MessageRouter(self)  # built first: state/polling/connection reuse it
         self.state = StateStore(self)
         self.polling = PollingCoordinator(self)

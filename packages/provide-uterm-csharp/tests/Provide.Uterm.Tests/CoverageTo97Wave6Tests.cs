@@ -145,6 +145,7 @@ public class CoverageTo97Wave6Tests : IDisposable
         Assert.False(store.Revoke("missing"));
         var (raw2, rec2) = store.Create("k2", tenantId: "tenantA");
         Assert.True(store.Revoke(rec2.KeyId));
+        Assert.True(store.Revoke(rec2.KeyId)); // it is revoked, as was asked
         Assert.Null(store.Validate(raw2));
         // wrong key
         Assert.Null(store.Validate("not-a-key"));

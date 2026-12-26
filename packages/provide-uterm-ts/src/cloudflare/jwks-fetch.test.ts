@@ -51,6 +51,17 @@ async function serve(listener: RequestListener): Promise<string> {
 }
 
 describe("the key set fetch", () => {
+  it("checks how deep an answer nests before parsing it", async () => {
+    let body = "";
+    const url = await serve((_request, response) => void response.end(body));
+    for (const depth of [65, 5000, 200_000]) {
+      body = `{"keys":[],"n":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}`;
+      await expect(requestJwks(url)).rejects.toThrow("JWKS fetch failed: SyntaxError");
+    }
+    body = `{"keys":[],"n":${"[".repeat(63)}${"]".repeat(63)}}`;
+    expect(await requestJwks(url)).toMatchObject({ keys: [] });
+  });
+
   it("has every row", () => {
     expect(cases).toHaveLength(15);
   });

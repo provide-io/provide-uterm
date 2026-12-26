@@ -12,6 +12,7 @@ from provide.uterm.control.plane.memory.approval_store import MemoryApprovalStor
 from provide.uterm.control.plane.memory.graphical_target_store import MemoryGraphicalTargetStore
 from provide.uterm.control.plane.memory.lease_store import MemoryLeaseStore
 from provide.uterm.control.plane.memory.session_store import MemorySessionStore
+from provide.uterm.control.plane.memory.ssh_key_store import MemorySshKeyStore
 from provide.uterm.control.plane.memory.token_store import MemoryTokenStore
 from provide.uterm.control.plane.memory.transaction import MemoryState, MemoryTransaction
 
@@ -114,3 +115,6 @@ class MemoryControlPlane:
 
     def graphical_target_store(self, tx: MemoryTransaction) -> MemoryGraphicalTargetStore:
         return MemoryGraphicalTargetStore(tx.state, tx)
+
+    def ssh_key_store(self, tx: MemoryTransaction) -> MemorySshKeyStore:
+        return MemorySshKeyStore(tx.state, tx)

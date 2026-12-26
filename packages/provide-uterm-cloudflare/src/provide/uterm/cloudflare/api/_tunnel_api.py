@@ -16,7 +16,9 @@ from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
+from provide.uterm.cloudflare.api._body import read_json_or_default
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.tunnel.token_hash import hash_token, verify_token
 
 if TYPE_CHECKING:
@@ -103,11 +105,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
-    try:
-        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        body = raw.to_py() if hasattr(raw, "to_py") else raw
-    except Exception:
-        body = {}
+    body = await read_json_or_default(request)
     if not isinstance(body, dict):
         return json_response({"error": "request body must be a JSON object"}, status=422)
     tags = body.get("tags", [])
@@ -186,8 +184,8 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     )
 
 
-def _principal_can_manage_tunnel(principal: object | None, entry: dict[str, Any]) -> bool:
-    """Return True if ``principal`` is admin or the tunnel's owner.
+def _principal_can_manage_tunnel(principal: Any, tunnel_id: str, entry: dict[str, Any]) -> bool:
+    """Return True if ``principal`` is an admin of the tunnel or its owner.
 
     ``principal=None`` (open-access / none/dev mode) is permitted so that
     local development without JWT config keeps working.  In JWT mode a
@@ -195,12 +193,10 @@ def _principal_can_manage_tunnel(principal: object | None, entry: dict[str, Any]
     """
     if principal is None:
         return True
-    roles = tuple(getattr(principal, "roles", ()) or ())
-    if "admin" in roles:
+    if principal.is_admin_of(tunnel_id):
         return True
-    subject_id = getattr(principal, "subject_id", None)
     owner = entry.get("owner")
-    return owner is not None and subject_id == owner
+    return owner is not None and principal.subject_id == owner
 
 
 async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
@@ -243,10 +239,10 @@ async def handle_tunnel_revoke_tokens(
     if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(raw)
+        entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, entry):
+    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
         return json_response({"error": "forbidden"}, status=403)
     entry["worker_token_hash"] = None
     entry["share_token_hash"] = None
@@ -279,10 +275,10 @@ async def handle_tunnel_rotate_tokens(
     if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(raw)
+        entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, entry):
+    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
         return json_response({"error": "forbidden"}, status=403)
 
     new_worker = secrets.token_urlsafe(32)
@@ -334,7 +330,7 @@ async def resolve_share_context(
     if raw is None or is_a_shell(tunnel_id):
         return None
     try:
-        session = json.loads(raw)
+        session = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return None
 
@@ -418,7 +414,7 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         if int(getattr(response, "status", 500)) != 200:
             return None
         raw = await response.text() if hasattr(response, "text") else getattr(response, "body", "")
-        data = json.loads(str(raw))
+        data = loads(str(raw))
         page, role, token = data.get("page"), data.get("role"), data.get("token")
         if isinstance(page, str) and isinstance(role, str) and isinstance(token, str):
             return page, role, token

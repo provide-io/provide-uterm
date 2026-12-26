@@ -71,20 +71,17 @@ export interface ApiKeyStoreOptions {
 /**
  * The trimmed tenant id when it is one, or nothing.
  *
- * Empty or whitespace-only is absent rather than invalid; anything else has
- * to match the shared pattern.
+ * Empty or whitespace-only is absent rather than invalid, which only the caller
+ * can tell apart; anything else has to match the shared pattern.
  */
-export function canonicalTenantId(tenantId: string | undefined): string | undefined {
-  const text = (tenantId ?? "").trim();
-  if (text === "") {
-    return undefined;
-  }
+export function canonicalTenantId(tenantId: string): string | undefined {
+  const text = tenantId.trim();
   return TENANT_PATTERN.test(text) ? text : undefined;
 }
 
 /** The digest of a raw key. */
 function hashKey(rawKey: string): string {
-  return createHash("sha256").update(rawKey, "utf8").digest("hex");
+  return createHash("sha256").update(rawKey).digest("hex");
 }
 
 /** An in-memory key registry. */
@@ -149,7 +146,7 @@ export class ApiKeyStore {
         continue;
       }
       // Expiry that is not enforced is a note in a database.
-      if (record.expiresAt !== undefined && this.#now() > record.expiresAt) {
+      if (this.#now() > (record.expiresAt ?? Number.POSITIVE_INFINITY)) {
         continue;
       }
       if (digestsMatch(record.keyHash, keyHash)) {
@@ -183,9 +180,6 @@ export class ApiKeyStore {
   /** The live keys one tenant owns. Nothing for a tenant that is not one. */
   listKeysForTenant(tenantId: string): ApiKey[] {
     const tenant = canonicalTenantId(tenantId);
-    if (tenant === undefined) {
-      return [];
-    }
     return [...this.#keys.values()].filter((record) => !record.revoked && record.tenantId === tenant);
   }
 
@@ -197,9 +191,6 @@ export class ApiKeyStore {
    */
   revokeForTenant(keyId: string, tenantId: string): boolean {
     const tenant = canonicalTenantId(tenantId);
-    if (tenant === undefined) {
-      return false;
-    }
     const record = this.#keys.get(keyId);
     if (record === undefined || record.tenantId !== tenant) {
       return false;

@@ -57,6 +57,7 @@ export type LifecycleAction =
   | { kind: "remove_socket" }
   | { kind: "remove_browser_socket"; released: boolean }
   | { kind: "unregister_worker_socket"; current: boolean }
+  | { kind: "tell_worker_flow" }
   | { kind: "broadcast_worker_frame"; frame: Record<string, unknown> }
   | { kind: "broadcast_browsers"; frame: Record<string, unknown> }
   | { kind: "broadcast_hijack_state" }
@@ -170,6 +171,7 @@ export function onSocketOpen(state: SocketOpenState): LifecycleAction[] {
       return actions;
     }
     actions.push(
+      { kind: "tell_worker_flow" },
       { kind: "broadcast_worker_frame", frame: { type: "worker_connected", worker_id: state.workerId, ts: state.now } },
       { kind: "update_kv", connected: true },
     );

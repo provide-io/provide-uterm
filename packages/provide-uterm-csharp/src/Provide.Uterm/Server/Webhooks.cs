@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Text.RegularExpressions;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Patterns;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
@@ -197,25 +197,13 @@ public sealed partial class WebhookManager
 
     public void ValidatePattern(string? pattern)
     {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            return;
-        }
-
-        if (pattern.Length > 200)
-        {
-            throw new ArgumentException("pattern exceeds max length 200");
-        }
-
         try
         {
-            _ = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+            if (pattern is not null) BoundedPattern.Read(pattern, BoundedPattern.DefaultMaxLength);
         }
-        catch (Exception ex)
+        catch (ArgumentException error)
         {
-            // RegexParseException derives from ArgumentException on .NET; wrap so
-            // callers always see ArgumentException (API parity with URL validation).
-            throw new ArgumentException("invalid pattern: " + ex.Message, ex);
+            throw new ArgumentException("invalid pattern: " + error.Message, error);
         }
     }
 
@@ -229,6 +217,12 @@ public sealed partial class WebhookManager
         Func<string?, EventView?>? viewOf = null)
     {
         ValidateUrl(url);
+        // An empty list, too: no event would ever reach the webhook.
+        if (eventTypes is not null && (eventTypes.Count == 0 || eventTypes.Any(string.IsNullOrEmpty)))
+        {
+            throw new ArgumentException("event_types must be a list of event types");
+        }
+
         ValidatePattern(pattern);
         var cfg = new WebhookConfig
         {

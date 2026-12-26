@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from provide.telemetry import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
     from provide.uterm.server.bridge.models import WorkerTermState
 
@@ -97,7 +97,7 @@ class WorkerRegistry:
     # -- The end of a session ----------------------------------------------
 
     @contextmanager
-    def until_session_ends(self, worker_id: str, end: Callable[[], None]) -> Iterator[None]:
+    def until_session_ends(self, worker_id: str, end: Callable[[], None]) -> Generator[None]:
         """Call *end* if the session of *worker_id* is deleted in the meantime."""
         ends = self._ends.setdefault(worker_id, [])
         ends.append(end)

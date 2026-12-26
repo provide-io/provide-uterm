@@ -12,6 +12,9 @@
  * and what it declines to broadcast — is what everybody else sees. It owns the
  * per-session presence store and transfer manager, and routes the three
  * messages a browser can send plus the connect and disconnect hooks.
+ *
+ * Somebody is present for as long as one of their connections is open, however
+ * still they sit and however many tabs they have.
  */
 
 import { randomUUID } from "node:crypto";
@@ -54,15 +57,7 @@ export interface DeckMuxPresenceOptions {
   newUserId?: () => string;
   /** Wall clock in seconds, for the presence stores. */
   now?: () => number;
-  /**
-   * How long a participant may say nothing before somebody who joins sweeps
-   * them away. Infinite where the host says of every browser that it left.
-   */
-  reconnectDebrisS?: number;
 }
-
-/** How long a participant may be silent before a joiner prunes them. */
-const RECONNECT_DEBRIS_S = 30.0;
 
 /** The settings a joiner is told about. */
 const SYNC_CONFIG: Readonly<Record<string, unknown>> = {
@@ -86,10 +81,11 @@ const BROWSER_FIELDS: readonly string[] = [
 export class DeckMuxPresence {
   readonly #hub: DeckMuxHub;
   readonly #newUserId: () => string;
-  readonly #now: (() => number) | undefined;
-  readonly #reconnectDebrisS: number;
+  readonly #clock: Pick<DeckMuxPresenceOptions, "now">;
   readonly #stores = new Map<string, PresenceStore>();
   readonly #managers = new Map<string, TransferManager>();
+  /** Whose each open connection is, by session. */
+  readonly #connections = new Map<string, Map<BrowserSocket, string>>();
   /**
    * The identity minted for each live connection.
    *
@@ -98,11 +94,10 @@ export class DeckMuxPresence {
    */
   readonly #identities = new WeakMap<object, string>();
 
-  constructor(hub: DeckMuxHub, options: DeckMuxPresenceOptions = {}) {
+  constructor(hub: DeckMuxHub, { newUserId, ...clock }: DeckMuxPresenceOptions = {}) {
     this.#hub = hub;
-    this.#newUserId = options.newUserId ?? (() => randomUUID().replaceAll("-", ""));
-    this.#now = options.now;
-    this.#reconnectDebrisS = options.reconnectDebrisS ?? RECONNECT_DEBRIS_S;
+    this.#newUserId = newUserId ?? (() => randomUUID().replaceAll("-", ""));
+    this.#clock = clock;
   }
 
   /**
@@ -136,7 +131,7 @@ export class DeckMuxPresence {
     if (existing !== undefined) {
       return existing;
     }
-    const store = new PresenceStore(this.#now === undefined ? {} : { now: this.#now });
+    const store = new PresenceStore(this.#clock);
     this.#stores.set(workerId, store);
     return store;
   }
@@ -188,14 +183,15 @@ export class DeckMuxPresence {
           ? principal.displayName
           : userId;
 
-    const color = generateColor(userId, store.takenColors());
-    // Reconnect debris: a browser that dropped without a close frame is still
-    // in the store, holding a colour and a slot in everybody's list. Swept
-    // before the add, as the reference does — though the joiner was stamped a
-    // moment ago and so is never idle by their own clock, which means the
-    // sweep either side of the add reaches the same room.
-    store.pruneIdle(this.#reconnectDebrisS);
-    store.add(userId, name, color, role, generateInitials(name));
+    const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
+    this.#connections.set(workerId, connections.set(socket, userId));
+    const present = store.get(userId);
+    if (present === undefined) {
+      store.add(userId, name, generateColor(userId, store.takenColors()), role, generateInitials(name));
+    } else {
+      // Another tab of theirs: what they hold and where they look stays.
+      present.role = role;
+    }
 
     const sync = store.getSyncPayload({ ...SYNC_CONFIG });
     if (store.count > 1) {
@@ -205,17 +201,28 @@ export class DeckMuxPresence {
   }
 
   /**
-   * Unseat a browser and tell the others.
+   * Unseat a browser, and tell the others when it was the last of its user's.
    *
-   * Silent when there was nobody to remove: a second disconnect for one
-   * connection must not announce that somebody already gone has left again.
+   * What the session kept goes with the last connection of all, the keys that
+   * were queued included: whoever comes next under its id must not get them.
    */
-  async onBrowserDisconnect(workerId: string, socket: BrowserSocket, principal?: DeckMuxPrincipal): Promise<void> {
-    const store = this.getPresenceStore(workerId);
-    const userId = this.#userId(socket, principal);
-    if (store.remove(userId) !== undefined) {
-      await this.#hub.broadcast(workerId, makePresenceLeave(userId));
+  async onBrowserDisconnect(workerId: string, socket: BrowserSocket): Promise<void> {
+    const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
+    const userId = connections.get(socket);
+    if (userId === undefined) {
+      return;
     }
+    connections.delete(socket);
+    if ([...connections.values()].includes(userId)) {
+      return;
+    }
+    this.getPresenceStore(workerId).remove(userId);
+    if (connections.size === 0) {
+      this.#connections.delete(workerId);
+      this.#stores.delete(workerId);
+      this.#managers.delete(workerId);
+    }
+    await this.#hub.broadcast(workerId, makePresenceLeave(userId));
   }
 
   /** Route a message from a browser. */
@@ -261,8 +268,7 @@ export class DeckMuxPresence {
     } catch {
       // An oversized or unusable value. Swallowed deliberately: without this a
       // browser could end everybody else's session by sending one message.
-      // Nothing was written, so there is nothing to undo.
-      return;
+      // Nothing was written, so there is nothing to undo, or to tell.
     }
     if (user === undefined) {
       return;
@@ -318,11 +324,5 @@ export class DeckMuxPresence {
       store.clearOwner();
       await this.#hub.broadcast(workerId, makeControlTransfer(userId, "", "handover"));
     }
-  }
-
-  /** Forget a session, so it does not stay in memory with its participants. */
-  cleanup(workerId: string): void {
-    this.#stores.delete(workerId);
-    this.#managers.delete(workerId);
   }
 }

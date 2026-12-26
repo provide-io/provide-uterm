@@ -28,8 +28,8 @@ const [INTEGER, BIT_STRING, OID, SEQUENCE] = [0x02, 0x03, 0x06, 0x30];
 
 /** What `text` spells in either base64 alphabet, padded or not; empty if nothing. */
 function fromBase64(text: string): Buffer {
-  const digits = BASE64.exec(text.replace(SPACE, ""))?.[1] ?? "";
-  return Buffer.from(digits.length % 4 === 1 ? "" : digits, "base64");
+  const digits = BASE64.exec(text.replace(SPACE, ""))?.[1];
+  return digits === undefined || digits.length % 4 === 1 ? Buffer.alloc(0) : Buffer.from(digits, "base64");
 }
 
 /** The DER elements `data` consists of, by tag and content; empty unless they fill it. */

@@ -6,6 +6,7 @@
 package hub
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/patterns"
 )
 
 // Subscription is a single active event-bus watcher. Port of the Python
@@ -221,24 +224,15 @@ func (b *EventBus) CloseWorker(workerID string) {
 	}
 }
 
+// ErrTooManyWatchers reports that a worker is watched by as many as may.
+var ErrTooManyWatchers = errors.New("too many watchers of this session")
+
 // Watch registers a subscription for workerID and returns it plus a remove
 // function that unsubscribes (idempotent). eventTypes nil accepts all types;
-// pattern nil skips text filtering. Port of the watch context manager.
+// pattern nil skips text filtering. Without room for one more the error is
+// ErrTooManyWatchers, whatever the pattern. Port of the watch context manager.
 func (b *EventBus) Watch(workerID string, eventTypes []string, pattern *string) (*Subscription, func(), error) {
-	b.mu.Lock()
-	if len(b.subs[workerID]) >= b.maxSubscribersPerWorker {
-		b.mu.Unlock()
-		return nil, nil, fmt.Errorf(
-			"EventBus: max subscribers (%d) reached for worker %q",
-			b.maxSubscribersPerWorker, workerID,
-		)
-	}
-	b.mu.Unlock()
-
 	compiled, err := compilePattern2(pattern, b.maxPatternLength)
-	if err != nil {
-		return nil, nil, err
-	}
 	var typeSet map[string]bool
 	if eventTypes != nil {
 		typeSet = map[string]bool{}
@@ -255,8 +249,14 @@ func (b *EventBus) Watch(workerID string, eventTypes []string, pattern *string) 
 		bus:        b,
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.subs[workerID]) >= b.maxSubscribersPerWorker {
+		return nil, nil, ErrTooManyWatchers
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	b.subs[workerID] = append(b.subs[workerID], sub)
-	b.mu.Unlock()
 
 	var once sync.Once
 	remove := func() { once.Do(func() { b.remove(sub) }) }
@@ -269,7 +269,7 @@ func compilePattern2(pattern *string, maxPatternLength int) (*regexp.Regexp, err
 	if pattern == nil {
 		return nil, nil
 	}
-	return compilePattern(*pattern, maxPatternLength)
+	return patterns.Compile(*pattern, maxPatternLength)
 }
 
 // remove unregisters sub from the registry (idempotent). Port of _remove.

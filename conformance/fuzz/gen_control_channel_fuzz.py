@@ -42,7 +42,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "packages" / "provide-uterm" / "src"))
 
 from provide.uterm.control_channel import (  # noqa: E402
-    _MAX_CONTROL_FRAME_DEPTH,
     _MAX_CONTROL_PAYLOAD_BYTES,
     ControlChunk,
     ControlFrameDecoder,
@@ -52,6 +51,7 @@ from provide.uterm.control_channel import (  # noqa: E402
     encode_terminal_data,
     is_control_frame,
 )
+from provide.uterm.json_nesting import MAX_FRAME_NESTING  # noqa: E402
 
 SCHEMA = "provide-uterm/control-channel-fuzz/1"
 #: The committed corpus is generated from this seed. CI regenerates with it and
@@ -270,7 +270,7 @@ def _seg_split_code_point(_rng: random.Random) -> str:
 
 def _seg_deep(_rng: random.Random) -> str:
     body = "1"
-    for _ in range(_MAX_CONTROL_FRAME_DEPTH + 8):
+    for _ in range(MAX_FRAME_NESTING + 8):
         body = "[" + body + "]"
     return _raw_frame('{"d":' + body + "}")
 
@@ -609,7 +609,7 @@ def build_corpus(seed: int) -> dict[str, Any]:
         "limits": {
             "header_bytes": HEADER_BYTES,
             "max_control_payload_bytes": _MAX_CONTROL_PAYLOAD_BYTES,
-            "max_frame_depth": _MAX_CONTROL_FRAME_DEPTH,
+            "max_frame_depth": MAX_FRAME_NESTING,
         },
         "counts": {name: len(cases) for name, cases in families.items()},
         **families,

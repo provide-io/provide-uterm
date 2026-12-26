@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
-import { type Asked, Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { type Asked, Deployment, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 
 const START = 1_800_000_000;
 
@@ -107,6 +107,23 @@ const CHANGES = [
   ["POST", "/annotate"],
   ["POST", "/analyze"],
 ] as const;
+
+describe("a session whose name is in another script", () => {
+  it("is asked like any other", async () => {
+    const app = new Deployment(null);
+    app.register({ visibility: "public" }, "端末-1");
+    await app.connect("/ws/worker/端末-1/term", { token: WORKER_TOKEN });
+    const token = await tokenFor("root", ["admin"]);
+    const response = await app.ask("/api/sessions/端末-1", { token });
+    expect(await response.json()).toMatchObject({ session_id: "端末-1", connected: true });
+    const open = { method: "POST", token, body: { input_mode: "open" } };
+    expect((await app.ask("/worker/端末-1/input_mode", open)).status).toBe(200);
+    expect((await app.ask("/api/sessions/端", { token })).status).toBe(404);
+    const file = await app.ask("/api/sessions/端末-1/recording/download", { token });
+    // In a header there is room for ASCII only.
+    expect(file.headers.get("Content-Disposition")).toBe("attachment; filename*=UTF-8''%E7%AB%AF%E6%9C%AB-1.jsonl");
+  });
+});
 
 describe("who may ask", () => {
   it.each(READS)("GET %s is for whoever may see the session", async (path) => {
@@ -417,6 +434,19 @@ describe("the worker's coming and going", () => {
     expect(await as(app, ANN, "POST", "/disconnect")).toEqual([200, stopped]);
   });
 
+  it("is written down once as gone, whether or not it was there", async () => {
+    const { app } = await running();
+    app.register({ ...ENTRY, connected: true });
+    const write = vi.spyOn(app.kv, "put");
+    const update = vi.spyOn(app.kv, "get");
+    await as(app, ANN, "POST", "/disconnect");
+    expect([write.mock.calls.length, update.mock.calls.length]).toEqual([1, 1]);
+    // It left without a word that was written.
+    app.register({ ...ENTRY, connected: true });
+    await as(app, ANN, "POST", "/disconnect");
+    expect(app.kv.session("s1")).toMatchObject({ connected: false, lifecycle_state: "stopped" });
+  });
+
   it("starts anew when it is asked to restart", async () => {
     const { app, worker } = await running();
     app.register({ ...ENTRY, connected: true, worker_token_hash: "h" });
@@ -493,7 +523,7 @@ describe("an analysis", () => {
     await app.say(worker, { type: "analysis", formatted: "old" });
     const asked = as(app, ANN, "POST", "/analyze");
     await heard(worker);
-    expect(worker.take()).toEqual([{ type: "control", action: "analyze", owner: "", lease_s: 0, ts: START }]);
+    expect(worker.take()).toEqual([{ type: "analyze_req", req_id: expect.any(String), ts: START }]);
     await app.say(worker, { type: "analysis", formatted: "" });
     await vi.advanceTimersByTimeAsync(400);
     await app.say(worker, { type: "analysis", formatted: "new" });
@@ -538,6 +568,12 @@ describe("a note", () => {
     expect(browser.take()).toMatchObject([{ label: "here", description: "the build broke" }]);
   });
 
+  it("takes what is no text for what it says", async () => {
+    const { app, browser } = await running();
+    await as(app, ANN, "POST", "/annotate", { label: 0, description: false, severity: null });
+    expect(browser.take()).toMatchObject([{ label: "0", description: "False", severity: "info" }]);
+  });
+
   it("says as little as a label", async () => {
     const { app, browser } = await running();
     await as(app, ANN, "POST", "/annotate", { label: "here" });
@@ -549,7 +585,9 @@ describe("a note", () => {
   it.each([
     [{}, "label is required"],
     [{ label: " \n" }, "label is required"],
+    [{ label: null }, "label is required"],
     [{ label: "x", severity: "mild" }, "invalid severity: mild"],
+    [{ label: "x", severity: 0 }, "invalid severity: 0"],
   ])("is not %o", async (body, error) => {
     const { app } = await running();
     expect(await as(app, ANN, "POST", "/annotate", body)).toEqual([400, { error }]);
