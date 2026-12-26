@@ -1028,6 +1028,26 @@
         "text": "-----BEGIN OPENSSH PRIVATE KEY-----"
       },
       {
+        "masked": "-----BEGIN \t  RSA  PRIVATE KEY-----[SECRET]",
+        "text": "-----BEGIN \t  RSA  PRIVATE KEY-----MIIE"
+      },
+      {
+        "masked": "-----BEGIN  PRIVATE KEY-----[SECRET]",
+        "text": "-----BEGIN  PRIVATE KEY-----MIIE"
+      },
+      {
+        "masked": "-----BEGIN RSA\tPRIVATE KEY-----MIIE",
+        "text": "-----BEGIN RSA\tPRIVATE KEY-----MIIE"
+      },
+      {
+        "masked": "[SECRET] eyJa.eyJb [SECRET]",
+        "text": "eyJeyJa-eyJb.eyJc.d eyJa.eyJb eyJa.eyJb."
+      },
+      {
+        "masked": "eyJ-eyJa.b.c",
+        "text": "eyJ-eyJa.b.c"
+      },
+      {
         "masked": "[SECRET]",
         "text": "ghp_Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1ghs_zzzzzzzz"
       },
@@ -1057,8 +1077,8 @@
       "(://)([^/ \\t\\n\\r\\f\\v@:'\"]*:[^/ \\t\\n\\r\\f\\v@'\"]*)(@)",
       "()(AKIA[0-9A-Z]{12,})()",
       "()(gh[psourx]_[A-Za-z0-9_]{8,})()",
-      "()(eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*)()",
-      "(-----BEGIN[ \\t]+[A-Z ]*PRIVATE KEY-----)([^-]+)()"
+      "()(eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*)()|eyJ[A-Za-z0-9_-]+",
+      "(-----BEGIN[ \\t]+(?:[A-Z][A-Z ]*)?PRIVATE KEY-----)([^-]+)()"
     ]
   },
   "stream_cases": [

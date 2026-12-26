@@ -222,6 +222,18 @@ async def test_a_profile_of_a_kind_for_admins_is_refused_and_left_out_of_the_lis
         assert call.args[0] is principal
 
 
+@pytest.mark.parametrize("name", ["profiles.update", "profiles.connect"])
+async def test_a_profile_that_is_there_is_judged_by_what_it_runs(name: str) -> None:
+    az = _authz()
+    az.can_run_programs = AsyncMock(return_value=False)
+    who = _principal()
+    req = _request(store=_store(profile=_profile()), authz_obj=az, principal=who)
+    with pytest.raises(HTTPException) as exc:
+        await _handler(name)(req, _PID, {})
+    assert (exc.value.status_code, exc.value.detail) == (403, "only an admin of the server may run programs on it")
+    az.can_run_programs.assert_awaited_once_with(who, "ssh")
+
+
 async def _create(payload: dict[str, Any], *, authz_obj: Any = None, principal: Any = None) -> ConnectionProfile:
     store = _store()
     req = _request(store=store, authz_obj=authz_obj, principal=principal)
