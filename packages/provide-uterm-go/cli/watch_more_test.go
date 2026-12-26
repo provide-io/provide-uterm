@@ -61,7 +61,7 @@ func TestWatchWSLoopDeliversFrames(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
 	p, modelCh := runWatchProgram(t, "horizontal")
-	watchWSLoop(context.Background(), wsURL, http.Header{}, p)
+	watchWSLoop(context.Background(), wsURL, http.Header{}, p, 1<<20)
 	p.Quit()
 
 	select {
@@ -86,7 +86,7 @@ func TestWatchWSLoopDialFailure(t *testing.T) {
 	wsURL := "ws://127.0.0.1:" + strconv.Itoa(port) + "/ws"
 
 	p, modelCh := runWatchProgram(t, "horizontal")
-	watchWSLoop(context.Background(), wsURL, http.Header{}, p)
+	watchWSLoop(context.Background(), wsURL, http.Header{}, p, 1<<20)
 	p.Quit()
 
 	select {
@@ -225,7 +225,7 @@ func TestWatchModelInitNil(t *testing.T) {
 // context.Background() before validating, which then fails on a bare id.
 func TestRunWatchNilContext(t *testing.T) {
 	//nolint:staticcheck // deliberately passing a nil context to exercise the guard
-	if err := runWatch(nil, "bare-id", "", "horizontal", "", ""); err == nil {
+	if err := runWatch(nil, "bare-id", "", "horizontal", "", "", 1<<20); err == nil {
 		t.Fatal("bare id without --server should error even with a nil context")
 	}
 }
@@ -234,7 +234,7 @@ func TestRunWatchNilContext(t *testing.T) {
 func TestWatchSaysWhyItIsNotLetIn(t *testing.T) {
 	p, modelCh := runWatchProgram(t, "horizontal")
 	server := refusingServer(t, `{"detail": "insufficient privileges"}`)
-	watchWSLoop(t.Context(), "ws"+strings.TrimPrefix(server, "http"), http.Header{}, p)
+	watchWSLoop(t.Context(), "ws"+strings.TrimPrefix(server, "http"), http.Header{}, p, 1<<20)
 	p.Quit()
 	if m := (<-modelCh).(watchModel); m.connected || m.endedBecause != "insufficient privileges" {
 		t.Errorf("connected %t, because %q", m.connected, m.endedBecause)

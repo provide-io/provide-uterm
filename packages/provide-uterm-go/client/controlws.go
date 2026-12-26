@@ -150,6 +150,9 @@ func NewControlWSClient(conn *websocket.Conn, role WSRole) *ControlWSClient {
 type DialOptions struct {
 	Role    WSRole
 	Headers http.Header
+	// MaxMessageBytes limits one incoming message to 1 byte through 16 MiB.
+	// Nil selects the default of 1 MiB.
+	MaxMessageBytes *int
 }
 
 // Dial connects to a control-channel WebSocket at url and wraps it. The
@@ -158,6 +161,7 @@ type DialOptions struct {
 func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient, error) {
 	logger := ptel.GetLogger(ctx, "provide.uterm.client.control_ws")
 
+	limit := wsalive.DefaultMaxMessageBytes
 	role := inferRole(url)
 	var header http.Header
 	if opts != nil {
@@ -165,6 +169,12 @@ func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient,
 			role = opts.Role
 		}
 		header = opts.Headers
+		if opts.MaxMessageBytes != nil {
+			limit = *opts.MaxMessageBytes
+			if !wsalive.ValidMessageLimit(limit) {
+				return nil, fmt.Errorf("max_message_bytes must be between 1 and %d", wsalive.MaxMessageBytesLimit)
+			}
+		}
 	}
 
 	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
@@ -174,7 +184,7 @@ func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient,
 		logger.Warn("ControlWSClient dial failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return nil, fmt.Errorf("control-ws dial %s: %s", egress.DisplayURL(url), egress.ErrorText(err))
 	}
-	conn.SetReadLimit(-1) // control/terminal frames can be large.
+	conn.SetReadLimit(int64(limit))
 
 	c := NewControlWSClient(conn, role)
 	c.ownsConn = true

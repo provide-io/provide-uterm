@@ -151,7 +151,7 @@ func pumpOnce(ctx context.Context, wsURL string, cfg pumpConfig) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	conn.SetReadLimit(-1)
+	conn.SetReadLimit(1 << 20) // Match the upstream gateway message limit.
 	defer conn.CloseNow() //nolint:errcheck // best-effort close on pump exit
 
 	if cfg.st.token != nil {
