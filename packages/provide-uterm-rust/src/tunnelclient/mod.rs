@@ -30,7 +30,7 @@ pub use client::{
     Client, ClientError, ClientOptions, BACKOFF_SCHEDULE, MAX_MESSAGE_BYTES, MAX_SEND_BYTES,
 };
 pub use control::{open_http_frame, open_tcp_frame, open_terminal_frame, resize_frame};
-pub use forward::{forward_connection, serve_forward, ForwardError, FORWARD_LINGER};
+pub use forward::{serve_forward, ForwardError, FORWARD_LINGER};
 pub use http_proxy::{encode_body, format_log_line, is_binary_content_type, BODY_MAX_BYTES};
 pub use inspect::{decode_action_message, InspectError, InspectSession, LogSink};
 pub use intercept::{
