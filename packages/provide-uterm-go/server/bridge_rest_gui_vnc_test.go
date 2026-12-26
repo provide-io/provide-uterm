@@ -203,7 +203,7 @@ func TestHumanVncLitevirtStubbedSuccessPath(t *testing.T) {
 		vm, _ := target.Config["vm_name"].(string)
 		return nil, vm, func() error { return nil }, true
 	}
-	humanVncServe = func(w http.ResponseWriter, r *http.Request, _ grpc.ClientConnInterface, vmName string, _ vnc.PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+	humanVncServe = func(w http.ResponseWriter, r *http.Request, _ <-chan struct{}, _ grpc.ClientConnInterface, vmName string, _ vnc.PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 		gotSession, gotLease, gotPrincipal, gotRole, gotVM = sessionID, leaseID, principalID, principalRole, vmName
 		// Pre-upgrade path already passed; write a plain 200 (not a real WS).
 		w.WriteHeader(http.StatusOK)
@@ -256,7 +256,7 @@ func TestResolveHumanVncLeaseEmptyWhenUnbound(t *testing.T) {
 	humanVncDial = func(_ *Server, w http.ResponseWriter, _ *http.Request, _ *graphical.Definition) (grpc.ClientConnInterface, string, func() error, bool) {
 		return nil, "vm1", func() error { return nil }, true
 	}
-	humanVncServe = func(w http.ResponseWriter, r *http.Request, _ grpc.ClientConnInterface, _ string, _ vnc.PolicyEngine, _, leaseID, _, _ string) {
+	humanVncServe = func(w http.ResponseWriter, r *http.Request, _ <-chan struct{}, _ grpc.ClientConnInterface, _ string, _ vnc.PolicyEngine, _, leaseID, _, _ string) {
 		gotLease = leaseID
 		w.WriteHeader(http.StatusOK)
 	}

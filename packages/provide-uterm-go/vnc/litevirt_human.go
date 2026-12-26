@@ -68,8 +68,9 @@ func showPictures(ctx context.Context, viewer *websocket.Conn, console grpc.Bidi
 const relayGrace = 2 * time.Second
 
 // ServeHumanRelay proxies a WebSocket to litevirt ProxyVNC. policy is asked for each
-// key, click and paste; what it refuses, or all of them if it is nil, is dropped.
-func ServeHumanRelay(w http.ResponseWriter, r *http.Request, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+// key, click and paste; what it refuses, or all of them if it is nil, is dropped. Once
+// over is closed the session is no more, and the viewer is told so.
+func ServeHumanRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 	// Explicit origin policy: same-origin browsers only (nil OriginAllowed rejects
 	// cross-origin upgrades in coder/websocket when Origin is set).
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
@@ -109,6 +110,11 @@ func ServeHumanRelay(w http.ResponseWriter, r *http.Request, cc grpc.ClientConnI
 		}
 	}()
 	input := &relayInput{dst: &grpcWriter{stream: stream}, mayInject: func() bool {
+		select {
+		case <-over:
+			return false
+		default:
+		}
 		return policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
 	}}
 	go func() { inputs <- input.run(&wsReader{ctx: viewing, conn: c}) }()
@@ -118,6 +124,17 @@ func ServeHumanRelay(w http.ResponseWriter, r *http.Request, cc grpc.ClientConnI
 	case err = <-inputs:
 		inputs <- nil
 	case err = <-pictures:
+	case <-over:
+		// First the word of it, for that is lost with the connection.
+		told := make(chan struct{})
+		go func() {
+			defer close(told)
+			_ = c.Close(websocket.StatusNormalClosure, "session ended")
+		}()
+		select {
+		case <-told:
+		case <-time.After(relayGrace):
+		}
 	}
 	stopViewing()
 	late := time.After(relayGrace)

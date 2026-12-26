@@ -91,7 +91,7 @@ func TestLitevirtAIClient_ErrorPaths(t *testing.T) {
 func TestServeHumanRelay_Errors(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
-	ServeHumanRelay(w, r, nil, "vm1", nil, "s1", "l1", "p1", "admin")
+	ServeHumanRelay(w, r, nil, nil, "vm1", nil, "s1", "l1", "p1", "admin")
 }
 
 func TestFilterRFBInput_More(t *testing.T) {
