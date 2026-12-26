@@ -217,7 +217,7 @@ reference by `scripts/generate_behavior_vectors.py`).
 `summary()` is `"<initiator> close"`, then the code and reason when present,
 then `" (<detail>)"` when there is a detail; a code of `0` is a code, not an
 absent one. Port gaps are skipped by name in each port's vector test: C# has no
-chaos transport and no telnet receive-buffer cap.
+chaos transport.
 
 Each port's reconnecting wrapper keeps the close that triggered its last
 reconnect, or the final attempt when the retries ran out: Python

@@ -30,8 +30,11 @@ public sealed class SshKeyAuth
 public sealed class SshOptions
 {
     public string User { get; set; } = "";
-    public string Password { get; set; } = "";
-    public SshKeyAuth Key { get; set; } = new();
+
+    /// <summary>The password, which may be empty; null is none.</summary>
+    public string? Password { get; set; }
+
+    public List<SshKeyAuth> Keys { get; set; } = new();
     public List<string> KnownHostsFiles { get; set; } = new();
     public bool InsecureSkipHostKeyVerify { get; set; }
 }

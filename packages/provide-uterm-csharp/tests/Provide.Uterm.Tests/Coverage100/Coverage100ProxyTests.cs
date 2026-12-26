@@ -240,4 +240,14 @@ public sealed class Coverage100ProxyTests
         Assert.Empty(ws.Sent);
         Assert.Equal(1, tr.Disconnects);
     }
+
+    /// <summary>Without --ssh-password the host is offered no password.</summary>
+    [Theory]
+    [InlineData("", "none")]
+    [InlineData("open sesame", "password keyboard-interactive")]
+    public void A_proxy_over_ssh_offers_a_password_only_when_it_has_one(string password, string offered)
+    {
+        var (_, connect) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "ssh", SshUser = "u", SshPassword = password });
+        Assert.Equal(offered, string.Join(' ', SshTransport.Credentials(connect.Ssh).Select(method => method.Name)));
+    }
 }

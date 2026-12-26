@@ -439,6 +439,7 @@ public class GuiRestAndPngTests
         cfg.Auth.Mode = "dev_token";
         cfg.Sessions.Add(new SessionDefinition
         {
+            InputMode = "hijack",
             SessionId = "demo",
             TenantId = tenant,
             DisplayName = "Demo",
