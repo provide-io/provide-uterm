@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PatternSyntaxError, parsePattern } from "./parser.ts";
+import type { Part } from "./parts.ts";
 
 /** What CPython 3.14 says about each. */
 const REFUSED: readonly (readonly [pattern: string, message: string])[] = [
@@ -97,11 +98,70 @@ const REFUSED: readonly (readonly [pattern: string, message: string])[] = [
   ["(?P\u{1f600})", "unknown extension ?P\u{1f600} at position 1"],
   ["(?<\u{1f600}", "unknown extension ?<\u{1f600} at position 1"],
   ["[\u{1f600}-a]", "bad character range \u{1f600}-a at position 1"],
+  ["a[b", "unterminated character set at position 1"],
+  ["(?x)|(?x)|", "global flags not at the start of the expression at position 5"],
+  ["(a)(?(1)(?i)b)", "global flags not at the start of the expression at position 8"],
+  ["(?i\\A)", "missing -, : or ) at position 3"],
+  ["(?-S:a)", "unknown flag at position 3"],
+  ["(?-L:a)", "bad inline flags: cannot turn off flags 'a', 'u' and 'L' at position 4"],
+  ["\\181", "invalid group reference 18 at position 1"],
+  ["\\811", "invalid group reference 81 at position 1"],
+  ["a{4294967295,}", "the repetition number is too large"],
+  ["(?(a1)b)", "unknown group name 'a1' at position 3"],
+  ["(?(10)a)", "invalid group reference 10 at position 3"],
+  ["(?(1)a)(?(1)b)", "invalid group reference 1 at position 3"],
+  ["(?P<\\0>a)", "bad character in group name '\\\\0' at position 4"],
+  ["(?P<'>a)", 'bad character in group name "\'" at position 4'],
+  ["(?:a|(?<=b+)c|dd)", "look-behind requires fixed-width pattern"],
+  ["(a)(?(1)(?<=b+)c|d)", "look-behind requires fixed-width pattern"],
+  ["(a)(?(1)d|(?<=b+)c)", "look-behind requires fixed-width pattern"],
+  ["(?>(?<=b+)c)", "look-behind requires fixed-width pattern"],
+  ["(?=(?<=b+)c)", "look-behind requires fixed-width pattern"],
+  ["((?<=b+)c)", "look-behind requires fixed-width pattern"],
+  ["(?:(?<=b+)c)+", "look-behind requires fixed-width pattern"],
+];
+
+const code = (character: string): number => character.codePointAt(0) as number;
+const literal = (character: string) => ({ op: "literal", code: code(character) }) as const;
+const oneOf = (characters: string): Part => ({ op: "in", not: false, members: Array.from(characters, literal) });
+
+/** What CPython 3.14 makes of each. */
+const READ: readonly (readonly [pattern: string, parts: readonly Part[]])[] = [
+  ["a b", [literal("a"), literal(" "), literal("b")]],
+  ["\\377\\07\\012", [literal("\xff"), literal("\x07"), literal("\n")]],
+  ["\\U0010ffff", [literal("\u{10ffff}")]],
+  ["[#]", [literal("#")]],
+  ["[^\\n]", [{ op: "not_literal", code: 10 }]],
+  ["[ka-]", [oneOf("ka-")]],
+  ["[a-a]", [{ op: "in", not: false, members: [{ op: "range", first: 97, last: 97 }] }]],
+  ["[ab]|c", [oneOf("abc")]],
+  ["[ab]|[^c]", [{ op: "branch", ways: [[oneOf("ab")], [{ op: "not_literal", code: 99 }]] }]],
+  ["[^ab]|c", [{ op: "branch", ways: [[{ ...oneOf("ab"), not: true } as Part], [literal("c")]] }]],
+  ["(?!)b|(?!)c", [{ op: "failure" }, oneOf("bc")]],
+  ["(?<!)", [{ op: "failure" }]],
+  ["(?<=)", [{ op: "assert", ahead: false, not: false, parts: [] }]],
+  ["a{}", [literal("a"), literal("{"), literal("}")]],
+  ["a{2", [literal("a"), literal("{"), literal("2")]],
+  ["a+", [{ op: "repeat", greed: "max", least: 1, most: Number.POSITIVE_INFINITY, parts: [literal("a")] }]],
+  ["a??", [{ op: "repeat", greed: "min", least: 0, most: 1, parts: [literal("a")] }]],
+  ["a{2}+", [{ op: "repeat", greed: "possessive", least: 2, most: 2, parts: [literal("a")] }]],
 ];
 
 describe("reading a pattern", () => {
   it.each(REFUSED)("refuses %j", (pattern, message) => {
     expect(() => parsePattern(pattern)).toThrow(new PatternSyntaxError(message));
+  });
+
+  it.each(READ)("makes the same of it: %j", (pattern, parts) => {
+    expect(parsePattern(pattern).parts).toEqual(parts);
+  });
+
+  it("puts a group that all alternatives refer to before them", () => {
+    expect(parsePattern("(a)(?:\\1b|\\1c)").parts.slice(1)).toEqual([{ op: "groupref", group: 1 }, oneOf("bc")]);
+  });
+
+  it("may be told that white space is nothing", () => {
+    expect(parsePattern("a b", 64).parts).toEqual([literal("a"), literal("b")]);
   });
 
   it("has no names of characters", () => {
@@ -126,7 +186,9 @@ describe("reading a pattern", () => {
   });
 
   it("knows how much each group matches", () => {
-    const { widths } = parsePattern("(a{2,3})(b|cde|)(\\1(?(1)x|yz))((?=ab))([a-z]*)(.{4294967294})((?(1)a))((?:)*)");
+    const { widths } = parsePattern(
+      "(a{2,3})(b|cde|)(\\1(?(1)x|yz))((?=ab))([a-z]*)(.{4294967294})((?(1)a))((?:)*)((?>a|bc)d)",
+    );
     expect(widths.slice(1)).toEqual([
       [2, 3],
       [0, 3],
@@ -136,6 +198,7 @@ describe("reading a pattern", () => {
       [4_294_967_294, 4_294_967_294],
       [0, 1],
       [0, 0],
+      [2, 3],
     ]);
   });
 

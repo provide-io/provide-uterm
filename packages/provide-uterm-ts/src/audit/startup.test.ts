@@ -111,7 +111,12 @@ describe("the last line of a log a crash cut off", () => {
     expect(resumed).toMatchObject({ alarm: { first_bad_seq: 2 }, torn: undefined, needsLineEnd: true });
   });
 
-  it.each(['{"seq":2,"ts":1.0} ', '{"seq":2,"ts":-Infinity,"detail":{"\\"NaN":NaN}}'])(
+  it("is a part of a record if a number's word is all that would make it whole", () => {
+    const line = '{"seq":2,"ts":1.0,"action":"\\uNaN000"}';
+    expect(resumeAuditLog(bytes(whole + line), undefined)).toMatchObject({ alarm: undefined, torn: bytes(line) });
+  });
+
+  it.each(['{"seq":2,"ts":1.0} ', '{"seq":2,"ts":Infinity}', '{"seq":2,"ts":-Infinity,"detail":{"\\"NaN":NaN}}'])(
     "is no part of a record if it is whole: %j",
     (line) => {
       const resumed = resumeAuditLog(bytes(whole + line), undefined);

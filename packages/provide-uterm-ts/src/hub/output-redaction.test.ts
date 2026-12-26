@@ -22,6 +22,7 @@ import {
   type RouterHubCallbacks,
   redactForRecipient,
   redactFrameFields,
+  type StartupBacklog,
   WorkerRegistry,
   type WorkerTermState,
 } from "./index.ts";
@@ -71,7 +72,7 @@ class FakeBrowser {
 class FakeHub implements RouterHubCallbacks, ConnectionHubCallbacks {
   readonly registry = new WorkerRegistry<WorkerTermState>();
   readonly startupPendingBrowsers = new Set<Connection>();
-  readonly startupPendingFrames = new Map<Connection, Frame[]>();
+  readonly startupPendingFrames = new Map<Connection, StartupBacklog>();
   readonly outputRules?: OutputRules;
   maxWorkers = 100;
   maxConnectionsPerPrincipal = 1;
@@ -81,6 +82,8 @@ class FakeHub implements RouterHubCallbacks, ConnectionHubCallbacks {
       this.outputRules = outputRules;
     }
   }
+
+  async requestSnapshot(): Promise<void> {}
 
   isHijacked(): boolean {
     return false;

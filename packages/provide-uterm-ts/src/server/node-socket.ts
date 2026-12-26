@@ -108,7 +108,16 @@ export class NodeSocket implements SocketConnection {
     this.#ws.send(payload, () => undefined);
   }
 
+  deliver(payload: string): Promise<void> {
+    return this.#send(payload);
+  }
+
   sendBytes(payload: Uint8Array): Promise<void> {
+    return this.#send(payload);
+  }
+
+  /** Write one message, and wait until the platform has taken it. */
+  #send(payload: string | Uint8Array): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.#ws.readyState !== WebSocket.OPEN) {
         reject(new Error("connection closed"));

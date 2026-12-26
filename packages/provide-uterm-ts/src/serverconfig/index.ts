@@ -10,6 +10,7 @@
  */
 
 export * from "./defaults.ts";
+export * from "./gateways.ts";
 export * from "./loader.ts";
 export * from "./posture.ts";
 export * from "./profiles.ts";

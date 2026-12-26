@@ -54,7 +54,7 @@ describe("a request for a key", () => {
   it("replays every row", () => expect(rows).toHaveLength(5));
 
   it.each(rows)("$name", async ({ method, path, body, status, detail }) => {
-    const answer = await ask(serve([], KEYS), method, path, body ?? undefined);
+    const answer = await ask(serve([], KEYS), method, path, body ?? undefined, adminOf("acme"));
     expect(answer.status).toBe(status);
     expect(answer.body.detail ?? null).toBe(detail);
   });

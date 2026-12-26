@@ -163,6 +163,16 @@ export class StateStore {
     }
   }
 
+  /** The workers nobody watches that have not been active for more than `timeoutS`. */
+  idleFor(timeoutS: number): { workerId: string; idleS: number }[] {
+    const now = this.#now();
+    return this.#registry
+      .items()
+      .flatMap(([workerId, { browsers, lastActivityAt }]) =>
+        browsers.size === 0 && now - lastActivityAt > timeoutS ? [{ workerId, idleS: now - lastActivityAt }] : [],
+      );
+  }
+
   /**
    * Emit a named metric, if a sink is configured.
    *

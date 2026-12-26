@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ssh2, { Client } from "ssh2";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { fingerprintFromOpensshBlob } from "../auth/index.ts";
 import { SERVER_HOST, SSH_PORT } from "../defaults/index.ts";
 import {
   DEFAULT_MAX_CONNECTIONS_PER_IP,
@@ -213,17 +212,14 @@ describe("a live SSH server", () => {
 
   it("tells the session who signed for it", async () => {
     let seen: SshClient | undefined;
-    const server = await serve(
-      async (_reader, writer, client) => {
-        seen = client;
-        writer.close();
-      },
-      { keyResolver: { resolve: async (fingerprint) => ({ subject: "user:alice", claims: {}, fingerprint }) } },
-    );
+    const key = generateHostKey("client");
+    const server = await serve(async (_reader, writer, client) => {
+      seen = client;
+      writer.close();
+    });
     // Named, because a server that checks nothing takes the "none" tried first.
-    await converse(server, "x", { ...KEYED, privateKey: generateHostKey("client") });
-    expect(seen?.identity?.subject).toBe("user:alice");
-    expect(seen?.identity?.fingerprint).toBe(fingerprintFromOpensshBlob(seen?.key?.data ?? ""));
+    await converse(server, "x", { ...KEYED, privateKey: key });
+    expect(seen?.key?.data).toEqual((ssh2.utils.parseKey(key) as ssh2.ParsedKey).getPublicSSH());
   });
 
   it("refuses a client that has only the public half of a key", async () => {
@@ -248,10 +244,12 @@ describe("a live SSH server", () => {
     expect(offered).toEqual(["u", "u"]);
   });
 
-  it("refuses a key its resolver fails on", async () => {
+  it("refuses a key its validator fails on", async () => {
     const events: string[] = [];
     const server = await serve(async (_reader, writer) => writer.close(), {
-      keyResolver: { resolve: () => Promise.reject(new Error("directory is down")) },
+      publicKeyValidator: () => {
+        throw new Error("directory is down");
+      },
       onEvent: (event) => events.push(event),
     });
     await expect(converse(server, "x", { ...KEYED, privateKey: generateHostKey("client") })).rejects.toThrow();
@@ -380,43 +378,13 @@ describe("a live SSH server", () => {
 
   it("lets a client show its key that first asks what there is", async () => {
     let seen: SshClient | undefined;
-    const server = await serve(
-      async (_reader, writer, client) => {
-        seen = client;
-        writer.close();
-      },
-      { keyResolver: { resolve: async (fingerprint) => ({ subject: "user:alice", claims: {}, fingerprint }) } },
-    );
-    await converse(server, "x", { username: "u", privateKey: generateHostKey("client") });
-    expect(seen?.identity?.subject).toBe("user:alice");
-  });
-
-  it("lets in nobody but the owner of a known key, where one is required", async () => {
-    const known = generateHostKey("known");
-    const own = (ssh2.utils.parseKey(known) as ssh2.ParsedKey).getPublicSSH();
-    const server = await serve(
-      async (_reader, writer, client) => {
-        writer.write(Buffer.from(String(client.identity?.subject)));
-        writer.close();
-      },
-      {
-        // Which makes it one that authenticates, wherever it listens.
-        host: "0.0.0.0",
-        requireIdentity: true,
-        keyResolver: {
-          resolve: async (fingerprint, { pubkeyBlob }) =>
-            own.equals(Buffer.from(pubkeyBlob as Uint8Array))
-              ? { subject: "user:alice", claims: {}, fingerprint }
-              : undefined,
-        },
-      },
-    );
-    expect(await converse(server, "x", { username: "u", privateKey: known })).toBe("user:alice");
-    await expect(converse(server, "x", { username: "u", privateKey: generateHostKey("other") })).rejects.toThrow();
-    await expect(converse(server, "x")).rejects.toThrow();
-    await expect(
-      converse(server, "x", { username: "u", password: "p", authHandler: ["keyboard-interactive"], tryKeyboard: true }), // pragma: allowlist secret
-    ).rejects.toThrow();
+    const key = generateHostKey("client");
+    const server = await serve(async (_reader, writer, client) => {
+      seen = client;
+      writer.close();
+    });
+    await converse(server, "x", { username: "u", privateKey: key });
+    expect(seen?.key?.data).toEqual((ssh2.utils.parseKey(key) as ssh2.ParsedKey).getPublicSSH());
   });
 
   it("tells the session what terminal it is", async () => {

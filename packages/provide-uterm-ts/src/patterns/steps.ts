@@ -131,7 +131,7 @@ class Count {
     let steps = 0;
     let here = arriving;
     for (const part of parts) {
-      if (followedBy.pop()?.sure) {
+      if ((followedBy.pop() as After).sure) {
         here = arrivals(1, 1, here.before);
       }
       const [taken, then] = this.#part(part, flags, here, followedBy.at(-1) as After);
@@ -157,7 +157,7 @@ class Count {
       case "branch":
         return this.#oneOf(part.ways, flags, here, after);
       case "conditional":
-        return this.#oneOf([part.yes, part.no ?? []], flags, here, after);
+        return this.#oneOf([part.yes, part.no], flags, here, after);
       case "atomic":
         return [count * this.#againAndAgain(part.parts, flags, END)[0], arrivals(count, count)];
       case "assert":

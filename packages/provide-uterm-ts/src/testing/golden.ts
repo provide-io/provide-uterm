@@ -25,9 +25,6 @@ export const SPEC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", ".."
 /** Absolute path to the repository's cross-language `conformance/` directory. */
 export const CONFORMANCE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "conformance");
 
-/** Absolute path to the Go port's package, which generates some shared corpora. */
-const GO_PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "provide-uterm-go");
-
 /** Read and parse a JSON golden corpus by file name. */
 export function loadGolden<T>(name: string): T {
   return JSON.parse(readFileSync(join(TESTDATA_DIR, name), "utf-8")) as T;
@@ -55,11 +52,6 @@ export function loadSpec<T>(name: string): T {
  */
 export function loadConformance<T>(relativePath: string): T {
   return JSON.parse(readFileSync(join(CONFORMANCE_DIR, relativePath), "utf-8")) as T;
-}
-
-/** Read a CPython corpus generated under the Go port that this port replays too. */
-export function loadGoCorpus<T>(relativePath: string): T {
-  return JSON.parse(readFileSync(join(GO_PACKAGE_DIR, relativePath), "utf-8")) as T;
 }
 
 /**

@@ -77,9 +77,6 @@ export function encodeJwt(claims: JwtClaims, secret: string): string {
   return `${header}.${payload}.${b64urlEncode(signature)}`;
 }
 
-/** The characters a base64url segment may hold, and the padding some issuers put behind them. */
-const BASE64URL_SEGMENT = /^([A-Za-z0-9_-]*)(={0,2})$/;
-
 /**
  * Decode one segment, refusing anything that is not canonical base64url.
  *
@@ -88,12 +85,12 @@ const BASE64URL_SEGMENT = /^([A-Za-z0-9_-]*)(={0,2})$/;
  * padding` when its length leaves a lone trailing character, when it holds
  * anything outside the url-safe alphabet, when it is padded and not to four, or
  * when it does not re-encode to itself, so that its last character carries bits
- * past the last whole byte.
+ * past the last whole byte. The last of these finds all but the padding.
  */
 function segment(text: string, what: string): Uint8Array {
-  const [, digits, padding] = BASE64URL_SEGMENT.exec(text) ?? [];
-  const decoded = Buffer.from(digits ?? "", "base64url");
-  if (digits === undefined || b64urlEncode(decoded) !== digits || (padding !== "" && text.length % 4 !== 0)) {
+  const digits = text.replace(/={1,2}$/, "");
+  const decoded = Buffer.from(digits, "base64url");
+  if (b64urlEncode(decoded) !== digits || (digits !== text && text.length % 4 !== 0)) {
     throw new JwtError("DecodeError", `Invalid ${what} padding`);
   }
   return decoded;
@@ -122,7 +119,8 @@ function split(token: string): [string, string, string] {
   // and is refused as bad padding rather than as a missing segment.
   const lastDot = token.lastIndexOf(".");
   const firstDot = token.indexOf(".");
-  if (lastDot === -1 || firstDot === lastDot) {
+  // One dot, or none.
+  if (firstDot === lastDot) {
     throw new JwtError("DecodeError", "Not enough segments");
   }
   return [token.slice(0, firstDot), token.slice(firstDot + 1, lastDot), token.slice(lastDot + 1)];
@@ -130,8 +128,8 @@ function split(token: string): [string, string, string] {
 
 /** Read a claim as an integer, as the reference's `int(...)` does. */
 function integerClaim(value: unknown, code: string, message: string): number {
-  const number = pyInt(value);
-  if (number === undefined || !Number.isFinite(number)) {
+  const number = pyInt(value) ?? Number.NaN;
+  if (!Number.isFinite(number)) {
     throw new JwtError(code, message);
   }
   return number;
@@ -140,7 +138,7 @@ function integerClaim(value: unknown, code: string, message: string): number {
 /** Every claim the caller said must be there, checked before any of them is read. */
 function requiredClaims(claims: JwtClaims, required: readonly string[]): void {
   for (const name of required) {
-    if (claims[name] === undefined || claims[name] === null) {
+    if ((claims[name] ?? null) === null) {
       throw new JwtError("MissingRequiredClaimError", `Token is missing the "${name}" claim`);
     }
   }
@@ -303,10 +301,10 @@ export function decodeJwt(token: string, options: JwtDecodeOptions): JwtClaims {
   if (algorithm === undefined) {
     throw new JwtError("InvalidAlgorithmError", "Algorithm not specified");
   }
-  if (typeof algorithm !== "string" || algorithm === "" || !options.algorithms.includes(algorithm)) {
+  if (!(options.algorithms as readonly unknown[]).includes(algorithm)) {
     throw new JwtError("InvalidAlgorithmError", "The specified alg value is not allowed");
   }
-  if (!signatureHolds(algorithm, options.key, Buffer.from(signed), signature)) {
+  if (!signatureHolds(algorithm as string, options.key, Buffer.from(signed), signature)) {
     throw new JwtError("InvalidSignatureError", "Signature verification failed");
   }
 

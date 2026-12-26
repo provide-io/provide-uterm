@@ -24,6 +24,7 @@ import { PROFILES } from "./profile-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
+import { SESSION_SWEEPS } from "./session-sweeps.ts";
 import { SESSION_WEBHOOKS } from "./session-webhooks.ts";
 import { TELEMETRY_WEBHOOK } from "./telemetry-webhook.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
@@ -55,6 +56,7 @@ export const FEATURES: readonly ServerFeature[] = [
   FANOUT,
   PRESENCE,
   SESSION_WEBHOOKS,
+  SESSION_SWEEPS,
   PROFILES,
   GRAPHICAL_TARGETS,
   CONSOLES,

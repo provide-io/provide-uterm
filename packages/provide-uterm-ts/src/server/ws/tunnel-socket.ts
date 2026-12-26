@@ -105,11 +105,28 @@ async function converse(
   connection: SocketConnection,
   agent: TunnelAgent,
 ): Promise<void> {
-  // One for all it sends: a character may be split between two messages.
-  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  // One for each channel: a character may be split between two messages.
+  const decoders = new Map<number, TextDecoder>();
+  const show = async (data: string) => {
+    if (data !== "") {
+      await hub.tell(workerId, makeTermFrame(data, { ts: hub.wallNow() }));
+    }
+  };
+  /** Give out what a channel has begun and will not end. */
+  const finish = async (channel: number) => {
+    const decoder = decoders.get(channel);
+    decoders.delete(channel);
+    await show(decoder?.decode() ?? "");
+  };
   for (;;) {
     const raw = await connection.receiveMessage(WS_IDLE_TIMEOUT_S);
-    if (raw === undefined || hub.registry.get(workerId)?.workerWs !== agent) {
+    if (hub.registry.get(workerId)?.workerWs !== agent) {
+      return;
+    }
+    if (raw === undefined) {
+      for (const channel of [...decoders.keys()]) {
+        await finish(channel);
+      }
       return;
     }
     const about = { worker_id: workerId };
@@ -125,14 +142,14 @@ async function converse(
       await acceptControl(hub, workerId, agent, frame);
     } else if (isEof(frame)) {
       hub.logger.info({ ...about, channel: frame.channel }, "tunnel_eof");
+      await finish(frame.channel);
     } else if (frame.channel === CHANNEL_HTTP) {
       await acceptHttp(hub, workerId, frame);
     } else {
       hub.store.touchActivity(workerId);
-      const data = decoder.decode(frame.payload, { stream: true });
-      if (data !== "") {
-        await hub.tell(workerId, makeTermFrame(data, { ts: hub.wallNow() }));
-      }
+      const decoder = decoders.get(frame.channel) ?? new TextDecoder("utf-8", { ignoreBOM: true });
+      decoders.set(frame.channel, decoder);
+      await show(decoder.decode(frame.payload, { stream: true }));
     }
   }
 }
@@ -155,8 +172,8 @@ async function acceptControl(
   switch (message.type) {
     case "open": {
       const { input_mode: mode = "open" } = message;
-      if (mode === "hijack" || mode === "open") {
-        hub.connections.setWorkerHello(workerId, mode);
+      if ((mode === "hijack" || mode === "open") && hub.connections.setWorkerHello(workerId, mode)) {
+        await hub.router.broadcastHijackState(workerId);
       }
       hub.logger.info(about, "tunnel_open");
       return;
@@ -203,7 +220,7 @@ async function acceptHttp(hub: SessionHub, workerId: string, { payload }: Tunnel
  *
  * @throws For one the browsers could not read, which would end their connections.
  */
-function httpMessage(payload: Uint8Array): Record<string, unknown> {
+export function httpMessage(payload: Uint8Array): Record<string, unknown> {
   const message = decodeControl(payload);
   const { type = "http" } = message;
   if (typeof type !== "string" || !type.startsWith("http")) {

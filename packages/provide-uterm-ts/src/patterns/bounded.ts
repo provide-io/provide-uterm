@@ -55,8 +55,8 @@ export class BoundedPattern {
   /** Whether it is found in the first part of `screen`. */
   isAtTheBeginningOf(screen: string): boolean {
     let end = 0;
-    for (let characters = 0; characters < MAX_SEARCHED_CHARS && end < screen.length; characters += 1) {
-      end += (screen.codePointAt(end) as number) > 0xffff ? 2 : 1;
+    for (let characters = 0; characters < MAX_SEARCHED_CHARS; characters += 1) {
+      end += (screen.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
     }
     return this.isIn(screen.slice(0, end));
   }
@@ -64,10 +64,10 @@ export class BoundedPattern {
   /** Whether it is found in the last part of `screen`, where a prompt is. */
   isAtTheEndOf(screen: string): boolean {
     let from = screen.length;
-    for (let characters = 0; characters < MAX_SEARCHED_CHARS && from > 0; characters += 1) {
+    for (let characters = 0; characters < MAX_SEARCHED_CHARS; characters += 1) {
       from -= (screen.codePointAt(from - 2) ?? 0) > 0xffff ? 2 : 1;
     }
-    return this.findEnd(screen, from) !== undefined;
+    return this.findEnd(screen, Math.max(0, from)) !== undefined;
   }
 
   /**
@@ -78,12 +78,13 @@ export class BoundedPattern {
   async isInOutput(output: string): Promise<boolean> {
     for (let begin = 0; ; begin += MAX_SEARCHED_CHARS / 2) {
       const end = begin + MAX_SEARCHED_CHARS;
+      const isLast = end >= output.length;
       const found = this.findEnd(output.slice(0, end), begin);
       // The end of a piece is not the end of the output, though `$` finds it there.
-      if (found !== undefined && (found < end || end >= output.length)) {
+      if (found !== undefined && (found < end || isLast)) {
         return true;
       }
-      if (end >= output.length) {
+      if (isLast) {
         return false;
       }
       await new Promise((resolve) => setTimeout(resolve, 0));

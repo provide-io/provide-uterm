@@ -22,6 +22,7 @@
 import { egressProxyUrlComplaint } from "../egress/proxy-url.ts";
 import { pyRepr as pyStrRepr } from "../pycompat/index.ts";
 import { MIN_RATE_PER_SEC } from "../ratelimit/index.ts";
+import { validateGatewayConfig } from "./gateways.ts";
 import { SECTION_FIELD_SPECS, TOP_LEVEL_FIELD_SPEC } from "./schema-fields.ts";
 import {
   captureSocketModeComplaint,
@@ -515,11 +516,13 @@ function connectorTypeComplaint(value: string, accepted: Readonly<Record<string,
 /**
  * What a section does to a document before any of it is checked.
  *
- * Only session definitions have one, and it is the one place in this schema
- * where a name nobody defined is *kept* rather than refused.
+ * A session definition is the one place in this schema where a name nobody
+ * defined is *kept* rather than refused.
  */
 const SECTION_PRE: Readonly<Record<string, (input: Record<string, unknown>) => Record<string, unknown>>> = {
   SessionDefinition: foldConnectorConfig,
+  // The defaults are merged under a section, and a gateway stands in a list.
+  GatewayConfig: (input) => ({ allow_admin: false, ...input }),
 };
 
 /**
@@ -570,6 +573,7 @@ function foldConnectorConfig(input: Record<string, unknown>): Record<string, unk
  */
 const SECTION_RULES: Readonly<Record<string, (input: Record<string, unknown>) => void>> = {
   AuthConfig: validateAuthConfig,
+  GatewayConfig: validateGatewayConfig,
   AuditConfig: validateAuditConfig,
   RecordingConfig: validateRecordingConfig,
   ControlPlaneConfig: validateControlPlaneConfig,
@@ -629,7 +633,11 @@ function checkFields(
       const items: unknown[] = [];
       for (const [index, item] of (coerced.value as unknown[]).entries()) {
         if (itemSpec.kind === "model") {
-          errors.push(...sectionErrors(itemSpec, item, [field, index]));
+          const complaints = sectionErrors(itemSpec, item, [field, index]);
+          errors.push(...complaints);
+          if (complaints.length === 0) {
+            items.push(coerceSection(itemSpec.name, item as Record<string, unknown>));
+          }
           continue;
         }
         const element = coerceValue(itemSpec, item);
@@ -720,9 +728,6 @@ export function coerceServerConfig(document: Record<string, unknown>): Record<st
     const spec = TOP_LEVEL.get(field) as FieldSpec;
     if (spec.kind === "model") {
       values[field] = coerceSection(spec.name, value as Record<string, unknown>);
-    } else if (spec.kind === "list") {
-      const { name } = spec.item as ModelSpec;
-      values[field] = (value as Record<string, unknown>[]).map((item) => coerceSection(name, item));
     }
   }
   return values;

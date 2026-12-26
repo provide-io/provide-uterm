@@ -73,7 +73,7 @@ export function openLog(path: string): LogFile {
 function sealed(fields: AuditRecord): { line: string; hash: string } | undefined {
   let read: AuditRecord | undefined;
   try {
-    read = readRecord(pyJsonDumps(fields, { ...WIRE, allowNan: false }).replace(LONE_SURROGATES, "\ufffd"));
+    read = readRecord(pyJsonDumps(fields, WIRE).replace(LONE_SURROGATES, "\ufffd"));
   } catch {
     // It has no JSON form, or nests too deep to be given one.
   }
@@ -101,7 +101,7 @@ export class AuditChain {
   readonly #open: (path: string) => LogFile;
   #head: AuditHead;
   /** Where the whole records end, if a part of one is behind them. */
-  #tornAt: number | undefined;
+  #tornAt = Number.POSITIVE_INFINITY;
   /** Whether the last line has no end yet, so that the next record would go on with it. */
   #lacksLineEnd = false;
 
@@ -136,7 +136,7 @@ export class AuditChain {
     }
     const { head, alarm, ahead, torn, needsLineEnd } = resumeAuditLog(contents, remembered);
     const chain = new AuditChain(path, { ...options, head });
-    chain.#tornAt = torn && (contents as Buffer).length - torn.length;
+    chain.#tornAt = torn ? (contents as Buffer).length - torn.length : Number.POSITIVE_INFINITY;
     chain.#lacksLineEnd = needsLineEnd;
     return { chain, alarm, ahead, torn };
   }
@@ -182,10 +182,10 @@ export class AuditChain {
     const file = this.#open(this.#path);
     try {
       // Another file may be there by now, which must not become longer.
-      if (this.#tornAt !== undefined && file.size() > this.#tornAt) {
+      if (file.size() > this.#tornAt) {
         file.cut(this.#tornAt);
       }
-      this.#tornAt = undefined;
+      this.#tornAt = Number.POSITIVE_INFINITY;
       const whole = file.size();
       try {
         for (let written = 0; written < line.length; ) {
@@ -195,7 +195,7 @@ export class AuditChain {
       } catch (error) {
         this.#tornAt = whole;
         file.cut(whole);
-        this.#tornAt = undefined;
+        this.#tornAt = Number.POSITIVE_INFINITY;
         throw error;
       }
     } finally {
