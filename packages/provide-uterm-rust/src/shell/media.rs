@@ -9,7 +9,7 @@ use super::context::{AnimatedResult, CommandOutput};
 use super::dispatcher::error;
 use super::download::Downloader;
 use super::output::CLEAR_SCREEN;
-use crate::pycompat::{loads, str_repr, str_value, strip, words};
+use crate::pycompat::{loads, parse_float, str_repr, str_value, strip, words};
 use crate::render::{
     image_to_ansi_frames, ColorMode, DEFAULT_COLS, DEFAULT_ROWS, MAX_RENDER_COLS, MAX_RENDER_ROWS,
 };
@@ -55,7 +55,7 @@ pub enum CastError {
 fn seconds(value: &Value) -> Option<f64> {
     let seconds = match value {
         Value::Number(number) => number.as_f64()?,
-        Value::String(text) => strip(text).parse().ok()?,
+        Value::String(text) => parse_float(text)?,
         Value::Bool(value) => f64::from(u8::from(*value)),
         _ => return None,
     };

@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use super::config::{parse_int, valid_id, MAX_ID};
+use super::config::{valid_id, MAX_ID};
 use super::{validate_username, ValidationError};
-use crate::pycompat::str_repr;
+use crate::pycompat::{parse_int, str_repr};
 
 /// The shell of a user the database does not describe.
 const DEFAULT_SHELL: &str = "/bin/sh";

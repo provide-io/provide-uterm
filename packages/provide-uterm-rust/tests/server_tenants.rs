@@ -96,10 +96,14 @@ async fn open(place: &Place, corpus: &Value, name: &str, path: &str) -> Peer {
     Peer::new(socket.unwrap_or_else(|refused| panic!("{name} {path} {refused:?}")))
 }
 
-/// What a browser of `name` is greeted with, or how its connection ends.
-async fn hello(place: &Place, corpus: &Value, id: &str, name: &str) -> Value {
-    let path = format!("/ws/browser/{id}/term");
-    let mut browser = open(place, corpus, name, &path).await;
+/// What a socket of `name` is greeted with, how its connection ends, or the
+/// answer that opens none.
+async fn hello(place: &Place, corpus: &Value, name: &str, path: &str) -> Value {
+    let bearer = bearer(corpus, name);
+    let mut browser = match place.server.websocket(path, &bearer).await {
+        Ok(socket) => Peer::new(socket),
+        Err((status, body)) => return json!({"status": status, "body": body}),
+    };
     match browser.try_next().await {
         Ok(hello) => {
             assert_eq!(hello["type"], "hello");
@@ -120,7 +124,7 @@ fn closed(end: Option<(u16, String)>) -> Value {
 async fn a_socket_goes_by_the_tenant_too() {
     let corpus = corpus();
     let sockets = rows(&corpus["sockets"]);
-    assert_eq!(sockets.len(), 2);
+    assert_eq!(sockets.len(), 4);
     let place = place(&corpus).await;
     for socket in sockets {
         let answers = object(&socket["answers"]);
@@ -129,12 +133,7 @@ async fn a_socket_goes_by_the_tenant_too() {
             let worker = worker(&place, id).await;
             for (name, want) in object(people) {
                 let path = at(&socket["path"], id);
-                let got = if path.ends_with("/vnc") {
-                    let mut console = open(&place, &corpus, name, &path).await;
-                    closed(console.end().await)
-                } else {
-                    hello(&place, &corpus, id, name).await
-                };
+                let got = hello(&place, &corpus, name, &path).await;
                 assert_eq!(got, *want, "{path} {name}");
             }
             worker.close().await;
@@ -305,7 +304,7 @@ async fn connections_are_counted_by_person() {
         let mut first = open(&place, &corpus, case["first"].as_str().unwrap(), path).await;
         first.heard().await;
         let second = case["second"].as_str().unwrap();
-        let second = hello(&place, &corpus, "acmes-public", second).await;
+        let second = hello(&place, &corpus, second, path).await;
         assert_eq!(
             second.get("code").is_some(),
             case["refused"] == true,
@@ -327,7 +326,7 @@ async fn a_worker_that_nothing_describes_belongs_to_no_tenant() {
         let place = place_with(&corpus, open_to_all, |builder, _| builder).await;
         let _worker = worker(&place, "adhoc").await;
         for (name, want) in object(people) {
-            let got = hello(&place, &corpus, "adhoc", name).await;
+            let got = hello(&place, &corpus, name, "/ws/browser/adhoc/term").await;
             let role = got.get("role").cloned().unwrap_or_default();
             assert_eq!(role, *want, "{observers} {name}");
         }

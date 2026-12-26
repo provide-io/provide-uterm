@@ -19,6 +19,7 @@ use rustix::termios::{tcgetattr, tcsetattr, LocalModes, OptionalActions};
 use tokio::process::Child;
 use tokio::sync::oneshot;
 
+use super::error::SPAWN;
 use super::{lock, warn, FarEnd, PtyError, ResolvedUser, TerminalSize, FORK};
 use crate::processgroup::{self, GroupSignal};
 
@@ -64,7 +65,7 @@ pub(super) async fn spawn(spawn: Spawn) -> Result<Spawned, PtyError> {
         .envs(&spawn.env)
         .kill_on_drop(true);
     let child = match spawn.user {
-        None => fork(command, pts).map_err(PtyError::io("spawn"))?,
+        None => fork(command, pts).map_err(PtyError::io(SPAWN))?,
         Some(user) => spawn_as(command, pts, user).await?,
     };
     let (reader, writer) = pty.into_split();
@@ -116,14 +117,14 @@ async fn spawn_as(command: Command, pts: Pts, user: ResolvedUser) -> Result<Chil
             let _runtime = runtime.enter();
             let child = drop_groups(&user)
                 .map_err(PtyError::PrivilegeDrop)
-                .and_then(|()| fork(command.uid(user.uid), pts).map_err(PtyError::io("spawn")));
+                .and_then(|()| fork(command.uid(user.uid), pts).map_err(PtyError::io(SPAWN)));
             // If nobody is waiting any more, dropping the child kills it.
             let _ = done.send(child);
         })
         .map_err(PtyError::io("start spawn thread"))?;
     outcome
         .await
-        .map_err(|_| PtyError::io("spawn")(io::Error::other("spawn thread failed")))?
+        .map_err(|_| PtyError::io("start spawn thread")(io::ErrorKind::BrokenPipe.into()))?
 }
 
 /// Elsewhere credentials belong to the process, so the child gets the gid and
@@ -137,7 +138,7 @@ async fn spawn_as(command: Command, pts: Pts, user: ResolvedUser) -> Result<Chil
             io::ErrorKind::PermissionDenied.into(),
         ));
     }
-    fork(command.gid(user.gid).uid(user.uid), pts).map_err(PtyError::io("spawn"))
+    fork(command.gid(user.gid).uid(user.uid), pts).map_err(PtyError::io(SPAWN))
 }
 
 /// Gives the calling thread, and so its children, the groups of `user`.

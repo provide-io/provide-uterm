@@ -224,12 +224,16 @@ fn reject(field: &str, reason: String) -> Result<(), DeckMuxError> {
 fn validate_size(field: &str, value: &Value) -> Result<(), DeckMuxError> {
     let limits = DumpsLimits {
         max_depth: MAX_JSON_DEPTH,
-        max_bytes: MAX_PRESENCE_DICT_BYTES,
+        max_bytes: usize::MAX,
     };
-    if dumps_bounded(value, &DumpsOptions::PYTHON_DEFAULT, limits).is_none() {
+    let Some(text) = dumps_bounded(value, &DumpsOptions::PYTHON_DEFAULT, limits) else {
+        return reject(field, "nested too deeply".to_owned());
+    };
+    if text.len() > MAX_PRESENCE_DICT_BYTES {
+        let len = text.len();
         return reject(
             field,
-            format!("too large (> {MAX_PRESENCE_DICT_BYTES} bytes)"),
+            format!("too large ({len} > {MAX_PRESENCE_DICT_BYTES} bytes)"),
         );
     }
     // The nesting was bounded just now.

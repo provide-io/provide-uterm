@@ -17,7 +17,7 @@ use tokio::time::MissedTickBehavior;
 use super::core::{cancelled, Clock};
 use super::models::{as_int, object, truncate, Object, SwarmStatus};
 use super::{lock, log};
-use crate::pycompat;
+use crate::pycompat::{self, parse_int};
 
 /// A sample file is rotated once it exceeds this size.
 const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
@@ -319,7 +319,7 @@ fn parse_tail(tail: &[u8], limit: usize) -> Vec<Object> {
 /// A count as Python's `int(value or 0)` reads it, including one in text.
 fn count(row: &Object, key: &str) -> i64 {
     match row.get(key) {
-        Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
+        Some(Value::String(text)) => parse_int(text).unwrap_or(0),
         other => as_int(other),
     }
 }

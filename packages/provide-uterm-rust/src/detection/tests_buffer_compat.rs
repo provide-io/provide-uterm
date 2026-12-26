@@ -3,11 +3,12 @@
 
 //! Port of Go `buffer_test.go`, `pyutil_test.go`, `inputtype_test.go`.
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::compat::*;
 use super::test_support::*;
 use super::*;
+use crate::pycompat::{str_value, strip};
 
 fn buf_snap(screen: &str, hash: &str, at: f64) -> Snapshot {
     obj(json!({"screen": screen, "screen_hash": hash, "captured_at": at}))
@@ -120,7 +121,7 @@ fn pattern_helpers_and_formatting() {
     assert_eq!(str_or(&p, "missing", "d"), "d");
     assert_eq!(str_or(&p, "n", "d"), "d");
     assert!(bool_default_true(&p, "missing") && !bool_default_true(&p, "k"));
-    assert_eq!(py_strip("\u{1c} a \u{1f}\n"), "a");
+    assert_eq!(strip("\u{1c} a \u{1f}\n"), "a");
 
     for (v, name, text) in [
         (json!("x"), "str", "x"),
@@ -130,14 +131,8 @@ fn pattern_helpers_and_formatting() {
         (json!(true), "bool", "True"),
         (json!(null), "NoneType", "None"),
     ] {
-        assert_eq!((py_type_name(&v), py_str(&v).as_str()), (name, text));
+        assert_eq!((py_type_name(&v), str_value(&v).as_str()), (name, text));
     }
-    // uv run python -c 'print(str(1e16), str(1e-5), str(-2.5e-7))'
-    assert_eq!(py_float_repr(1e16), "1e+16");
-    assert_eq!(py_float_repr(1e-5), "1e-05");
-    assert_eq!(py_float_repr(-2.5e-7), "-2.5e-07");
-    assert_eq!(py_list(&json!(["a", 1])), "['a', 1]");
-    assert_eq!(py_list(&Value::from("notalist")), "notalist");
 }
 
 #[test]

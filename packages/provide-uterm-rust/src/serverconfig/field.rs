@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 use super::error::{ErrorDetail, ErrorKind, Loc};
 use super::session::ConnectorTypes;
 use super::value::{table_to_json, ConfigValue, ConnectorConfig, Table};
-use crate::pycompat::float_repr;
+use crate::pycompat::{float_repr, lax_int_text};
 
 /// A value read, or every refusal found on the way.
 pub(crate) type Read<T> = Result<T, Vec<ErrorDetail>>;
@@ -210,16 +210,10 @@ fn without_separators(text: &str) -> Option<String> {
 
 fn parse_int(text: &str) -> Read<i64> {
     const MESSAGE: &str = "Input should be a valid integer, unable to parse string as an integer";
-    let text = text.trim();
-    let (whole, zeros) = text.split_once('.').unwrap_or((text, "0"));
-    let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
-    let digits = without_separators(digits).unwrap_or_default();
-    let zeros_only = !zeros.is_empty() && zeros.bytes().all(|b| b == b'0');
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !zeros_only {
-        return refuse(ErrorKind::IntParsing, MESSAGE);
+    match lax_int_text(text) {
+        Some(digits) => digits.parse().or_else(|_| too_large()),
+        None => refuse(ErrorKind::IntParsing, MESSAGE),
     }
-    let sign = if whole.starts_with('-') { "-" } else { "" };
-    format!("{sign}{digits}").parse().or_else(|_| too_large())
 }
 
 fn too_large<T>() -> Read<T> {

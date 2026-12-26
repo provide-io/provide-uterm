@@ -26,6 +26,7 @@ use super::dial::{self, Stream};
 use super::protocol::{
     decode_frame, encode_control, encode_frame, Frame, ProtocolError, FLAG_DATA, FLAG_EOF,
 };
+use crate::client::refused::why_refused;
 use crate::defaults;
 use crate::serverauth::ssh_key_text::without_controls;
 use crate::serverauth::Route;
@@ -72,6 +73,9 @@ pub enum ClientError {
         /// The close reason.
         reason: String,
     },
+    /// The server did not open the connection.
+    #[error("the server does not open the tunnel: {0}")]
+    Refused(String),
     /// A text message holds a character outside latin-1.
     #[error("text frame is not latin-1")]
     NotLatin1,
@@ -338,7 +342,10 @@ impl Client {
             };
             client_async_tls_with_config(request, stream, Some(config), Some(connector))
                 .await
-                .map_err(|error| ClientError::Transport(Box::new(error)))
+                .map_err(|error| match error {
+                    tungstenite::Error::Http(answer) => ClientError::Refused(why_refused(&answer)),
+                    error => ClientError::Transport(Box::new(error)),
+                })
         });
         let (socket, _) = timeout(self.options.open_timeout, open)
             .await
