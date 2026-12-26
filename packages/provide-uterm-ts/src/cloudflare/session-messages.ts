@@ -81,7 +81,7 @@ function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: Sessi
       if (screen !== undefined) {
         session.publish(screen);
       }
-      return true;
+      return;
     }
     case "analysis":
       session.state.analysis = String(frame.formatted) || session.state.analysis;
