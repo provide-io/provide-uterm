@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Final
 
 OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
+    "src/provide/uterm/bridge/contracts.py": ("packages/provide-uterm/tests/test_protocol_negotiation.py",),
     "src/provide/uterm/server/config_schema_gateway.py": (
         "packages/provide-uterm-server/tests/server/test_gateway_config.py",
     ),
