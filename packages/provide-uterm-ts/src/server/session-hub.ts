@@ -49,6 +49,7 @@ import {
   redactTextsForRecipient,
   type StartupBacklog,
   StateStore,
+  takeWhoWaits,
   WORKER_SEND_TIMEOUT_S,
   WorkerRegistry,
   type WorkerSocket,
@@ -347,6 +348,7 @@ export class SessionHub {
         resolveRoleForBrowser: async (ws, workerId) => this.registry.get(workerId)?.browsers.get(ws) ?? "viewer",
         sendWorker: (workerId, message) => this.sendWorker(workerId, message),
       },
+      now,
       wallNow,
     });
     this.lease = new HijackLeaseManager({
@@ -394,7 +396,7 @@ export class SessionHub {
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
-        requestSnapshot: (workerId) => this.presence.requestSnapshot(workerId),
+        requestScreenFor: (workerId, ws) => this.presence.requestScreenFor(workerId, ws),
         pauseFailed: (workerId, error) =>
           this.logger.debug({ worker_id: workerId, error: errorText(error) }, "pause_worker_failed"),
       },
@@ -579,6 +581,18 @@ export class SessionHub {
     const committed = await this.commitSnapshotEvent(workerId, snapshot, worker);
     if (committed !== undefined) {
       await this.router.broadcast(workerId, committed, worker, Number(committed.event_seq));
+    }
+  }
+
+  /** Show the screen that `worker` answered with to those who wait for one; see `hub/screen-for-one.ts`. */
+  async showThoseWhoWait(workerId: string, screen: Record<string, unknown>, worker: WorkerSocket): Promise<void> {
+    const state = this.registry.get(workerId);
+    if (state?.workerWs !== worker) {
+      return;
+    }
+    const waiting = takeWhoWaits(state);
+    if (waiting.size > 0) {
+      await this.router.tellOnly(workerId, screen, waiting);
     }
   }
 
