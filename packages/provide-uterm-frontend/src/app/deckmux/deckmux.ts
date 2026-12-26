@@ -10,6 +10,9 @@ import { DeckMuxGhostOverlay } from "./ghost-overlay.js";
 import { DeckMuxPresenceBar } from "./presence-bar.js";
 import type { ContextAction, DeckMuxConfig, DeckMuxUser } from "./types.js";
 
+/** Where the keys that wait are shown: in the terminal, which begins where the bar ends. */
+const UNDER_THE_BAR = { x: 8, y: 4 };
+
 /**
  * DeckMux — Main coordinator for collaborative terminal presence.
  *
@@ -210,8 +213,8 @@ export class DeckMux {
     }
 
     if (typeof msg.queued_keys === "string" && this._config?.keystrokeQueue === "display") {
-      const pos = this._avatarPosition(userId);
-      if (pos) this._controlPanel?.showKeystrokeQueue(userId, msg.queued_keys as string, pos);
+      if (msg.queued_keys) this._controlPanel?.showKeystrokeQueue(userId, msg.queued_keys, UNDER_THE_BAR);
+      else this._controlPanel?.hideKeystrokeQueue(userId);
     }
   }
 
@@ -388,13 +391,6 @@ export class DeckMux {
       };
     }
     this._edgeIndicators?.setUser(user.userId, user.color, { top, height }, edgeOptions);
-  }
-
-  private _avatarPosition(_userId: string): { x: number; y: number } | null {
-    // Position near the bar; a real implementation would query the avatar element.
-    const barRect = this._barContainer?.getBoundingClientRect();
-    if (!barRect) return null;
-    return { x: barRect.left + 8, y: barRect.bottom + 4 };
   }
 
   private _sendControlResponse(toUserId: string, response: "accept" | "deny"): void {
