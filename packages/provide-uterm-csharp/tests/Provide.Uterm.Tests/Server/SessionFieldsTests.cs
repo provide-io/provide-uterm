@@ -42,6 +42,17 @@ public sealed class SessionFieldsTests
     [InlineData("""{"session_id": "new", "visibility": null}""", "visibility must be 'public', 'operator', or 'private'")]
     [InlineData("""{"session_id": "new", "visibility": true}""", "visibility must be 'public', 'operator', or 'private'")]
     [InlineData("""{"session_id": "new", "visibility": 5}""", "visibility must be 'public', 'operator', or 'private'")]
+    [InlineData("""{"session_id": "new", "presence": "true"}""", "presence must be a boolean")]
+    [InlineData("""{"session_id": "new", "presence": 1}""", "presence must be a boolean")]
+    [InlineData("""{"session_id": "new", "keystroke_replay_confirm": null}""", "keystroke_replay_confirm must be a boolean")]
+    [InlineData("""{"session_id": "new", "keystroke_replay_confirm": "false"}""", "keystroke_replay_confirm must be a boolean")]
+    [InlineData("""{"session_id": "new", "auto_transfer_idle_s": -1}""", "auto_transfer_idle_s must be a non-negative integer")]
+    [InlineData("""{"session_id": "new", "auto_transfer_idle_s": 1.5}""", "auto_transfer_idle_s must be a non-negative integer")]
+    [InlineData("""{"session_id": "new", "auto_transfer_idle_s": true}""", "auto_transfer_idle_s must be a non-negative integer")]
+    [InlineData("""{"session_id": "new", "auto_transfer_idle_s": "30"}""", "auto_transfer_idle_s must be a non-negative integer")]
+    [InlineData("""{"session_id": "new", "auto_transfer_idle_s": 9223372036854775808}""", "auto_transfer_idle_s must be a non-negative integer")]
+    [InlineData("""{"session_id": "new", "keystroke_queue": "automatic"}""", "keystroke_queue must be 'display' or 'replay'")]
+    [InlineData("""{"session_id": "new", "keystroke_queue": null}""", "keystroke_queue must be 'display' or 'replay'")]
     public async Task A_session_no_registry_can_hold_is_not_created(string body, string detail)
     {
         await using var server = await StartAsync();
