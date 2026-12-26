@@ -73,7 +73,8 @@ pub struct PromptDetection {
     /// `single_key`, `multi_key`, `any_key`, or empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub input_type: String,
-    /// Whether the screen had stopped changing.
+    /// Whether the screen had stopped changing. Left out when it had not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_idle: bool,
     /// Values extracted from the screen.
     #[serde(default, skip_serializing_if = "Option::is_none")]

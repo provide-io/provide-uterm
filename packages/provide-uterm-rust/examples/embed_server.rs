@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Hosts the whole server inside another program, with one session that runs
-//! a shell, until Ctrl-C.
+//! Hosts the whole server inside another program, with one session, the
+//! built-in demonstration, until Ctrl-C.
 //!
 //! ```text
 //! cargo run --example embed_server
@@ -29,9 +29,8 @@ mode = "dev_token"
 
 [[sessions]]
 session_id = "demo"
-display_name = "Demo shell"
-connector_type = "shell"
-command = "/bin/sh"
+display_name = "Demonstration"
+connector_type = "shell"      # answers /help; "telnet" or "ssh" lead to a host
 input_mode = "hijack"         # one at a time types, with a lease; "open": all may
 "#;
 

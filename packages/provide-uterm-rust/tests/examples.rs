@@ -38,7 +38,7 @@ fn client_of(url: &str, token: &str) -> HijackClient {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_client_types_into_the_shell_of_the_embedded_server() {
+async fn the_client_types_into_the_embedded_server() {
     let scratch = tempfile::tempdir().expect("a directory");
     let (ready, readied) = oneshot::channel();
     let (stop, stopped) = oneshot::channel::<()>();
@@ -53,11 +53,11 @@ async fn the_client_types_into_the_shell_of_the_embedded_server() {
         let client = client_of(&url, &token);
         let ids = client::sessions(&client).await.expect("sessions");
         assert_eq!(ids, ["demo"]);
-        let command = "echo six times seven is $((6 * 7))";
-        for _ in 0..2 {
-            // Twice: the first has given the session back.
-            let screen = client::run(&client, "demo", command, "seven is 42").await;
-            assert!(screen.expect("shown").contains(command));
+        // Twice: the first has given the session back.
+        for text in ["six times seven is 42", "and that is all"] {
+            let command = format!("/say {text}");
+            let screen = client::run(&client, "demo", &command, text).await;
+            assert!(screen.expect("shown").contains("Message appended."));
         }
         let _ = stop.send(());
     };
