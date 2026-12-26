@@ -15,6 +15,8 @@
  * documents.
  */
 
+import { takeWhoWaits } from "./screen-for-one.ts";
+
 /** Roles a browser may hold on a worker session. */
 export type BrowserRole = "viewer" | "operator" | "admin";
 
@@ -324,6 +326,13 @@ export class WorkerTermState {
   awaitingScreen = new Set<Connection>();
   /** When it was asked last, in seconds on the clock that does not jump. */
   screenAskedAt: number | undefined;
+  screenTimer: ReturnType<typeof setTimeout> | undefined;
+
+  removeBrowser(ws: Connection): void {
+    this.browsers.delete(ws);
+    this.awaitingScreen.delete(ws);
+    if (this.screenTimer !== undefined && !this.awaitingScreen.size) takeWhoWaits(this);
+  }
   /** Tail of the per-worker browser snapshot egress queue. */
   snapshotEgressTail: Promise<void> = Promise.resolve();
   /** Retained event log, bounded so a long-lived worker cannot grow forever. */
@@ -364,6 +373,7 @@ export class WorkerTermState {
 
   set workerWs(socket: WorkerSocket | undefined) {
     if (socket !== this.#workerWs) {
+      takeWhoWaits(this);
       // A shared screen belongs only to the connection that supplied it.
       if (this.isTunnelWorker || socket?.isTunnel) this.lastSnapshot = undefined;
       this.#workerWs = socket;

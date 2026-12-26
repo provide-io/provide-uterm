@@ -253,6 +253,7 @@ export const TOP_LEVEL_FIELD_SPEC = {
   browser_rate_limit_per_sec: "float",
   rest_acquire_rate_limit_per_sec: "float",
   rest_send_rate_limit_per_sec: "float",
+  join_screen_timeout: ["keep", "retry", "warn"],
   worker_frame_on_invalid: ["drop", "reject"],
   max_connections_per_principal: "int",
   allow_stale_owner_role_resume: "bool",

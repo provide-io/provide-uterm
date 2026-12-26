@@ -373,6 +373,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     maxWorkers: config.max_workers as number,
     maxConnectionsPerPrincipal: config.max_connections_per_principal as number,
     workerToken: auth.worker_bearer_token,
+    joinScreenTimeout: config.join_screen_timeout as "keep" | "retry" | "warn",
     rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
     browserRate: config.browser_rate_limit_per_sec as number,
     authorization:

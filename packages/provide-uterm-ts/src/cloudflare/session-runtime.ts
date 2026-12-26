@@ -19,7 +19,7 @@ import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from "./http.ts";
 import { isAdmin } from "./jwt.ts";
 import { requirePrincipal } from "./principal.ts";
-import { KV_REFRESH_S } from "./registry.ts";
+import { KV_REFRESH_S, sessionKey } from "./registry.ts";
 import { Session } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
 import {
@@ -196,6 +196,12 @@ export class SessionRuntime {
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
+    const due = state.tunnelDue;
+    if (due !== undefined) {
+      if (wallNow() < due) state.wakeAt(due);
+      else await session.exclusive(() => this.#expireTunnel(due));
+      if (state.deleted) return;
+    }
     if (await session.exclusive(() => endLapsedLease(session))) {
       await session.broadcastHijackState();
     }
@@ -209,6 +215,21 @@ export class SessionRuntime {
       state.wakeAt(wallNow() + KV_REFRESH_S);
     }
     await session.updateRegistry(connected);
+  }
+
+  /** Serialize with installing an agent and wait for old updates before removing the entry. */
+  async #expireTunnel(due: number): Promise<void> {
+    const session = this.#session;
+    const { state } = session;
+    await session.registryWritten();
+    if (state.tunnelDue !== due || state.workerGeneration !== undefined || session.online) return;
+    try {
+      await session.env.SESSION_REGISTRY?.delete(sessionKey(state.workerId));
+    } catch {
+      state.wakeAt(wallNow() + KV_REFRESH_S);
+      return;
+    }
+    await session.delete();
   }
 
   /** Get ready for a message. @returns Whether there is a session left. */

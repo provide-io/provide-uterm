@@ -89,6 +89,59 @@ describe("the agent of a tunnel", () => {
     expect(isTunnel(await app.worker())).toBe(false);
   });
 
+  it("forgets the screen at close and expires the session after sleep", async () => {
+    const { app, agent } = await running({ SESSION_RETENTION_S: "10" });
+    await send(app, agent, shows("hello"));
+    await app.hangUp(agent);
+    expect((await app.browser()).takeTypes()).not.toContain("snapshot");
+    app.evict();
+    vi.advanceTimersByTime(9000);
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(true);
+    vi.advanceTimersByTime(1000);
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(false);
+    expect(app.ctx.rows("session_events")).toBe(0);
+  });
+
+  it("leaves a connected agent alone even with a stale deadline", async () => {
+    const { app } = await running();
+    app.store.saveTunnelInviteState("s1", { _tunnel_due: START });
+    app.evict();
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: true });
+  });
+
+  it("retries when the registry was unavailable at expiry", async () => {
+    const { app, agent } = await running();
+    await app.hangUp(agent);
+    vi.advanceTimersByTime(86400000);
+    app.kv.broken = true;
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(true);
+    app.kv.broken = false;
+    vi.advanceTimersByTime(60000);
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(false);
+  });
+
+  it("starts a fresh retention interval after reconnecting", async () => {
+    const { app, agent } = await running({ SESSION_RETENTION_S: "10" });
+    await app.hangUp(agent);
+    vi.advanceTimersByTime(8000);
+    const next = await app.connect(PATH, { token: WORKER_TOKEN });
+    await app.hangUp(agent);
+    vi.advanceTimersByTime(2000);
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(true);
+    await app.hangUp(next, "error");
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(true);
+    vi.advanceTimersByTime(10000);
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(false);
+  });
+
   it("shows what it carries, on whatever channel", async () => {
     const { app, agent, browser } = await running();
     await send(app, agent, shows("héllo "));
