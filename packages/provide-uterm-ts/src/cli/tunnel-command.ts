@@ -14,7 +14,7 @@ import { type Command, parsed, portOf, type Surroundings, UsageError } from "./c
 import { planShare } from "./share.ts";
 import {
   planned,
-  SERVER_ENDED,
+  serverEnded,
   serverOf,
   shareEnvironment,
   stopSignal,
@@ -92,7 +92,7 @@ async function runTunnel(argv: readonly string[], { env, print, until }: Surroun
           print("\nConnected. Press Ctrl+C to stop.");
         });
         if (!stopped.aborted) {
-          throw new Error(SERVER_ENDED);
+          throw serverEnded(tunnel);
         }
       },
     );

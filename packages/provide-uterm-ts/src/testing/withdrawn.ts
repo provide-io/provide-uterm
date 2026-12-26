@@ -9,7 +9,7 @@ import type { BrowserRole } from "../hub/index.ts";
 import type { Door } from "../server/withdrawal.ts";
 import { loadGolden } from "./golden.ts";
 
-type EndName = "link" | "changed" | "unanswered";
+type EndName = "link" | "changed" | "unanswered" | "signed out" | "tunnel";
 type LinkName = "watch" | "drive";
 
 /** One of the people, as a proxy names them. */
@@ -42,11 +42,22 @@ export interface Change {
   links?: "revoked" | "rotated" | "expired";
   api_key?: "revoked" | "expired";
   viewers?: "revoked";
+  sign_in?: "expired";
   deleted?: true;
 }
 
 /** What the policy engine answers. Null is no answer. */
 export type EngineAnswer = Record<string, unknown> | null;
+
+/** What becomes of a tunnel's agent. */
+interface AgentRow {
+  came_with: "tunnel" | "every worker";
+  change: string;
+  tokens: { worker: string; expires_in_s?: number; issued_to?: string } | null;
+  let_in: boolean;
+  as: EndName | null;
+  good_for_s: number | null;
+}
 
 /** What a socket, a request, a stream or a lease ended with. */
 export interface Ended {
@@ -74,12 +85,14 @@ interface Step {
 export const WITHDRAWN = loadGolden<{
   every_s: number;
   patience: { name: string; steps: ({ at: number; again_in_s: number | null } | { answered: true })[] }[];
-  ends: Record<EndName, { code: number; reason: string; event: Record<string, unknown> }>;
+  ends: Record<EndName, { code: number; reason: string; event?: Record<string, unknown> }>;
   people: Record<string, Person>;
   sessions: Record<string, { owner: string; tenant_id: string | null; visibility: string }>;
   changes: Record<string, Change>;
   opened: (Opened & { id: number; session: string })[];
   judged: { session: string; change: string; ended: (Verdict & { id: number })[] }[];
+  sign_ins: { exp: number; clock_skew_seconds: number; good_until: number | null }[];
+  agents: AgentRow[];
   engine: {
     change: string;
     answers: Record<string, EngineAnswer>;

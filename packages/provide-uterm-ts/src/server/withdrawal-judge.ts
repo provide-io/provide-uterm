@@ -9,7 +9,9 @@
  * Port of the Python module `provide.uterm.server.withdrawal_judge`. A link and
  * an API key are looked at here, whoever else judges: what is good no more takes
  * no question to a policy engine. What is left after that is judged like
- * somebody who comes now, and held against what was opened.
+ * somebody who comes now, and held against what was opened. The end of a sign-in
+ * ends whatever it opened, for there may be a new one, and only whoever comes
+ * back can say so.
  */
 
 import type { BrowserRole } from "../hub/index.ts";
@@ -20,7 +22,16 @@ import { mayAttachConsole, terminalStanding, UNAUTHENTICATED } from "./session-a
 import type { SessionDefinition } from "./session-status.ts";
 import type { TokenHolder } from "./tunnels.ts";
 import { NoAnswerError } from "./webhook-question.ts";
-import { CHANGED, type End, type Judge, LINK_ENDED, UNANSWERED, type Visit } from "./withdrawal.ts";
+import {
+  CHANGED,
+  type End,
+  type Judge,
+  LINK_ENDED,
+  SIGNED_OUT,
+  TUNNEL_ENDED,
+  UNANSWERED,
+  type Visit,
+} from "./withdrawal.ts";
 
 /** How many are judged at once: a policy engine is asked about each. */
 const AT_ONCE = 32;
@@ -35,6 +46,8 @@ export interface JudgeSources {
   linkGoodUntil(sessionId: string, holder: TokenHolder, token: string): number;
   /** Until when an API key is good, in wall seconds: for ever when none is known by that id. */
   keyGoodUntil(keyId: string): number;
+  /** Whether `token` is still that of the agent of a session's tunnel. That it has run out is for the door alone. */
+  isAgents(sessionId: string, token: string): boolean;
   /** Whether anybody may watch a worker without a session behind it. */
   allowAdhocObservers: boolean;
   /** Wall seconds. */
@@ -52,6 +65,9 @@ interface Left {
   keyGone: boolean;
 }
 
+/** Until when the sign-in is good that somebody came with, in wall seconds. */
+const signInGoodUntil = ({ visitor }: Visit): number => visitor.principal.signed_in_until ?? Number.POSITIVE_INFINITY;
+
 /** Whether they were told of the people in the session, as nobody is who only watches a public one. */
 const wasAmongThem = ({ onlyWatches }: Visit): boolean => onlyWatches === false;
 
@@ -65,23 +81,28 @@ export class SessionJudge implements Judge {
     this.#sources = sources;
   }
 
-  letIn({ door, role }: Visit): boolean {
-    return door !== "terminal" || role !== undefined;
+  letIn({ door, role, agentToken }: Visit): boolean {
+    return door === "agent" ? agentToken !== undefined : door !== "terminal" || role !== undefined;
   }
 
   lost(visit: Visit): boolean {
+    if (visit.door === "agent") {
+      return !this.#sources.isAgents(visit.sessionId, String(visit.agentToken));
+    }
     const { linkGone, keyGone } = this.#left(visit);
-    return linkGone || keyGone;
+    return linkGone || keyGone || this.#isSignedOut(visit);
   }
 
   cutOff({ visitor, sessionId }: Visit): boolean {
     return this.#sources.authorization.revocations.revoked(visitor.principal, sessionId);
   }
 
-  /** What has expired already is not counted: it was judged by. */
+  /** What has expired already is not counted: it was judged by. An agent stays when its token runs out. */
   goodForS(visit: Visit): number {
     const now = this.#sources.now();
-    const ends = [this.#linkGoodUntil(visit), this.#keyGoodUntil(visit)].filter((end) => end > now);
+    const ends = [this.#linkGoodUntil(visit), this.#keyGoodUntil(visit), signInGoodUntil(visit)].filter(
+      (end) => end > now,
+    );
     return Math.min(...ends) - now;
   }
 
@@ -103,6 +124,10 @@ export class SessionJudge implements Judge {
       : Number.POSITIVE_INFINITY;
   }
 
+  #isSignedOut(visit: Visit): boolean {
+    return signInGoodUntil(visit) <= this.#sources.now();
+  }
+
   #left(visit: Visit): Left {
     const now = this.#sources.now();
     const { link, ...own } = visit.visitor.principal;
@@ -118,8 +143,14 @@ export class SessionJudge implements Judge {
   }
 
   async judge(visit: Visit): Promise<End | undefined> {
+    if (visit.door === "agent") {
+      return this.lost(visit) ? TUNNEL_ENDED : undefined;
+    }
     if (this.cutOff(visit)) {
       return LINK_ENDED;
+    }
+    if (this.#isSignedOut(visit)) {
+      return SIGNED_OUT;
     }
     const left = this.#left(visit);
     const ended = left.linkGone ? LINK_ENDED : CHANGED;
