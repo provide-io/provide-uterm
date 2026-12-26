@@ -28,6 +28,9 @@ export const SHARE_USAGE = [
   "    [--] [CMD ...]",
 ].join("\n");
 
+/** How long the last output has to be sent once sharing is stopped: the server may take nothing any more. */
+const LAST_OUTPUT_MS = 1000;
+
 /** What `argv` asks for. */
 function optionsOf(argv: readonly string[]) {
   const { values, positionals } = parsed(() =>
@@ -93,21 +96,29 @@ async function runShare(argv: readonly string[], { env, print, terminal, until }
       for (const line of plan.output) {
         print(shownOnTerminal(line));
       }
+      let late: NodeJS.Timeout | undefined;
+      const stop = () => {
+        late ??= setTimeout(() => void tunnel.close(), LAST_OUTPUT_MS);
+      };
       let shared: SharedTerminal;
       if (here === undefined) {
         shared = await spawnTerminal(program as [string, ...string[]], env);
       } else {
-        const local = new LocalTerminal(here.input, here.output);
+        const local = new LocalTerminal(here.input, here.output, stop);
         local.start();
         shared = local;
       }
-      const forget = whenStopped(stopped, () => void shared.close());
+      const forget = whenStopped(stopped, () => {
+        stop();
+        void shared.close();
+      });
       try {
-        if ((await carry(tunnel, shared, args.attach)) && !stopped.aborted) {
+        if ((await carry(tunnel, shared, args.attach)) && late === undefined) {
           lost = tunnel;
         }
       } finally {
         forget();
+        clearTimeout(late);
         await shared.close();
       }
     },
