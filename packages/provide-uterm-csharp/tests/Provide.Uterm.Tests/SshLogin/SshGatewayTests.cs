@@ -419,6 +419,7 @@ public sealed class SshGatewayTests : IAsyncLifetime
         await Assert.ThrowsAsync<SshChannelException>(() => session.OpenChannelAsync("direct-tcpip").WaitAsync(Limit));
         Assert.False(await session.RequestAsync(new SessionRequestMessage { RequestType = "tcpip-forward", WantReply = true }).WaitAsync(Limit));
         var channel = await session.OpenChannelAsync().WaitAsync(Limit);
+        channel.DataReceived += (_, _) => { }; // without one, the client's library handles nothing more once the shell says something
         foreach (var type in new[] { "exec", "subsystem", "x11-req", "auth-agent-req@openssh.com" }) Assert.False(await AskAsync(channel, new Raw(type, Field("ls")) { WantReply = true }));
 
         // What cannot be read is refused as well.
