@@ -42,6 +42,7 @@ else:
 from provide.uterm.shell._output import BANNER, CLEAR_SCREEN, PROMPT
 from provide.uterm.shell._repl import CTRL_C, LineBuffer
 from provide.uterm.shell.commands import AnimatedResult, CommandDispatcher
+from provide.uterm.shell.terminal._kept_screen import KeptScreen
 from provide.uterm.shell.terminal._output import term, worker_hello
 
 
@@ -77,10 +78,9 @@ class UshellConnector(_SessionConnector):
         # the DO stops forwarding to congested browsers (the CF SessionRuntime sends
         # flow_pause/flow_resume via handle_control). Distinct from hijack pause.
         self._flow_paused = False
-        # Most recent full-screen frame (e.g. a `render`/`cast` scene). A fresh
-        # viewer's snapshot shows this instead of a bare prompt, so late joiners
-        # and RFB/browser mirrors still see the rendered output.
-        self._last_screen = ""
+        # What was handed out so far, for whoever comes late. Not what still
+        # waits: nobody has seen that, and everybody is going to.
+        self._shown = KeptScreen()
 
     # ------------------------------------------------------------------
     # SessionConnector lifecycle
@@ -114,16 +114,19 @@ class UshellConnector(_SessionConnector):
             return []
         if not self._welcomed:
             self._welcomed = True
-            return [
-                worker_hello("open"),
-                term(BANNER + PROMPT),
-            ]
+            return [worker_hello("open"), *self._hand_out([term(BANNER + PROMPT)])]
         if self._pending_frames:
-            frames = list(self._pending_frames)
-            self._pending_frames.clear()
+            frames = self._hand_out(self._pending_frames)
+            self._pending_frames = []
             return frames
         await asyncio.sleep(0.05)
         return []
+
+    def _hand_out(self, frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Give *frames* to whoever asked, and keep them for whoever comes late."""
+        for frame in frames:
+            self._shown.add(frame["data"])
+        return frames
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         """Process raw keystroke *data* and return terminal frames."""
@@ -144,9 +147,7 @@ class UshellConnector(_SessionConnector):
             else:
                 frames.extend(term(s) for s in result)
 
-        if frames:
-            self._last_screen = frames[-1]["data"]
-        return frames
+        return self._hand_out(frames)
 
     async def _stream_animation(self, result: AnimatedResult) -> None:
         """Stream animation frames as terminal output, and the prompt after the last."""
@@ -154,7 +155,6 @@ class UshellConnector(_SessionConnector):
         while True:
             for frame in result.frames:
                 await asyncio.sleep(delay)
-                self._last_screen = frame
                 self._pending_frames.append(term(frame))
             if not result.loop:
                 break
@@ -190,13 +190,12 @@ class UshellConnector(_SessionConnector):
 
     async def get_snapshot(self) -> dict[str, Any]:
         current = self._buf.current_line()
-        # A rendered scene (last full-screen frame) wins over the bare prompt so a
-        # freshly-connecting viewer/mirror sees the picture, not just `ushell …>`.
-        screen = self._last_screen or f"ushell {self._session_id}\r\n{PROMPT}{current}"
+        screen = self._shown.text
         return {
             "type": "snapshot",
             "screen": screen,
-            "cursor": {"x": len(PROMPT) + len(current), "y": 1},
+            # Of an empty screen a viewer takes it as it is, and the welcome comes next.
+            "cursor": {"x": len(PROMPT) + len(current), "y": 1} if screen else {"x": 0, "y": 0},
             "cols": 80,
             "rows": 24,
             "screen_hash": str(hash(screen))[:16],
@@ -221,7 +220,7 @@ class UshellConnector(_SessionConnector):
 
     async def clear(self) -> list[dict[str, Any]]:
         self._buf.clear()
-        return [term(CLEAR_SCREEN + PROMPT)]
+        return self._hand_out([term(CLEAR_SCREEN + PROMPT)])
 
     async def set_mode(self, mode: str) -> list[dict[str, Any]]:
         # Ushell is always open mode; silently accept set_mode calls.
