@@ -46,7 +46,6 @@ Not served, whether or not a library for it is listed below:
 - the SQLite control plane, session persistence and previous sessions: state
   other than the recordings, the audit log and the profiles is in memory;
 - recordings delivered to a webhook, their retention, and idle timeouts;
-- litevirt consoles;
 - the SSH listener of `listen`, whose login
   [is being rebuilt](./ard-ssh-gateway-login.md) for every language.
 
@@ -172,7 +171,7 @@ module; the Go column names the sibling package for cross-checking.
 | `bridge` | `bridge` worker side | `bridge` | **done** — authorization matrix, hijack coordinator, protocol contract, hijackable primitives, the worker link and the hello protocol-range reader |
 | `fanout` | server `bridge/fanout` | `fanout` | **done** — divergence detection, group records, the in-memory store, the output collector, the controller and the REST routes |
 | `graphical` | graphical target registry | `graphical` | **done** — the definition and its validation, both endpoint grammars, the tenant scope, secret stripping, the wire shape and the whole in-memory registry |
-| `gui` | `vnc`, GUI ops | `gui` | **done** — the framebuffer with its dimension cap, the in-memory console, the PNG encoder byte-for-byte, and all six `/gui/` handlers with their capability, tenant-scope and lease-ownership gates; a target that asks for TLS is dialled over TLS, verified unless the target says otherwise |
+| `gui` | `vnc`, GUI ops | `gui` | **done** — the framebuffer with its dimension cap, the in-memory console, the PNG encoder byte-for-byte, and all six `/gui/` handlers with their capability, tenant-scope and lease-ownership gates; a target that asks for TLS is dialled over TLS, verified unless the target says otherwise; a litevirt target, which the reference refuses, is asked for its console over gRPC as in Go and Rust |
 
 ### Server and edge
 

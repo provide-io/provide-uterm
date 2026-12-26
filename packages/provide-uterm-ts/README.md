@@ -61,8 +61,9 @@ It serves:
   and sent to an endpoint, for as long as the session exists;
 - connection profiles under `/api/profiles`, and a session from one of them;
 - graphical targets under `/api/graphical-targets`, and through the lease of a
-  session an RFB console of theirs: its screen and input under `gui/`, and the
-  console itself for a browser on `gui/vnc`;
+  session a console of theirs, reached as RFB or through a litevirt host: its
+  screen and input under `gui/`, and the console itself for a browser on
+  `gui/vnc`;
 - the web interface below `ui.app_path`, for whoever the server knows, and the
   built frontend's files below `ui.assets_path`, for anybody, from the directory
   `--frontend-dir` names;
@@ -87,7 +88,6 @@ sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- litevirt consoles;
 - PAM logins and their capture;
 - previous sessions, or any state that outlives the process except the
   recordings, the audit log and the connection profiles.

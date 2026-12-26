@@ -163,7 +163,7 @@ malformed JSON is at the same place. The corpus is `jsonnesting`.
 
 2. **Self-hosted SPA without CDN** — When the frontend is baked under `/assets` or `index.html`, Subresource Integrity for third-party CDNs is N/A. Configure CDN + integrity only when loading remote xterm.
 
-3. **Litevirt gRPC on Python/C#** — Go dials litevirt `ProxyVNC` for human relay; Rust relays both litevirt and RFB targets; C# dials RFB TCP targets; Python ships the stream relay + authz-gated WS route (backend dial may 501 for litevirt until a gRPC client is added).
+3. **Litevirt gRPC on Python/C#** — Go dials litevirt `ProxyVNC` for human relay; Rust and TypeScript relay both litevirt and RFB targets; C# dials RFB TCP targets; Python ships the stream relay + authz-gated WS route (backend dial may 501 for litevirt until a gRPC client is added).
 
 ## How to enable optional surfaces
 
@@ -218,7 +218,7 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 - **C#**: `RfbInputFilter` + `HumanRelay`; ASP.NET WS route (RFB TCP dial)
 - **Go**: `vnc.ServeHumanRelay` (litevirt ProxyVNC) mounted on the same path
 - **Rust**: `src/server/routes_platform/vnc.rs` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
-- **TypeScript**: `src/server/vnc-socket.ts` on the same path (RFB TCP dial; a litevirt target is answered `1013`)
+- **TypeScript**: `src/server/vnc-socket.ts` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
 
