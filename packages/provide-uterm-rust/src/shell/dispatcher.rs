@@ -11,6 +11,7 @@ use super::help::{command_help, help_text};
 use super::output::{
     error_msg, fmt_kv, heading, info_msg, BOLD, CLEAR_SCREEN, DEFAULT_KV_WIDTH, RESET,
 };
+use super::web::Web;
 use super::{media, registry};
 use crate::pycompat::{split_word, str_repr, strip};
 
@@ -22,12 +23,18 @@ pub struct CommandDispatcher {
 }
 
 impl CommandDispatcher {
-    /// A dispatcher over a context.
+    /// A dispatcher over a context, whose commands go anywhere.
     #[must_use]
     pub fn new(ctx: ShellContext) -> Self {
+        Self::with_web(ctx, Web::default())
+    }
+
+    /// A dispatcher whose commands go where `web` lets them.
+    #[must_use]
+    pub fn with_web(ctx: ShellContext, web: Web) -> Self {
         Self {
             ctx,
-            downloader: Arc::default(),
+            downloader: Arc::new(Downloader::new(web)),
         }
     }
 

@@ -20,7 +20,7 @@ const MAX_URL_BYTES: usize = 8192;
 
 /// A destination that may not be used. The messages are the reference's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(super) enum Refused {
+pub(in crate::server) enum Refused {
     #[error("webhook url must use http or https")]
     Scheme,
     #[error("webhook url must include a host")]
@@ -44,10 +44,10 @@ impl From<NoRoute> for Refused {
 }
 
 /// Decides about destinations.
-pub(super) struct WebhookGuard {
-    pub(super) egress: Egress,
+pub(in crate::server) struct WebhookGuard {
+    pub(in crate::server) egress: Egress,
     /// Whether loopback may be used at all.
-    pub(super) allow_loopback: bool,
+    pub(in crate::server) allow_loopback: bool,
 }
 
 impl WebhookGuard {
@@ -68,7 +68,11 @@ impl WebhookGuard {
     }
 
     /// The same, returning the way there.
-    pub(super) async fn route(&self, url: &str, limit: Duration) -> Result<Route, Refused> {
+    pub(in crate::server) async fn route(
+        &self,
+        url: &str,
+        limit: Duration,
+    ) -> Result<Route, Refused> {
         let is_allowed = |address| self.is_allowed(address);
         let parsed = parse(url)?;
         Ok(self.egress.route(url, parsed, limit, is_allowed).await?)

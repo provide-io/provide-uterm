@@ -72,7 +72,7 @@ pub(crate) use factory::{
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES};
 pub use local::LocalIdentityProvider;
 pub use outbound::WebhookError;
-pub(crate) use outbound::{bearer_headers, post_along, HttpClient};
+pub(crate) use outbound::{bearer_headers, client_along, post_along, HttpClient};
 pub use principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };

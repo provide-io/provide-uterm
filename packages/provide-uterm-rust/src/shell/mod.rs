@@ -19,6 +19,7 @@ mod linebuffer;
 mod media;
 mod output;
 mod registry;
+mod web;
 
 #[cfg(test)]
 mod tests;
@@ -36,3 +37,5 @@ pub use output::{
     error_msg, fmt_kv, fmt_table, heading, info_msg, success_msg, BANNER, BLUE, BOLD, CLEAR_SCREEN,
     CYAN, DEFAULT_KV_WIDTH, DIM, GREEN, MAGENTA, PROMPT, RED, RESET, YELLOW,
 };
+pub(crate) use web::Guard;
+pub use web::Web;

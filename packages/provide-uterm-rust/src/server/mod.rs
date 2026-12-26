@@ -174,6 +174,7 @@ mod serve;
 mod state;
 mod testmode;
 mod unused;
+mod ushell_web;
 mod ws_browser;
 mod ws_conn;
 mod ws_worker;
@@ -211,6 +212,7 @@ pub use serve::{
 };
 pub use state::{AppState, RoutesFn, ServerBuilder, ServerState, StartedHook};
 pub use testmode::TEST_MODE_ENV;
+pub use ushell_web::ushell_web;
 pub use ws_conn::{
     worker_conn, AdmittedBrowser, WsMessage, WsReader, WsSender, WsUpgrade, CLOSE_GRACE,
     CLOSE_TIMEOUT,

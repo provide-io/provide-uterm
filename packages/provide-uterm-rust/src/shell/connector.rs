@@ -16,6 +16,7 @@ use super::context::{AnimatedResult, CommandOutput, ShellContext};
 use super::dispatcher::CommandDispatcher;
 use super::linebuffer::LineBuffer;
 use super::output::{BANNER, CLEAR_SCREEN, PROMPT};
+use super::web::Web;
 use crate::pycompat::{repr_value, str_repr};
 
 /// How long an idle [`UshellConnector::poll_messages`] waits.
@@ -89,6 +90,8 @@ pub struct ConnectorConfig {
     pub extra_ctx: BTreeMap<String, Value>,
     /// The bindings commands use.
     pub context: ShellContext,
+    /// Where `fetch`, `render` and `cast` may go.
+    pub web: Web,
 }
 
 #[derive(Default)]
@@ -184,7 +187,7 @@ impl UshellConnector {
         Self {
             session_id: session_id.to_owned(),
             display_name,
-            dispatcher: CommandDispatcher::new(context),
+            dispatcher: CommandDispatcher::with_web(context, config.web),
             shared: Arc::default(),
             animation: Mutex::default(),
         }
