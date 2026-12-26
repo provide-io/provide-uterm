@@ -405,8 +405,8 @@ async fn session_reads_preserve_characters_through_disconnect() {
         };
         for control_frames in [false, true] {
             let (fake, session) = session(Options {
-                control_frames,
                 receive_encoding,
+                control_frames,
                 ..Options::default()
             })
             .await;
