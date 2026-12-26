@@ -226,8 +226,8 @@ use serde_json::{json, Value};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut record = json!({
         "seq": 1, "ts": 1.5, "mono_ns": 7, "action": "session.create",
-        "principal": "alice", "session_id": "s", "source_ip": "", "detail": {},
-        "prev_hash": GENESIS_HASH,
+        "principal": "alice", "tenant_id": null, "session_id": "s", "session_tenant_id": null,
+        "source_ip": "", "detail": {}, "prev_hash": GENESIS_HASH,
     });
     let hash = compute_record_hash(&canonical_payload(
         record.as_object().ok_or("not an object")?,
