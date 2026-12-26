@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import logging
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -23,7 +25,9 @@ from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.server import gateway_login
+from provide.uterm.server.app.gateways import _LOGIN, GatewaySocketGuard
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.gateway_login import KEY_ENDED_CLOSE_CODE
 
 from .gateway_helpers import (
     DAY,
@@ -682,6 +686,34 @@ def test_a_person_who_is_gone_need_not_be_told(server: Server) -> None:
 
 
 # -- who else is asked -----------------------------------------------------
+
+
+async def test_nothing_goes_out_once_the_key_has_ended() -> None:
+    login = SimpleNamespace(ended=asyncio.Event(), close_reason="the key is gone")
+    closed: list[Any] = []
+    sent: list[Any] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "websocket.accept"})
+        await send({"type": "websocket.send", "text": "before"})
+        login.ended.set()
+        await send({"type": "websocket.send", "text": "after"})
+        assert await receive() == {"type": "websocket.disconnect", "code": 1005}
+
+    async def receive() -> Any:
+        await asyncio.Event().wait()
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    guard = GatewaySocketGuard(app, SimpleNamespace(closed=closed.append))  # type: ignore[arg-type]
+    await guard({"type": "websocket", "state": {_LOGIN: login}}, receive, send)
+    assert sent == [
+        {"type": "websocket.accept"},
+        {"type": "websocket.send", "text": "before"},
+        {"type": "websocket.close", "code": KEY_ENDED_CLOSE_CODE, "reason": "the key is gone"},
+    ]
+    assert closed == [login]
 
 
 async def test_an_identity_provider_is_never_shown_a_pass() -> None:
