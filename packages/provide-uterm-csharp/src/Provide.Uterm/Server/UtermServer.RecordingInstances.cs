@@ -400,7 +400,7 @@ public sealed partial class UtermServer
             (_deps.Webhooks ?? _lazyWebhooks)?.UnregisterSession(sessionId);
             _deps.Hub.Registry.EndSession(sessionId);
             _visits.SessionChanged(sessionId);
-            await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
+            await StopHostedAsync(sessionId).ConfigureAwait(false);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;
         }
