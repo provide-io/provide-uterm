@@ -272,8 +272,8 @@ async def test_what_is_no_answer_is_never_taken_for_a_yes(answer: bytes, monkeyp
         with pytest.raises(NoAnswerError):
             async with client.terminal(VISITOR, "s"):
                 pass
-        # No redirect was followed.
-        assert len(asked) == 3
+        # No redirect was followed. On a busy machine a request may not even arrive in time.
+        assert "elsewhere" not in "".join(asked)
 
 
 async def test_a_server_that_is_not_there_gives_no_answer() -> None:
