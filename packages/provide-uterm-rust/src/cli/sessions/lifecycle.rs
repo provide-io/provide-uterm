@@ -10,9 +10,9 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::entry::{bridge_mode, presentable, Entry, Link, Runtime};
-use super::worker::{SessionObserver, SessionWorker};
+use super::worker::{LinkEnd, SessionObserver, SessionWorker};
 use super::{blocking, definition, info, lock, warn, Inner, Reservation};
-use crate::bridge::{BridgeConfig, InputMode, TermBridge, TermEncoding};
+use crate::bridge::{BridgeConfig, InputMode, LinkError, TermBridge, TermEncoding};
 use crate::connectors::Connector;
 use crate::recording;
 use crate::server::{RegistryError, RegistryResult, SessionLifecycle, SessionStatus};
@@ -21,6 +21,12 @@ use crate::serverconfig::SessionDefinition;
 /// How long a removal waits for the session to stop before it puts the
 /// recording away and frees the id regardless.
 const REMOVAL_STOP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long the last words of a session's program may take to the hub.
+const LAST_WORDS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// `last_error` of a session that nobody stopped.
+const UPSTREAM_ENDED: &str = "the session's program or peer ended";
 
 /// How long an ephemeral session outlives its last browser, in seconds: a
 /// page being reloaded comes back.
@@ -56,6 +62,7 @@ impl Inner {
             }
             state.lifecycle = SessionLifecycle::Starting;
             state.last_error = None;
+            state.hub_away = None;
             state.stopped_at = None;
             state.config_pending_restart = false;
             state.dialing = Some(cancel.clone());
@@ -109,6 +116,9 @@ impl Inner {
                 }
             }
         });
+        if let Some(connector) = entry.connector() {
+            self.watch_upstream(entry, &connector);
+        }
         if let Some(runtime) = unwanted {
             take_down(entry, runtime).await;
         } else if entry.definition().input_mode != definition.input_mode {
@@ -120,6 +130,55 @@ impl Inner {
             }
         }
         Ok(self.status(entry))
+    }
+
+    /// Stops the session once what `connector` leads to has ended. It is not
+    /// started again: that would run its command once more, which nobody has
+    /// asked for.
+    fn watch_upstream(self: &Arc<Self>, entry: &Arc<Entry>, connector: &Arc<dyn Connector>) {
+        let Some(session) = connector.session() else {
+            return;
+        };
+        let ended = session.ended();
+        let (inner, entry) = (Arc::downgrade(self), Arc::downgrade(entry));
+        let watched = Arc::downgrade(connector);
+        tokio::spawn(async move {
+            ended.await;
+            let (Some(inner), Some(entry)) = (inner.upgrade(), entry.upgrade()) else {
+                return;
+            };
+            let same = |runtime: &Runtime| {
+                std::ptr::addr_eq(Arc::as_ptr(&runtime.connector), watched.as_ptr())
+            };
+            inner.give_up(&entry, same, UPSTREAM_ENDED).await;
+        });
+    }
+
+    /// Stops a session for `reason`, which nobody asked for, if what runs for
+    /// it is still what `same` accepts.
+    async fn give_up(&self, entry: &Entry, same: impl Fn(&Runtime) -> bool, reason: &str) {
+        let _turn = entry.turn.lock().await;
+        let Some(runtime) = entry.with(|state| state.runtime.take_if(|runtime| same(runtime)))
+        else {
+            return;
+        };
+        info(&format!(
+            "hosted_session_ended session_id={} reason={reason}",
+            entry.id
+        ));
+        if let Some(link) = &runtime.link {
+            // Its viewers see what it said last.
+            link.bridge.finish(LAST_WORDS_TIMEOUT).await;
+        }
+        take_down(entry, runtime).await;
+        entry.with(|state| {
+            if !state.has_agent {
+                state.lifecycle = SessionLifecycle::Stopped;
+                state.stopped_at = Some(self.parts.clock.wall());
+                state.last_error = Some(reason.to_owned());
+            }
+            state.config_pending_restart = false;
+        });
     }
 
     /// Builds the connector `definition` asks for, and starts it.
@@ -164,11 +223,16 @@ impl Inner {
         };
         let mode = bridge_mode(entry.definition().input_mode);
         let worker = Arc::new(SessionWorker::new(Arc::clone(connector)));
-        let watched = (Arc::downgrade(self), Arc::downgrade(entry));
+        let watched = Watched {
+            inner: Arc::downgrade(self),
+            entry: Arc::downgrade(entry),
+            worker: Arc::downgrade(&worker),
+            mode,
+        };
         let observer = SessionObserver {
             recorder: entry.recorder.clone(),
             keeper: entry.keeper.clone(),
-            link_ended: Box::new(move || link_ended(&watched.0, &watched.1, mode)),
+            link_changed: Box::new(move |end| watched.link_changed(end)),
         };
         let mut config = BridgeConfig::new(
             Arc::<SessionWorker>::clone(&worker),
@@ -368,20 +432,45 @@ impl Inner {
     }
 }
 
-/// A connection to the hub has ended, and its bridge is about to make another.
-/// Every connection opens with the mode the bridge was made with; if that is no
-/// longer the session's, the bridge is replaced.
-fn link_ended(inner: &Weak<Inner>, entry: &Weak<Entry>, mode: InputMode) {
-    let (Some(inner), Some(entry)) = (inner.upgrade(), entry.upgrade()) else {
-        return;
-    };
-    if bridge_mode(entry.definition().input_mode) == mode {
-        return;
+/// The session whose bridge is watched.
+struct Watched {
+    inner: Weak<Inner>,
+    entry: Weak<Entry>,
+    /// Of that very bridge.
+    worker: Weak<SessionWorker>,
+    /// The mode every one of its connections opens with.
+    mode: InputMode,
+}
+
+impl Watched {
+    /// A connection to the hub was made, or has ended.
+    fn link_changed(&self, end: Option<LinkEnd<'_>>) {
+        let (Some(inner), Some(entry)) = (self.inner.upgrade(), self.entry.upgrade()) else {
+            return;
+        };
+        let error = end.and_then(|end| end.0);
+        let replaced = matches!(error, Some(LinkError::Replaced));
+        let away = error.map(|error| presentable(&error.to_string()));
+        entry.with(|state| state.hub_away.clone_from(&away));
+        if replaced {
+            let worker = Weak::clone(&self.worker);
+            tokio::spawn(async move {
+                let same = |runtime: &Runtime| {
+                    let link = runtime.link.as_ref();
+                    link.is_some_and(|link| Weak::ptr_eq(&Arc::downgrade(&link.worker), &worker))
+                };
+                let reason = LinkError::Replaced.to_string();
+                inner.give_up(&entry, same, &reason).await;
+            });
+        } else if end.is_some() && bridge_mode(entry.definition().input_mode) != self.mode {
+            // The bridge is about to open another with a mode that is no
+            // longer the session's.
+            tokio::spawn(async move {
+                let _turn = entry.turn.lock().await;
+                inner.reattach(&entry).await;
+            });
+        }
     }
-    tokio::spawn(async move {
-        let _turn = entry.turn.lock().await;
-        inner.reattach(&entry).await;
-    });
 }
 
 /// Takes down what runs for a session. The hub hears of it first: a worker

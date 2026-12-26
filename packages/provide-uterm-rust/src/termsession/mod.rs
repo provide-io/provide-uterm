@@ -135,7 +135,7 @@ struct Shared {
     transport: Arc<dyn ConnectionTransport>,
     options: Options,
     screen: Mutex<Screen>,
-    link: Mutex<Link>,
+    link: watch::Sender<Link>,
     /// Counts screen changes, and wakes whoever waits for one.
     changes: watch::Sender<u64>,
     watchers: Mutex<Vec<Arc<WatchFn>>>,
@@ -211,7 +211,7 @@ impl TransportSession {
                     cols,
                     rows,
                 }),
-                link: Mutex::default(),
+                link: watch::Sender::default(),
                 changes: watch::Sender::new(0),
                 watchers: Mutex::default(),
                 control_watchers: Mutex::default(),
@@ -231,14 +231,16 @@ impl TransportSession {
     pub async fn connect(&self) -> Result<(), TransportError> {
         let mut reader = self.reader.lock().await;
         if self.is_connected() {
-            lock(&self.shared.link).close = Some(closed_here("reconnecting"));
+            self.shared
+                .link
+                .send_modify(|link| link.close = Some(closed_here("reconnecting")));
         }
         self.end(&mut reader).await;
         (self.connect)().await?;
-        *lock(&self.shared.link) = Link {
+        self.shared.link.send_replace(Link {
             connected: true,
             close: None,
-        };
+        });
         *reader = Some(Reader(tokio::spawn(reader::run(Arc::clone(&self.shared)))));
         Ok(())
     }
@@ -251,9 +253,10 @@ impl TransportSession {
     /// Whatever the transport's closing fails with.
     pub async fn close(&self) -> Result<(), TransportError> {
         let mut reader = self.reader.lock().await;
-        lock(&self.shared.link)
-            .close
-            .get_or_insert_with(|| closed_here("closed by client"));
+        self.shared.link.send_modify(|link| {
+            link.close
+                .get_or_insert_with(|| closed_here("closed by client"));
+        });
         self.end(&mut reader).await;
         self.shared.transport.disconnect().await
     }
@@ -261,7 +264,7 @@ impl TransportSession {
     async fn end(&self, reader: &mut Option<Reader>) {
         // First, so that an error the ending causes is not taken for the
         // transport's own.
-        lock(&self.shared.link).connected = false;
+        self.shared.link.send_modify(|link| link.connected = false);
         if let Some(mut stopping) = reader.take() {
             stopping.0.abort();
             // Cancelled, or already over.
@@ -319,14 +322,24 @@ impl TransportSession {
     /// Whether the connection is up.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        lock(&self.shared.link).connected
+        self.shared.link.borrow().connected
+    }
+
+    /// Resolves once the connection has ended, on whichever side, and all its
+    /// output has been told. It does not keep the session alive.
+    pub fn ended(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut link = self.shared.link.subscribe();
+        async move {
+            // An error means that the session itself is gone.
+            let _ = link.wait_for(|link| !link.connected).await;
+        }
     }
 
     /// How the connection ended; `None` until it has. A new connection
     /// clears it.
     #[must_use]
     pub fn close_info(&self) -> Option<TransportClose> {
-        lock(&self.shared.link).close.clone()
+        self.shared.link.borrow().close.clone()
     }
 
     /// The number of screen changes so far. Take it before sending, and pass
