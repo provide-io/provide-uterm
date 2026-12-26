@@ -592,6 +592,19 @@ describe("the commands about the deployment", () => {
     expect(await app.run(admin, "kv list")).toContain("kv failed: registry down");
   });
 
+  it("show an entry of the registry as the reference does", async () => {
+    const { registry } = loadGolden<{ registry: { name: string; stored: string; line: string; output: string[] }[] }>(
+      "dispatcher_golden.json",
+    );
+    expect(registry).toHaveLength(30);
+    const { app, admin } = await shell();
+    for (const { name, stored, line, output } of registry) {
+      app.kv.entries.clear();
+      app.kv.entries.set("session:s1", stored);
+      expect([name, await app.run(admin, line)]).toEqual([name, output.join("")]);
+    }
+  });
+
   it.each([
     ["kv", "usage: kv list | kv get <key> | kv set <key> <value> | kv delete <key>"],
     ["kv drop s1", "usage: kv list | kv get <key> | kv set <key> <value> | kv delete <key>"],
