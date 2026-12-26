@@ -1,0 +1,98 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * What only the Worker itself asks of a session's object.
+ *
+ * Port of `_redeem_tunnel_invite` and `_take_other_credentials` from
+ * `provide.uterm.cloudflare.do.session_runtime.fetch`.
+ *
+ * Both are about the tokens of a tunnel. The registry holds what they are, but
+ * it goes on showing for a minute what was there before. So the object keeps
+ * what must not be forgotten: which invitations were used, and when the tokens
+ * were changed last.
+ */
+
+import { readText } from "./body.ts";
+import { jsonResponse } from "./http.ts";
+import { guestPage, INVITATIONS, isFor } from "./invitations.ts";
+import { isOutdated, readKvSession } from "./registry.ts";
+import type { Session } from "./session.ts";
+import {
+  INVITE_REDEEM_HEADER,
+  type InternalAction,
+  internalRequest,
+  inviteRedemptionAllowed,
+} from "./session-fetch.ts";
+import { CREDENTIALS_AT } from "./session-state.ts";
+import { wallNow } from "./workerd.ts";
+
+/** Where a session's object keeps which invitation of each role was used. */
+const CONSUMED = "_consumed_invite_hashes";
+
+/** What a refusal says, which is nothing: whoever asks may be guessing. */
+const refused = (): Response => jsonResponse({ error: "not_found" }, 404);
+
+/** Whether a time in seconds is there, and over. */
+const isOver = (time: unknown): boolean => typeof time === "number" && wallNow() > time;
+
+/** Exchange an invitation for the token it stands for, once. */
+async function redeem(session: Session, { invite }: Record<string, unknown>): Promise<Response> {
+  const { state, env } = session;
+  const entry = await readKvSession(env.SESSION_REGISTRY, state.workerId).catch(() => undefined);
+  if (entry === undefined || isOutdated(entry, state.credentialsAt) || entry.revoked || isOver(entry.expires_at)) {
+    return refused();
+  }
+  // From here on nobody waits for anything, so nobody else is served meanwhile.
+  const kept = state.store.loadTunnelInviteState(state.workerId);
+  const consumed = { ...(kept?.[CONSUMED] as Record<string, unknown> | undefined) };
+  for (const { role, kind } of INVITATIONS) {
+    const digest = entry[`${kind}_invite_hash`];
+    const token = entry[`${kind}_invite_token`];
+    const isGood =
+      isFor(invite, digest) &&
+      isFor(token, entry[`${kind}_token_hash`]) &&
+      !isOver(entry[`${kind}_invite_expires_at`]) &&
+      consumed[role] !== digest;
+    if (isGood && !state.deleted) {
+      consumed[role] = digest;
+      // Not into the registry: a revocation may be there since it was read.
+      state.store.saveTunnelInviteState(state.workerId, { ...kept, [CONSUMED]: consumed });
+      return jsonResponse({ page: guestPage(role, entry), role, token });
+    }
+  }
+  return refused();
+}
+
+/** Forget the tunnel's tokens: the Worker is about to write others, or none. */
+async function changeCredentials(session: Session, { credentials_at: at }: Record<string, unknown>): Promise<Response> {
+  const { state } = session;
+  if (typeof at !== "number" || state.deleted) {
+    return refused();
+  }
+  state.credentialsAt = Math.max(state.credentialsAt, at);
+  state.store.saveTunnelInviteState(state.workerId, {
+    ...state.store.loadTunnelInviteState(state.workerId),
+    [CREDENTIALS_AT]: state.credentialsAt,
+  });
+  session.entry.forgetTokens();
+  // What is being written may have the old ones in it, and would come after.
+  await session.registryWritten();
+  return jsonResponse({ ok: true });
+}
+
+const ACTIONS: Readonly<
+  Record<InternalAction, (session: Session, said: Record<string, unknown>) => Promise<Response>>
+> = { redeem, credentials: changeCredentials };
+
+/** Answer the Worker, and nobody else. */
+export async function handleInternalRequest(session: Session, request: Request, path: string): Promise<Response> {
+  const asked = internalRequest(path);
+  const provenance = request.headers.get(INVITE_REDEEM_HEADER) ?? undefined;
+  if (asked === undefined || !inviteRedemptionAllowed(provenance, asked.sessionId, session.state.workerId)) {
+    return refused();
+  }
+  return await ACTIONS[asked.action](session, JSON.parse((await readText(request)) as string));
+}

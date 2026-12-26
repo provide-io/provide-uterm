@@ -101,6 +101,21 @@
       "pattern": "(?:a|b)c|(?:a|b)d"
     },
     {
+      "pattern": "(?:a|b)c|(?:a|d)d"
+    },
+    {
+      "pattern": "(ab|ac|bd)"
+    },
+    {
+      "pattern": "(a?|a*)"
+    },
+    {
+      "pattern": "((?:a)|b)+"
+    },
+    {
+      "pattern": "((?:a|b)|c)+"
+    },
+    {
       "pattern": "a?"
     },
     {

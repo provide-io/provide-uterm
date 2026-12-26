@@ -234,7 +234,7 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
-| Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket |
+| Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket in the Python Worker, a *tunnel* worker in the TypeScript one |
 | Browser endpoint | `WSS /ws/browser/{id}/term` | same |
 | `POST /api/tunnels` | served | served |
 | `DELETE /api/tunnels/{id}/tokens` | served (revocation) | served (revocation) |
@@ -246,8 +246,8 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 | Share URL (`?invite=...`) | `/s/{id}` → set HttpOnly cookie, 302 clean redirect | `/s/{id}` → set HttpOnly cookie, 302 clean redirect |
 | Inspect view | `/app/inspect/{id}` | `/app/inspect/{id}` |
 
-The Cloudflare agent endpoint is mounted, but mounting it is not the same as
-serving the multiplexed transport above. `entry/registry.py` matches
+The Python Worker mounts the agent endpoint, but mounting it is not the same as
+serving the multiplexed transport above, which the TypeScript Worker does. `entry/registry.py` matches
 `/tunnel/{id}` and proxies it to the Durable Object, which upgrades it with the
 ordinary worker socket role (`do/session_runtime/fetch.py`). Inbound frames are
 decoded by `api/tunnel_routes.py`, which handles the control (`0x00`) and

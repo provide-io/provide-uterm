@@ -44,6 +44,19 @@ interface VerifyGolden {
 
 const golden = loadGolden<VerifyGolden>("cfjwtverify_golden.json");
 
+/** Whom a verified token is about, with an admin of one session among them. */
+const { principals: CONFINED } = loadGolden<{
+  principals: {
+    name: string;
+    claims: Record<string, unknown>;
+    config: Record<string, unknown>;
+    subject_id?: string;
+    roles?: string[];
+    admin_of?: string | null;
+    error?: string;
+  }[];
+}>("cfjwtclaims_golden.json");
+
 /** A key as `crypto.subtle` hands it back. */
 type SigningKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
 const JWKS_URL = "https://idp/.well-known/jwks.json";
@@ -246,6 +259,20 @@ describe("what a verified token becomes", () => {
     const result = await principal(record.claims, record.config);
     expect(result.subjectId).toBe(record.subject_id);
     expect([...result.roles]).toEqual(record.roles);
+  });
+
+  it.each(CONFINED)("confines an admin to a session, or not: $name", async ({ claims, config: settings, ...row }) => {
+    const made = principal(claims, settings);
+    if (row.error !== undefined) {
+      await expect(made).rejects.toThrow(new JwtValidationError(row.error));
+      return;
+    }
+    const { subjectId, roles, adminOf = null } = await made;
+    expect({ subject_id: subjectId, roles, admin_of: adminOf }).toEqual({
+      subject_id: row.subject_id,
+      roles: row.roles,
+      admin_of: row.admin_of,
+    });
   });
 
   it("refuses a token that names nobody", async () => {

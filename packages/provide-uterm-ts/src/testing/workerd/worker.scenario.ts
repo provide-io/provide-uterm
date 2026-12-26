@@ -13,7 +13,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-session.ts";
+import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 /** How long workerd keeps an object in memory that nobody has asked for anything. */
@@ -33,8 +33,7 @@ const share = async (id: string): Promise<void> => {
   const call = { method: "PATCH", body: { visibility: "public" }, ...(await admin()) };
   expect((await app.ask(`/api/sessions/${id}`, call)).status).toBe(200);
 };
-const workerOf = async (id: string): Promise<Peer> =>
-  await app.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
+const workerOf = async (id: string): Promise<Peer> => await app.worker(id);
 const browserOf = async (id: string, who: { token: string }): Promise<Peer> =>
   await app.connect(`/ws/browser/${id}/term`, who);
 
@@ -180,7 +179,7 @@ describe("a session", () => {
   it("has one worker", async () => {
     const first = await workerOf("w2");
     const second = await workerOf("w2");
-    expect(await first.gone()).toEqual({ code: 1012, reason: "worker replaced" });
+    expect(await first.gone()).toEqual({ code: 4409, reason: "another connection of this worker took over" });
     const browser = await browserOf("w2", await admin());
     second.say("still here");
     expect(await browser.next("term")).toMatchObject({ data: "still here" });
@@ -239,7 +238,7 @@ describe("a lease that runs out", () => {
   afterAll(async () => await brief?.stop());
 
   it("is ended by the alarm, in a runtime that was started for it", async () => {
-    const worker = await brief.connect("/ws/worker/w5/term", { token: WORKER_TOKEN });
+    const worker = await brief.worker("w5");
     const browser = await brief.connect("/ws/browser/w5/term", await admin());
     await browser.next("hijack_state");
     browser.say({ type: "hijack_request" });

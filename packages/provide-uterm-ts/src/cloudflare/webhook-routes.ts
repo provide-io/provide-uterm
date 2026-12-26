@@ -15,7 +15,7 @@
 import { displayUrl } from "../egress/display-url.ts";
 import { jsonResponse } from "./http.ts";
 import { Refusal, readPayload, requireChange, requireFilter, type SessionHandler } from "./session-access.ts";
-import type { WebhookRecord } from "./store.ts";
+import type { WebhookRecord } from "./store-records.ts";
 import { encryptSecret } from "./webhook-crypto.ts";
 import { MAX_WEBHOOK_PATTERN_CHARS, webhookUrlProblem } from "./webhook-delivery.ts";
 

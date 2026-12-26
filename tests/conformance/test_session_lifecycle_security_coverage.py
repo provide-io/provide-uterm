@@ -18,7 +18,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS_PATH = REPO_ROOT / "spec/session_lifecycle_security_scenarios.json"
 RUNNER_PATH = REPO_ROOT / "scripts/run_session_lifecycle_security_scenarios.py"
-BACKENDS = {"python", "go", "csharp", "rust", "typescript", "cloudflare"}
+BACKENDS = {"python", "go", "csharp", "rust", "typescript", "cloudflare", "cloudflare_typescript"}
 STATUSES = {"served", "unsupported", "unserved"}
 REQUIRED_CATEGORY_CARDINALITY = {
     "message fragmentation": 3,

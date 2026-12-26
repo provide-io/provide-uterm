@@ -64,20 +64,19 @@ export class SessionEntry {
    * @param credentialsAt When that was, in seconds since the epoch.
    */
   async refresh(workerId: string, credentialsAt = 0): Promise<void> {
-    if (this.#kv === undefined || monotonicNow() < this.#freshUntil) {
+    if (monotonicNow() < this.#freshUntil) {
       return;
     }
-    let entry: Record<string, unknown> | undefined;
-    try {
-      entry = (await readKvSession(this.#kv, workerId)) ?? {};
-    } catch {
-      entry = undefined;
-    }
-    this.unreadable = entry === undefined || isOutdated(entry, credentialsAt);
-    if (entry === undefined || this.unreadable) {
+    const entry = await readKvSession(this.#kv, workerId).then(
+      (found) => found ?? {},
+      () => undefined,
+    );
+    if (entry === undefined || isOutdated(entry, credentialsAt)) {
+      this.unreadable = true;
       this.#freshUntil = monotonicNow() + MISSING_ENTRY_TTL_S;
       return;
     }
+    this.unreadable = false;
     this.#read(entry);
     // What a worker's connection left there says nothing of the session.
     this.#freshUntil = monotonicNow() + (this.meta === undefined ? MISSING_ENTRY_TTL_S : ENTRY_TTL_S);

@@ -15,11 +15,11 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import InvalidProxy, InvalidStatus, InvalidURI, SecurityError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
 
 @asynccontextmanager
-async def unquoted(url: str) -> AsyncIterator[None]:
+async def unquoted(url: str) -> AsyncGenerator[None]:
     """Open a WebSocket to *url* in here: what is wrong with it is said without quoting it.
 
     websockets begins such a message with the URL, or with that of the proxy the
