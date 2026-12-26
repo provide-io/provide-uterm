@@ -155,7 +155,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _ended.Token);
         try
         {
-            if (_connector is not IPolledConnector polled) await Task.Delay(Timeout.Infinite, over.Token).ConfigureAwait(false);
+            if (_connector is not IPolledConnector polled) await Task.Delay(Timeout.Infinite, over.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             else
             {
                 do await polled.WaitForOutputAsync(over.Token).ConfigureAwait(false);
