@@ -60,6 +60,7 @@ public sealed class CaptureRelayTests
     [Theory]
     [InlineData(200)]
     [InlineData(503)]
+    [InlineData(0)]
     public async Task A_broken_relay_cannot_prevent_a_local_capture_or_see_identity_material(int status)
     {
         if (OperatingSystem.IsWindows()) return;
@@ -68,18 +69,30 @@ public sealed class CaptureRelayTests
         try
         {
             await using var peer = new TinyHttpServer(_ => status);
-            await using var local = await C100Server.StartAsync(new() { Configure = cfg =>
+            var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            await using var local = await C100Server.StartAsync(new()
             {
-                cfg.Sessions.Clear();
-                cfg.Pam.Mode = "capture";
-                cfg.Pam.CaptureSocketDir = dir.FullName;
-                cfg.Pam.RelayUrl = peer.Url("");
-                cfg.Pam.RelayToken = Guid.NewGuid().ToString("N");
-            } });
+                Hub = hub => hub.OnLog = (level, message) => { if (level == "warning") warnings.Enqueue(message); },
+                Configure = cfg =>
+                {
+                    cfg.Sessions.Clear();
+                    cfg.Pam.Mode = "capture";
+                    cfg.Pam.CaptureSocketDir = dir.FullName;
+                    cfg.Pam.RelayUrl = status == 0 ? "invalid private-marker" : peer.Url("");
+                    cfg.Pam.RelayToken = Guid.NewGuid().ToString("N");
+                },
+            });
             var path = Path.Combine(dir.FullName, "uterm-cap-4242.sock");
             var login = new PamEvent("open", "ada", "pts/3", 4242, "capture", path, 123, ["private-marker"]);
             Assert.Equal((1, 0), await local.Server.AdoptAsync([(4242, login)], _ => 123));
             Assert.True(Assert.Single(local.Deps.Registry.ListWithDefinitions()).Status!.Connected);
+            if (status == 0)
+            {
+                Assert.False(peer.Requests.Reader.TryRead(out _));
+                Assert.Equal(2, warnings.Count(message => message == "pam_relay_forward_failed"));
+                Assert.DoesNotContain(warnings, message => message.Contains("private-marker", StringComparison.Ordinal));
+                return;
+            }
             var first = await peer.Requests.Reader.ReadAsync(limit.Token);
             Assert.StartsWith("POST /api/pam-events ", first, StringComparison.Ordinal);
             Assert.DoesNotContain(path, first, StringComparison.Ordinal);
