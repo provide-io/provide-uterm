@@ -56,4 +56,37 @@ public sealed class CaptureRelayTests
         }
         finally { dir.Delete(true); }
     }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(503)]
+    public async Task A_broken_relay_cannot_prevent_a_local_capture_or_see_identity_material(int status)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            await using var peer = new TinyHttpServer(_ => status);
+            await using var local = await C100Server.StartAsync(new() { Configure = cfg =>
+            {
+                cfg.Sessions.Clear();
+                cfg.Pam.Mode = "capture";
+                cfg.Pam.CaptureSocketDir = dir.FullName;
+                cfg.Pam.RelayUrl = peer.Url("");
+                cfg.Pam.RelayToken = Guid.NewGuid().ToString("N");
+            } });
+            var path = Path.Combine(dir.FullName, "uterm-cap-4242.sock");
+            var login = new PamEvent("open", "ada", "pts/3", 4242, "capture", path, 123, ["private-marker"]);
+            Assert.Equal((1, 0), await local.Server.AdoptAsync([(4242, login)], _ => 123));
+            Assert.True(Assert.Single(local.Deps.Registry.ListWithDefinitions()).Status!.Connected);
+            var first = await peer.Requests.Reader.ReadAsync(limit.Token);
+            Assert.StartsWith("POST /api/pam-events ", first, StringComparison.Ordinal);
+            Assert.DoesNotContain(path, first, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-marker", first, StringComparison.Ordinal);
+            Assert.DoesNotContain("start_ticks", first, StringComparison.Ordinal);
+            Assert.StartsWith("POST /api/tunnels ", await peer.Requests.Reader.ReadAsync(limit.Token), StringComparison.Ordinal);
+        }
+        finally { dir.Delete(true); }
+    }
 }

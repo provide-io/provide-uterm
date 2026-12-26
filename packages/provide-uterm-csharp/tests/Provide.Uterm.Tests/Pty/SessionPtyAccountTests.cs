@@ -80,4 +80,46 @@ public sealed class SessionPtyAccountTests
         var account = PtyAccount.Resolve(new Dictionary<string, object?> { ["run_as"] = "1002:1003" }, (_, _) => null);
         Assert.Contains("--clear-groups", account!.Launch("/bin/echo", [], []).Args);
     }
+
+    [Fact]
+    public void A_group_alone_cannot_select_the_server_and_an_unknown_name_cannot_select_a_numeric_account()
+    {
+        foreach (var refusal in new Dictionary<string, object?>[]
+        {
+            new() { ["username"] = "nobody" },
+            new() { ["username"] = "not/a/user" },
+            new() { ["run_as_gid"] = 23 },
+            new() { ["run_as_uid"] = 12, ["run_as_gid"] = 0 },
+            new() { ["run_as_uid"] = true },
+            new() { ["run_as_uid"] = "12" },
+            new() { ["run_as"] = "10:0" },
+            new() { ["run_as"] = "10:4294967295" },
+        })
+        {
+            Assert.Throws<ArgumentException>(() => PtyAccount.Resolve(refusal, (_, _) => null));
+        }
+        var privileged = new PtyAccount("root", 0, 0, "/", "/bin/sh");
+        Assert.Throws<ArgumentException>(() => privileged.Launch("/unused", [], []));
+        var invalid = privileged with { Uid = uint.MaxValue, Gid = 1 };
+        Assert.Throws<ArgumentException>(() => PtyAccount.Resolve(
+            new Dictionary<string, object?> { ["username"] = "ada" }, (_, _) => invalid));
+        if (!OperatingSystem.IsLinux())
+            Assert.Throws<NotSupportedException>(() => PtyAccount.ForProgram(new Dictionary<string, object?> { ["username"] = "ada" }));
+    }
+
+    [Fact]
+    public void A_specific_uid_precedes_names_and_an_explicit_group_replaces_the_default()
+    {
+        var config = new Dictionary<string, object?>
+        {
+            ["run_as_uid"] = 101, ["run_as_gid"] = 23, ["run_as"] = "ignored", ["username"] = "other",
+        };
+        var account = PtyAccount.Resolve(config, (name, uid) =>
+        {
+            Assert.Null(name);
+            Assert.Equal(101U, uid);
+            return new PtyAccount("ada", 101, 300, "/home/ada", "/bin/sh");
+        });
+        Assert.Equal(23U, account!.Gid);
+    }
 }

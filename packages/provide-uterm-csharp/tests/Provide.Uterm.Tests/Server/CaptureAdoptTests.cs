@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Platform;
@@ -160,6 +161,66 @@ public sealed class CaptureAdoptTests
             Assert.Equal("instance", ended!.RecordingInstance);
             Assert.Contains("retained", ended.Screen, StringComparison.Ordinal);
             Assert.Equal(["new"], ended.Scrollback);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void Only_four_nonempty_authentication_lines_are_kept_and_payloads_have_a_hard_limit()
+    {
+        var data = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            @event = "open", username = "ada", pid = 10, start_ticks = 11,
+            ssh_auth_info = new object?[] { "", null, true, "one", "two", 1, "three", "four", "five" },
+        });
+        var login = PamEvent.Parse(data);
+        Assert.NotNull(login);
+        Assert.NotNull(login.SshAuthInfo);
+        Assert.Equal(["one", "two", "three", "four"], login.SshAuthInfo);
+        Assert.Equal(11L, login.StartTicks);
+        Assert.Null(PamEvent.Parse(new byte[PamEvent.MaxBytes + 1]));
+        Assert.Null(PamEvent.Parse("true"u8));
+        Assert.Null(PamEvent.Parse("""{"event":"invalid","username":"ada"}"""u8));
+        Assert.Null(CaptureAdopt.StartTicks(-1));
+    }
+
+    [Fact]
+    public async Task A_new_capture_is_checkpointed_before_logout_and_retired_with_its_last_screen()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var ct = limit.Token;
+            var path = Path.Combine(dir.FullName, "uterm-cap-4242.sock");
+            var state = Path.Combine(dir.FullName, "state");
+            await using var world = await C100Server.StartAsync(new() { Configure = cfg =>
+            {
+                cfg.Sessions.Clear();
+                cfg.Pam.Mode = "capture";
+                cfg.Pam.CaptureSocketDir = dir.FullName;
+                cfg.SessionPersistence.PersistCapture = true;
+                cfg.SessionPersistence.StateDir = state;
+                cfg.SessionPersistence.PreviousKeepDays = 7;
+            } });
+            var store = CaptureStateStore.For(world.Config.SessionPersistence, (_, _) => { })!;
+            var login = new PamEvent("open", "ada", "pts/3", 4242, "capture", path, 123);
+            Assert.Equal((1, 0), await world.Server.AdoptAsync([(4242, login)], _ => 123));
+            var first = Assert.Single(store.LoadLive());
+            Assert.Null(first.Screen);
+            using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            await client.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+            using var stream = new NetworkStream(client, ownsSocket: false);
+            await stream.WriteAsync(new byte[] { 1, 0, 0, 0, 3, 97, 98, 99 }, ct);
+            while (Assert.Single(store.LoadLive()).Screen is null) await Task.Delay(30, ct);
+            Assert.Contains("abc", Assert.Single(store.LoadLive()).Screen, StringComparison.Ordinal);
+            await world.Server.ReapLoginsAsync(_ => null);
+            Assert.Empty(store.LoadLive());
+            store.Load();
+            var last = await store.ReadAsync(first.SessionId);
+            Assert.Equal(first.RecordingInstance, last!.RecordingInstance);
+            Assert.Contains("abc", last.Screen, StringComparison.Ordinal);
         }
         finally { dir.Delete(true); }
     }

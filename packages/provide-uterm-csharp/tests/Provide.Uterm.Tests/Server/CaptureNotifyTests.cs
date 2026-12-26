@@ -70,8 +70,12 @@ public sealed class CaptureNotifyTests
                 await client.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
                 using var stream = new NetworkStream(client, ownsSocket: false);
                 var bad = "bad json\n" + new string('x', Golden("pamevent_golden.json", "max_line").GetInt32()) + "\n";
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(bad + Line("open", path + "/../elsewhere") + Line("open", socket)), ct);
+                var occupied = Path.Combine(dir.FullName, "occupied");
+                await File.WriteAllTextAsync(occupied, "untouched", ct);
+                var events = bad + Line("open", path + "/../elsewhere") + Line("open", occupied) + Line("open", socket);
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(events), ct);
                 while (UnixFiles.Look(socket).Found.Permissions != 432) await Task.Delay(5, ct);
+                Assert.Equal("untouched", await File.ReadAllTextAsync(occupied, ct));
                 var def = Assert.Single(world.Deps.Registry.ListWithDefinitions()).Definition!;
                 Assert.Equal("hijack", def.InputMode);
                 Assert.Null(def.Owner);
@@ -86,5 +90,48 @@ public sealed class CaptureNotifyTests
             Assert.False(PamNotify.Allowed(caller, [UnixFiles.User + 1]));
         }
         finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public async Task A_failing_handler_does_not_hide_the_final_unterminated_message()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var folder = Directory.CreateTempSubdirectory("notify-");
+        try
+        {
+            var ct = limit.Token;
+            var path = Path.Combine(folder.FullName, "pam.sock");
+            var last = new TaskCompletionSource<PamEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var warnings = new List<string>();
+            var notify = new PamNotify(null, login =>
+            {
+                if (login.Event == "open") throw new IOException("test");
+                last.TrySetResult(login);
+                return Task.CompletedTask;
+            }, warnings.Add);
+            using var listener = await Provide.Uterm.Pty.CaptureSocket.BindAsync(path, 384, ct);
+            var serving = notify.ListenAsync(listener, ct);
+            try
+            {
+                using var peer = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await peer.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+                var line = """
+                    {"event":"open","username":"ada","pid":41}
+                    {"event":"close","username":"ada","pid":41}
+                    """;
+                using var stream = new NetworkStream(peer, ownsSocket: false);
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(line), ct);
+                peer.Shutdown(SocketShutdown.Send);
+                Assert.Equal("close", (await last.Task.WaitAsync(ct)).Event);
+                Assert.Equal(["pam_notify_handler_failed"], warnings);
+            }
+            finally
+            {
+                await limit.CancelAsync();
+                await serving;
+            }
+        }
+        finally { folder.Delete(true); }
     }
 }
