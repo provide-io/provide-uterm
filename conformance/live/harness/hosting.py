@@ -277,7 +277,7 @@ class _Session:
         self.steps: Steps = {}
 
     async def create(self, connector_config: Mapping[str, Any]) -> bool:
-        """Create it. Whether there is anything to look at."""
+        """Create it. Whether there is a session, however it stands."""
         made = await self._http.post(
             "/api/sessions",
             json={
@@ -289,7 +289,7 @@ class _Session:
             },
         )
         self.steps["created"] = {"status": made.status_code, **_standing(made)}
-        return not _refused(self.steps)
+        return made.is_success
 
     @contextlib.asynccontextmanager
     async def opened(self) -> AsyncIterator[_Browser]:
