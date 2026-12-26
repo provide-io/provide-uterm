@@ -33,6 +33,7 @@ import {
 } from "./attachment.ts";
 import type { CloudflareConfig } from "./config.ts";
 import { FlowController, type FlowDecision, PAUSE, RESUME } from "./flow-control.ts";
+import { keptOf } from "./kept-output.ts";
 import { seenFromOutside } from "./outsiders.ts";
 import { KV_REFRESH_S, updateKvSession } from "./registry.ts";
 import { resumeTokenFor } from "./resume-token.ts";
@@ -645,7 +646,7 @@ export class Session {
 
   /** Record what the worker said, and pass it on to whoever is watching or asked for it. */
   publish(frame: Record<string, unknown>): SessionEvent {
-    const event = this.state.store.appendEvent(this.state.workerId, String(frame.type ?? "event"), frame);
+    const event = this.state.store.appendEvent(this.state.workerId, String(frame.type ?? "event"), keptOf(frame));
     this.broadcast(frame);
     this.later(this.#webhooks.fire(this.state.workerId, event));
     const text = plainText(frame);

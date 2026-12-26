@@ -384,7 +384,7 @@ describe("what a session asks of its shell", () => {
     const screen = async () => (await app.told("GET", `${PATH}/snapshot`)).snapshot as { screen: string };
     await app.run(admin, "clear");
     expect((await screen()).screen).toBe(CLEAR_SCREEN + PROMPT);
-    const long = "é😀".repeat(SHELL_FRAME_CHARS / 2);
+    const long = "é😀".repeat(SHELL_FRAME_CHARS * 4);
     const output = [1, 2, 3].map((at) => JSON.stringify([at / 1000, "o", long])).join("\n");
     web(() => new Response(`{"version": 2, "width": 4, "height": 1}\n${output}\n`));
     await app.say(admin, "cast --fps 1000 http://web.example/x\r");
