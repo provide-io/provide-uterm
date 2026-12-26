@@ -9,6 +9,7 @@ mod config;
 mod egress;
 mod golden;
 mod shell;
+mod ushell;
 
 #[cfg(unix)]
 mod capture;

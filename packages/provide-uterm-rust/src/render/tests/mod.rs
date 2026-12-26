@@ -5,6 +5,8 @@
 
 mod buffer;
 mod image;
+mod pictures;
 mod properties;
 mod segments;
 mod terminal_state;
+mod tiff;

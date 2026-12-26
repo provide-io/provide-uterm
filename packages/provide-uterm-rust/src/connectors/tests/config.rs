@@ -25,7 +25,7 @@ fn refusal(kind: &str, value: &Value) -> String {
 
 #[test]
 fn every_type_is_built_by_name() {
-    let mut want = vec!["shell", "ssh", "telnet", "websocket"];
+    let mut want = vec!["shell", "ssh", "telnet", "ushell", "websocket"];
     if cfg!(unix) {
         want.extend(["pty", "pty_capture"]);
     }

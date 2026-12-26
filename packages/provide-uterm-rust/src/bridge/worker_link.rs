@@ -488,6 +488,8 @@ impl Inner {
                 // Not a screen, only a note that the size changed. The hub
                 // learns sizes from snapshots.
                 self.changes.send_modify(|n| *n = n.wrapping_add(1));
+            } else if let Some(text) = state.get("text").and_then(Value::as_str) {
+                self.print(text);
             } else if let Some(mode) = state.get("input_mode").and_then(Value::as_str) {
                 self.offer(Outbound::Control(self.hello(mode)));
             } else {
@@ -496,9 +498,13 @@ impl Inner {
             return;
         }
         *lock(&self.latest_snapshot) = Some(state.clone());
-        let text = self.encoding.decode(raw);
+        self.print(&self.encoding.decode(raw));
+    }
+
+    /// Queues output, and has a snapshot follow it once the screen has settled.
+    fn print(&self, text: &str) {
         // The hub caps the characters of one event; split what is longer.
-        let mut rest = text.as_str();
+        let mut rest = text;
         while !rest.is_empty() {
             let end = rest.char_indices().nth(self.max_event_data_chars);
             let (piece, tail) = end.map_or((rest, ""), |(at, _)| {

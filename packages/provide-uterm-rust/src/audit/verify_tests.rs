@@ -255,6 +255,26 @@ fn a_line_that_is_not_json_is_reported_by_number() {
 }
 
 #[test]
+fn a_number_that_is_not_finite_is_none_wherever_it_is() {
+    for text in ["1e999", "[0, 1e999]", r#"{"a": [{"b": -1e999}]}"#] {
+        assert_eq!(parse_record(text), None, "{text}");
+    }
+    for text in ["1e99", "[0, 1.5]", r#"{"a": [{"b": -1e-999}]}"#] {
+        assert!(parse_record(text).is_some(), "{text}");
+    }
+}
+
+#[test]
+fn there_is_no_line_after_the_last() {
+    let mut lines = super::Lines {
+        reader: &b"a\n\nb"[..],
+    };
+    for line in [Some(&b"a"[..]), Some(b""), Some(b"b"), None, None] {
+        assert_eq!(lines.next().unwrap().as_deref(), line);
+    }
+}
+
+#[test]
 fn a_field_the_hash_does_not_cover_is_not_accepted() {
     let mut records = chain(&[json!({})]);
     let line = records[0].to_string();
