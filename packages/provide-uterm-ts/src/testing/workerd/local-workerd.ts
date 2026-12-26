@@ -184,8 +184,10 @@ export class LocalWorkerd {
    *
    * @param script - Another Worker than the one that is deployed, from the
    *   package's root.
+   * @param frontend - The folder of a build of the frontend, in the place of one
+   *   that is made up.
    */
-  static async start(settings: Record<string, string> = {}, script?: string): Promise<LocalWorkerd> {
+  static async start(settings: Record<string, string> = {}, script?: string, frontend?: string): Promise<LocalWorkerd> {
     const jwks = JSON.stringify(await publicKeys());
     const identityProvider = createServer((_, response) => {
       response.setHeader("Content-Type", "application/json").end(jwks);
@@ -202,7 +204,7 @@ export class LocalWorkerd {
         "dev",
         ...(script === undefined ? [] : [script]),
         "--local",
-        ...["--assets", await writeFrontend(join(state, "frontend"))],
+        ...["--assets", frontend ?? (await writeFrontend(join(state, "frontend")))],
         ...["--ip", LOOPBACK, "--port", "0", "--inspector-port", "0", "--persist-to", state],
         ...["--show-interactive-dev-session", "false"],
         ...Object.entries(variables).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
