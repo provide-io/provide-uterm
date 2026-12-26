@@ -1716,20 +1716,6 @@ used only when err is falsy, and neither "" nor "XXXX" is a key of error_msgs
 same default str(err)."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_release__mutmut_52"
-reason = """`should_resume = False` in the still-hijacked re-check -> `None`.
-`should_resume` is only read afterwards as `if should_resume:`, never returned or
-passed on, so None and False are indistinguishable (the WebSocket twin's
-_do_resume equivalent, browser_handlers._handle_hijack_release mutmut_10)."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_release__mutmut_77"
-reason = """`hub.notify_hijack_changed(worker_id, enabled=False, owner=None)` -> the
-`owner=None` keyword dropped. notify_hijack_changed declares `owner: str | None =
-None` (hub core_impl/store/lease and the TermHub protocol), so omitting it passes
-the same None."""
-
-[[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.semantics.xǁCommandSplitterǁsplit__mutmut_3"
 reason = """`in_single_quote` is initialised/reset to None instead of False; it is only ever read
 via truthiness (`if `in_single_quote`:` / `not `in_single_quote``) or reassigned with
