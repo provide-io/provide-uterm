@@ -15,11 +15,15 @@ import (
 	"time"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
-// ErrRetriesExhausted is returned when the reconnect budget is exhausted.
+// ErrRetriesExhausted is returned when a lost connection could not be made again.
 var ErrRetriesExhausted = errors.New("reconnect retries exhausted")
+
+// ErrConnectRetriesExhausted is returned when there never was a connection.
+var ErrConnectRetriesExhausted = errors.New("connect retries exhausted")
 
 // ReconnectPolicy holds the retry budget and backoff for reconnect attempts.
 // It is the Go port of the Python ReconnectPolicy dataclass.
@@ -147,7 +151,7 @@ func (r *ReconnectingTransport) Connect(ctx context.Context, host string, port i
 	r.opts = opts
 	r.mu.Unlock()
 
-	inner, err := r.connectWithRetries(ctx)
+	inner, err := r.connectWithRetries(ctx, ErrConnectRetriesExhausted)
 	if err != nil {
 		return err
 	}
@@ -157,9 +161,10 @@ func (r *ReconnectingTransport) Connect(ctx context.Context, host string, port i
 	return nil
 }
 
-// connectWithRetries dials via the factory with an exponential backoff budget.
+// connectWithRetries dials via the factory with an exponential backoff budget,
+// and fails with exhausted.
 // Direct port of Python's connect_with_retries.
-func (r *ReconnectingTransport) connectWithRetries(ctx context.Context) (ConnectionTransport, error) {
+func (r *ReconnectingTransport) connectWithRetries(ctx context.Context, exhausted error) (ConnectionTransport, error) {
 	r.mu.Lock()
 	host, port, opts := r.host, r.port, r.opts
 	r.mu.Unlock()
@@ -173,7 +178,7 @@ func (r *ReconnectingTransport) connectWithRetries(ctx context.Context) (Connect
 			return inner, nil
 		}
 		if retries >= r.policy.MaxRetries {
-			return nil, fmt.Errorf("%w: %v", ErrRetriesExhausted, err)
+			return nil, fmt.Errorf("%w: %v", exhausted, err)
 		}
 		retries++
 		logger.Debug("reconnect attempt", "attempt", retries, "err", err.Error())
@@ -202,7 +207,7 @@ func (r *ReconnectingTransport) reconnect(ctx context.Context, attempt int) erro
 		}
 	}
 
-	inner, err := r.connectWithRetries(ctx)
+	inner, err := r.connectWithRetries(ctx, ErrRetriesExhausted)
 	if err != nil {
 		return err
 	}

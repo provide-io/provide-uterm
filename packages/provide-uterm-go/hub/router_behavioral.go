@@ -7,6 +7,7 @@ package hub
 
 import (
 	"context"
+	"math/big"
 	"unicode/utf8"
 )
 
@@ -142,19 +143,21 @@ func (r *MessageRouter) AuditAllBrowsers(ctx context.Context) error {
 	return nil
 }
 
-// sampleVariance returns the sample variance (ddof=1) of xs, matching Python's
-// statistics.variance. Callers guarantee len(xs) >= 2.
-func sampleVariance(xs []float64) float64 {
-	n := float64(len(xs))
-	mean := 0.0
-	for _, x := range xs {
-		mean += x
+// sampleVariance is the variance of a sample of at least two values, reckoned in fractions
+// and rounded once, as Python's statistics.variance is: equal intervals vary by nothing.
+func sampleVariance(values []float64) float64 {
+	exact := make([]*big.Rat, len(values))
+	mean := new(big.Rat)
+	for i, value := range values {
+		exact[i] = new(big.Rat).SetFloat64(value)
+		mean.Add(mean, exact[i])
 	}
-	mean /= n
-	sum := 0.0
-	for _, x := range xs {
-		d := x - mean
-		sum += d * d
+	mean.Quo(mean, big.NewRat(int64(len(values)), 1))
+	sum := new(big.Rat)
+	for _, value := range exact {
+		distance := value.Sub(value, mean)
+		sum.Add(sum, distance.Mul(distance, distance))
 	}
-	return sum / (n - 1)
+	variance, _ := sum.Quo(sum, big.NewRat(int64(len(values))-1, 1)).Float64()
+	return variance
 }

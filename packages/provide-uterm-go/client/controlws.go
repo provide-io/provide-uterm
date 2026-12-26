@@ -18,6 +18,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // WSRole is the perspective of a control-channel WebSocket endpoint. It decides
@@ -226,7 +227,7 @@ func (c *ControlWSClient) RecvFrame(ctx context.Context) (map[string]any, error)
 			c.pending = c.pending[1:]
 			return frame, nil
 		}
-		msgType, raw, err := c.conn.Read(ctx)
+		msgType, raw, err := wsalive.Read(ctx, c.conn)
 		if err != nil {
 			return nil, err
 		}

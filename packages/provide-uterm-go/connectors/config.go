@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -66,6 +67,19 @@ func configInt(config map[string]any, key string, fallback int) int {
 		return int(v)
 	}
 	return fallback
+}
+
+// configPort reads the port, a number or the digits of one.
+func configPort(config map[string]any, fallback int) (int, error) {
+	text, isText := config["port"].(string)
+	if !isText {
+		return configInt(config, "port", fallback), nil
+	}
+	port, err := pynumber.Int(text)
+	if err != nil {
+		return 0, fmt.Errorf("invalid literal for int() with base 10: %s", screen.PyStrRepr(text))
+	}
+	return port, nil
 }
 
 // configBool reads a bool config value with a fallback.

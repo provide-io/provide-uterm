@@ -6,6 +6,7 @@
 package transports
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,7 +20,11 @@ import (
 	"github.com/coder/websocket"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // WebSocketTransport is a WebSocket client implementing ConnectionTransport,
@@ -39,7 +44,7 @@ type WebSocketTransport struct {
 	conn      *websocket.Conn
 	url       string
 	connected bool
-	binary    bool
+	options   WSOptions
 
 	baseCancel context.CancelFunc
 	rxCh       chan []byte
@@ -93,6 +98,22 @@ func closeFromWSReadError(err error, sent *wsCloseFrame) TransportClose {
 	return closeFromWSFrames(rcvd, sent, sent == nil, err.Error())
 }
 
+// maxMessage is the longest message that is taken, the reference's too.
+const maxMessage = 1 << 20
+
+var errHalfALogin = errors.New("the URL has a user name without a password")
+
+// halfALogin reports whether target has a user name and no password, which the reference
+// does not dial.
+func halfALogin(target string) bool {
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.User == nil {
+		return false
+	}
+	_, has := parsed.User.Password()
+	return !has
+}
+
 // NewWebSocketTransport returns an unconnected WebSocketTransport.
 func NewWebSocketTransport() *WebSocketTransport {
 	return &WebSocketTransport{}
@@ -103,7 +124,7 @@ func NewWebSocketTransport() *WebSocketTransport {
 // into the handshake so a worker gating cross-origin upgrades accepts it.
 func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
 	logger := ptel.GetLogger(ctx, "provide.uterm.transports.websocket")
-	opts = opts.withDefaults()
+	timeout := cmp.Or(opts.Timeout, time.Duration(defaults.WSOpenTimeout*float64(time.Second)))
 
 	target := opts.WS.URL
 	if target == "" {
@@ -118,7 +139,11 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 		header.Set("Origin", opts.WS.Origin)
 	}
 
-	dialCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	if halfALogin(target) {
+		return fmt.Errorf("failed to connect to %s: %w", shownURL(target), &SettingsError{Err: errHalfALogin})
+	}
+
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn, resp, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{
 		HTTPClient: httpClient(ctx), HTTPHeader: header,
@@ -130,22 +155,24 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 		}
 		return fmt.Errorf("failed to connect to %s: %w", shownURL(target), err)
 	}
-	conn.SetReadLimit(-1) // terminal frames can be large; disable the 32 KiB cap.
+	conn.SetReadLimit(maxMessage)
 
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	t.mu.Lock()
 	t.conn = conn
 	t.url = target
 	t.connected = true
-	t.binary = opts.WS.SendBinary
+	t.options = opts.WS
+	t.options.Asking = cmp.Or(t.options.Asking, wsalive.Usual())
+	t.options.CloseTimeout = cmp.Or(t.options.CloseTimeout, defaults.WSCloseTimeout*time.Second)
 	t.baseCancel = baseCancel
 	t.rxCh = make(chan []byte)
 	t.closed = make(chan struct{})
 	t.end = &wsEnd{}
-	rxCh, closed, end := t.rxCh, t.closed, t.end
+	incoming := &wsReader{conn: conn, options: t.options, rxCh: t.rxCh, closed: t.closed, end: t.end}
 	t.mu.Unlock()
 
-	go t.readLoop(baseCtx, conn, rxCh, closed, end)
+	go incoming.loop(baseCtx)
 
 	logger.Debug("WebSocketTransport connected", "url", shownURL(target))
 	return nil
@@ -178,22 +205,46 @@ func causeWithoutURL(err error) error {
 	}
 }
 
-// readLoop reads whole messages until the connection closes or baseCtx
-// cancels, recording how the connection ended in end before closing closed.
-func (t *WebSocketTransport) readLoop(baseCtx context.Context, conn *websocket.Conn, rxCh chan []byte, closed chan struct{}, end *wsEnd) {
-	defer close(closed)
+// wsReader reads one connection.
+type wsReader struct {
+	conn    *websocket.Conn
+	options WSOptions
+	rxCh    chan<- []byte
+	closed  chan<- struct{}
+	end     *wsEnd
+}
+
+// loop reads whole messages until the connection closes or ctx is over, recording
+// how the connection ended in end before closing closed.
+func (r *wsReader) loop(ctx context.Context) {
+	defer close(r.closed)
 	for {
-		_, data, err := conn.Read(baseCtx)
+		kind, data, err := r.options.Asking.Read(ctx, r.conn)
 		if err != nil {
-			end.record(err)
+			r.end.record(err)
 			return
 		}
 		select {
-		case rxCh <- data:
-		case <-baseCtx.Done():
-			end.record(baseCtx.Err())
+		case r.rxCh <- r.taken(kind, data):
+		case <-ctx.Done():
+			r.end.record(ctx.Err())
 			return
 		}
+	}
+}
+
+// taken is what Receive returns for a message.
+func (r *wsReader) taken(kind websocket.MessageType, data []byte) []byte {
+	if r.options.Received != nil {
+		r.options.Received(len(data))
+	}
+	switch {
+	case kind == websocket.MessageText:
+		return r.options.TextFrames.bytes(data)
+	case r.options.BinaryAsUTF8:
+		return []byte(screen.DecodeCP437(data))
+	default:
+		return data
 	}
 }
 
@@ -201,6 +252,9 @@ func (t *WebSocketTransport) readLoop(baseCtx context.Context, conn *websocket.C
 func (e *wsEnd) record(err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.sent == nil && errors.Is(err, wsalive.ErrUnanswered) {
+		e.sent = &wsCloseFrame{code: int(websocket.StatusInternalError), reason: wsalive.Reason}
+	}
 	e.close = closeFromWSReadError(err, e.sent)
 }
 
@@ -221,7 +275,7 @@ func (t *WebSocketTransport) hangUp(ctx context.Context, conn *websocket.Conn) {
 		return
 	}
 	cancel := t.baseCancel
-	end := t.end
+	end, limit := t.end, t.options.CloseTimeout
 	t.conn = nil
 	t.baseCancel = nil
 	t.connected = false
@@ -236,11 +290,17 @@ func (t *WebSocketTransport) hangUp(ctx context.Context, conn *websocket.Conn) {
 		}
 		end.mu.Unlock()
 	}
-	if cancel != nil {
-		cancel()
-	}
 	if conn != nil {
-		_ = conn.Close(websocket.StatusNormalClosure, "")
+		answered := make(chan struct{})
+		go func() {
+			defer close(answered)
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+		}()
+		select {
+		case <-answered:
+		case <-time.After(limit):
+		}
+		cancel() // the reader took the peer's answer; this cuts the connection
 		ptel.GetLogger(ctx, "provide.uterm.transports.websocket").Debug("WebSocketTransport disconnected")
 	}
 }
@@ -253,16 +313,16 @@ func (t *WebSocketTransport) Send(ctx context.Context, data []byte) error {
 	t.mu.Lock()
 	conn := t.conn
 	connected := t.connected
-	binary := t.binary
+	binary := t.options.SendBinary
 	closed, end := t.closed, t.end
 	t.mu.Unlock()
 	if !connected || conn == nil {
 		return fmt.Errorf("%w: websocket send", ErrNotConnected)
 	}
 
-	msgType := websocket.MessageText
-	if binary {
-		msgType = websocket.MessageBinary
+	msgType := websocket.MessageBinary
+	if !binary {
+		msgType, data = websocket.MessageText, []byte(screen.DecodeUTF8(data))
 	}
 	if err := conn.Write(ctx, msgType, data); err != nil {
 		tc := TransportClose{Initiator: CloseUnknown, Detail: err.Error()}

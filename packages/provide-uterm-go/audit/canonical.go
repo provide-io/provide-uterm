@@ -37,7 +37,7 @@ func encode(b *strings.Builder, v any) error {
 			b.WriteString("false")
 		}
 	case string:
-		encodeString(b, x)
+		EncodeString(b, x)
 	case json.Number:
 		return encodeNumber(b, x)
 	case map[string]any:
@@ -82,7 +82,7 @@ func encodeMap(b *strings.Builder, m map[string]any) error {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		encodeString(b, k)
+		EncodeString(b, k)
 		b.WriteByte(':')
 		if err := encode(b, m[k]); err != nil {
 			return err
@@ -106,10 +106,10 @@ func encodeSlice(b *strings.Builder, s []any) error {
 	return nil
 }
 
-// encodeString writes s as a JSON string using CPython's ensure_ascii=False
+// EncodeString writes s to b as a JSON string using CPython's ensure_ascii=False
 // escaping (py_encode_basestring): only ", \, and the C0 control range are
 // escaped; 0x7f and all non-ASCII runes pass through literally.
-func encodeString(b *strings.Builder, s string) {
+func EncodeString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {

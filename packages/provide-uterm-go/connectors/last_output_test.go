@@ -26,6 +26,7 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
@@ -169,6 +170,16 @@ func (g *goingTransport) Receive(context.Context, int, time.Duration) ([]byte, e
 	return []byte(next), nil
 }
 
+// received is the line of an analysis that says how much there was.
+func received(analysis string) string {
+	for _, line := range strings.Split(analysis, "\n") {
+		if strings.HasPrefix(line, "bytes_received: ") {
+			return line
+		}
+	}
+	return ""
+}
+
 // TestFailedWritesCorpus replays § failed_writes of the connectors with a peer: what was
 // left is handed out, and the session has ended.
 func TestFailedWritesCorpus(t *testing.T) {
@@ -181,6 +192,7 @@ func TestFailedWritesCorpus(t *testing.T) {
 			FailedWrites []struct {
 				Name      string
 				Left      []string
+				Analysis  string
 				Connected bool
 			} `json:"failed_writes"`
 		}
@@ -188,8 +200,13 @@ func TestFailedWritesCorpus(t *testing.T) {
 			t.Fatalf("%s: %v, %d rows", kind, err, len(corpus.FailedWrites))
 		}
 		for _, row := range corpus.FailedWrites {
+			if kind != "ws" { // bytes, written one character each
+				for i, left := range row.Left {
+					row.Left[i] = string(controlchannel.ChannelStrToBytes(left))
+				}
+			}
 			going := &goingTransport{fakeTransport: newFakeTransport(), left: slices.Clone(row.Left)}
-			c := newTransportConnector("s", "S", kind, "", "open", func() *termsession.TransportSession {
+			c := newTransportConnector("s", "S", kind, nil, "open", func() *termsession.TransportSession {
 				return termsession.New(going, func(context.Context) error { return nil }, termsession.Options{})
 			})
 			if err := c.Start(t.Context()); err != nil {
@@ -201,6 +218,9 @@ func TestFailedWritesCorpus(t *testing.T) {
 			<-c.Session().Done()
 			if c.IsConnected() != row.Connected || !slices.Equal(got, row.Left) {
 				t.Errorf("%s, %s: handed out %q of %q, connected %t", kind, row.Name, got, row.Left, c.IsConnected())
+			}
+			if counted := received(c.Analysis()); counted != received(row.Analysis) {
+				t.Errorf("%s, %s: %s, want %s", kind, row.Name, counted, received(row.Analysis))
 			}
 			_ = c.Stop(t.Context())
 		}
