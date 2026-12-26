@@ -176,6 +176,14 @@ def test_whether_the_child_has_ended(monkeypatch: pytest.MonkeyPatch, answer: An
     assert conn._child_pid == (None if ended else 41)
 
 
+def test_a_child_that_was_reaped_has_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its last output may take several reads, and its pid is no longer its own."""
+    waitpid = MagicMock()
+    monkeypatch.setattr(connector_module.os, "waitpid", waitpid)
+    assert _conn()._child_has_ended()
+    waitpid.assert_not_called()
+
+
 def test_the_child_takes_the_terminal_it_was_given() -> None:
     """Every call of the child after the fork, up to the program, in its order."""
     conn = _conn(command="/bin/echo", args=["a"])
