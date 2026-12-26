@@ -38,8 +38,8 @@ function yes(value: unknown): boolean {
 
 /** A setting as a wait in seconds; anything that is none is the default. */
 function wait(value: unknown): number {
-  const seconds = typeof value === "string" ? pyFloat(value) : typeof value === "object" ? undefined : Number(value);
-  return seconds !== undefined && seconds > 0 ? Math.min(seconds, MAX_RFB_CONNECT_TIMEOUT_S) : RFB_CONNECT_TIMEOUT_S;
+  const seconds = typeof value === "string" ? (pyFloat(value) ?? 0) : typeof value === "object" ? 0 : Number(value);
+  return seconds > 0 ? Math.min(seconds, MAX_RFB_CONNECT_TIMEOUT_S) : RFB_CONNECT_TIMEOUT_S;
 }
 
 /**

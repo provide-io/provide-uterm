@@ -8,8 +8,9 @@
  *
  * Port of `provide.uterm.cloudflare.do.ushell`. It is told what a worker is
  * told, and what it says is recorded and shown as a worker's output is. It
- * lives in the runtime's memory: the next runtime has another one, and what was
- * typed of a line is forgotten.
+ * lives in the runtime's memory, and what it showed in the object's storage as
+ * well: a runtime that is started while the browsers are still there goes on
+ * with that, and with the line that was typed.
  *
  * Its commands get functions of their own, and neither the Worker's variables
  * nor its bindings.
@@ -17,19 +18,21 @@
 
 import { MAX_EVENT_DATA_CHARS } from "../defaults/defaults.ts";
 import { UshellConnector } from "../shell/connector.ts";
-import { PROMPT } from "../shell/output.ts";
 import { RequestError, type Send, sendByFetch } from "../shell/web.ts";
 import { leadsInside } from "./outbound.ts";
 import { deleteKvSession, readKvSession } from "./registry.ts";
 import type { Session } from "./session.ts";
-import type { Snapshot } from "./session-state.ts";
+import type { SessionState, Snapshot } from "./session-state.ts";
 import { tellSession } from "./session-stub.ts";
 import { deploymentCommands } from "./shell-commands.ts";
 import { loadDecoder, reading, SHELL_PICTURES } from "./shell-media.ts";
-import { type NamedValues, type WorkerEnv, wallNow } from "./workerd.ts";
+import { monotonicNow, type NamedValues, type WorkerEnv, wallNow } from "./workerd.ts";
 
 /** The most of the shell's output that goes into one frame, in characters: as much as an event keeps of it. */
 export const SHELL_FRAME_CHARS = MAX_EVENT_DATA_CHARS;
+
+/** What stands for the generation of a worker while the session's own shell runs. */
+export const SHELL_GENERATION = "ushell";
 
 /** Where one object finds another. Nobody looks at the host. */
 const SESSIONS_URL = "https://sessions.invalid/";
@@ -37,8 +40,11 @@ const SESSIONS_URL = "https://sessions.invalid/";
 /** Output, a frame's worth at a time. By characters, so that none is cut in two. */
 const PIECES = new RegExp(`[^]{1,${SHELL_FRAME_CHARS}}`, "gu");
 
-/** How many of the last events are looked at for the last output. */
-const RECENT_EVENTS = 10;
+/**
+ * How often the screen is put away while something moves on it, in seconds. The
+ * rest of the time that is done with each output, of which there is one to a key.
+ */
+const PUT_AWAY_EVERY_S = 1;
 
 /** What is answered for a session that is not there. */
 const NOT_FOUND = 404;
@@ -76,14 +82,13 @@ async function endSession(env: WorkerEnv, sessionId: string): Promise<boolean> {
 export class SessionShell {
   readonly #session: Session;
   readonly #connector: UshellConnector;
-  /** Whether an earlier runtime had one, of which the browsers show the last output. */
-  #goesOn: boolean;
+  /** What was typed of a line when the screen was put away last. */
+  #typed: string | undefined;
+  #putAwayAt = Number.NEGATIVE_INFINITY;
 
-  /** @param goesOn Whether the browsers were greeted by an earlier runtime. */
-  constructor(session: Session, storage: NamedValues, goesOn: boolean) {
+  constructor(session: Session, storage: NamedValues) {
     const { env, config, state } = session;
     this.#session = session;
-    this.#goesOn = goesOn;
     this.#connector = new UshellConnector(state.workerId, {
       send: reading(config.security_ushell_block_private_addresses ? sendOutside : sendByFetch),
       codec: loadDecoder,
@@ -96,7 +101,31 @@ export class SessionShell {
       context: namesOf(env),
       ready: () => session.later(this.#hear()),
     });
-    void this.#connector.start();
+  }
+
+  /** Greet whoever is there, who may still see something else. */
+  async start(): Promise<void> {
+    // What another shell showed is not its own.
+    this.#session.state.snapshot = undefined;
+    await this.#connector.start();
+    await this.#hear();
+    this.#repaint();
+  }
+
+  /**
+   * Take the place of the shell of an earlier runtime.
+   *
+   * If that was cut off while something went on, everybody is shown a new
+   * prompt. The screen first: the last of it may have been shown to some and
+   * not have been put away.
+   */
+  goOn({ snapshot, typed }: SessionState): void {
+    this.#connector.goOn(String(snapshot?.screen ?? ""), typed);
+    this.#typed = typed;
+    if (typed === undefined) {
+      this.#repaint();
+      this.#session.later(this.#hear());
+    }
   }
 
   /** End it, with whatever it is doing. */
@@ -109,7 +138,6 @@ export class SessionShell {
     const { state } = this.#session;
     switch (frame.type) {
       case "input":
-        this.#goOn();
         this.#say(await this.#connector.handleInput(String(frame.data)));
         break;
       case "control":
@@ -129,43 +157,42 @@ export class SessionShell {
 
   /** Clear the screen, and the line that is typed there. */
   async clear(): Promise<void> {
-    this.#goesOn = false;
     this.#say(await this.#connector.clear());
-  }
-
-  /** Show a new prompt if part of a line was typed before this runtime, which nobody knows any more. */
-  #goOn(): void {
-    if (!this.#goesOn) {
-      return;
-    }
-    this.#goesOn = false;
-    const { store, workerId } = this.#session.state;
-    const events = store.listEventsSince(workerId, store.currentEventSeq(workerId) - RECENT_EVENTS);
-    const last = events.findLast(({ type }) => type === "term")?.data as { data?: unknown } | undefined;
-    if (!String(last?.data).endsWith(PROMPT)) {
-      this.#say([{ type: "term", data: `\r\n${PROMPT}` }]);
-    }
   }
 
   /** Pass on what waits to be said. */
   async #hear(): Promise<void> {
-    // Whoever is there from before was greeted before.
-    const wasGreeted = this.#goesOn;
-    const messages = await this.#connector.pollMessages();
-    this.#say(wasGreeted ? [] : messages);
+    this.#say(await this.#connector.pollMessages());
   }
 
   #screen(): Snapshot {
     return { ...this.#connector.snapshot(), type: "snapshot" };
   }
 
+  /** Show every browser the screen as it is. */
+  #repaint(): void {
+    this.#session.broadcast(this.#screen() as Record<string, unknown>);
+  }
+
   #say(messages: readonly Record<string, unknown>[]): void {
-    for (const { data } of messages.filter(({ type }) => type === "term")) {
+    const printed = messages.filter(({ type }) => type === "term");
+    if (printed.length === 0 || this.#session.shell !== this) {
+      return;
+    }
+    for (const { data } of printed) {
       for (const [piece] of String(data).matchAll(PIECES)) {
         this.#session.publish({ type: "term", data: piece, ts: wallNow() });
       }
     }
     // Only now: who could not follow until then was sent the screen from before it.
-    this.#session.state.showing(this.#screen());
+    const screen = this.#screen();
+    this.#session.state.showing(screen);
+    const { typed } = this.#connector;
+    const now = monotonicNow();
+    if (typed !== undefined || this.#typed !== undefined || now - this.#putAwayAt >= PUT_AWAY_EVERY_S) {
+      this.#typed = typed;
+      this.#putAwayAt = now;
+      this.#session.state.putAway(screen, typed);
+    }
   }
 }

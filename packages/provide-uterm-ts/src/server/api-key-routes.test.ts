@@ -64,7 +64,7 @@ describe("a request for a key", () => {
     [{ name: " ", scopes: ["viewer"] }, "name is required"],
     [{ name: "k" }, "scopes is required"],
     [{ name: "k", scopes: "viewer" }, "scopes must be a list of role scopes"],
-    [{ name: "k", scopes: [" "] }, "scopes must include at least one role scope"],
+    [{ name: "k", scopes: [] }, "scopes must include at least one role scope"],
     [
       { name: "k", scopes: ["viewer", "root", "Admin"] },
       "invalid role scopes: Admin, root (allowed: admin, operator, viewer)",
@@ -87,7 +87,7 @@ describe("a request for a key", () => {
   it("hands the key out once, and writes down who asked", async () => {
     const log = recording();
     const server = serve([], KEYS, { logger: log.logger });
-    const body = { name: null, scopes: ["viewer", " admin", "viewer"], expires_in_s: 61.9 };
+    const body = { name: null, scopes: ["viewer", "admin", "viewer"], expires_in_s: 61.9 };
     const made = await ask(server, "POST", "/api/keys", body, adminOf("acme"));
     const { key, key_id: keyId } = made.body;
     expect(key).toMatch(/^[\w-]{43}$/);

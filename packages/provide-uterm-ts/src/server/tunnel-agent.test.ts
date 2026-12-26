@@ -61,10 +61,14 @@ describe("who may share a session", () => {
     const params = { worker_id: "w1" };
     const visit = visitAt("agent", { params, principal: anonymousPrincipal() });
     const call = { params, request, visit } as unknown as RouteCall;
-    const socket = new FakeSocket().serve(TUNNELS.sockets?.[0]?.open(app, call) as SocketHandler);
+    const opened = await TUNNELS.sockets?.[0]?.open(app, call);
+    if (!row.tunnel) {
+      expect(opened).toMatchObject({ status: 401 });
+      return;
+    }
+    const socket = new FakeSocket().serve(opened as SocketHandler);
     await settled();
-    expect(hub.registry.get("w1")?.workerWs !== undefined).toBe(row.tunnel);
-    expect(socket.closed).toEqual(row.tunnel ? undefined : { code: 1008, reason: "authentication required" });
+    expect(hub.registry.get("w1")?.workerWs).toBeDefined();
     await socket.leave();
   });
 
@@ -74,10 +78,8 @@ describe("who may share a session", () => {
     for (const wrong of [other, "rubbish", ""]) {
       expect([wrong, await converse(server, `/tunnel/${id}`, agent(wrong))]).toEqual([wrong, 401]);
     }
-    // Whoever signed in is let in, and then told that it is no program of this tunnel.
-    const signedIn = (await converse(server, `/tunnel/${id}`, ALICE)) as FakeSocket;
-    await settled();
-    expect(signedIn.closed).toEqual({ code: 1008, reason: "authentication required" });
+    // Whoever signed in is no program of this tunnel.
+    expect(await converse(server, `/tunnel/${id}`, ALICE)).toBe(401);
     expect(await converse(server, "/tunnel/a%20b", agent(WORKER_TOKEN))).toBe(422);
     for (const right of [token, WORKER_TOKEN]) {
       const socket = (await converse(server, `/tunnel/${id}`, agent(right))) as FakeSocket;

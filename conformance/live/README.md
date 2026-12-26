@@ -28,6 +28,40 @@ PYTHONPATH=conformance/live python conformance/live/harness --scenario 002_sessi
 
 It exits non-zero when any cell failed or errored.
 
+## A session of every connector type
+
+The scenarios compare what servers answer to requests. A server can answer them
+all and still have nothing behind a session. So the run ends with one more cell
+per server and connector type, `hosting_shell` to `hosting_pty_capture`, in
+which a session is used:
+
+1. create it by REST, with a small other side of the harness's own behind it: a
+   telnet, SSH or WebSocket server on a free port, a program, a capture shim;
+2. open a browser socket, and see what the other side says;
+3. wait longer than a connector waits for one read, while the other side says
+   nothing, and see the session stay; then type, and see the answer;
+4. open a second browser, which asks for the screen as every page does, and see
+   the same answer there;
+5. have the other side end, see its last words, and see what becomes of the
+   session: it stays over, and does not begin its program anew by itself;
+6. start it again, and see the other side come back in the browser that stayed;
+7. delete it, and see the browser told.
+
+In `hosting_telnet_late` nobody listens at the address for the first second, and
+the session has to come to it all the same. `hosting_ssh_revoked` is the other way round: the server's key is in
+`known_hosts`, and revoked there for every host. No session comes of it, its
+error says why, and the other side is told no user name.
+
+The harness is the browser in all of them. `hosting.json` is the contract. Every
+server hosts every type, except where the type names the server under
+`not_hosted` and says why. Such a cell is printed as `unsupported` with that
+reason. It is red when the server does not refuse the session, so a reason goes
+when it is no longer true. A type that a server lacks and that is not named is red.
+
+```bash
+PYTHONPATH=conformance/live python conformance/live/harness --scenario hosting_ssh --servers go
+```
+
 ## Layout
 
 | Path | Purpose |
@@ -36,6 +70,7 @@ It exits non-zero when any cell failed or errored.
 | `schema/scenario.schema.json` | What a scenario may say |
 | `schema/result.schema.json` | What a driver reports back |
 | `scenarios/*.json` | The contract itself: steps, and what must hold |
+| `hosting.json` | What a server shows of a session of each connector type, and who does not host it |
 | `harness/` | Loading, running, judging, comparing, printing |
 | `drivers/python/` | The reference driver |
 

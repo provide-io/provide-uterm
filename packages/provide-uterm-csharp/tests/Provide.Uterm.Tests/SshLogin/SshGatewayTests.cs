@@ -395,6 +395,8 @@ public sealed class SshGatewayTests : IAsyncLifetime
         var spoken = new SshSessionConfiguration(useSecurity: true) { KeepAliveTimeoutInSeconds = 0 };
         spoken.KeyExchangeAlgorithms.Clear();
         spoken.KeyExchangeAlgorithms.Add(SshKeyExchange.P256);
+        spoken.EncryptionAlgorithms.Clear();
+        spoken.EncryptionAlgorithms.Add(SshCipher.Aes256Gcm);
         spoken.PublicKeyAlgorithms.Clear();
         foreach (var one in more.Prepend(login)) spoken.PublicKeyAlgorithms.Add(one);
         if (login.Name != "ssh-ed25519") spoken.PublicKeyAlgorithms.Add(new SshSignatures.Algorithm("ssh-ed25519", "ssh-ed25519"));
@@ -699,6 +701,8 @@ public sealed class SshGatewayTests : IAsyncLifetime
         var spoken = new SshSessionConfiguration(useSecurity: true) { KeepAliveTimeoutInSeconds = 0 };
         spoken.KeyExchangeAlgorithms.Clear();
         spoken.KeyExchangeAlgorithms.Add(SshKeyExchange.P384);
+        spoken.EncryptionAlgorithms.Clear();
+        spoken.EncryptionAlgorithms.Add(SshCipher.Aes256Gcm);
         spoken.PublicKeyAlgorithms.Clear();
         var login = Plain();
         spoken.PublicKeyAlgorithms.Add(login);

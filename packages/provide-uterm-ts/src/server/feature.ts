@@ -107,8 +107,8 @@ export interface FeatureSocket {
   template: string;
   /** What is open as long as it is, for one that ends with the right to it. */
   door?: Door;
-  /** The conversation to have, or the answer when there is to be none. */
-  open(app: AppServices, call: RouteCall): SocketHandler | Response;
+  /** The conversation to have, or the answer when there is to be none: a socket that opens is for whoever asked. */
+  open(app: AppServices, call: RouteCall): SocketHandler | Response | Promise<SocketHandler | Response>;
 }
 
 /**
@@ -148,9 +148,17 @@ export interface ServerFeature {
   install?(app: AppServices): void;
 }
 
+/** What a caller is told whom nobody knows. */
+export const UNAUTHENTICATED = "authentication required";
+
 /** One refusal, in the shape the reference's framework emits. */
 export function refusal(status: number, detail: string, headers: Record<string, string> = {}): Response {
   return Response.json({ detail }, { status, headers });
+}
+
+/** The refusal for somebody that nothing they brought lets in here. */
+export function unauthenticated(): Response {
+  return refusal(401, UNAUTHENTICATED, { "WWW-Authenticate": "Bearer" });
 }
 
 /** The refusal for a path parameter that is no id, or nothing. */

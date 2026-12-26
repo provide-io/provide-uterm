@@ -17,11 +17,11 @@ public interface IHostedConnector
     /// </summary>
     Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
 
-    /// <summary>Begin, and return the frames to begin with.</summary>
-    IReadOnlyList<Dictionary<string, object?>> Open();
+    /// <summary>Begin, and return the frames to begin with. One that connects to something may take its time.</summary>
+    Task<IReadOnlyList<Dictionary<string, object?>>> OpenAsync(CancellationToken ct);
 
     /// <summary>End, with everything that was started.</summary>
-    void Stop();
+    Task EndAsync();
 
     bool IsConnected();
 
@@ -37,4 +37,17 @@ public interface IHostedConnector
     Dictionary<string, object?> GetSnapshot();
 
     string GetAnalysis();
+}
+
+/// <summary>
+/// A connector with another side, which speaks of itself: a server, a program. When it is
+/// not connected any more and has nothing left to say, its session has ended.
+/// </summary>
+internal interface IPolledConnector : IHostedConnector
+{
+    /// <summary>Wait until there is something for <see cref="Poll"/>, or the other side has ended.</summary>
+    Task WaitForOutputAsync(CancellationToken ct);
+
+    /// <summary>What there is to show by now, without waiting for more.</summary>
+    IReadOnlyList<Dictionary<string, object?>> Poll();
 }

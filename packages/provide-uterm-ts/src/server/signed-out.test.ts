@@ -42,7 +42,7 @@ async function world() {
   const session = { session_id: "s1", connector_type: "shell", owner: "ann", input_mode: "hijack" };
   const { server, app } = built(() => serve([session], { auth }, { now, logger: log.logger }));
   onTestFinished(() => visitsOf(app).closeAll());
-  const worker = await joinWorker(server.hub, "s1", JWT_AUTH.worker_bearer_token);
+  const worker = await joinWorker(server.hub, "s1");
   onTestFinished(() => worker.leave());
   worker.news();
   const signIn = (sub: string, { roles = ["admin"], ...more }: Said = {}) => {
@@ -276,7 +276,7 @@ describe("a newer sign-in", () => {
     const console = { target_id: "console", tenant_id: "acme", protocol: "memory", width: 9, height: 9 };
     const { server, app } = built(() => serve([theirs], { auth, graphical_targets: [console] }, { now: () => START }));
     onTestFinished(() => visitsOf(app).closeAll());
-    const worker = await joinWorker(server.hub, "s1", JWT_AUTH.worker_bearer_token);
+    const worker = await joinWorker(server.hub, "s1");
     onTestFinished(() => worker.leave());
     const { controlInvite } = tunnelsOf(app).open("s1", { type: "terminal", ttlS: 5000, clientAddress: undefined });
     const { cookie } = (await follow(server, `/s/s1?invite=${controlInvite}`)).held;

@@ -115,10 +115,11 @@ A visit at the gateway:
   it, and the first one moves what was there up instead of erasing it.
   `approval_pending`, `worker_disconnected` and `error` are shown as a line of
   their own; every other frame, `redirect` too, does nothing.
-- 1000 ends the visit, 4403 with its reason, 1008 with `The session cannot be
-  opened.`, and so does a 401. After anything else the gateway tries again every 3
-  seconds, 12 times; a connection that lasted a minute begins the count anew. What
-  is typed meanwhile is dropped, and Ctrl-C leaves.
+- 1000 ends the visit, 4403 with its reason, 1008 and a 403 with `The session
+  cannot be opened.`, and so does a 401 with `The server does not let you in with
+  this key.` After anything else the gateway tries again every 3 seconds, 12 times;
+  a connection that lasted a minute begins the count anew. What is typed meanwhile
+  is dropped, and Ctrl-C leaves.
 
 `uterm ssh-key add FILE | list | remove KEY` take `--server` (a server on this
 machine if left out), `--ca`, `--token` and `--token-file`. `add` reads the file as
@@ -316,6 +317,11 @@ no longer the person's to see (`docs/security-considerations.md`).
 - The TypeScript and C# gateways offer no key exchange that withstands a quantum
   computer, since their SSH libraries have none. The C# one exchanges keys over
   P-384 and P-256 only.
+- The C# gateway speaks `aes256-gcm@openssh.com` and no other cipher. Its SSH
+  library has no strict key exchange, and with AES-GCM none is needed: the cipher
+  checks every packet together with a count of its own, which begins with the
+  first one that is encrypted. Clients without it do not get in: OpenSSH before
+  6.2, PuTTY before 0.78, Paramiko before 3.5.
 - A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
   client says when it asks for one or when its window changes. The number of
   pixels is not used.

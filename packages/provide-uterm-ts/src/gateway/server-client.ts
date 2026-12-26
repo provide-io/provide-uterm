@@ -52,6 +52,17 @@ export class NotLetInError extends Error {
   override name = "NotLetInError";
 }
 
+/** The session is not for this person. */
+export class NotOpenedError extends Error {
+  override name = "NotOpenedError";
+}
+
+/** What the server says of whoever asks for a terminal, by the status that it answers with. */
+const REFUSALS: ReadonlyMap<number | undefined, new () => Error> = new Map([
+  [401, NotLetInError],
+  [403, NotOpenedError],
+]);
+
 /** Somebody at the gateway: the key they hold, and where they are. */
 export interface Visitor {
   fingerprint: string;
@@ -311,6 +322,7 @@ export class ServerClient {
    * The terminal socket of a session, opened for the holder of the key.
    *
    * @throws {NotLetInError} If the server does not let them in.
+   * @throws {NotOpenedError} If the session is not for them.
    * @throws {NoAnswerError} If there is no socket for any other reason.
    */
   async terminal(visitor: Visitor, sessionId: string): Promise<TerminalSocket> {
@@ -347,7 +359,7 @@ export class ServerClient {
     }
     if (answer.status !== SWITCHING_PROTOCOLS) {
       logger().warn({ status: answer.status }, "gateway_terminal_refused");
-      throw answer.status === 401 ? new NotLetInError() : new NoAnswerError();
+      throw new (REFUSALS.get(answer.status) ?? NoAnswerError)();
     }
     return {
       messages: textOf(messages),

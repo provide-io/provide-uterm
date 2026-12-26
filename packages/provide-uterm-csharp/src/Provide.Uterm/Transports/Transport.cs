@@ -42,6 +42,13 @@ public sealed class ConnectOptions
     public int Rows { get; set; }
     public string Term { get; set; } = "";
     public TimeSpan Timeout { get; set; }
+
+    /// <summary>
+    /// Where the host is, for one whose addresses have been judged: only they are dialled, and
+    /// its name is not looked up again, for the second answer would be one that nobody judged.
+    /// </summary>
+    internal IReadOnlyList<System.Net.IPAddress>? Addresses { get; init; }
+
     public WsOptions Ws { get; set; } = new();
     public SshOptions Ssh { get; set; } = new();
 

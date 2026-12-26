@@ -2263,7 +2263,7 @@ class TestApiKeysRoutes:
         assert exc.value.detail == "scopes must be a list of role scopes"
         store.create_for_tenant.assert_not_called()
 
-    async def test_create_scopes_empty_after_strip_422(self) -> None:
+    async def test_create_scopes_empty_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
@@ -2271,7 +2271,7 @@ class TestApiKeysRoutes:
         store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
-            await create(req, {"name": "k", "scopes": ["", "   "]})
+            await create(req, {"name": "k", "scopes": []})
         assert exc.value.status_code == 422
         assert exc.value.detail == "scopes must include at least one role scope"
         store.create_for_tenant.assert_not_called()

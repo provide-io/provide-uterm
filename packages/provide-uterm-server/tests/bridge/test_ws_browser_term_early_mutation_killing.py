@@ -38,6 +38,7 @@ used to run the coroutine under test.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -75,6 +76,8 @@ class _FakeWebSocket:
 
     def __init__(self, *, has_state: bool = True, principal: Any = None) -> None:
         self.accepted = False
+        self.scope = {"extensions": {"websocket.http.response": {}}}
+        self.denials: list[tuple[int, Any]] = []
         self.close_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.sent_texts: list[Any] = []
         if has_state:
@@ -83,6 +86,9 @@ class _FakeWebSocket:
 
     async def accept(self) -> None:
         self.accepted = True
+
+    async def send_denial_response(self, response: Any) -> None:
+        self.denials.append((response.status_code, json.loads(response.body)))
 
     async def close(self, *args: Any, **kwargs: Any) -> None:
         self.close_calls.append((args, kwargs))
@@ -430,20 +436,15 @@ async def test_resolves_role_via_hub_with_exact_args(monkeypatch: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# BrowserRoleResolutionError -> close(code=1008, reason=...) -> return.
+# BrowserRoleResolutionError -> refuse_handshake(503, ...) -> return.
 # ---------------------------------------------------------------------------
 
 
-async def test_role_resolution_error_closes_with_exact_code_and_reason_then_returns(monkeypatch: Any) -> None:
-    """Kills mutmut_14 (``code=1008`` -> ``code=None``), mutmut_15
-    (``reason="browser role resolution failed"`` -> ``reason=None``),
-    mutmut_16 (the ``code`` kwarg dropped entirely), mutmut_17 (the
-    ``reason`` kwarg dropped entirely), mutmut_18 (``code=1008`` ->
-    ``code=1009``), and mutmut_19/20 (the reason text's content/case
-    mutated) — all caught via one exact-equality assertion on the recorded
-    ``close`` call's args/kwargs. Also asserts the function returns
-    immediately: ``register_browser`` (which runs after role resolution)
-    must never be reached.
+async def test_role_resolution_error_is_answered_with_exact_status_and_detail_then_returns(monkeypatch: Any) -> None:
+    """Kills every mutant of the ``refuse_handshake`` call's arguments, all
+    caught via one exact-equality assertion on the answer. Also asserts the
+    function returns immediately, before the upgrade: ``register_browser``
+    (which runs after role resolution) must never be reached.
     """
     monkeypatch.delenv("UTERM_TEST_MODE", raising=False)
     _patch_hello_and_frame(monkeypatch)
@@ -456,7 +457,8 @@ async def test_role_resolution_error_closes_with_exact_code_and_reason_then_retu
 
     await _run(hub, ws)
 
-    assert ws.close_calls == [((), {"code": 1008, "reason": "browser role resolution failed"})]
+    assert ws.denials == [(503, {"detail": "browser role resolution failed"})]
+    assert not ws.accepted
     assert hub.register_browser_calls == []
 
 

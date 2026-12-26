@@ -120,6 +120,7 @@ let controller: AbortController;
 beforeEach(() => {
   MockWebSocket.instances = [];
   vi.stubGlobal("WebSocket", MockWebSocket);
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
   vi.useFakeTimers();
   vi.stubGlobal("sessionStorage", {
     getItem: vi.fn().mockReturnValue(null),
@@ -196,7 +197,7 @@ describe("<uterm-session> connection events", () => {
     });
     latest().serverClose(1011, "server restart", false);
     expect(rec.connection).toEqual([{ connected: true }, { connected: false }]);
-    expect(rec.close).toEqual([{ code: 1011, reason: "server restart", wasClean: false, willReconnect: true }]);
+    expect(rec.close).toEqual([{ code: 1011, reason: "server restart", wasClean: false, willReconnect: true, status: null }]);
     expect(reconnectPendingDuringClose).toBe(false);
     expect(sockets()).toHaveLength(1);
     vi.advanceTimersByTime(1000);
@@ -226,12 +227,13 @@ describe("<uterm-session> connection events", () => {
     expect(rec.close.map((d) => d.code)).toEqual([1006, 1001]);
   });
 
-  it("fires close for a socket that never opened, without a connection change", () => {
+  it("fires close for a socket that never opened, without a connection change", async () => {
     const el = mountSession();
     el.connect();
     latest().serverClose(1006, "", false);
+    await vi.advanceTimersByTimeAsync(0);
     expect(rec.connection).toEqual([]);
-    expect(rec.close).toEqual([{ code: 1006, reason: "", wasClean: false, willReconnect: true }]);
+    expect(rec.close).toEqual([{ code: 1006, reason: "", wasClean: false, willReconnect: true, status: null }]);
     expect(el.connected).toBe(false);
   });
 
@@ -253,7 +255,7 @@ describe("<uterm-session> connection events", () => {
     latest().open();
     latest().serverClose(4410, "viewer access revoked");
     expect(rec.close).toEqual([
-      { code: 4410, reason: "viewer access revoked", wasClean: true, willReconnect: false },
+      { code: 4410, reason: "viewer access revoked", wasClean: true, willReconnect: false, status: null },
     ]);
     vi.advanceTimersByTime(120_000);
     expect(sockets()).toHaveLength(1);
@@ -337,9 +339,10 @@ function stubTerminal(): void {
 }
 
 /** Lets the pending reconnect happen, and has the server refuse it. */
-function refusedAgain(): void {
+async function refusedAgain(): Promise<void> {
   vi.advanceTimersByTime(60_000);
   latest().serverClose(1006, "", false);
+  await vi.advanceTimersByTimeAsync(0);
 }
 
 /** What the element shows, once it has been drawn. */
@@ -356,13 +359,13 @@ describe.each([
 
   beforeEach(stubTerminal);
 
-  it("comes back with the sign-in there is then", () => {
+  it("comes back with the sign-in there is then", async () => {
     const el = mount();
     el.connect();
     latest().open();
     latest().serverClose(4401, OVER);
-    expect(rec.close).toEqual([{ code: 4401, reason: OVER, wasClean: true, willReconnect: true }]);
-    refusedAgain();
+    expect(rec.close).toEqual([{ code: 4401, reason: OVER, wasClean: true, willReconnect: true, status: null }]);
+    await refusedAgain();
     vi.advanceTimersByTime(60_000);
     latest().open();
     expect(el.connected).toBe(true);
@@ -374,10 +377,10 @@ describe.each([
     el.connect();
     latest().open();
     latest().serverClose(4401, OVER);
-    refusedAgain();
-    refusedAgain();
+    await refusedAgain();
+    await refusedAgain();
     expect(rec.close.at(-1)?.willReconnect).toBe(true);
-    refusedAgain();
+    await refusedAgain();
     expect(rec.close.at(-1)?.willReconnect).toBe(false);
     expect(sockets()).toHaveLength(4);
     vi.advanceTimersByTime(600_000);
@@ -393,7 +396,7 @@ describe.each([
     vi.advanceTimersByTime(60_000);
     latest().open();
     latest().serverClose(1011, "restart");
-    for (let refusals = 0; refusals < 10; refusals++) refusedAgain();
+    for (let refusals = 0; refusals < 10; refusals++) await refusedAgain();
     expect(rec.close.at(-1)?.willReconnect).toBe(true);
     expect(await shown(el)).not.toContain("Your sign-in has ended");
   });
@@ -403,7 +406,7 @@ describe.each([
     el.connect();
     latest().open();
     latest().serverClose(4401, OVER);
-    for (let refusals = 0; refusals < 3; refusals++) refusedAgain();
+    for (let refusals = 0; refusals < 3; refusals++) await refusedAgain();
     el.connect();
     expect(sockets()).toHaveLength(5);
     latest().open();
@@ -474,7 +477,7 @@ describe("<uterm-terminal> connection events", () => {
     latest().serverClose(1011, "boom", false);
     expect(el.connected).toBe(false);
     expect(rec.connection).toEqual([{ connected: true }, { connected: false }]);
-    expect(rec.close).toEqual([{ code: 1011, reason: "boom", wasClean: false, willReconnect: true }]);
+    expect(rec.close).toEqual([{ code: 1011, reason: "boom", wasClean: false, willReconnect: true, status: null }]);
     vi.advanceTimersByTime(1000);
     expect(sockets()).toHaveLength(2);
     latest().open();
