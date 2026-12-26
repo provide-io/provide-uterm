@@ -18,7 +18,6 @@ import {
   peerFrom,
   type RunningSshServer,
   resolveSshServerOptions,
-  type SshClient,
   type SshConnectionHandler,
   type SshTerminal,
   startSshServer,
@@ -210,18 +209,6 @@ describe("a live SSH server", () => {
     expect(offered).toContain("u");
   });
 
-  it("tells the session who signed for it", async () => {
-    let seen: SshClient | undefined;
-    const key = generateHostKey("client");
-    const server = await serve(async (_reader, writer, client) => {
-      seen = client;
-      writer.close();
-    });
-    // Named, because a server that checks nothing takes the "none" tried first.
-    await converse(server, "x", { ...KEYED, privateKey: key });
-    expect(seen?.key?.data).toEqual((ssh2.utils.parseKey(key) as ssh2.ParsedKey).getPublicSSH());
-  });
-
   it("refuses a client that has only the public half of a key", async () => {
     // It can offer the key and be told to go on, and has nothing to sign with.
     const victim = ssh2.utils.parseKey(generateHostKey("victim")) as ssh2.ParsedKey;
@@ -242,6 +229,16 @@ describe("a live SSH server", () => {
     const credentials = { username: "u", agent: new Pretender(), authHandler: ["agent"] };
     await expect(converse(server, "x", credentials)).rejects.toThrow();
     expect(offered).toEqual(["u", "u"]);
+  });
+
+  it.each([
+    ["nothing", {}, true],
+    ["passwords", { credentialsValidator: () => true }, false],
+    ["keys", { publicKeyValidator: () => true }, false],
+  ])("lets a client in by other means only where nothing is checked: %s is", async (_checked, options, isIn) => {
+    const server = await serve(async (_reader, writer) => writer.close(), options);
+    const shown = converse(server, "x", { username: "u", authHandler: ["keyboard-interactive"], tryKeyboard: true });
+    await (isIn ? expect(shown).resolves.toBe("") : expect(shown).rejects.toThrow());
   });
 
   it("refuses a key its validator fails on", async () => {
@@ -377,19 +374,20 @@ describe("a live SSH server", () => {
   });
 
   it("lets a client show its key that first asks what there is", async () => {
-    let seen: SshClient | undefined;
+    const shown: unknown[] = [];
     const key = generateHostKey("client");
-    const server = await serve(async (_reader, writer, client) => {
-      seen = client;
-      writer.close();
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      publicKeyValidator: (user, offered) => shown.push([user, (offered as { data: Buffer }).data]) > 0,
     });
     await converse(server, "x", { username: "u", privateKey: key });
-    expect(seen?.key?.data).toEqual((ssh2.utils.parseKey(key) as ssh2.ParsedKey).getPublicSSH());
+    const own = ["u", (ssh2.utils.parseKey(key) as ssh2.ParsedKey).getPublicSSH()];
+    // Once to be asked for its signature, and once with it.
+    expect(shown).toEqual([own, own]);
   });
 
   it("tells the session what terminal it is", async () => {
     let seen: SshTerminal | undefined;
-    const server = await serve(async (_reader, writer, _client, terminal) => {
+    const server = await serve(async (_reader, writer, terminal) => {
       seen = terminal;
       writer.close();
     });
