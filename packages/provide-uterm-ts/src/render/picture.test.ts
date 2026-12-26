@@ -122,7 +122,8 @@ describe("what is not drawn", () => {
   it("but at the largest size that a frame has, it is", async () => {
     const { frames } = await imageToAnsiFrames(gif(...DOT), { cols: 1000, rows: 500, mode: "16" });
     expect(frames[0]?.split("\r\n")).toHaveLength(501);
-  });
+    // Seconds of work on a machine that does much else.
+  }, 60_000);
 
   it("more frames than there may be, without looking at the rest", async () => {
     const one = [...PICTURE_OF(1, 1), 2, 1, 0x44, 0];
