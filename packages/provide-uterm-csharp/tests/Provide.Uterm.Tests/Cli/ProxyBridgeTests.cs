@@ -25,7 +25,6 @@ public class ProxyBridgeTests
             Bind = "127.0.0.1",
             Port = proxyPort,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         await using var app = ProxyCommand.Build(opts, new[] { $"http://127.0.0.1:{proxyPort}" });
         await app.StartAsync();
