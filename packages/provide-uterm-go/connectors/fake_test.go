@@ -88,6 +88,6 @@ func newFakeConnector(inputMode string) (*transportConnector, *fakeTransport) {
 			return ft.Connect(ctx, "", 0, transports.ConnectOptions{})
 		}, termsession.Options{})
 	}
-	c := newTransportConnector("fake-sess", "Fake", "fake", "fake://local", inputMode, build)
+	c := newTransportConnector("fake-sess", "Fake", "fake", []string{"upstream: fake://local"}, inputMode, build)
 	return c, ft
 }

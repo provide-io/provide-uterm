@@ -15,6 +15,7 @@ import (
 	"time"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
