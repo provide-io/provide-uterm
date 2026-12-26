@@ -133,32 +133,6 @@ def test_lazy_init_worker_id_url_raises_returns_early() -> None:
 
 
 # ---------------------------------------------------------------------------
-# request_json — oversized body guard
-# ---------------------------------------------------------------------------
-
-
-async def test_request_json_oversized_body_returns_empty() -> None:
-    """request_json returns {} when body exceeds _MAX_REQUEST_BODY (no crash, no OOM)."""
-    from provide.uterm.cloudflare.do.session_runtime.io import _MAX_REQUEST_BODY
-
-    rt = _make_runtime()
-
-    class _BigReq:
-        def __init__(self) -> None:
-            self.headers = type(
-                "MockHeaders",
-                (),
-                {"get": lambda self, k, d=None: "application/json" if k.lower() == "content-type" else d},
-            )()
-
-        async def text(self) -> str:
-            return "x" * (_MAX_REQUEST_BODY + 1)
-
-    result = await rt.request_json(_BigReq())
-    assert result == {}
-
-
-# ---------------------------------------------------------------------------
 # fetch() — WebSocket upgrade path (lines 199-265)
 # ---------------------------------------------------------------------------
 

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
-from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
+from provide.uterm.cloudflare.api._body import TOO_LONG, BodyTooLongError, body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
 from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
 from provide.uterm.cloudflare.auth.access import belongs, may_make_sessions, may_read, session_record
@@ -326,7 +326,10 @@ async def _api_profiles(request: object, env: object, config: CloudflareConfig) 
     path = path_of(request)
     method = str(getattr(request, "method", "GET")).upper()
     principal = await _decode_jwt_principal(request, config) or _WHERE_NOBODY_SIGNS_IN
-    return await route_profiles(request, env, path, method, principal)
+    try:
+        return await route_profiles(request, env, path, method, principal)
+    except BodyTooLongError:
+        return json_response({"detail": TOO_LONG}, status=413)
 
 
 __all__ = [

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -247,6 +247,34 @@ def signed_in(role: str = "admin", subject: str = "someone", tenant: str | None 
     return bearer(signed({"sub": subject, "roles": [role], "exp": 4_102_444_800, **of}))
 
 
+class Stream:
+    """A request's body, of which only so much is there as somebody asks for."""
+
+    def __init__(self, text: Callable[[], Awaitable[str]], part_bytes: int = 65_536) -> None:
+        self._text, self._part_bytes = text, part_bytes
+        self.read_bytes = 0
+        self.cancelled = False
+
+    def getReader(self) -> Any:  # noqa: N802
+        return SimpleNamespace(read=self._read, cancel=self._cancel)
+
+    async def _read(self) -> Any:
+        whole = (await self._text()).encode()
+        part = whole[self.read_bytes : self.read_bytes + self._part_bytes]
+        self.read_bytes += len(part)
+        return SimpleNamespace(done=not part, value=SimpleNamespace(to_py=lambda: memoryview(part)))
+
+    async def _cancel(self) -> None:
+        self.cancelled = True
+
+
+def stream_of(text: str) -> Stream:
+    async def whole() -> str:
+        return text
+
+    return Stream(whole)
+
+
 class Text(str):
     """A body that is sent as it is."""
 
@@ -262,4 +290,6 @@ def request(
         return "" if body is None else json.dumps(body)
 
     sent = {"Content-Type": "application/json", **(headers or {})}
-    return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text)
+    return SimpleNamespace(
+        url=ORIGIN + path, method=method, headers=sent, text=text, body=None if body is None else Stream(text)
+    )

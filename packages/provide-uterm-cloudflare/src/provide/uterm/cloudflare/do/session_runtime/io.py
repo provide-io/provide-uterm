@@ -21,6 +21,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare.api._body import read_text
 from provide.uterm.cloudflare.auth.visitor import READS_TOO_SLOWLY
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
@@ -68,7 +69,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
 
-_MAX_REQUEST_BODY = 65_536  # 64 KB — guard against memory exhaustion in DO sandbox
 _WORKER_SEND_TIMEOUT_S = 5.0
 # ``readyState`` of a socket that is open.
 _OPEN = 1
@@ -348,6 +348,10 @@ class _SessionRuntimeIoMixin:
     # ------------------------------------------------------------------
 
     async def request_json(self, request: Any) -> dict[str, Any]:
+        """What a body says, which is nothing unless it is a JSON object and sent as one.
+
+        Raises ``BodyTooLongError``, for one that is not read says something still.
+        """
         # Require application/json so a CSRF "simple request" (text/plain or a form
         # encoding — both skip the CORS preflight) cannot deliver a parseable body.
         content_type = str(request.headers.get("Content-Type") or "").lower()
@@ -355,11 +359,8 @@ class _SessionRuntimeIoMixin:
             logger.warning("request_json: rejected non-JSON content-type %r", content_type)
             return {}
 
-        body = await request.text()
+        body = await read_text(request)
         if not body:
-            return {}
-        if len(body) > _MAX_REQUEST_BODY:
-            logger.warning("request_json: body too large (%d bytes), rejecting", len(body))
             return {}
         try:
             value = loads(body)
