@@ -210,7 +210,7 @@ async fn receive_limits_include_the_whole_tunnel_header() {
         let count: usize = serde_json::from_value(row["bytes"].clone()).expect("byte count");
         let (client, mut peer) = connected("").await;
         let send = peer.try_send(vec![0; count]);
-        let (_, received) = tokio::join!(within(send), within(client.recv()));
+        let ((), received) = tokio::join!(within(send), within(client.recv()));
         if row["accepted"].as_bool().expect("acceptance") {
             assert_eq!(received.expect("complete frame").payload.len(), count - 2);
             assert!(client.connected());
