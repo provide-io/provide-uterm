@@ -349,6 +349,21 @@ fn a_record_that_fails_is_taken_back() {
     assert_eq!(write("3\n"), said("", "one\n2\n3\n"));
 }
 
+/// The same on a disk: half of a line is taken out of the file itself.
+#[test]
+fn half_a_record_is_taken_out_of_the_file() {
+    let mut file = tempfile::tempfile().unwrap();
+    std::io::Write::write_all(&mut file, b"one\ntw").unwrap();
+    let mut torn_at = Some(4);
+    // What a chain appends to is open for appending.
+    std::io::Seek::seek(&mut file, io::SeekFrom::Start(4)).unwrap();
+    write_line(&file, &mut torn_at, "2\n").unwrap();
+    std::io::Seek::rewind(&mut file).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+    assert_eq!((text.as_str(), torn_at), ("one\n2\n", None));
+}
+
 /// Whoever put another file there meanwhile finds it as it was.
 #[test]
 fn a_shorter_file_is_not_made_longer() {

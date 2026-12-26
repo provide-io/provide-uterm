@@ -200,6 +200,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "caller_pattern"
+path = "fuzz_targets/caller_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "detection_pattern"
 path = "fuzz_targets/detection_pattern.rs"
 test = false

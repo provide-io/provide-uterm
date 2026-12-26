@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use super::socket::{Browser, Gone};
 use crate::deckmux::{self, DeckMuxError, Message};
 use crate::hub::Event;
+use crate::server::audit::record_fanout;
 use crate::server::log_warn;
 use crate::serverauth::ANONYMOUS;
 
@@ -48,7 +49,7 @@ impl Browser {
     pub(super) fn leave_presence(&self) {
         let deckmux = &self.state.deckmux;
         let anonymous = self.anonymous();
-        self.check(deckmux.on_browser_disconnect(&self.worker_id, anonymous, self.present_as()));
+        self.check(deckmux.on_browser_disconnect(&self.worker_id, anonymous));
     }
 
     pub(super) fn presence(&self, frame: &Event) {
@@ -86,9 +87,15 @@ impl Browser {
         }
         let sending = state.fanout.send(group_id, command, principal, None, None);
         let result = tokio::select! {
-            result = sending => result,
+            result = sending => Some(result),
+            () = state.stopping() => None,
+        };
+        let send_id = result.as_ref().map(|result| result.send_id.as_str());
+        let (by, source) = (&principal.subject_id, &self.source);
+        record_fanout(state, by, source, group_id, send_id, command).await;
+        let Some(result) = result else {
             // The reader ends the connection.
-            () = state.stopping() => return Ok(()),
+            return Ok(());
         };
         let mut answer = Map::from_iter([("type".to_owned(), Value::from("fanout_result"))]);
         answer.extend(result.to_payload());

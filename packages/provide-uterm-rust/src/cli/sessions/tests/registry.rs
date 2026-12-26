@@ -15,13 +15,6 @@ fn configured(sessions: Value) -> UtermServerConfig {
         .expect("a config")
 }
 
-fn wire(status: &SessionStatus) -> Value {
-    json!({
-        "lifecycle_state": status.lifecycle_state, "connected": status.connected,
-        "last_error": status.last_error, "stopped_at_set": status.stopped_at.is_some(),
-    })
-}
-
 #[tokio::test]
 async fn the_states_of_a_session_are_the_references() {
     let golden = crate::cli::testing::golden("sessionruntime_golden.json");
@@ -225,15 +218,12 @@ async fn a_session_whose_upstream_hung_up_connects_again() {
     let mut first = host.accept().await;
     first.write_all(b"first run").await.expect("sent");
     rig.shows("a", "first run").await;
-    drop(first);
     let entry = rig.sessions.inner.find("a").expect("there");
-    eventually("the upstream is gone", || {
-        entry.connector().is_some_and(|c| !c.is_connected())
-    })
-    .await;
-    let gone = rig.status("a").await;
-    assert!(!gone.connected);
     let old = Arc::downgrade(&entry.connector().expect("the old one"));
+    drop(first);
+    eventually("the upstream is gone", || entry.connector().is_none()).await;
+    let gone = rig.status("a").await;
+    assert!(!gone.connected && gone.last_error.is_some());
 
     let status = within(rig.sessions.start("a")).await.expect("started");
     assert!(status.connected && status.last_error.is_none());
@@ -555,7 +545,7 @@ async fn a_watch_ends_when_it_has_enough_or_time_is_up() {
 }
 
 #[tokio::test]
-async fn only_a_session_that_runs_takes_notes() {
+async fn a_session_takes_notes_whether_it_runs_or_not() {
     let behaviour = Arc::new(Behaviour::default());
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
@@ -563,9 +553,15 @@ async fn only_a_session_that_runs_takes_notes() {
         label: "here".to_owned(),
         ..SessionAnnotation::default()
     };
-    let refused = rig.sessions.annotate("a", note.clone()).await;
-    assert_eq!(refused, Err(RegistryError::NoRuntime));
-    rig.sessions.start("a").await.expect("started");
-    let (ts, _) = rig.sessions.annotate("a", note).await.expect("taken");
-    assert!((ts - rig.clock.wall()).abs() < 1.0);
+    for _ in 0..2 {
+        let (ts, _) = rig
+            .sessions
+            .annotate("a", note.clone())
+            .await
+            .expect("taken");
+        assert!((ts - rig.clock.wall()).abs() < 1.0);
+        rig.sessions.start("a").await.expect("started");
+    }
+    let refused = rig.sessions.annotate("b", note).await;
+    assert_eq!(refused, Err(RegistryError::NotFound));
 }

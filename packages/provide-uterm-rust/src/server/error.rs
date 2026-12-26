@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::registry::RegistryError;
+use crate::hub::PolicyGateError;
 use crate::pycompat::{dumps, DumpsOptions};
 
 /// Told to a client whose graphical console operation failed.
@@ -166,6 +167,23 @@ impl ApiError {
         Self::detail(StatusCode::INTERNAL_SERVER_ERROR, public)
     }
 
+    /// 503 for a screen that cannot be shown, because nobody can say what must
+    /// be hidden in it. The cause is logged.
+    #[must_use]
+    pub fn policy_unavailable(cause: &PolicyGateError) -> Self {
+        super::log_error(&format!("output_policy_failed error={cause}"));
+        Self::detail(StatusCode::SERVICE_UNAVAILABLE, "output policy unavailable")
+    }
+
+    /// 429 for a session that as many watch as may.
+    #[must_use]
+    pub fn too_many_watchers() -> Self {
+        Self::detail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many watchers of this session",
+        )
+    }
+
     /// What a registry failure on `session_id` means to a client.
     #[must_use]
     pub fn from_registry(session_id: &str, error: &RegistryError) -> Self {
@@ -177,9 +195,8 @@ impl ApiError {
                 Self::detail(StatusCode::CONFLICT, message.as_str())
             }
             RegistryError::NotFound => Self::unknown_session(session_id),
-            RegistryError::NoRuntime => {
-                Self::not_found(format!("no active runtime for session: {session_id}"))
-            }
+            RegistryError::TooManyWatchers => Self::too_many_watchers(),
+            RegistryError::PolicyUnavailable(cause) => Self::policy_unavailable(cause),
             RegistryError::Internal(cause) => Self::internal("session_registry", cause, HUB_FAILED),
         }
     }

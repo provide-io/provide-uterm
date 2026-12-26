@@ -20,11 +20,17 @@ mod fanout_approvals;
 #[path = "../../tests/frames_golden.rs"]
 mod frames_golden;
 #[cfg(not(mutation_core))]
+#[path = "../../tests/hub_announcements.rs"]
+mod hub_announcements;
+#[cfg(not(mutation_core))]
 #[path = "../../tests/hub_approvals.rs"]
 mod hub_approvals;
 #[cfg(not(mutation_core))]
 #[path = "../../tests/hub_connection.rs"]
 mod hub_connection;
+#[cfg(not(mutation_core))]
+#[path = "../../tests/hub_consoles.rs"]
+mod hub_consoles;
 #[cfg(not(mutation_core))]
 #[path = "../../tests/hub_lease.rs"]
 mod hub_lease;

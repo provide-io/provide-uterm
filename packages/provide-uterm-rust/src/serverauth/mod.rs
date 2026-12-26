@@ -25,6 +25,7 @@ mod authorization;
 mod devidp;
 mod egress;
 mod factory;
+pub mod gateway_pass;
 mod jwks;
 mod jwt;
 mod keytext;
@@ -37,6 +38,7 @@ mod roles;
 mod route;
 mod security_headers;
 mod signing;
+pub mod ssh_key_text;
 mod trace;
 mod validate;
 mod webhook_authz;
@@ -76,6 +78,7 @@ pub(crate) use outbound::{bearer_headers, client_along, post_along, HttpClient};
 pub use principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };
+pub(crate) use request::name_in_cookie;
 pub use request::{extract_bearer_token, parse_peer_ip, AuthRequest};
 pub use revocation::{
     is_share_subject_of, is_share_viewer, Revoked, ShareViewerRevocationError,

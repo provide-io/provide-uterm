@@ -11,6 +11,7 @@ use super::errors::PromptRegexError;
 use super::eventbus::Event;
 use super::resthelpers::{compile_expect_regex, snapshot_matches};
 use super::termhub::TermHub;
+use crate::patterns::Flags;
 
 /// Seconds between looks at the stored snapshot.
 const SNAPSHOT_POLL_S: f64 = 0.08;
@@ -93,7 +94,8 @@ impl TermHub {
         timeout_ms: u32,
         poll_interval_ms: u32,
     ) -> GuardOutcome {
-        let regex = match compile_expect_regex(expect_regex) {
+        let regex = match compile_expect_regex(expect_regex, Flags::IGNORE_CASE | Flags::MULTI_LINE)
+        {
             Ok(regex) => regex,
             Err(PromptRegexError { message, .. }) => {
                 return GuardOutcome {

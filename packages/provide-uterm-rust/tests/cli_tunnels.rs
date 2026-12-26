@@ -229,13 +229,8 @@ async fn a_command_is_shared_until_it_ends() {
         json!({"tunnel_type": "terminal", "display_name": "demo"})
     );
     let mut peer = within(peers.recv()).await.expect("tunnel");
-    // The server sends input unframed.
-    peer.send_bytes(
-        b"keys
-"
-        .to_vec(),
-    )
-    .await;
+    let keys = encode_frame(CHANNEL_DATA, b"keys\n", FLAG_DATA);
+    peer.send_bytes(keys).await;
     let mut seen = Vec::new();
     while !seen.windows(8).any(|w| w == b"got-keys") {
         let frame = peer.frame().await;

@@ -65,8 +65,13 @@ pub(super) async fn connect(
                 return;
             }
         };
+        let end = state.hub.registry().session_end(&worker_id);
         let dialled = tokio::select! {
             dialled = dial(&state, &principal, &target_id) => dialled,
+            () = end.ended() => {
+                reader.close(NORMAL, SESSION_ENDED).await;
+                return;
+            }
             // Nobody is left to show it to.
             () = state.stopping() => Err(DialError::Refused("the server is stopping")),
         };
@@ -81,14 +86,22 @@ pub(super) async fn connect(
                 return;
             }
         };
-        if let Err(error) = relay(&state, &viewer, console, &sender, &mut reader).await {
+        if let Err(error) = relay(&state, &viewer, &end, console, &sender, &mut reader).await {
             log_warn(&format!(
                 "gui_vnc_relay_error worker_id={worker_id} error={error}"
             ));
         }
-        reader.close(NORMAL, "eof").await;
+        let reason = if end.has_ended() {
+            SESSION_ENDED
+        } else {
+            "eof"
+        };
+        reader.close(NORMAL, reason).await;
     })
 }
+
+/// Said when a console closes because its session was deleted.
+const SESSION_ENDED: &str = "session ended";
 
 /// Who may look: an operator who holds the session's lease, and of whom
 /// `POST gui/attach` would take a console for this session.
@@ -98,11 +111,6 @@ async fn authorize(
     worker_id: &str,
     hijack_id: &str,
 ) -> Result<Viewer, &'static str> {
-    let attach = Capability::GraphicalAttach;
-    let session = state.drivable_session(principal, worker_id, Capability::SessionHijack);
-    if !state.authz.has_capability(principal, attach).await || session.await.is_err() {
-        return Err(INSUFFICIENT);
-    }
     let role = if principal.roles.contains(&Role::Admin) {
         "admin"
     } else if principal.roles.contains(&Role::Operator) {
@@ -115,6 +123,12 @@ async fn authorize(
     let subject = principal.subject_id.as_str();
     if lease.acquired_by.is_some_and(|holder| holder != subject) {
         return Err("hijack lease not owned by caller");
+    }
+    // The lease outlives the rights that it was taken by.
+    let attach = Capability::GraphicalAttach;
+    let session = state.drivable_session(principal, worker_id, Capability::SessionHijack);
+    if !state.authz.has_capability(principal, attach).await || session.await.is_err() {
+        return Err(INSUFFICIENT);
     }
     Ok(Viewer {
         worker_id: worker_id.to_owned(),

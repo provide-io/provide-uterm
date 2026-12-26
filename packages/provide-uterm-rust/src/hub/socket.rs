@@ -54,11 +54,11 @@ pub trait WorkerSocket: Send + Sync {
     /// When the socket is dead; the hub then detaches it.
     async fn send_text(&self, payload: &str) -> Result<(), SocketError>;
 
-    /// Closes the connection.
+    /// Closes the connection with a WebSocket close code.
     ///
     /// # Errors
     /// When the close frame could not be written.
-    async fn close(&self) -> Result<(), SocketError> {
+    async fn close(&self, _code: u16, _reason: &str) -> Result<(), SocketError> {
         Ok(())
     }
 

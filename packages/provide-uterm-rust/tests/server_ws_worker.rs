@@ -255,6 +255,17 @@ async fn a_worker_says_who_may_type() {
     server.stop().await;
 }
 
+/// It may come back, unlike one that was replaced.
+#[tokio::test]
+async fn a_worker_that_was_disconnected_is_closed_as_usual() {
+    let server = Setup::new().start().await;
+    let mut worker = worker(&server, "s").await;
+    assert_eq!(hub(&server).disconnect_worker("s").await, Ok(true));
+    let _ = worker.socket.send_text("stale").await;
+    assert_eq!(worker.end().await, Some((1000, String::new())));
+    server.stop().await;
+}
+
 /// One connection per worker: a new one takes over and the old one ends.
 #[tokio::test]
 async fn a_new_connection_replaces_the_old() {
@@ -268,8 +279,9 @@ async fn a_new_connection_replaces_the_old() {
     let mut new = worker(&server, "s").await;
     // The new process is not paused, so nobody holds it.
     assert_eq!(admin.until("hijack_state").await["hijacked"], false);
-    let _ = old.socket.send_text("stale").await;
-    assert_eq!(old.end().await.map(|(code, _)| code), Some(1000));
+    // The old one says nothing, and is told at once all the same.
+    let reason = "another connection of this worker took over".to_owned();
+    assert_eq!(old.end().await, Some((4409, reason)));
     new.raw("fresh").await;
     assert_eq!(admin.until("term").await["data"], "fresh");
     assert!(hub(&server).has_worker_socket("s"));

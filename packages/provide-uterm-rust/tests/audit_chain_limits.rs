@@ -63,3 +63,17 @@ fn a_repeated_name_is_found_behind_an_escaped_quote() {
     let once = r#"{"x\\":1,"y":2}"#;
     assert_eq!(parse_record(once), Some(json!({"x\\": 1, "y": 2})));
 }
+
+/// A number no JSON number stands for is one wherever it is.
+#[test]
+fn an_infinite_number_is_found_at_any_depth() {
+    for text in [
+        r#"{"a":1e999}"#,
+        r#"{"a":[1e999]}"#,
+        r#"{"a":[[0,{"b":-1e999}]]}"#,
+    ] {
+        assert_eq!(parse_record(text), None, "{text}");
+    }
+    let finite = parse_record(r#"{"a":[1e30]}"#);
+    assert_eq!(finite, Some(json!({"a": [1e30]})));
+}

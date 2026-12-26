@@ -287,6 +287,17 @@ impl PresenceStore {
         presence
     }
 
+    /// Give a user who is here already another role, keeping all else. `false`
+    /// when the user is absent.
+    pub(super) fn set_role(&self, user_id: &str, role: &str) -> bool {
+        let mut users = lock(&self.users);
+        let Some((_, presence)) = users.iter_mut().find(|(id, _)| id == user_id) else {
+            return false;
+        };
+        role.clone_into(&mut presence.role);
+        true
+    }
+
     /// Apply `fields` to a user; `Ok(None)` when the user is absent. Every
     /// field is validated first, so a rejected value changes nothing.
     ///
