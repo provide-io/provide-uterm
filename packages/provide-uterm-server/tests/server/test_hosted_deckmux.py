@@ -14,8 +14,10 @@ from provide.uterm.server.registry import SessionRegistry, SessionValidationErro
 
 
 @pytest.fixture
-def hosted() -> SessionRegistry:
-    return SessionRegistry([], hub=TermHub(), public_base_url="http://127.0.0.1:9", recording=RecordingConfig())
+def hosted(unused_tcp_port: int) -> SessionRegistry:
+    return SessionRegistry(
+        [], hub=TermHub(), public_base_url=f"http://127.0.0.1:{unused_tcp_port}", recording=RecordingConfig()
+    )
 
 
 async def test_creation(hosted: SessionRegistry) -> None:
@@ -47,8 +49,11 @@ async def test_creation_refuses_bad_settings(hosted: SessionRegistry, key: str, 
         await hosted.create_session({"session_id": "bad", "connector_type": "pty", key: value})
 
 
+@pytest.mark.parametrize("lost", [False, True])
 @pytest.mark.parametrize(("queue", "private"), [("display", "ls↵"), ("replay", "ls\r")])
-async def test_only_the_sender_gets_the_queue(queue: str, private: str, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_only_the_sender_gets_the_queue(
+    queue: str, private: str, lost: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -69,6 +74,8 @@ async def test_only_the_sender_gets_the_queue(queue: str, private: str, monkeypa
 
     async def record(_name: str, frame: dict, *, only: frozenset | None = None, **_other: object) -> None:
         messages.append((frame, only))
+        if lost and frame.get("reason") == "auto_idle" and waiter not in (only or ()):
+            service.presence_stores["w"].remove(frame["to_user_id"])
 
     monkeypatch.setattr(hub, "router", SimpleNamespace(broadcast=record))
     await service.handle_message("w", owner, {"type": "control_request"})
@@ -86,9 +93,9 @@ async def test_only_the_sender_gets_the_queue(queue: str, private: str, monkeypa
     assert len(messages) == 3
     now += 20
     await service.tick("w")
-    assert [(frame["queued_keys"], who) for frame, who in messages[-2:]] == [
-        ("", {owner, other, viewer}),
-        (private, {waiter}),
-    ]
+    expected = [("", {owner, other, viewer})]
+    if not lost:
+        expected.append((private, {waiter}))
+    assert [(frame["queued_keys"], who) for frame, who in messages[3:]] == expected
     for ws in [owner, waiter, other, viewer]:
         await service.on_browser_disconnect("w", ws)
