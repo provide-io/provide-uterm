@@ -38,7 +38,7 @@ const READ_AHEAD_MESSAGES: usize = 16;
 /// Ticks of the screen recorder per settle period, so a screen is taken within
 /// a fifth of a period of falling due.
 const SETTLE_TICKS: u32 = 5;
-/// Close code of a hub that refuses a worker after accepting its socket.
+/// Close code of a hub that has no room for a worker.
 const POLICY_VIOLATION: u16 = 1008;
 /// Handshake refusals that no retry will change.
 pub(super) const PERMANENT_STATUSES: [u16; 3] = [401, 403, 404];
@@ -81,7 +81,9 @@ impl LinkError {
     #[must_use]
     pub fn is_permanent(&self) -> bool {
         match self {
-            Self::Connect(WsConnectError::Refused(status)) => PERMANENT_STATUSES.contains(status),
+            Self::Connect(WsConnectError::Refused { status, .. }) => {
+                PERMANENT_STATUSES.contains(status)
+            }
             Self::Replaced => true,
             _ => false,
         }
@@ -142,7 +144,7 @@ pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<Stop>) {
             return;
         };
         if error.is_permanent() {
-            if let LinkError::Connect(WsConnectError::Refused(status)) = &error {
+            if let LinkError::Connect(WsConnectError::Refused { status, .. }) = &error {
                 let status = ("status", (*status).into());
                 bridge.error("term_bridge_permanent_error", [status]);
             } else {
@@ -184,9 +186,8 @@ async fn connect_and_serve(
     };
     bridge.observer.connected().map_err(LinkError::Observer)?;
     let end = serve(bridge, queues, stop, socket).await;
-    // A hub at capacity accepts the socket and then closes it with 1008, as
-    // does one that checks the worker's token only after accepting. That is
-    // not a success, so it does not start the backoff over; nor is it
+    // A hub at capacity accepts the socket and then closes it with 1008. That
+    // is not a success, so it does not start the backoff over; nor is it
     // permanent, since capacity comes back.
     if !matches!(
         &end,

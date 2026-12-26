@@ -275,15 +275,17 @@ async fn only_its_own_agent_may_serve_a_tunnel() {
             assert_eq!(refused.0, 401, "{path}");
         }
     }
-    // Somebody signed in is let in, and then told that it is no agent.
+    // Nor is somebody who is signed in an agent.
     for caller in [
         &server.tokens.admin,
         &server.tokens.operator,
         &server.tokens.viewer,
     ] {
-        let mut socket = server.websocket(&own, caller).await.unwrap();
-        let expected = (1008, "authentication required".to_owned());
-        assert_eq!(close_of(&mut socket).await, expected);
+        let (status, body) = server.websocket(&own, caller).await.unwrap_err();
+        assert_eq!(
+            (status, body.as_str()),
+            (401, r#"{"detail":"authentication required"}"#)
+        );
     }
     let hub = &server.server.state().hub;
     assert!(!hub.registry().contains(&made.tunnel_id));

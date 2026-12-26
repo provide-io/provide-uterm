@@ -49,6 +49,8 @@ pub(super) enum Refusal {
     NoSshLogin,
     /// The server does not let this person in, or no longer.
     NotLetIn,
+    /// The session is not for this person.
+    NotOpened,
 }
 
 /// The status of a server that has no such door.
@@ -222,11 +224,11 @@ impl ServerClient {
         let dial = connect_async_tls_with_config(request, Some(config), true, Some(connector));
         match tokio::time::timeout(self.server.timeout(), dial).await {
             Ok(Ok((socket, _))) => Ok(socket),
-            Ok(Err(WsError::Http(answer))) if answer.status() == 401 => Err(Refusal::NotLetIn),
-            Ok(Err(WsError::Http(answer))) => {
-                let status = answer.status().as_u16();
-                Err(log(format!("gateway_terminal_refused status={status}")))
-            }
+            Ok(Err(WsError::Http(answer))) => Err(match answer.status().as_u16() {
+                401 => Refusal::NotLetIn,
+                403 => Refusal::NotOpened,
+                status => log(format!("gateway_terminal_refused status={status}")),
+            }),
             Ok(Err(_)) => Err(failed("connection")),
             Err(_) => Err(failed("timeout")),
         }

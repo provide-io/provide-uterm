@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use serde_json::{json, Value};
 
 use super::departure::see_through;
@@ -26,8 +26,8 @@ use crate::frames::{
 use crate::hub::{parse_input_mode, Arrival, Event, TermHub, WorkerConn, WorkerFrameOnInvalid};
 use crate::server::state::AppState;
 use crate::server::{
-    encode_message, log_info, log_warn, worker_conn, FrameReader, WorkerId, WsReader, WsSender,
-    WsUpgrade,
+    encode_message, log_info, log_warn, worker_conn, ApiError, FrameReader, WorkerId, WsReader,
+    WsSender, WsUpgrade,
 };
 use crate::serverauth::{extract_bearer_token, AuthRequest};
 
@@ -41,15 +41,13 @@ pub(super) async fn term(
     let request = AuthRequest::from_headers(&headers, None);
     let token = extract_bearer_token(&request).unwrap_or_default();
     let allowed = state.hub.admits_worker(token);
+    if !allowed {
+        state.metrics.inc("auth_failures_ws_total", 1);
+        return ApiError::unauthenticated_websocket().into_response();
+    }
     let arrival = Arrival::now();
     upgrade.accept(move |sender, reader| async move {
-        if allowed {
-            serve(&state, worker_id, arrival, sender, reader).await;
-        } else {
-            // Said on the open socket: a refused handshake shows no reason.
-            state.metrics.inc("auth_failures_ws_total", 1);
-            reader.close(1008, "authentication required").await;
-        }
+        serve(&state, worker_id, arrival, sender, reader).await;
     })
 }
 

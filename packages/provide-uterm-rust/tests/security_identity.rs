@@ -139,11 +139,7 @@ async fn a_worker_is_admitted_by_token_or_where_the_program_asks_for_none() {
                     };
                     tokio::select! {
                         () = registered => true,
-                        end = peer.end() => {
-                            let refusal = (1008, "authentication required".to_owned());
-                            assert_eq!(end, Some(refusal), "{case}");
-                            false
-                        }
+                        end = peer.end() => panic!("{end:?} {case}"),
                     }
                 }
                 Err((status, _)) => {
@@ -172,9 +168,8 @@ async fn a_user_is_no_worker_of_a_hub_without_a_token() {
         .await;
     for path in ["/ws/worker/w1/term", "/tunnel/w1"] {
         for user in [&server.tokens.admin, &server.tokens.viewer] {
-            let mut socket = Peer::new(server.websocket(path, user).await.unwrap());
-            let refusal = (1008, "authentication required".to_owned());
-            assert_eq!(socket.end().await, Some(refusal), "{path}");
+            let refused = server.websocket(path, user).await;
+            assert_eq!(refused.unwrap_err().0, 401, "{path}");
         }
         // The configuration names a token, but the hub decides.
         let refused = server.websocket(path, WORKER_TOKEN).await;

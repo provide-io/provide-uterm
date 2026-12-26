@@ -57,7 +57,6 @@ impl Ending {
     pub(in crate::server) fn refused(error: &HubError) -> Self {
         match error {
             HubError::Rejected(rejection) => Self::new(rejection.code, rejection.reason.as_str()),
-            HubError::BrowserRoleResolution(_) => Self::new(1008, "browser role resolution failed"),
             _ => Self::new(1011, "registration failed"),
         }
     }

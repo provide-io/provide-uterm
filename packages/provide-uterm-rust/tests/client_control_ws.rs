@@ -399,7 +399,10 @@ async fn a_silent_server_a_refusal_and_a_closed_port_all_fail_the_dial() {
     });
     assert!(matches!(
         ControlWsClient::connect(&url, &DialOptions::default()).await,
-        Err(ControlWsError::Connect(WsConnectError::Refused(403)))
+        Err(ControlWsError::Connect(WsConnectError::Refused {
+            status: 403,
+            ..
+        }))
     ));
 }
 
