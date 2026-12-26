@@ -59,8 +59,8 @@ const damagedPng = "damaged PNG";
 
 describe("what is not drawn", () => {
   it.each<[string, Uint8Array, string]>([
-    ["nothing", new Uint8Array(0), "it is no PNG, GIF or BMP"],
-    ["text", joined("<html>"), "it is no PNG, GIF or BMP"],
+    ["nothing", new Uint8Array(0), "it is no PNG, GIF, BMP or TIFF"],
+    ["text", joined("<html>"), "it is no PNG, GIF, BMP or TIFF"],
     ["a PNG without a header", joined(PNG.subarray(0, 8), PNG.subarray(33)), damagedPng],
     ["a PNG of a kind there is not", changed(PNG, partAt(PNG, "IHDR") + 9, 5), damagedPng],
     ["a PNG of a depth its kind has not", changed(PNG, partAt(PNG, "IHDR") + 8, 4), damagedPng],

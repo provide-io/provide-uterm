@@ -7,7 +7,7 @@
  * A picture file, made into frames of terminal art.
  *
  * Port of `image_to_ansi_frames` of `provide.uterm.render.image`. It reads PNG,
- * APNG, GIF and BMP, which need nothing that the platform does not have.
+ * APNG, GIF, BMP and TIFF, which need nothing that the platform does not have.
  */
 
 import { bmpScreens, isBmp, readBmp } from "./bmp.ts";
@@ -16,6 +16,7 @@ import { type ColorMode, renderFrame, SGR_EMITTERS } from "./image.ts";
 import { type Pause, pauses } from "./pauses.ts";
 import { isPng, type PngPicture, pngScreens, readPng } from "./png.ts";
 import { type Pixels, resample } from "./resample.ts";
+import { isTiff, readTiff, tiffScreens } from "./tiff.ts";
 
 /** The largest frame, in characters: more than any terminal shows. */
 export const MAX_COLS = 1000;
@@ -56,6 +57,8 @@ interface Source {
   width: number;
   height: number;
   pictures: readonly Placed[];
+  /** What each frame takes, in pixels, where that is not the size of the screen. */
+  costs?: readonly number[];
   /** Seconds between the first frame and the next. */
   delay: number;
   screens(pause: Pause): AsyncGenerator<Pixels>;
@@ -80,11 +83,21 @@ function sourceOf(data: Uint8Array): Source {
     const pictures = [{ left: 0, top: 0, width, height }];
     return { width, height, pictures, delay: 0, screens: (pause) => bmpScreens(bitmap, pause) };
   }
-  throw new Error("it is no PNG, GIF or BMP");
+  if (isTiff(own)) {
+    // Every page has a size of its own.
+    const pages = readTiff(own, MAX_FRAMES);
+    return {
+      ...{ width: Math.max(...pages.map((page) => page.width)), height: Math.max(...pages.map((page) => page.height)) },
+      pictures: pages.map(({ width, height }) => ({ left: 0, top: 0, width, height })),
+      costs: pages.map((page) => Math.max(page.cost, page.width * page.height)),
+      ...{ delay: 0, screens: (pause) => tiffScreens(own, pages, pause) },
+    };
+  }
+  throw new Error("it is no PNG, GIF, BMP or TIFF");
 }
 
 /** Refuse what is not to be decoded. A file of a few bytes can say that it has more pixels than memory holds. */
-function check({ width, height, pictures }: Source): void {
+function check({ width, height, pictures, costs }: Source): void {
   const pixels = width * height;
   if (pixels === 0 || pictures.length === 0 || pictures.some((placed) => placed.width * placed.height === 0)) {
     throw new Error("there is nothing in it");
@@ -92,8 +105,8 @@ function check({ width, height, pictures }: Source): void {
   const isOutside = (placed: Placed) => placed.left + placed.width > width || placed.top + placed.height > height;
   if (
     pictures.length > MAX_FRAMES ||
-    pixels > MAX_FRAME_PIXELS ||
-    pixels * pictures.length > MAX_PIXELS ||
+    (costs ?? [pixels]).some((cost) => cost > MAX_FRAME_PIXELS) ||
+    (costs?.reduce((sum, cost) => sum + cost, 0) ?? pixels * pictures.length) > MAX_PIXELS ||
     pictures.some(isOutside)
   ) {
     throw new Error(TOO_LARGE);
