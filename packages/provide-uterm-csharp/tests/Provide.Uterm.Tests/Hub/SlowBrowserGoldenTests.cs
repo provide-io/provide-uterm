@@ -320,6 +320,52 @@ public sealed class SlowBrowserGoldenTests
         Assert.Equal(end.ValueKind == JsonValueKind.Null ? "" : $"{end[0]} {end[1]}", closed is null ? "" : $"{closed.CloseCode} {closed.Message}");
     }
 
+    /// <summary>security_output_golden.json § startup_states: of the states of a hijack only that there was one.</summary>
+    [Fact]
+    public async Task What_changed_while_a_browser_was_greeted_is_told_as_it_is_then()
+    {
+        foreach (var row in Rows("security_output_golden.json", "startup_states", 10))
+        {
+            var hub = new TermHub(new TermHubConfig());
+            var (driver, late) = (new RecordingBrowser(), new RecordingBrowser());
+            hub.Conn.RegisterWorker("w1", new RecordingWorker());
+            hub.Conn.RegisterBrowser("w1", driver, "admin");
+            hub.Conn.RegisterBrowser("w1", late, "viewer", deferBroadcast: true);
+            foreach (var step in Texts(row.GetProperty("steps")))
+            {
+                switch (step)
+                {
+                    case "hijack":
+                        Assert.True((await hub.Lease.TryAcquireWsAsync("w1", driver)).Ok);
+                        await hub.BroadcastHijackStateAsync("w1");
+                        break;
+                    case "release":
+                        Assert.True((await hub.Lease.TryReleaseWsAsync("w1", driver)).Released);
+                        await hub.BroadcastHijackStateAsync("w1");
+                        break;
+                    case "open" or "hijack mode":
+                        Assert.True((await hub.Router.SetInputModeAsync("w1", step.Split(' ')[0])).Ok);
+                        break;
+                    default:
+                        await hub.Conn.BroadcastToBrowsersAsync("w1", new() { ["type"] = step });
+                        break;
+                }
+            }
+
+            Assert.Empty(late.Payloads);
+            await hub.Conn.ActivateBrowserBroadcastsAsync("w1", late);
+            var told = late.Frames();
+            foreach (var frame in told)
+            {
+                frame.Remove("ts");
+                if (frame.GetValueOrDefault("lease_expires_at") is not null) frame["lease_expires_at"] = "a time";
+            }
+
+            var released = JsonSerializer.SerializeToElement(told);
+            Assert.True(JsonElement.DeepEquals(row.GetProperty("released"), released), $"{Text(row, "name")}: {released}");
+        }
+    }
+
     private sealed class Policy(bool fails) : IOutputPolicyGate
     {
         public Task<IReadOnlyList<Redaction.RedactionRule>> GetRedactionRulesAsync(PolicyContext context, CancellationToken cancellationToken = default) =>
