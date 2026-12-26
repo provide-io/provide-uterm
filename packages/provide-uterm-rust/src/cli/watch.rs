@@ -8,8 +8,10 @@ use std::sync::LazyLock;
 use clap::Args;
 use regex::Regex;
 use tokio_util::sync::CancellationToken;
-use url::Url;
+use url::{Host, Url};
 
+#[cfg(unix)]
+use super::tunnelreg::token_file_default;
 use super::tunnelreg::TokenArgs;
 use super::watchmodel::Layout;
 use super::{CliError, Console};
@@ -60,6 +62,27 @@ pub fn resolve_watch_server(tunnel: &str, server: Option<&str>) -> Option<String
     Some(format!("{}://{}{port}", link.scheme(), link.host_str()?))
 }
 
+/// Whether `tunnel` is a link to this very machine.
+fn is_local(tunnel: &str) -> bool {
+    match Url::parse(tunnel).as_ref().map(Url::host) {
+        Ok(Some(Host::Domain(name))) => name == "localhost",
+        Ok(Some(Host::Ipv4(ip))) => ip.is_loopback(),
+        Ok(Some(Host::Ipv6(ip))) => ip.is_loopback(),
+        Ok(None) | Err(_) => false,
+    }
+}
+
+/// The token to send, if any. A link may be anybody's: the host it names gets
+/// the user's own token, which is in `default_file`, only when the user says so.
+fn token(args: &WatchArgs, default_file: &str) -> String {
+    let named = args.server.as_ref().is_some_and(|url| !url.is_empty());
+    if named || args.token.is_given() || is_local(&args.tunnel) {
+        args.token.read_or(default_file)
+    } else {
+        String::new()
+    }
+}
+
 /// The WebSocket a browser would watch the tunnel on.
 #[must_use]
 pub fn watch_ws_url(server: &str, tunnel_id: &str) -> String {
@@ -93,7 +116,8 @@ pub(super) async fn run_watch(
     shutdown: &CancellationToken,
 ) -> Result<(), CliError> {
     let (id, url) = target(&args)?;
-    super::watchterm::watch(id, &url, args.layout, &args.token.read(), shutdown).await
+    let token = token(&args, &token_file_default());
+    super::watchterm::watch(id, &url, args.layout, &token, shutdown).await
 }
 
 /// `uterm watch` draws on a Unix terminal only.
@@ -111,7 +135,9 @@ pub(super) async fn run_watch(
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_tunnel_id, resolve_watch_server, watch_ws_url};
+    use clap::Parser;
+
+    use super::{extract_tunnel_id, resolve_watch_server, token, watch_ws_url, WatchArgs};
     use crate::cli::testing::golden;
 
     #[test]
@@ -147,6 +173,56 @@ mod tests {
             let got = resolve_watch_server(tunnel, server);
             assert_eq!(got.as_deref(), want, "{tunnel}");
         }
+    }
+
+    #[derive(Parser)]
+    struct Command {
+        #[command(flatten)]
+        watch: WatchArgs,
+    }
+
+    #[test]
+    fn a_link_gets_the_users_own_token_only_when_the_user_says_so() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let file = directory.path().join("session_token");
+        std::fs::write(&file, "mine\n").expect("written");
+        let file = file.to_str().expect("text");
+        let sent = |options: &[&str]| {
+            let command = Command::try_parse_from([&["watch"], options].concat());
+            token(&command.unwrap_or_else(|e| panic!("{e}")).watch, file)
+        };
+        let elsewhere = "https://elsewhere.example/s/t";
+        for link in [
+            elsewhere,
+            "https://localhost.elsewhere.example/s/t",
+            "https://localhost@elsewhere.example/s/t",
+            "https://0.0.0.0/s/t",
+            "https://[::2]/s/t",
+            "custom://127.0.0.1/s/t",
+        ] {
+            assert_eq!(sent(&[link]), "", "{link}");
+        }
+        // Naming nothing says nothing.
+        assert_eq!(sent(&[elsewhere, "--server", "", "--token", ""]), "");
+        assert_eq!(sent(&[elsewhere, "--token-file", ""]), "");
+        assert_eq!(sent(&[elsewhere, "--token", "x"]), "x");
+        assert_eq!(sent(&[elsewhere, "--token-file", file]), "mine");
+        assert_eq!(sent(&[elsewhere, "--server", "https://e.example"]), "mine");
+        assert_eq!(sent(&["t", "--server", "https://e.example"]), "mine");
+        for host in [
+            "localhost",
+            "LOCALHOST:1",
+            "127.0.0.1:1234",
+            "127.8.0.1",
+            "[::1]:1",
+        ] {
+            assert_eq!(sent(&[&format!("http://{host}/s/t")]), "mine", "{host}");
+        }
+        // What the link is taken for here is where the token goes.
+        let link = "https://localhost\\@elsewhere.example/s/t";
+        assert_eq!(sent(&[link]), "mine");
+        let server = resolve_watch_server(link, None);
+        assert_eq!(server.as_deref(), Some("https://localhost"));
     }
 
     #[test]
