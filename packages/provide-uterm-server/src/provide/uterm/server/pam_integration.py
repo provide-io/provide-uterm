@@ -360,8 +360,8 @@ async def _on_open(
     on_metric: Callable[[str, int], None] | None = None,
     adopted: bool = False,
     egress_proxy_url: str | None = None,
-) -> None:
-    """Create the login's session, then relay the event.
+) -> bool:
+    """Create the login's session, then relay the event. Whether a session was made.
 
     The id is made here, once, and kept in *instances* for :func:`_on_close`:
     it carries the process's start time, which the close may no longer be able
@@ -404,7 +404,7 @@ async def _on_open(
             egress_proxy_url=egress_proxy_url,
         )
         if not made:
-            return  # Nothing is shown that a tunnel could carry.
+            return False  # Nothing is shown that a tunnel could carry.
         result = await _create_relay_tunnel(
             cfg.relay_url, cfg.relay_token, session_id, display_name, egress_proxy_url=egress_proxy_url
         )
@@ -423,11 +423,12 @@ async def _on_open(
             except Exception as exc:
                 logger.warning("pam_tunnel_start_failed session_id=%s error=%s", session_id, exc)
                 await _stop_bridge(bridge)
-                return
+                return True
             if instances is not None and instances.get(_login_key(ev)) != session_id:
                 await bridge.stop()  # The login ended while the tunnel was made.
-                return
+                return True
             bridges[session_id] = bridge
+    return made
 
 
 async def _stop_bridge(bridge: PamTunnelBridge) -> None:

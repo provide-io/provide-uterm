@@ -5,8 +5,10 @@
 
 /** A program on a terminal of this machine's. */
 
-import { userInfo } from "node:os";
+import { access, constants, stat } from "node:fs/promises";
+import { constants as osConstants, userInfo } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import { getSystemErrorMessage } from "node:util";
 import { ConnectorRefusedError, type SessionConnector } from "../../connectors/index.ts";
 import {
   type ConnectorMessage,
@@ -46,6 +48,26 @@ function ownAccount(): UidMap {
   });
 }
 
+/**
+ * Look at `command` before a terminal is made for it: in there, nobody could
+ * tell its refusal from what a program says.
+ *
+ * @throws {ConnectorRefusedError} When it is not there, or not to be run.
+ */
+async function assertRunnable(command: string): Promise<void> {
+  let why: number;
+  try {
+    await access(command, constants.X_OK);
+    if ((await stat(command)).isFile()) {
+      return;
+    }
+    why = -osConstants.errno.EACCES;
+  } catch (error) {
+    why = (error as { errno: number }).errno;
+  }
+  throw new ConnectorRefusedError(`cannot run ${command}: ${getSystemErrorMessage(why)}`);
+}
+
 /** Whether a process is there. */
 function runs(pid: number): boolean {
   try {
@@ -66,8 +88,9 @@ export class HostedPty extends PtyConnector implements SessionConnector {
   }
 
   /**
-   * @throws {ConnectorRefusedError} When it should run as somebody else, or
-   *   with the capture library, which needs what this server does not have.
+   * @throws {ConnectorRefusedError} When it cannot be run, or should be as
+   *   somebody else, or with the capture library, which needs what this
+   *   server does not have.
    */
   async start(): Promise<void> {
     if (this.#config.username && this.#config.password) {
@@ -80,6 +103,7 @@ export class HostedPty extends PtyConnector implements SessionConnector {
     if (user !== undefined && user.gid !== userInfo().gid) {
       throw new ConnectorRefusedError(OTHER_ACCOUNT);
     }
+    await assertRunnable(this.command);
     const backend = await spawnNodePty({
       command: this.command,
       args: this.args,

@@ -87,7 +87,7 @@ export type AuthDecision = { allow: true } | { allow: false; kind: "http" | "web
  * hold the derived value, so changing the format means migrating the fleet.
  */
 export function deriveAgentToken(secret: string, agentId: string): string {
-  return `sha256=${createHmac("sha256", secret).update(agentId, "utf8").digest("hex")}`;
+  return `sha256=${createHmac("sha256", secret).update(agentId).digest("hex")}`;
 }
 
 /**
@@ -97,7 +97,7 @@ export function deriveAgentToken(secret: string, agentId: string): string {
  * trailing slash and a query string all miss — and therefore never reach the
  * branch where a worker token is accepted.
  */
-export function extractSelfReportAgentId(path: string, method: string): string | undefined {
+export function extractSelfReportAgentId(path: string, method: string | undefined): string | undefined {
   for (const [expected, pattern] of SELF_REPORT_ROUTES) {
     if (method !== expected) {
       continue;
@@ -112,8 +112,8 @@ export function extractSelfReportAgentId(path: string, method: string): string |
 
 /** Compare two tokens without letting the time taken say how much matched. */
 function tokensMatch(provided: string, expected: string): boolean {
-  const a = Buffer.from(provided, "utf8");
-  const b = Buffer.from(expected, "utf8");
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
   // `timingSafeEqual` raises on a length mismatch rather than answering; the
   // length is not what is being protected.
   if (a.length !== b.length) {
@@ -127,10 +127,8 @@ function tokensMatch(provided: string, expected: string): boolean {
 
 /** Whether a path needs no token at all. */
 export function isPublicPath(config: TokenAuthConfig, path: string): boolean {
-  if (config.publicPaths?.has(path) === true) {
-    return true;
-  }
-  return (config.publicPrefixes ?? []).some((prefix) => path.startsWith(prefix));
+  const { publicPaths, publicPrefixes } = config;
+  return publicPaths?.has(path) === true || publicPrefixes?.some((prefix) => path.startsWith(prefix)) === true;
 }
 
 /**
@@ -141,7 +139,12 @@ export function isPublicPath(config: TokenAuthConfig, path: string): boolean {
  * — and the fleet-shared token as well, unless per-agent enforcement is on.
  * An operator route never accepts either worker token.
  */
-export function isAuthorized(config: TokenAuthConfig, provided: string, path: string, method: string): boolean {
+export function isAuthorized(
+  config: TokenAuthConfig,
+  provided: string,
+  path: string,
+  method: string | undefined,
+): boolean {
   if (tokensMatch(provided, config.token)) {
     return true;
   }
@@ -166,7 +169,7 @@ export function extractRequestToken(scope: AsgiScope): { token: string; passThro
   if (scope.type === "websocket") {
     // A WebSocket handshake carries no headers this can rely on, so the token
     // travels in the query.
-    const params = new URLSearchParams(scope.queryString ?? "");
+    const params = new URLSearchParams(scope.queryString);
     return { token: (params.get("token") ?? "").trim(), passThrough: false };
   }
   if (scope.method === "OPTIONS") {
@@ -174,8 +177,8 @@ export function extractRequestToken(scope: AsgiScope): { token: string; passThro
     return { token: "", passThrough: true };
   }
   const headers = new Map(scope.headers ?? []);
-  const authorization = headers.get("authorization") ?? "";
-  if (authorization.startsWith("Bearer ")) {
+  const authorization = headers.get("authorization");
+  if (authorization?.startsWith("Bearer ")) {
     return { token: authorization.slice("Bearer ".length).trim(), passThrough: false };
   }
   return { token: (headers.get("x-api-token") ?? "").trim(), passThrough: false };
@@ -199,7 +202,7 @@ export function authorizeScope(config: TokenAuthConfig, scope: AsgiScope): AuthD
   if (passThrough) {
     return { allow: true };
   }
-  if (isAuthorized(config, token, path, scope.method ?? "")) {
+  if (isAuthorized(config, token, path, scope.method)) {
     return { allow: true };
   }
   return { allow: false, kind: scope.type === "websocket" ? "websocket" : "http" };

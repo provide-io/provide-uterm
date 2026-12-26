@@ -153,6 +153,32 @@ describe("a call for a console", () => {
     await vi.waitFor(() => expect(sessions.size).toBe(0));
   });
 
+  it("is over when what comes is no HTTP/2 any more", async () => {
+    const { port, calls } = await litevirtHost();
+    const between = createServer((near) => {
+      const far = createConnection(port, "127.0.0.1");
+      near.pipe(far).pipe(near);
+      near.on("error", () => far.destroy());
+      broken = () => near.write(Buffer.alloc(4096, 0xff));
+    });
+    let broken = () => {};
+    between.listen(0, "127.0.0.1");
+    await once(between, "listening");
+    onTestFinished(() => void between.close());
+    const { over } = await dialled(`127.0.0.1:${(between.address() as AddressInfo).port}`);
+    expect(calls).toHaveLength(1);
+    broken();
+    expect(await over).toBe("Protocol error");
+  });
+
+  it("has all of it said when nothing more is to be", async () => {
+    const { endpoint, calls } = await litevirtHost();
+    const { console } = await dialled(endpoint);
+    console.end("last");
+    await once(console, "finish");
+    await vi.waitFor(() => expect(calls[0]?.heard).toEqual([Buffer.from("last")]));
+  });
+
   it("is there to the last word when the host has ended the call before that is read", async () => {
     const { endpoint, calls, sessions } = await litevirtHost();
     const console = await dial(endpoint);
@@ -328,6 +354,11 @@ describe("a host that has no console to give", () => {
       "litevirt ended the call",
     ],
     ["is no gRPC server", ({ stream }) => stream.respond({ ":status": 200 }), "does not speak gRPC: it answered 200"],
+    [
+      "is some other server",
+      ({ stream }) => stream.respond({ ":status": 200, "content-type": "text/html" }),
+      "does not speak gRPC: it answered 200",
+    ],
     [
       "has nothing there",
       ({ stream }) => stream.respond({ ":status": 404, "content-type": "application/grpc" }),

@@ -179,7 +179,8 @@ async function remove({ fleet, launcher }: AgentManager, agent: AgentStatus): Pr
 function status({ fleet }: AgentManager, agent: AgentStatus): Response {
   const { localAgents } = fleet.options;
   const local_runtime = localAgents?.describe?.(localAgents.resolve(agent));
-  return Response.json(local_runtime === undefined ? agent : { ...agent, local_runtime });
+  // JSON leaves out what is undefined.
+  return Response.json({ ...agent, local_runtime });
 }
 
 function details({ fleet }: AgentManager, agent: AgentStatus): Response {
@@ -283,8 +284,9 @@ function isStale(agent: AgentStatus, reportedAt: number): boolean {
 
 /** Take over what a report says. */
 function applyReport(agent: AgentStatus, report: Readonly<Record<string, unknown>>): void {
-  const { pid, state, recent_actions: actions } = report as Partial<AgentStatus>;
-  if (pid && pid > 0 && pid <= MAX_PID) {
+  const { state, recent_actions: actions } = report as Partial<AgentStatus>;
+  const pid = (report.pid as number | null | undefined) ?? 0;
+  if (pid > 0 && pid <= MAX_PID) {
     agent.pid = pid;
   }
   agent.state = state ?? agent.state;

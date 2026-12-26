@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import importlib.resources
 import socket
+import sys
 import threading
 import time
 from collections.abc import Generator
@@ -29,15 +30,21 @@ from .backend_server import stop_uvicorn_thread
 
 @pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
-    """Allow loopback WebSocket from Chromium under multi-backend e2e.
+    """Allow loopback WebSocket from Chromium, and let it draw while the display sleeps.
 
     Chromium Local Network Access checks can block ``ws://127.0.0.1`` from
     pages also on loopback when running under Playwright, which breaks
     multi-backend hijack suites.
+
+    On macOS the GPU process takes its frames from the display. While that is
+    off a page gets none, headless or not, and every click waits in vain for
+    its button to hold still. In the browser's own process it has a clock.
     """
     args = list(browser_type_launch_args.get("args") or [])
     args.append("--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests")
     args.append("--allow-insecure-localhost")
+    if sys.platform == "darwin":
+        args.append("--in-process-gpu")
     return {**browser_type_launch_args, "args": args}
 
 
