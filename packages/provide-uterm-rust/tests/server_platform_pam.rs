@@ -20,6 +20,7 @@ use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse as _;
 use axum::Router;
+use futures_util::StreamExt as _;
 use provide_uterm::controlchannel::Chunk;
 use provide_uterm::hub::{BrowserConn, BrowserSocket, Role, SocketError, WorkerConn, WorkerSocket};
 use provide_uterm::server::{FrameReader, RegistryError, SessionRegistry as _};
@@ -572,6 +573,90 @@ async fn the_screens_of_a_relayed_login_are_drawn_afar() {
     }
     let drawn = "\x1b[H\x1b[2Jone\r\ntwo\x1b[1;2H\x1b[H\x1b[2Jthree\x1b[1;2H";
     until("the screens arrive", || screen.text() == drawn).await;
+}
+
+/// A relay that takes a tunnel, and reads from it when it is told to.
+async fn slow_relay() -> (
+    String,
+    tokio::sync::watch::Sender<bool>,
+    Arc<Mutex<Vec<u8>>>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (go_on, reads) = tokio::sync::watch::channel(false);
+    let read = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&read);
+    let tunnel = json!({"ws_endpoint": format!("ws://{address}/tunnel/t"), "worker_token": "w"});
+    let answer = tunnel.to_string();
+    let answer = format!(
+        "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{answer}",
+        answer.len()
+    );
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut first = [0; 4];
+            while stream.peek(&mut first).await.unwrap() < first.len() {}
+            if first == *b"POST" {
+                let mut asked = [0; 4096];
+                let _ = stream.read(&mut asked).await;
+                let _ = stream.write_all(answer.as_bytes()).await;
+                continue;
+            }
+            let (mut reads, kept) = (reads.clone(), Arc::clone(&kept));
+            tokio::spawn(async move {
+                let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                reads.wait_for(|reads| *reads).await.unwrap();
+                while let Some(Ok(message)) = socket.next().await {
+                    // The end of it is enough to know the last thing drawn.
+                    *kept.lock().unwrap() = message.into_data().to_vec();
+                }
+            });
+        }
+    });
+    (format!("http://{address}"), go_on, read)
+}
+
+/// It is behind an outbox of its own: the session goes on, and once the relay
+/// reads again it is drawn the screen anew.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_reads_slowly_holds_nobody_up() {
+    let (url, go_on, read) = slow_relay().await;
+    let host = Host::start(|config| {
+        config.pam.relay_url = Some(url);
+        config.pam.relay_token = Some(Secret::new("t".to_owned()));
+    })
+    .await;
+    let near = &host.server.server.state().hub;
+    host.tell(login("open")).await;
+    let _ = host.session("pam-ada-3").await;
+    let shell = Notes::default();
+    let worker = WorkerConn::new(shell.clone());
+    let registered = near.register_worker("pam-ada-3", &worker, false).await;
+    assert!(registered.is_ok());
+    until("the bridge listens", || {
+        near.browser_count("pam-ada-3") == 1
+    })
+    .await;
+    let output = object(json!({"type": "term", "data": "x".repeat(100_000), "ts": 1.0}));
+    let printed = async {
+        for _ in 0..400 {
+            assert!(near.broadcast("pam-ada-3", &output).await.is_ok());
+        }
+    };
+    let printed = tokio::time::timeout(Duration::from_secs(20), printed).await;
+    assert!(printed.is_ok(), "the session waits for the relay");
+    assert_eq!(near.browser_count("pam-ada-3"), 1);
+
+    go_on.send_replace(true);
+    let screen = object(json!({"type": "snapshot", "screen": "as it is now"}));
+    for _ in 0..200 {
+        assert!(near.broadcast("pam-ada-3", &screen).await.is_ok());
+        if read.lock().unwrap().ends_with(b"\x1b[H\x1b[2Jas it is now") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no new screen is drawn");
 }
 
 #[tokio::test]
