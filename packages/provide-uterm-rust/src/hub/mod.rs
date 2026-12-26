@@ -78,7 +78,7 @@ pub use encode::{encode_browser_frame, encode_worker_frame};
 pub use errors::{
     HijackDenied, HubError, InputModeDenied, InvalidInputModeError, InvalidRole, OwnedInputDenied,
     PolicyGateError, PromptRegexError, PromptRegexErrorKind, ResumeStoreError, RoleResolveError,
-    WebSocketRejection, WorkerNotFound,
+    WebSocketRejection, WorkerNotFound, TUNNEL_STEPPED,
 };
 pub use event_reader::{EventReader, Unread, WatchError};
 pub use eventbus::{

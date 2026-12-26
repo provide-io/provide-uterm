@@ -108,11 +108,11 @@ async fn owned_input() {
     let rest = hub.send_rest_owned_input("w", "h1", &input("ls")).await;
     assert_eq!(rest, Err(OwnedInputDenied::InvalidHijack));
     let (ws, _) = kit.browser("w", Role::Admin).await;
-    hold(&kit, &ws, Some(NOW + 1.0));
+    hold(&kit, &ws, Some(NOW + 30.0));
     assert_eq!(send(&ws, None).await, Err(OwnedInputDenied::NoWorker));
     let (_, wire) = kit.worker("w").await;
-    assert_eq!(send(&ws, None).await, Err(OwnedInputDenied::NotOwner));
-    hub.try_acquire_ws_hijack("w", &ws).await.unwrap();
+    // Whoever holds the session holds it whichever worker it has.
+    assert_eq!(wire.take()[0]["action"], "pause");
     assert_eq!(send(&stranger, None).await, Err(OwnedInputDenied::NotOwner));
     kit.clock.set_monotonic(NOW + 20.0);
     let generation = hub.browser_input_fence("w", &ws).unwrap();

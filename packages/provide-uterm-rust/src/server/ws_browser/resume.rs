@@ -10,7 +10,9 @@ use serde_json::Value;
 
 use super::hijack::{control, note};
 use super::socket::{Browser, Gone};
-use crate::hub::{Event, ResumeSession, ResumeStoreError, ResumeTokenStore, Role};
+use crate::hub::{
+    Event, OwnedInputDenied, ResumeSession, ResumeStoreError, ResumeTokenStore, Role,
+};
 use crate::server::{log_info, log_warn};
 
 /// Why a browser stays what it is. The text is for the log: the peer is not
@@ -141,7 +143,8 @@ impl Browser {
         let generation = hub.browser_input_fence(worker_id, self.conn());
         let pause = control("pause", hub.clock().wall());
         let paused = hub.send_browser_owned_input(worker_id, self.conn(), generation, &pause);
-        if paused.await.is_err() {
+        // A tunnel has nobody to pause.
+        if !matches!(paused.await, Ok(()) | Err(OwnedInputDenied::Unsupported)) {
             self.give_up_reclaimed().await;
             return Err(Refusal::ReclaimFailed);
         }
