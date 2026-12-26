@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 from textual.widgets import Static
+from websockets.sync.server import serve
 
 from provide.uterm.cli._watch_app import Exchange, WatchApp, _detail_lines
 
@@ -364,3 +367,19 @@ class TestDetailLines:
         lines = _detail_lines(ex)
         assert any("200" in line for line in lines)
         assert any("x-request-id" in line for line in lines)
+
+
+async def test_it_says_why_the_server_has_ended_it() -> None:
+    """Such as the sign-in, which this program cannot renew."""
+    with serve(lambda connection: connection.close(4401, "your sign-in\x1b has [b]ended"), "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        app = WatchApp(f"ws://127.0.0.1:{server.socket.getsockname()[1]}/ws/browser/t/term", "t")
+        async with app.run_test(size=(200, 24)) as pilot:
+            shown = ""
+            for _ in range(200):
+                await pilot.pause(0.02)
+                shown = str(app.query_one("#status-bar", Static).render())
+                if "sign-in" in shown:
+                    break
+            assert "t  Disconnected: your sign-in has [b]ended  0 requests" in shown
+        server.shutdown()

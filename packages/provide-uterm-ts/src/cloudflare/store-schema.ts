@@ -33,7 +33,7 @@ export const SCHEMA: readonly string[] = [
                 worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
                 connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
                 tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public',
-                owner TEXT)`,
+                owner TEXT, tenant_id TEXT)`,
   `CREATE TABLE IF NOT EXISTS tunnel_invite_state (
                 worker_id TEXT PRIMARY KEY, entry_json TEXT NOT NULL, updated_at REAL NOT NULL)`,
 ];
@@ -50,4 +50,5 @@ export const LATER_COLUMNS: readonly string[] = [
   "ALTER TABLE session_state ADD COLUMN deleted_at REAL",
   "ALTER TABLE session_state ADD COLUMN acquired_by TEXT",
   "ALTER TABLE session_state ADD COLUMN worker_generation TEXT",
+  "ALTER TABLE session_meta ADD COLUMN tenant_id TEXT",
 ];

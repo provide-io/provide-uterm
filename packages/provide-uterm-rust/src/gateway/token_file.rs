@@ -66,6 +66,7 @@ impl TokenFile {
             if !fs::metadata(path)?.is_file() {
                 return Err(io::Error::other("not a file"));
             }
+            crate::fileio::make_private(path)?;
             fs::File::open(path)?
                 .take(MAX_TOKEN_FILE_BYTES + 1)
                 .read_to_string(&mut raw)?;

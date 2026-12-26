@@ -45,6 +45,9 @@ class Principal:
     # a request carries is the gateway's pass, which was judged when it came and
     # is nothing to ask an identity provider about.
     gateway: str | None = None
+    # When the sign-in runs out that this came with, in seconds since 1970, and
+    # opens nothing more; ``None`` where the server does not know of an end.
+    signed_in_until: float | None = None
 
     @property
     def name(self) -> str:

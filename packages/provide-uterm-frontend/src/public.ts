@@ -8,6 +8,7 @@ import { TerminalElement, registerTerminalElement } from "./terminal-element";
 export { TerminalElement, UtermSessionElement };
 export {
   FINAL_CLOSE_CODES,
+  SIGN_IN_ENDED_CLOSE_CODE,
   UTERM_CLOSE_EVENT,
   UTERM_CONNECTION_EVENT,
   VIEWER_REVOKED_CLOSE_CODE,

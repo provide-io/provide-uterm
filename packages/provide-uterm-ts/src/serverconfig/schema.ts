@@ -496,6 +496,9 @@ const TOP_LEVEL_RULES: Readonly<Record<string, FieldRule>> = {
 /** The types whose commands work with the server's own rights: `ushell` fetches whatever address it is told. */
 export const ADMIN_ONLY_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ushell"]);
 
+/** The types that run programs on the server's own machine. What they run is for an admin of the whole server to say. */
+export const HOST_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["pty", "pty_capture"]);
+
 /** The connector types every server has, whatever else is registered. */
 export const BUILTIN_CONNECTOR_TYPES: readonly string[] = ["shell", "ssh", "telnet", "ushell", "websocket"];
 

@@ -37,10 +37,14 @@ fn clear_pending(agent: &mut AgentStatus) {
     agent.pending_command_payload = Object::new();
 }
 
-/// Queues a command, replacing one the worker has not picked up.
+/// Queues a command, replacing one the worker has not picked up. Its number is
+/// one no command before it had: a worker says with each report which one it
+/// has, and is given none with that number.
 pub(super) fn queue(agent: &mut AgentStatus, kind: &str, payload: &Object, now: f64) -> Object {
     let replaced = agent.pending_command_seq;
-    let seq = replaced.saturating_add(1);
+    let numbers = agent.manager_command_history.iter();
+    let last = numbers.map(|row| as_int(row.get("seq"))).max();
+    let seq = replaced.max(last.unwrap_or(0)).max(0).saturating_add(1);
     if replaced > 0 && pending_type(agent).is_some() {
         let updates = object! {"status": "replaced", "replaced_by": seq, "updated_at": now};
         update_history(agent, replaced, updates);

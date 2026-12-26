@@ -166,15 +166,11 @@ fn a_config_file_is_validated() {
 fn features_not_applied_are_named() {
     let config = ManagerConfig {
         worker_rlimit_as_mb: 512,
-        auto_shutdown_enabled: true,
         spawn_policy_webhook_secret: "hunter2".to_owned(), // pragma: allowlist secret
         egress_proxy_url: Some("http://hunter2@proxy.example:1".to_owned()),
         ..ManagerConfig::default()
     };
-    assert_eq!(
-        config.unsupported(),
-        ["worker_rlimit_as_mb", "auto_shutdown_enabled"]
-    );
+    assert_eq!(config.unsupported(), ["worker_rlimit_as_mb"]);
     assert!(!format!("{config:?}").contains("hunter2"));
 }
 

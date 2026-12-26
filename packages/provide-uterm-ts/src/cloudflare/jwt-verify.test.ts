@@ -44,15 +44,16 @@ interface VerifyGolden {
 
 const golden = loadGolden<VerifyGolden>("cfjwtverify_golden.json");
 
-/** Whom a verified token is about, with an admin of one session among them. */
-const { principals: CONFINED } = loadGolden<{
+/** Whom a verified token is about, the roles in order. */
+const { principals: PEOPLE } = loadGolden<{
   principals: {
     name: string;
     claims: Record<string, unknown>;
     config: Record<string, unknown>;
     subject_id?: string;
     roles?: string[];
-    admin_of?: string | null;
+    admin_session_scope?: string | null;
+    tenant_id?: string | null;
     error?: string;
   }[];
 }>("cfjwtclaims_golden.json");
@@ -261,17 +262,23 @@ describe("what a verified token becomes", () => {
     expect([...result.roles]).toEqual(record.roles);
   });
 
-  it.each(CONFINED)("confines an admin to a session, or not: $name", async ({ claims, config: settings, ...row }) => {
+  it.each(PEOPLE)("is what the reference makes of a token: $name", async ({ claims, config: settings, ...row }) => {
     const made = principal(claims, settings);
     if (row.error !== undefined) {
       await expect(made).rejects.toThrow(new JwtValidationError(row.error));
       return;
     }
-    const { subjectId, roles, adminOf = null } = await made;
-    expect({ subject_id: subjectId, roles, admin_of: adminOf }).toEqual({
+    const { subjectId, roles, adminOf = null, tenantId = null } = await made;
+    expect({
+      subject_id: subjectId,
+      roles: [...roles].sort(),
+      admin_session_scope: adminOf,
+      tenant_id: tenantId,
+    }).toEqual({
       subject_id: row.subject_id,
       roles: row.roles,
-      admin_of: row.admin_of,
+      admin_session_scope: row.admin_session_scope,
+      tenant_id: row.tenant_id,
     });
   });
 

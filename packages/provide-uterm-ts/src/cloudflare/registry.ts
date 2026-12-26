@@ -46,6 +46,8 @@ export interface SessionMeta {
   connector_type?: string;
   tags?: string[];
   owner?: string | null;
+  /** The tenant that it is of. It and its owner are said by who makes it, and by nobody else. */
+  tenant_id?: string | null;
   visibility?: string;
   /** The page that guests of a tunnel are sent to. */
   share_page?: string;
@@ -58,6 +60,15 @@ export interface SessionMeta {
  */
 export function isDescribed(entry: { visibility?: unknown }): boolean {
   return Boolean(entry.visibility);
+}
+
+/**
+ * Whether an entry is of a session of another tenant than this one, both of which somebody described.
+ *
+ * The id of a login says who and where, so it can be used again.
+ */
+export function isOfAnother(entry: Record<string, unknown>, session: SessionMeta): boolean {
+  return isDescribed(entry) && isDescribed(session) && (entry.tenant_id ?? null) !== (session.tenant_id ?? null);
 }
 
 /**
@@ -139,6 +150,19 @@ export async function readKvSession(
   return parseEntry(raw);
 }
 
+/** The same for whoever may write over it. What is no entry is nobody's. @throws Whatever the store does. */
+export async function readIfEntry(
+  kv: SessionRegistryKV | undefined,
+  sessionId: string,
+): Promise<Record<string, unknown> | undefined> {
+  return await readKvSession(kv, sessionId).catch((error: unknown) => {
+    if (error instanceof SyntaxError) {
+      return undefined;
+    }
+    throw error;
+  });
+}
+
 /** @throws SyntaxError if it is no entry. */
 function parseEntry(raw: string): Record<string, unknown> {
   const entry: unknown = JSON.parse(raw);
@@ -196,7 +220,7 @@ function isOnlyConnected(entry: Record<string, unknown>, meta: SessionMeta): boo
  *
  * @returns Whether that is all. It has to be said again later when the
  *   registry cannot be read or written, or shows an entry from before the
- *   tunnel's tokens were changed.
+ *   tunnel's tokens were changed, or that of another tenant's session.
  */
 export async function updateKvSession(
   env: RegistryEnv,
@@ -211,10 +235,10 @@ export async function updateKvSession(
   if (options.still?.() === false) {
     return true;
   }
-  if (existing === undefined || isOutdated(existing, options.credentials_at ?? 0)) {
+  const meta = options.meta ?? {};
+  if (existing === undefined || isOutdated(existing, options.credentials_at ?? 0) || isOfAnother(existing, meta)) {
     return false;
   }
-  const meta = options.meta ?? {};
   if (options.connected === false) {
     if (Object.keys(existing).length === 0) {
       return true;
@@ -246,7 +270,14 @@ export async function updateKvSession(
     tags: meta.tags ?? [],
   };
   const entry = isDescribed(meta)
-    ? { ...existing, ...status, ...description, owner: meta.owner ?? null, visibility: meta.visibility }
+    ? {
+        ...existing,
+        ...status,
+        ...description,
+        owner: meta.owner ?? null,
+        tenant_id: meta.tenant_id ?? null,
+        visibility: meta.visibility,
+      }
     : { ...existing, ...description, ...existing, ...status };
 
   const written = JSON.stringify(entry);
@@ -304,7 +335,7 @@ export async function listKvSessions({ SESSION_REGISTRY: kv }: RegistryEnv): Pro
     const entry = await readKvSession(kv, name.slice(SESSION_KEY_PREFIX.length)).catch(() => undefined);
     if (entry !== undefined) {
       // One that nobody described is an admin's only.
-      sessions.push({ owner: null, visibility: "private", ...redacted(entry) });
+      sessions.push({ owner: null, tenant_id: null, visibility: "private", ...redacted(entry) });
     }
   }
   return sessions;

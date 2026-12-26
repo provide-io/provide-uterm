@@ -13,10 +13,9 @@ import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLEAR_SCREEN, PROMPT } from "../../shell/output.ts";
 import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
-import { LocalWorkerd, type Peer } from "./local-workerd.ts";
+import { loadGolden, must } from "../golden.ts";
+import { ASLEEP_AFTER_MS, LocalWorkerd, type Peer } from "./local-workerd.ts";
 
-/** How long workerd keeps an object in memory that nobody has asked for anything, and some more. */
-const ASLEEP_AFTER_MS = 14_000;
 const LOOPBACK = "127.0.0.1";
 const RECORDING = '{"version": 2, "width": 4, "height": 1}\n[0.0, "o", "a"]\n[0.1, "o", "b"]\n';
 
@@ -38,13 +37,39 @@ function pixel(): Buffer {
   ]);
 }
 
+/** A photo as the shared corpus has it. */
+function photo(name: string): Buffer {
+  const { rows } = loadGolden<{ rows: { name: string; data: string }[] }>("photos_golden.json");
+  return Buffer.from(must(rows.find((row) => row.name === name)?.data, name), "base64");
+}
+
+/** The same picture, which says that it is as large as a camera's. */
+function claimingToBeLarge(jpeg: Buffer): Buffer {
+  const large = Buffer.from(jpeg);
+  // The height and the width are 5 bytes after the marker that begins the picture.
+  const at = large.indexOf(Buffer.from([0xff, 0xc0]));
+  large.writeUInt16BE(3000, at + 5);
+  large.writeUInt16BE(4000, at + 7);
+  return large;
+}
+
+const JPEG = "JPEG, thinned 0";
+const FILES: Record<string, string | Buffer> = {
+  picture: pixel(),
+  recording: RECORDING,
+  jpeg: photo(JPEG),
+  webp: photo("WebP, RGBA"),
+  large: claimingToBeLarge(photo(JPEG)),
+};
+
 let app: LocalWorkerd;
 let confined: LocalWorkerd;
 let web: Server;
 let page: string;
 beforeAll(async () => {
   web = createServer((request, response) => {
-    response.end(request.url === "/picture" ? pixel() : request.url === "/recording" ? RECORDING : "there");
+    const [, name = ""] = String(request.url).split("/");
+    response.end(FILES[name] ?? "there");
   }).listen(0, LOOPBACK);
   await once(web, "listening");
   page = `http://${LOOPBACK}:${(web.address() as AddressInfo).port}`;
@@ -107,6 +132,17 @@ describe("a shell in the object", () => {
     const { browser: kept } = await shell(confined);
     expect(await run(kept, `fetch ${page}/`)).toContain("the address is internal or cannot be found");
     await kept.close();
+  });
+
+  it("draws a photo, and none that a Worker has no room for", async () => {
+    const { browser } = await shell();
+    for (const name of ["jpeg", "webp"]) {
+      const drawn = await run(browser, `render --cols 2 --rows 1 ${page}/${name}`);
+      expect(drawn).toContain("\x1b[38;2;");
+      expect(drawn).not.toContain("error");
+    }
+    expect(await run(browser, `render ${page}/large`)).toContain("image is too large for a Worker");
+    await browser.close();
   });
 
   it("plays a recording until Ctrl+C", async () => {

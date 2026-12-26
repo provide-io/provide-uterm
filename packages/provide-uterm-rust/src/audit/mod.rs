@@ -33,17 +33,17 @@ pub(crate) fn log() -> provide_telemetry::Logger {
 
 /// The particulars of an event as the log shows them.
 fn legible(detail: &Value) -> Value {
-    let Some(detail) = detail.as_object() else {
-        return detail.clone();
-    };
-    let legible = detail.iter().map(|(name, value)| {
-        let value = match value {
-            Value::String(text) => legible_fingerprints(text).into(),
-            other => other.clone(),
-        };
-        (name.clone(), value)
-    });
-    Value::Object(legible.collect())
+    match detail {
+        Value::String(text) => legible_fingerprints(text).into(),
+        Value::Array(items) => items.iter().map(legible).collect(),
+        Value::Object(fields) => {
+            let legible = fields
+                .iter()
+                .map(|(name, value)| (name.clone(), legible(value)));
+            Value::Object(legible.collect())
+        }
+        other => other.clone(),
+    }
 }
 
 /// How a fingerprint begins, and what is left of its 43 characters.
@@ -124,13 +124,13 @@ mod tests {
             "fingerprint": format!("SHA256:{digest}"),
             "key": format!("of SHA256:{digest}, and SHA256:{digest}!"),
             "count": 5,
-            "deep": {"fingerprint": digest},
+            "ssh_keys": [{"key_type": "ssh-rsa", "fingerprint": format!("SHA256:{digest}")}],
         });
         let want = json!({
             "fingerprint": short,
             "key": format!("of {short}, and {short}!"),
             "count": 5,
-            "deep": {"fingerprint": digest},
+            "ssh_keys": [{"key_type": "ssh-rsa", "fingerprint": short}],
         });
         assert_eq!(legible(&detail), want);
         assert_eq!(legible(&json!([1])), json!([1]));

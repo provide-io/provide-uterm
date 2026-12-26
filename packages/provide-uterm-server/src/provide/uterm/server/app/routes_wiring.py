@@ -14,7 +14,7 @@ from fastapi import Depends
 from fastapi import Request as FastAPIRequest
 from starlette.staticfiles import StaticFiles
 
-from provide.uterm.server.app.open_doors import OpenDoors
+from provide.uterm.server.app.open_doors import OpenDoors, somebody_came
 from provide.uterm.server.config_schema import mount_prefix
 from provide.uterm.server.graphical_routes import create_graphical_router
 from provide.uterm.server.routes.api import create_api_router
@@ -48,13 +48,13 @@ def install_routers(
 
     app.include_router(
         hub.create_router(extra_route_registrars=[register_tunnel_routes, register_fanout_routes]),
-        dependencies=[Depends(require_authenticated), Depends(require_hub_route_authz)],
+        dependencies=[Depends(require_authenticated), Depends(somebody_came), Depends(require_hub_route_authz)],
     )
     # Health/liveness/readiness routes stay anonymous; the security-posture
     # route inside this router is gated by ``require_authenticated`` (passed
     # through) because it reveals the effective security config.
     app.include_router(create_health_router(require_authenticated=require_authenticated))
-    app.include_router(create_api_router(), dependencies=[Depends(require_authenticated)])
+    app.include_router(create_api_router(), dependencies=[Depends(require_authenticated), Depends(somebody_came)])
     gateway_logins = getattr(app.state, "uterm_gateway_logins", None)
     if gateway_logins is not None:
         from provide.uterm.server.routes.gateway import create_gateway_router

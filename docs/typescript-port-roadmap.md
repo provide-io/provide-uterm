@@ -94,9 +94,9 @@ is pinned against CPython for eighteen inputs, including either side of the
 
 **`node-pty` is approved and working** (2026-07-29). npm extracts its
 prebuilt `spawn-helper` without the execute bit, so every spawn failed with
-`posix_spawnp failed` — a message that names nothing. `packages/provide-uterm-ts/scripts/ensure-pty-helper.mjs` restores it; it runs
-as `pretest` and can be run directly with `npm run ensure:pty`. It is
-idempotent and silent when there is nothing to do.
+`posix_spawnp failed` — a message that names nothing. `src/pty/spawn-helper.ts`
+restores it before a terminal is started, as npm runs no install scripts by
+default.
 
 **React.** There is no React anywhere in the reference: the Python frontend
 is vanilla TypeScript with xterm.js, and neither the Go nor the C# port has a

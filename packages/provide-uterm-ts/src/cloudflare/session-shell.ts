@@ -23,6 +23,7 @@ import { deleteKvSession, readKvSession } from "./registry.ts";
 import type { Session } from "./session.ts";
 import { tellSession } from "./session-stub.ts";
 import { deploymentCommands } from "./shell-commands.ts";
+import { loadDecoder, reading, SHELL_PICTURES } from "./shell-media.ts";
 import { showOutput } from "./tunnel-socket.ts";
 import { type NamedValues, type WorkerEnv, wallNow } from "./workerd.ts";
 
@@ -89,7 +90,9 @@ export class SessionShell {
     this.#session = session;
     this.#goesOn = goesOn;
     this.#connector = new UshellConnector(state.workerId, {
-      send: config.security_ushell_block_private_addresses ? sendOutside : sendByFetch,
+      send: reading(config.security_ushell_block_private_addresses ? sendOutside : sendByFetch),
+      codec: loadDecoder,
+      pictureLimits: SHELL_PICTURES,
       commands: deploymentCommands({
         kv: env.SESSION_REGISTRY,
         storage,

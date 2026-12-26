@@ -33,9 +33,16 @@ export interface JwtConfig {
   clock_skew_seconds: number;
   jwt_roles_claim: string;
   jwt_scopes_claim: string;
+  /** Which claim says the tenant that somebody is of. Without it they are of none. */
+  jwt_tenant_claim: string;
   jwt_default_role: string;
   jwt_role_map: Record<string, string>;
   jwt_service_token_admin: boolean;
+  /**
+   * Who is an admin by their address, in lower case. Cloudflare Access says who
+   * somebody is, and nothing of a role unless an identity provider does.
+   */
+  jwt_admin_emails: readonly string[];
 }
 
 /** Size and rate ceilings. */
@@ -200,9 +207,11 @@ export function defaultConfig(): CloudflareConfig {
       clock_skew_seconds: 30,
       jwt_roles_claim: "roles",
       jwt_scopes_claim: "scope",
+      jwt_tenant_claim: "tenant_id",
       jwt_default_role: "viewer",
       jwt_role_map: {},
       jwt_service_token_admin: false,
+      jwt_admin_emails: [],
     },
     limits: {
       max_ws_message_bytes: 1_048_576,
@@ -266,18 +275,31 @@ function readFloat(raw: string | null, fallback: string, floor: number, name: st
   return Math.max(floor, parsed);
 }
 
-/** Read a flag, defaulting per-variable rather than globally. */
-function readBoolean(raw: string | null, fallback: boolean): boolean {
-  return TRUTHY.has((raw ?? (fallback ? "1" : "0")).trim().toLowerCase());
-}
-
-/** Read a guard, off by default. A word that is neither would leave it off, so that is refused. */
-function readYesOrNo(raw: string | null, name: string): boolean {
-  const word = (raw ?? "false").trim().toLowerCase();
+/** Read a switch. A word that is neither yes nor no would leave a guard off, or a feature on, so it is refused. */
+function readSwitch(raw: string | null, fallback: boolean, name: string): boolean {
+  const word = (raw ?? String(fallback)).trim().toLowerCase();
   if (!TRUTHY.has(word) && !FALSY.has(word)) {
     throw new CloudflareConfigError(`${name} must be true or false`);
   }
   return TRUTHY.has(word);
+}
+
+/** One whole address in lower case, and nothing that could stand for others. */
+const ADDRESS = /^[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+
+/** Whether a text is ASCII. Not every letter that another script has in lower case is the same address. */
+export const isAscii = (text: string): boolean => Buffer.byteLength(text) === text.length;
+
+/** Read e-mail addresses. One that is none is refused by where it stands, for the log is no place for addresses. */
+function readAddresses(raw: string, name: string): string[] {
+  const entries = raw.split(",").map(pyStrip);
+  const wrong = entries.findIndex((entry) => entry !== "" && !(isAscii(entry) && ADDRESS.test(entry.toLowerCase())));
+  if (wrong !== -1) {
+    throw new CloudflareConfigError(
+      `${name} must be e-mail addresses with commas between them: number ${wrong + 1} is none`,
+    );
+  }
+  return entries.filter((entry) => entry !== "").map((entry) => entry.toLowerCase());
 }
 
 /** A mapping from IdP group to role, or nothing usable. */
@@ -347,9 +369,11 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     clock_skew_seconds: readInt(get("JWT_CLOCK_SKEW_SECONDS"), "30", 0, "JWT_CLOCK_SKEW_SECONDS"),
     jwt_roles_claim: orElse("JWT_ROLES_CLAIM", defaults.jwt.jwt_roles_claim),
     jwt_scopes_claim: orElse("JWT_SCOPES_CLAIM", defaults.jwt.jwt_scopes_claim),
+    jwt_tenant_claim: orElse("JWT_TENANT_CLAIM", defaults.jwt.jwt_tenant_claim),
     jwt_default_role: orElse("JWT_DEFAULT_ROLE", defaults.jwt.jwt_default_role),
     jwt_role_map: readRoleMap(get("JWT_ROLE_MAP")),
-    jwt_service_token_admin: readBoolean(get("JWT_SERVICE_TOKEN_ADMIN"), false),
+    jwt_service_token_admin: readSwitch(get("JWT_SERVICE_TOKEN_ADMIN"), false, "JWT_SERVICE_TOKEN_ADMIN"),
+    jwt_admin_emails: readAddresses(get("JWT_ADMIN_EMAILS") ?? "", "JWT_ADMIN_EMAILS"),
   };
   rejectUnverifiableJwtSettings(jwt);
 
@@ -397,7 +421,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     worker_bearer_token: workerBearerToken,
     tunnel_token_ttl_s: readInt(get("TUNNEL_TOKEN_TTL_S"), "3600", 60, "TUNNEL_TOKEN_TTL_S"),
     tunnel_token_transport: orElse("TUNNEL_TOKEN_TRANSPORT", defaults.tunnel_token_transport),
-    tunnel_ip_binding: readBoolean(get("TUNNEL_IP_BINDING"), false),
+    tunnel_ip_binding: readSwitch(get("TUNNEL_IP_BINDING"), false, "TUNNEL_IP_BINDING"),
     security_mode: securityMode,
     // Present-but-empty is kept: an operator writing an empty header is
     // switching it off deliberately, and defaulting it back would override
@@ -408,8 +432,9 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     security_x_content_type_options: get("SECURITY_X_CONTENT_TYPE_OPTIONS"),
     security_referrer_policy: get("SECURITY_REFERRER_POLICY"),
     security_permissions_policy: get("SECURITY_PERMISSIONS_POLICY"),
-    security_ushell_block_private_addresses: readYesOrNo(
+    security_ushell_block_private_addresses: readSwitch(
       get("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES"),
+      false,
       "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
     ),
     deckmux_auto_transfer_idle_s: readInt(
@@ -423,6 +448,6 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     // Clamped from both ends: a zero-second lease disables hijacking, and an
     // hour-plus one holds a session hostage past any plausible use.
     hijack_lease_s: Math.min(3600, readInt(get("HIJACK_LEASE_S"), "60", 1, "HIJACK_LEASE_S")),
-    resume_enabled: readBoolean(get("RESUME_ENABLED"), true),
+    resume_enabled: readSwitch(get("RESUME_ENABLED"), true, "RESUME_ENABLED"),
   };
 }

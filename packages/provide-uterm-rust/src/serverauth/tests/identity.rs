@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::http::{HeaderMap, HeaderValue};
 use proptest::prelude::*;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::super::*;
 use super::{
@@ -639,4 +639,20 @@ proptest! {
         headers.insert("cookie", HeaderValue::from_str(&header).unwrap());
         let _ = AuthRequest::from_headers(&headers, None);
     }
+}
+
+/// The hub reads the roles by their names, and knows nobody's scopes or links.
+#[test]
+fn the_hub_is_told_who_somebody_is() {
+    let mut ada = Principal::new("ada", [Role::Operator, Role::Admin]);
+    ada.tenant_id = Some("acme".to_owned());
+    ada.claims = Map::from_iter([("team".to_owned(), "ops".into())]);
+    let told = crate::hub::Principal::from(&ada);
+    let want = crate::hub::Principal {
+        subject_id: "ada".to_owned(),
+        tenant_id: Some("acme".to_owned()),
+        roles: ["admin", "operator"].map(str::to_owned).into(),
+        claims: ada.claims,
+    };
+    assert_eq!(told, want);
 }

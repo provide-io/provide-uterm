@@ -4,6 +4,7 @@
 //
 
 import { useEffect, useRef, useCallback } from "react";
+import { SIGN_IN_ENDED_CLOSE_CODE } from "provide-uterm-frontend/connection-events";
 import { ControlFrameDecoder, encodeControlFrame } from "../../utils/controlFrames";
 import { useInspectStore } from "../../stores/inspectStore";
 import {
@@ -28,45 +29,63 @@ export function useInspectWs(sessionId: string) {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${proto}//${window.location.host}/ws/browser/${encodeURIComponent(sessionId)}/term`;
 
-    const ws = new WebSocket(wsUrl);
-    const controlDecoder = new ControlFrameDecoder();
-    wsRef.current = ws;
+    let left = false;
 
-    ws.addEventListener("open", () => setWsStatus("connected"));
-    ws.addEventListener("close", () => setWsStatus("disconnected"));
+    /** With *signedOut* the sign-in has ended, and this is to find out whether there is another. */
+    const open = (signedOut: boolean) => {
+      const ws = new WebSocket(wsUrl);
+      const controlDecoder = new ControlFrameDecoder();
+      wsRef.current = ws;
 
-    ws.addEventListener("message", (event) => {
-      if (typeof event.data !== "string") return;
-      let frames: Array<Record<string, unknown>>;
-      try {
-        frames = controlDecoder.feed(event.data);
-      } catch (err) {
-        console.warn(`[inspect-ws] malformed control frame: ${err instanceof Error ? err.message : String(err)}`);
-        return;
-      }
-      for (const frame of frames) {
-        if (frame._channel !== "http") continue;
-        const type = frame.type as string;
+      ws.addEventListener("open", () => {
+        signedOut = false;
+        setWsStatus("connected");
+      });
+      ws.addEventListener("close", (event) => {
+        if (left) return;
+        if (event?.code === SIGN_IN_ENDED_CLOSE_CODE) {
+          setWsStatus("connecting");
+          open(true);
+        } else {
+          setWsStatus(signedOut ? "signed out" : "disconnected");
+        }
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (typeof event.data !== "string") return;
+        let frames: Array<Record<string, unknown>>;
         try {
-          if (type === "http_req") {
-            addRequest(parseHttpRequestEntry(frame));
-          } else if (type === "http_res") {
-            addResponse(parseHttpResponseEntry(frame));
-          } else if (type === "http_intercept_state") {
-            syncInterceptState(parseHttpInterceptStateFrame(frame));
-          }
+          frames = controlDecoder.feed(event.data);
         } catch (err) {
-          if (err instanceof ValidationError) {
-            console.warn(`[inspect-ws] rejected ${type} frame: ${err.message}`);
-          } else {
-            throw err;
+          console.warn(`[inspect-ws] malformed control frame: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+        for (const frame of frames) {
+          if (frame._channel !== "http") continue;
+          const type = frame.type as string;
+          try {
+            if (type === "http_req") {
+              addRequest(parseHttpRequestEntry(frame));
+            } else if (type === "http_res") {
+              addResponse(parseHttpResponseEntry(frame));
+            } else if (type === "http_intercept_state") {
+              syncInterceptState(parseHttpInterceptStateFrame(frame));
+            }
+          } catch (err) {
+            if (err instanceof ValidationError) {
+              console.warn(`[inspect-ws] rejected ${type} frame: ${err.message}`);
+            } else {
+              throw err;
+            }
           }
         }
-      }
-    });
+      });
+    };
+    open(false);
 
     return () => {
-      ws.close();
+      left = true;
+      wsRef.current?.close();
       wsRef.current = null;
     };
   }, [sessionId, addRequest, addResponse, syncInterceptState, setWsStatus]);
