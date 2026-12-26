@@ -272,6 +272,15 @@ describe("a console in a browser", () => {
     expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
   });
 
+  it("goes on when another session is deleted", async () => {
+    const { server, socket } = await held(...KEY);
+    const other = { session_id: "s2", connector_type: "shell", auto_start: false };
+    expect((await ask(server, "POST", "/api/sessions", other, ROOT)).status).toBe(200);
+    expect((await ask(server, "DELETE", "/api/sessions/s2", undefined, ROOT)).status).toBe(200);
+    expect(socket.closed).toBeUndefined();
+    await socket.leave();
+  });
+
   it("is over with its session when another page of it was closed before", async () => {
     const { endpoint } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);

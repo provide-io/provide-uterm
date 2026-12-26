@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { PyFloat } from "../pycompat/json.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   BUILTIN_CONNECTOR_TYPES,
@@ -348,6 +349,8 @@ describe("a setting counts as set", () => {
     [null, false],
     [undefined, false],
     ["no", true],
+    [new PyFloat(0), false],
+    [new PyFloat(0.5), true],
   ])("as Python counts it: %j", (value, isTrue) => {
     expect(pyTruthy(value)).toBe(isTrue);
   });

@@ -202,6 +202,7 @@ describe("a connection with an outbox", () => {
     const { reader, outbox } = alone();
     reader.reads(null);
     await outbox.sendText(LINE);
+    expect(vi.getTimerCount()).toBe(0);
     void outbox.sendText(frame(2, "term", 10));
     expect(reader.got).toEqual([1, 2]);
     await settled();

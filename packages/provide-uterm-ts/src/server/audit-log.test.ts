@@ -135,6 +135,13 @@ describe("the chain the last run left", () => {
     }
   });
 
+  it("raises an alarm that says where it is broken", async () => {
+    writeFileSync(path, "no record\n");
+    const { log, said } = listening(() => NOW);
+    await log.resume(settings(new MemoryControlPlane()));
+    expect(said[0]?.[2]).toEqual({ reason: "unparseable line 1", first_bad_seq: 1 });
+  });
+
   it("loses the record that a crash left half written, which is recorded", async () => {
     const { log } = listening();
     await log.resume(settings(new MemoryControlPlane()));

@@ -167,6 +167,14 @@ describe("an animation", () => {
     await shell.stop();
   });
 
+  it("may have nothing to show", async () => {
+    const shell = await playing(false, 10, []);
+    await shell.handleInput("play\r");
+    expect(await polled(shell)).toEqual([PROMPT]);
+    await shell.stop();
+    expect(await shell.pollMessages()).toEqual([]);
+  });
+
   it("gives way to the next one", async () => {
     const shell = await playing(true);
     await shell.handleInput("play\r");
