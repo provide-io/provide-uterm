@@ -27,10 +27,11 @@ from typing import TYPE_CHECKING, Any
 from starlette.websockets import WebSocketDisconnect
 
 from provide.telemetry import get_logger
-from provide.uterm.deckmux import MSG_PRESENCE_UPDATE
+from provide.uterm.deckmux import MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE
 from provide.uterm.server.bridge.browser_outbox import CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON, Waiting
 from provide.uterm.server.bridge.hub.event_view import policy_redactor
 from provide.uterm.server.bridge.hub.router_redaction import _redact_frame_fields
+from provide.uterm.server.bridge.identity import only_watches
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
@@ -40,6 +41,14 @@ logger = get_logger(__name__)
 HIJACK_STATE = "hijack_state"
 #: The frames that the output policy is for.
 OUTPUT_POLICY_FRAME_TYPES = frozenset({"term", "snapshot", "analysis"})
+#: All that says who is in the session: for the people of its tenant, and not for
+#: whoever only watches it.
+_WHO_IS_THERE = frozenset({MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER})
+
+
+def is_for(ws: Any, frame: dict[str, Any]) -> bool:
+    """Whether the browser is one that *frame* is for."""
+    return frame.get("type") not in _WHO_IS_THERE or not only_watches(ws)
 
 
 class StartupBacklog:
@@ -69,7 +78,7 @@ def hold_for_starting_browsers(hub: Any, st: Any, frame: dict[str, Any]) -> None
     """
     from provide.uterm.server.bridge.hub.core import _encode_browser_frame
 
-    starting = [ws for ws in st.browsers if ws in hub._startup_pending_browsers]
+    starting = [ws for ws in st.browsers if ws in hub._startup_pending_browsers and is_for(ws, frame)]
     if not starting or frame.get("type") == MSG_PRESENCE_UPDATE:
         return
     chars = len(_encode_browser_frame(frame))

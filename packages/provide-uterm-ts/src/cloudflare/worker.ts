@@ -16,26 +16,21 @@
 
 import { API_ROUTE_REGISTRY, type RouteDef } from "../api-routes/index.ts";
 import { dispatchApiRoute, rolesSatisfyRoute } from "./api-dispatch.ts";
+import { serveAsset } from "./assets.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { FLEET_CAPABILITIES } from "./fleet.ts";
 import type { GlobalHandler } from "./global-access.ts";
-import {
-  isCrossSite,
-  isStateChanging,
-  isUpgrade,
-  jsonResponse,
-  notFound,
-  readCookie,
-  withSecurityHeaders,
-} from "./http.ts";
+import { guestOf } from "./guest.ts";
+import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound, withSecurityHeaders } from "./http.ts";
 import { extractBearerOrCookie } from "./jwt.ts";
+import { servePage } from "./pages.ts";
 import { requirePrincipal } from "./principal.ts";
-import { deleteKvSession } from "./registry.ts";
-import { hasWorkerToken, sessionAuthContext, shareCookieName, shareRoleForRequest } from "./session-auth.ts";
+import { hasWorkerToken } from "./session-auth.ts";
 import { SessionEntry } from "./session-entry.ts";
-import { INVITE_REDEEM_HEADER } from "./session-fetch.ts";
-import { extractWorkerId, publicRoute } from "./worker-routes.ts";
-import { type WorkerEnv, wallNow } from "./workerd.ts";
+import { namesASession, pathOf } from "./session-id.ts";
+import { askSession, deleteSession } from "./session-stub.ts";
+import { extractWorkerId, publicRoute, resolveSpaRoute } from "./worker-routes.ts";
+import type { WorkerEnv } from "./workerd.ts";
 
 /** What this deployment is called where it says how it is. */
 const SERVICE_NAME = "provide-uterm-cloudflare";
@@ -43,8 +38,8 @@ const SERVICE_NAME = "provide-uterm-cloudflare";
 /** The sockets that a worker's token opens, and no caller's. */
 const WORKER_SOCKET = /^\/(?:ws\/worker|ws\/raw|tunnel)\//;
 
-/** What the guest of a session may ask of the shared contract without signing in. */
-const GUEST_CAPABILITY = "sessions.get";
+/** What the guest of a session may ask of the shared contract without signing in, which is what its page does. */
+const GUEST_CAPABILITIES: ReadonlySet<string> = new Set(["sessions.get", "sessions.snapshot"]);
 
 /** What a deployment here does not do, and says so. */
 const UNSUPPORTED = {
@@ -74,13 +69,20 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
 }
 
 async function route(request: Request, env: WorkerEnv, config: CloudflareConfig): Promise<Response> {
-  const path = new URL(request.url).pathname;
+  const path = pathOf(request);
   // Everything that changes something takes the cookie that somebody signed in with.
   if (isStateChanging(request.method) && isCrossSite(request)) {
     return jsonResponse({ error: "cross_site_blocked" }, 403);
   }
-  if (publicRoute(path)?.kind === "health") {
-    return jsonResponse({ ok: true, service: SERVICE_NAME, environment: config.environment });
+  const open = publicRoute(path);
+  if (open !== undefined) {
+    return open.name === undefined
+      ? jsonResponse({ ok: true, service: SERVICE_NAME, environment: config.environment })
+      : await serveAsset(request, env, open.name);
+  }
+  const page = resolveSpaRoute(path);
+  if (page !== undefined) {
+    return await servePage(request, env, config, page);
   }
   if (path.startsWith("/api/lifecycle/")) {
     const refusal = (await requirePrincipal(request, config.jwt)).refusal ?? lifecycle(path);
@@ -129,7 +131,10 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
   }
 
   const { capability, params, scope } = found;
-  if (capability === GUEST_CAPABILITY && (await isGuest(request, env, config, params.session_id as string))) {
+  if (params.session_id !== undefined && !namesASession(params.session_id)) {
+    return jsonResponse({ error: "invalid route parameter" }, 422);
+  }
+  if (GUEST_CAPABILITIES.has(capability) && (await guestOf(request, env, config, params.session_id as string))) {
     return await askSession(request, env, params.session_id as string);
   }
   const { principal, refusal } = await requirePrincipal(request, config.jwt);
@@ -144,11 +149,7 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
     return await handler({ request, env, config, principal, params });
   }
   const sessionId = params.session_id as string;
-  const response = await askSession(request, env, sessionId);
-  if (capability === "sessions.delete" && response.ok) {
-    await deleteKvSession(env, sessionId);
-  }
-  return response;
+  return await (capability === "sessions.delete" ? deleteSession : askSession)(request, env, sessionId);
 }
 
 /**
@@ -173,38 +174,7 @@ async function turnAway(
       ? undefined
       : jsonResponse({ error: "worker authentication required" }, 403);
   }
-  return (await isGuest(request, env, config, workerId))
+  return (await guestOf(request, env, config, workerId))
     ? undefined
     : (await requirePrincipal(request, config.jwt)).refusal;
-}
-
-/** Whether somebody holds a link to this very session. The registry is only read for one who shows a cookie. */
-async function isGuest(
-  request: Request,
-  env: WorkerEnv,
-  config: CloudflareConfig,
-  sessionId: string,
-): Promise<boolean> {
-  if (readCookie(request.headers.get("Cookie"), shareCookieName(sessionId)) === undefined) {
-    return false;
-  }
-  const entry = new SessionEntry(env.SESSION_REGISTRY);
-  await entry.refresh(sessionId);
-  return shareRoleForRequest(request, sessionAuthContext(sessionId, config, entry), wallNow()) !== undefined;
-}
-
-/** Have a session's own object answer. */
-async function askSession(request: Request, env: WorkerEnv, sessionId: string): Promise<Response> {
-  const namespace = env.SESSION_RUNTIME;
-  if (namespace === undefined) {
-    return jsonResponse({ error: "SESSION_RUNTIME binding missing" }, 500);
-  }
-  return await namespace.get(namespace.idFromName(sessionId)).fetch(fromOutside(request));
-}
-
-/** A request without the header by which the Worker makes itself known. */
-function fromOutside(request: Request): Request {
-  const headers = new Headers(request.headers);
-  headers.delete(INVITE_REDEEM_HEADER);
-  return new Request(request, { headers });
 }

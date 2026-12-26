@@ -57,6 +57,7 @@ def session(session_id: str, visibility: str = "operator", **settings: Any) -> d
         "connector_type": "shell",
         "visibility": visibility,
         "auto_start": False,
+        "tenant_id": "acme",
         **settings,
     }
 

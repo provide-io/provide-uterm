@@ -143,6 +143,7 @@ class SessionStatusResponse(TypedDict, total=False):
     recording_enabled: bool
     recording_available: bool
     owner: str | None
+    tenant_id: str | None
     visibility: str
     last_error: str | None
     # Backend-specific extras (clients must tolerate them)

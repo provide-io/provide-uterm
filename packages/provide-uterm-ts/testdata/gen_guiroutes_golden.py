@@ -205,7 +205,7 @@ CASES: list[dict[str, Any]] = [
         "name": "clicking somebody else's lease",
         "path": CLICK,
         "attached": True,
-        "acquired_by": "somebody",
+        "acquired_by": "acme/somebody",
         "body": {"x": 1, "y": 1},
     },
     {
@@ -219,7 +219,14 @@ CASES: list[dict[str, Any]] = [
         "name": "clicking one's own lease",
         "path": CLICK,
         "attached": True,
-        "acquired_by": "u1",
+        "acquired_by": "acme/u1",
+        "body": {"x": 1, "y": 1},
+    },
+    {
+        "name": "clicking the lease of somebody of that name in another tenant",
+        "path": CLICK,
+        "attached": True,
+        "acquired_by": "globex/u1",
         "body": {"x": 1, "y": 1},
     },
     {"name": "clicking", "path": CLICK, "attached": True, "body": {"x": 2, "y": 1}},
@@ -387,7 +394,9 @@ async def _end(name: str, there: list[str], what: str) -> dict[str, Any]:
         await hub.register_browser(WORKER, browser, "admin")
     if "lease" in there:
         now = time.monotonic()
-        await hub.try_acquire_rest_hijack(WORKER, owner="a", lease_s=60, hijack_id=HIJACK, now=now, acquired_by="u1")
+        await hub.try_acquire_rest_hijack(
+            WORKER, owner="a", lease_s=60, hijack_id=HIJACK, now=now, acquired_by="acme/u1"
+        )
     if not there:
         hub.registry.put(WORKER, WorkerTermState())
     console = hub.registry.require(WORKER).graphical_session = _Console(*CONSOLE)

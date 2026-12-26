@@ -93,7 +93,8 @@
       "notify_socket": null,
       "relay_token": null,
       "relay_url": null,
-      "require_peer_uids": null
+      "require_peer_uids": null,
+      "tenant_id": null
     },
     "profiles": {
       "directory": ".uterm-profiles"
@@ -164,6 +165,7 @@
           "shell",
           "reference"
         ],
+        "tenant_id": null,
         "visibility": "public"
       }
     ],

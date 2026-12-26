@@ -1,0 +1,293 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hashToken } from "../serverauth/token-hash.ts";
+import type { FakeSocket } from "../testing/cf-durable-object.ts";
+import { Deployment, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { loadGolden } from "../testing/golden.ts";
+import {
+  CHANNEL_CONTROL,
+  CHANNEL_DATA,
+  CHANNEL_HTTP,
+  CHANNEL_TCP,
+  decodeFrame,
+  encodeControl,
+  encodeFrame,
+  FLAG_EOF,
+} from "../tunnel/protocol.ts";
+import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS } from "./index.ts";
+
+/** What the reference passes on of what an agent says about requests. */
+const { tunnel_http: ABOUT_REQUESTS, tunnel_control: ABOUT_THE_TUNNEL } = loadGolden<{
+  tunnel_control: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
+  tunnel_http: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
+}>("workerframes_golden.json");
+/** The same of the Python Worker, and how it tells an agent something. */
+const EDGE = loadGolden<{
+  tunnel_http: { name: string; payload: string; sent: Record<string, unknown>[] }[];
+  to_agent: { name: string; message: Record<string, unknown>; frame: string | null }[];
+}>("cfframes_golden.json");
+
+const START = 1_800_000_000;
+const PATH = "/tunnel/s1";
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
+  await stubWorkerd();
+  vi.spyOn(console, "warn").mockReturnValue();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const warnings = (): unknown[] => vi.mocked(console.warn).mock.calls.map(([text]) => text);
+
+/** Have the agent say something, in bytes. */
+async function send(app: Deployment, agent: FakeSocket, frame: Uint8Array): Promise<void> {
+  await app.say(agent, Uint8Array.from(frame).buffer);
+}
+
+const shows = (text: string, channel = CHANNEL_DATA) => encodeFrame(channel, Buffer.from(text));
+const about = (message: unknown) => encodeFrame(CHANNEL_HTTP, Buffer.from(JSON.stringify(message)));
+
+/** A session with the agent of a tunnel, and somebody who looks on. */
+async function running(settings: Record<string, unknown> = {}) {
+  const app = new Deployment("s1", settings);
+  const agent = await app.connect(PATH, { token: WORKER_TOKEN });
+  const browser = await app.browser();
+  browser.take();
+  return { app, agent, browser };
+}
+
+describe("the agent of a tunnel", () => {
+  it("comes with the tunnel's token or the deployment's, and is the session's worker", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "public", worker_token_hash: hashToken("agent") });
+    const browser = await app.browser();
+    browser.take();
+    for (const token of ["made-up", await tokenFor("root", ["admin"])]) {
+      expect((await app.upgrade(PATH, { token })).status).toBe(403);
+    }
+    expect((await app.upgrade(PATH)).status).toBe(403);
+    const first = await app.connect(PATH, { token: "agent" });
+    expect(isTunnel(first)).toBe(true);
+    expect(browser.takeTypes()).toEqual(["worker_connected"]);
+    expect(app.kv.session("s1")).toMatchObject({ connected: true });
+    await app.connect(PATH, { token: WORKER_TOKEN });
+    expect(first.closed).toEqual([{ code: 4409, reason: "another connection of this worker took over" }]);
+    // One that is no tunnel's says nothing of it.
+    expect(isTunnel(await app.worker())).toBe(false);
+  });
+
+  it("shows what it carries, on whatever channel", async () => {
+    const { app, agent, browser } = await running();
+    await send(app, agent, shows("héllo "));
+    await send(app, agent, shows("GET /", CHANNEL_TCP));
+    await send(app, agent, shows("more", 200));
+    expect(browser.take()).toEqual(["héllo ", "GET /", "more"].map((data) => ({ type: "term", data })));
+    const late = await app.browser();
+    expect(late.take()).toContainEqual({ type: "snapshot", screen: "héllo GET /more", ts: START });
+    expect(app.ctx.rows("session_events")).toBe(4);
+  });
+
+  it("has the last of its screen kept, and not in the store", async () => {
+    const { app, agent } = await running();
+    await send(app, agent, shows(`x${"a".repeat(TUNNEL_SCREEN_CHARS - 1)}`));
+    await send(app, agent, shows("b"));
+    const screen = (await app.browser()).take().find(({ type }) => type === "snapshot")?.screen as string;
+    expect(screen).toBe(`${"a".repeat(TUNNEL_SCREEN_CHARS - 1)}b`);
+    expect(app.ctx.db.prepare("SELECT last_snapshot_json FROM session_state").get()?.last_snapshot_json).toBeNull();
+  });
+
+  it("says when a channel ends, which nobody is told", async () => {
+    const { app, agent, browser } = await running();
+    const before = app.ctx.rows("session_events");
+    await send(app, agent, encodeFrame(CHANNEL_DATA, Buffer.from("rest"), FLAG_EOF));
+    await send(app, agent, shows(""));
+    await send(app, agent, encodeControl({ type: "close", channel: 1 }));
+    await send(app, agent, encodeControl({ type: "resize", cols: 80, rows: 24 }));
+    expect(browser.take()).toEqual([]);
+    expect(app.ctx.rows("session_events")).toBe(before);
+    expect(agent.closed).toEqual([]);
+    expect(warnings()).toEqual([]);
+  });
+
+  it("passes on what it sees of requests", async () => {
+    const { app, agent, browser } = await running();
+    const seen = { type: "http_req", id: "r1", method: "GET", url: "/" };
+    await send(app, agent, about(seen));
+    expect(browser.take()).toEqual([{ ...seen, _channel: "http" }]);
+  });
+
+  it("passes on what has names that objects have a use for", async () => {
+    const { app, agent, browser } = await running();
+    const seen = { type: "http_req", headers: { toString: 1, valueOf: 2 } };
+    await send(app, agent, about(seen));
+    expect(browser.take()).toEqual([{ ...seen, _channel: "http" }]);
+  });
+
+  it.each(EDGE.tunnel_http)("passes on what the Python Worker does of it: $name", async ({ payload, sent }) => {
+    const { app, agent, browser } = await running();
+    await send(app, agent, shows(payload, CHANNEL_HTTP));
+    expect(browser.take()).toEqual(sent);
+    expect(agent.closed).toEqual([]);
+  });
+
+  it.each(EDGE.to_agent)("is told what the Python Worker tells it: $name", ({ message, frame }) => {
+    const told = frameForTunnel(message);
+    expect(told && read(told)).toEqual(frame === null ? undefined : read(Buffer.from(frame, "hex")));
+  });
+
+  /** A frame's header, and what it says: the corpus keeps no order of the fields. */
+  const read = (bytes: Uint8Array): unknown => {
+    const [head, said] = [[...bytes.subarray(0, 2)], Buffer.from(bytes.subarray(2)).toString()];
+    return [head, head[0] === CHANNEL_HTTP ? JSON.parse(said) : said];
+  };
+
+  it.each(ABOUT_REQUESTS)("passes on of what comes on the channel of the requests: $name", async (row) => {
+    const { app, agent, browser } = await running();
+    const before = app.ctx.rows("session_events");
+    await send(app, agent, shows(row.payload, CHANNEL_HTTP));
+    expect(browser.take()).toEqual(row.viewer);
+    expect(app.ctx.rows("session_events")).toBe(before + row.viewer.length);
+    expect(agent.closed).toEqual([]);
+  });
+
+  it("is written down as an event when it says nothing else", async () => {
+    const { app, agent } = await running();
+    await send(app, agent, about({ id: "r1" }));
+    expect(app.store.listEventsSince("s1", 0, 10).at(-1)).toMatchObject({ type: "event", data: { id: "r1" } });
+  });
+
+  it.each([
+    ["is no object", about([1]), "control payload must be a JSON object"],
+    ["is no JSON", shows("{", CHANNEL_HTTP), "invalid control payload"],
+    ["is about something else", about({ type: "worker_disconnected" }), "not about a request"],
+    ["has a type that is none", about({ type: ["http_req"] }), "not about a request"],
+    ["is more than a frame holds", about({ type: "http_req", body: "a".repeat(1_048_540) }), "not what a frame holds"],
+    ["holds a number without end", shows('{"n": 1e999}', CHANNEL_HTTP), "not what a frame holds"],
+    ["holds a number without beginning", shows('{"n": -1e999}', CHANNEL_HTTP), "not what a frame holds"],
+    ["holds half a character", shows('{"s": "\\ud800"}', CHANNEL_HTTP), "not what a frame holds"],
+    ["is no frame", Buffer.from("x"), "frame too short"],
+    ["is no order", shows("7", CHANNEL_CONTROL), "control payload must be a JSON object"],
+  ])("is not passed on when it %s, and the next one is", async (_name, frame, problem) => {
+    const { app, agent, browser } = await running();
+    const before = app.ctx.rows("session_events");
+    await send(app, agent, frame);
+    expect(app.ctx.rows("session_events")).toBe(before);
+    expect(warnings()).toEqual([`tunnel frame that cannot be read worker_id=s1: ${problem}`]);
+    await send(app, agent, shows("on"));
+    expect(browser.take()).toEqual([{ type: "term", data: "on" }]);
+  });
+
+  it("says no more at once than the deployment allows", async () => {
+    const { app, agent, browser } = await running({ MAX_WS_MESSAGE_BYTES: "4096" });
+    await send(app, agent, shows("a".repeat(4094)));
+    expect(browser.take()).toHaveLength(1);
+    await send(app, agent, shows("a".repeat(4095)));
+    expect(browser.take()).toEqual([]);
+    expect(warnings()).toEqual(["tunnel frame of 4097 bytes is too large worker_id=s1"]);
+  });
+
+  it("speaks in bytes, and no other worker does", async () => {
+    const { app, agent } = await running();
+    await app.say(agent, "text");
+    expect(agent.closed).toEqual([{ code: 1003, reason: "binary expected" }]);
+    const worker = await app.worker();
+    await send(app, worker, shows("bytes"));
+    expect(worker.closed).toEqual([{ code: 1003, reason: "text expected" }]);
+  });
+
+  it("has an error logged without what it says", async () => {
+    const { app, agent } = await running();
+    await send(app, agent, encodeControl({ type: "error", message: "hunter2" }));
+    expect(warnings()).toEqual(["the agent of a tunnel reports an error worker_id=s1"]);
+  });
+
+  it("does not have its faults hidden that are not the agent's", async () => {
+    const { app, agent } = await running();
+    app.ctx.db.exec("DROP TABLE session_events");
+    await expect(send(app, agent, shows("x"))).rejects.toThrow("session_events");
+  });
+});
+
+describe("who may type into a tunnel", () => {
+  const states = (browser: FakeSocket) => browser.take().map(({ type, input_mode }) => [type, input_mode]);
+
+  it("is everybody once it is open, unless the agent says otherwise", async () => {
+    const { app, agent, browser } = await running();
+    await send(app, agent, encodeControl({ type: "open" }));
+    expect(states(browser)).toEqual([["hijack_state", "open"]]);
+    await send(app, agent, encodeControl({ type: "open", input_mode: "hijack" }));
+    expect(states(browser)).toEqual([["hijack_state", "hijack"]]);
+    await send(app, agent, encodeControl({ type: "open", input_mode: "open" }));
+    expect(states(browser)).toEqual([["hijack_state", "open"]]);
+    await send(app, agent, encodeControl({ type: "open", input_mode: "both" }));
+    await send(app, agent, encodeControl({ type: "resize", input_mode: "hijack" }));
+    expect(states(browser)).toEqual([]);
+  });
+
+  // The snapshots of an agent are what the hosted server reads and a Worker does not.
+  it.each(ABOUT_THE_TUNNEL.filter(({ name }) => name.includes("mode")))(
+    "is what the hosted server makes of it: $name",
+    async ({ payload, viewer }) => {
+      const { app, agent, browser } = await running();
+      await send(app, agent, encodeFrame(CHANNEL_CONTROL, Buffer.from(payload)));
+      expect(browser.take()).toEqual(viewer.map((frame) => expect.objectContaining(frame)));
+    },
+  );
+
+  it("does not change under whoever holds the keyboard", async () => {
+    const { app, agent, browser } = await running();
+    await app.say(browser, { type: "hijack_request" });
+    browser.take();
+    await send(app, agent, encodeControl({ type: "open", input_mode: "open" }));
+    expect(states(browser)).toEqual([]);
+    await send(app, agent, encodeControl({ type: "open", input_mode: "hijack" }));
+    expect(states(browser)).toEqual([["hijack_state", "hijack"]]);
+  });
+});
+
+describe("what the agent of a tunnel is sent", () => {
+  it("is what was typed, and what was decided about a request, and nothing else", async () => {
+    const { app, agent, browser } = await running();
+    // Being paused means nothing to it, so the hijack is not refused for that.
+    await app.say(browser, { type: "hijack_request" });
+    expect(browser.take()).toContainEqual(expect.objectContaining({ type: "hijack_state", hijacked: true }));
+    await app.say(browser, "ls é\r");
+    expect(agent.bytes.splice(0)).toEqual(
+      [encodeFrame(CHANNEL_DATA, Buffer.from("ls é\r"))].map((sent) => Buffer.from(sent)),
+    );
+    const [now, browserNow] = app.evict() as [FakeSocket, FakeSocket];
+    const decision = { type: "http_action", id: "r1", action: "drop" };
+    await app.say(browserNow, decision);
+    const [sent, ...more] = now.bytes.splice(0) as [Buffer];
+    expect(more).toEqual([]);
+    const { channel, payload } = decodeFrame(sent);
+    expect(channel).toBe(CHANNEL_HTTP);
+    expect(JSON.parse(Buffer.from(payload).toString())).toMatchObject(decision);
+    expect(now.sent).toEqual([]);
+  });
+
+  it("is let go when it cannot take it", async () => {
+    const { app, agent, browser } = await running();
+    await app.say(browser, { type: "hijack_request" });
+    browser.take();
+    agent.broken = true;
+    await app.say(browser, "x");
+    expect(agent.closed).toEqual([{ code: 1011, reason: "worker send failed" }]);
+    expect(browser.takeTypes()).toContain("worker_disconnected");
+  });
+
+  it("comes back to a session that somebody holds", async () => {
+    const { app, browser } = await running();
+    await app.say(browser, { type: "hijack_request" });
+    const next = await app.connect(PATH, { token: WORKER_TOKEN });
+    expect([next.closed, next.sent, next.bytes]).toEqual([[], [], []]);
+  });
+});

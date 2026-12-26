@@ -25,6 +25,8 @@ import pytest
 from fastapi import APIRouter, HTTPException
 from fastapi.routing import iter_route_contexts
 
+from .tenant_helpers import authz_in_tenant
+
 
 def _request(
     *,
@@ -171,9 +173,12 @@ class TestHelperAccessors:
         sess = object()
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=sess)
-        result = await session_definition(_request(app_state={"uterm_registry": reg}), "s1")
+        az, who = authz_in_tenant(), object()
+        request = _request(app_state={"uterm_registry": reg, "uterm_authz": az}, state={"uterm_principal": who})
+        result = await session_definition(request, "s1")
         assert result is sess
         reg.get_definition.assert_awaited_once_with("s1")
+        az.can_know_of.assert_awaited_once_with(who, sess)
 
     async def test_session_definition_missing_raises_404(self) -> None:
         from provide.uterm.server.routes._helpers import session_definition
@@ -348,7 +353,7 @@ class TestHealthRouter:
 
         posture = {"environment": "prod", "secure": True, "dev_opt_outs": ["x"], "warnings": ["w"]}
         sp = _endpoint(self._router(with_auth=True), "/api/security-posture")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         authz.has_role = AsyncMock(return_value=False)
         req = _request(app_state={"uterm_config": object(), "uterm_authz": authz}, state={"uterm_principal": object()})
@@ -361,7 +366,7 @@ class TestHealthRouter:
 
         posture = {"environment": "prod", "secure": True, "dev_opt_outs": ["x"], "warnings": ["w"]}
         sp = _endpoint(self._router(with_auth=True), "/api/security-posture")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=False)
         authz.has_role = AsyncMock(return_value=False)
         req = _request(app_state={"uterm_config": object(), "uterm_authz": authz}, state={"uterm_principal": object()})
@@ -385,7 +390,7 @@ class TestHealthRouter:
 
         posture = {"environment": "prod", "secure": True, "dev_opt_outs": ["x"], "warnings": []}
         sp = _endpoint(self._router(with_auth=True), "/api/security-posture")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=False)
         authz.has_role = AsyncMock(return_value=True)  # operator
         req = _request(app_state={"uterm_config": object(), "uterm_authz": authz}, state={"uterm_principal": object()})
@@ -718,7 +723,10 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/session/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=None)
-        req = _request(app_state={"uterm_registry": reg, "uterm_config": _pages_cfg()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz_in_tenant()},
+            state={"uterm_principal": object()},
+        )
         with pytest.raises(HTTPException) as exc:
             await endpoint(req, "ghost")
         assert exc.value.status_code == 404
@@ -730,7 +738,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/session/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="S"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -747,7 +755,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/session/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="Disp"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -771,7 +779,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/operator/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="Disp"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -792,7 +800,10 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/operator/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=None)
-        req = _request(app_state={"uterm_registry": reg, "uterm_config": _pages_cfg()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz_in_tenant()},
+            state={"uterm_principal": object()},
+        )
         with pytest.raises(HTTPException) as exc:
             await endpoint(req, "ghost")
         assert exc.value.status_code == 404
@@ -804,7 +815,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/operator/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="S"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -821,7 +832,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/replay/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="Disp"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -842,7 +853,10 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/replay/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=None)
-        req = _request(app_state={"uterm_registry": reg, "uterm_config": _pages_cfg()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz_in_tenant()},
+            state={"uterm_principal": object()},
+        )
         with pytest.raises(HTTPException) as exc:
             await endpoint(req, "ghost")
         assert exc.value.status_code == 404
@@ -854,7 +868,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/replay/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="S"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -871,7 +885,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/inspect/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="Disp"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -892,7 +906,10 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/inspect/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=None)
-        req = _request(app_state={"uterm_registry": reg, "uterm_config": _pages_cfg()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz_in_tenant()},
+            state={"uterm_principal": object()},
+        )
         with pytest.raises(HTTPException) as exc:
             await endpoint(req, "ghost")
         assert exc.value.status_code == 404
@@ -904,7 +921,7 @@ class TestPagesRoutes:
         endpoint = _endpoint(create_page_router(), "/inspect/{session_id}")
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace(display_name="S"))
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_session = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_config": _pages_cfg(), "uterm_authz": authz},
@@ -1042,7 +1059,7 @@ class TestWebhookRoutes:
 
     async def test_register_ok(self) -> None:
         register = _endpoint(self._router(), self._REG, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
@@ -1093,7 +1110,7 @@ class TestWebhookRoutes:
 
     async def test_register_event_types_none(self) -> None:
         register = _endpoint(self._router(), self._REG, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
@@ -1120,7 +1137,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=None)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         req = self._state(registry=registry, authz=authz, principal=object(), webhooks=MagicMock())
         with pytest.raises(HTTPException) as exc:
@@ -1133,7 +1150,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=False)
         mgr = MagicMock()
         mgr.register = AsyncMock()
@@ -1148,7 +1165,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         req = self._state(registry=registry, authz=authz, principal=object(), webhooks=MagicMock())
         with pytest.raises(HTTPException) as exc:
@@ -1160,7 +1177,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         req = self._state(registry=registry, authz=authz, principal=object(), webhooks=MagicMock())
         with pytest.raises(HTTPException) as exc:
@@ -1172,7 +1189,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.validate_url = MagicMock(side_effect=ValueError("scheme not allowed"))
@@ -1186,7 +1203,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.validate_url = MagicMock(return_value="https://example.com/clean")
@@ -1200,7 +1217,7 @@ class TestWebhookRoutes:
         register = _endpoint(self._router(), self._REG, "POST")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.validate_url = MagicMock(return_value="https://example.com/clean")
@@ -1215,7 +1232,7 @@ class TestWebhookRoutes:
         list_wh = _endpoint(self._router(), self._REG, "GET")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.list_webhooks = MagicMock(
@@ -1250,7 +1267,7 @@ class TestWebhookRoutes:
         list_wh = _endpoint(self._router(), self._REG, "GET")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.list_webhooks = MagicMock(return_value=[])
@@ -1261,7 +1278,7 @@ class TestWebhookRoutes:
         list_wh = _endpoint(self._router(), self._REG, "GET")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=None)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         req = self._state(registry=registry, authz=authz, principal=object(), webhooks=MagicMock())
         with pytest.raises(HTTPException) as exc:
@@ -1273,7 +1290,7 @@ class TestWebhookRoutes:
         list_wh = _endpoint(self._router(), self._REG, "GET")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=False)
         mgr = MagicMock()
         mgr.list_webhooks = MagicMock()
@@ -1288,7 +1305,7 @@ class TestWebhookRoutes:
         unregister = _endpoint(self._router(), self._DEL, "DELETE")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.get_webhook = MagicMock(return_value=_wh_cfg(webhook_id="wh1", session_id="s1"))
@@ -1303,7 +1320,7 @@ class TestWebhookRoutes:
         unregister = _endpoint(self._router(), self._DEL, "DELETE")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.get_webhook = MagicMock(return_value=None)
@@ -1319,7 +1336,7 @@ class TestWebhookRoutes:
         unregister = _endpoint(self._router(), self._DEL, "DELETE")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         mgr = MagicMock()
         mgr.get_webhook = MagicMock(return_value=_wh_cfg(webhook_id="wh1", session_id="other"))
@@ -1335,7 +1352,7 @@ class TestWebhookRoutes:
         unregister = _endpoint(self._router(), self._DEL, "DELETE")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=None)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=True)
         req = self._state(registry=registry, authz=authz, principal=object(), webhooks=MagicMock())
         with pytest.raises(HTTPException) as exc:
@@ -1347,7 +1364,7 @@ class TestWebhookRoutes:
         unregister = _endpoint(self._router(), self._DEL, "DELETE")
         registry = MagicMock()
         registry.get_definition = AsyncMock(return_value=SimpleNamespace())
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_session = AsyncMock(return_value=False)
         mgr = MagicMock()
         mgr.get_webhook = MagicMock()
@@ -1473,12 +1490,13 @@ class TestProfilesRoutes:
 
     async def test_list_admin_lists_all(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         prof = self._profile(dump={"profile_id": "p1"})
         store = MagicMock()
         store.list_profiles = AsyncMock(return_value=[prof])
-        principal = SimpleNamespace(subject_id="alice")
+        principal = SimpleNamespace(tenant_id=None, subject_id="alice")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1486,16 +1504,16 @@ class TestProfilesRoutes:
         out = await endpoint(req)
         assert out == [{"profile_id": "p1"}]
         authz.is_admin.assert_awaited_once_with(principal)
-        store.list_profiles.assert_awaited_once_with()
+        store.list_profiles.assert_awaited_once_with(owner=None)
         prof.model_dump.assert_called_once_with(mode="python")
 
     async def test_list_non_admin_filters_by_owner(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=False)
         store = MagicMock()
         store.list_profiles = AsyncMock(return_value=[])
-        principal = SimpleNamespace(subject_id="bob")
+        principal = SimpleNamespace(tenant_id=None, subject_id="bob")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1511,9 +1529,9 @@ class TestProfilesRoutes:
         prof = self._profile(dump={"profile_id": "p1", "name": "X"})
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
-        principal = SimpleNamespace(subject_id="alice")
+        principal = SimpleNamespace(tenant_id=None, subject_id="alice")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1528,7 +1546,7 @@ class TestProfilesRoutes:
         endpoint = _endpoint(self._router(), self._ITEM, "GET")
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=None)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1545,7 +1563,7 @@ class TestProfilesRoutes:
         prof = self._profile()
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1561,11 +1579,11 @@ class TestProfilesRoutes:
 
     async def test_create_profile_forbidden_403(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_create_session = AsyncMock(return_value=False)
         store = MagicMock()
         store.create_profile = AsyncMock()
-        principal = SimpleNamespace(subject_id="bob")
+        principal = SimpleNamespace(tenant_id=None, subject_id="bob")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1579,12 +1597,12 @@ class TestProfilesRoutes:
 
     async def test_create_profile_full_payload(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_profile = AsyncMock(side_effect=lambda p: p)
-        principal = SimpleNamespace(subject_id="alice")
+        principal = SimpleNamespace(tenant_id=None, subject_id="alice")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1618,12 +1636,12 @@ class TestProfilesRoutes:
 
     async def test_create_profile_defaults_and_non_list_tags(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_profile = AsyncMock(side_effect=lambda p: p)
-        principal = SimpleNamespace(subject_id="alice")
+        principal = SimpleNamespace(tenant_id=None, subject_id="alice")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1641,14 +1659,14 @@ class TestProfilesRoutes:
 
     async def test_create_profile_blank_name_becomes_unnamed(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_profile = AsyncMock(side_effect=lambda p: p)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
-            state={"uterm_principal": SimpleNamespace(subject_id="alice")},
+            state={"uterm_principal": SimpleNamespace(tenant_id=None, subject_id="alice")},
         )
         out = await endpoint(req, {"name": ""})
         assert out["name"] == "Unnamed"
@@ -1662,9 +1680,9 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
         store.update_profile = AsyncMock(return_value=updated)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=True)
-        principal = SimpleNamespace(subject_id="alice")
+        principal = SimpleNamespace(tenant_id=None, subject_id="alice")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1680,7 +1698,7 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=None)
         store.update_profile = AsyncMock()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1699,7 +1717,7 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
         store.update_profile = AsyncMock()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1720,7 +1738,7 @@ class TestProfilesRoutes:
         store.get_profile = AsyncMock(return_value=prof)
         err = ValidationError.from_exception_data("ConnectionProfile", [])
         store.update_profile = AsyncMock(side_effect=err)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1737,7 +1755,7 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
         store.update_profile = AsyncMock(return_value=None)
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1756,9 +1774,9 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
         store.delete_profile = AsyncMock()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=True)
-        principal = SimpleNamespace(subject_id="alice")
+        principal = SimpleNamespace(tenant_id=None, subject_id="alice")
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
             state={"uterm_principal": principal},
@@ -1773,7 +1791,7 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=None)
         store.delete_profile = AsyncMock()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1792,7 +1810,7 @@ class TestProfilesRoutes:
         store = MagicMock()
         store.get_profile = AsyncMock(return_value=prof)
         store.delete_profile = AsyncMock()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_mutate_profile = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_authz": authz, "uterm_profile_store": store},
@@ -1817,7 +1835,7 @@ class TestProfilesRoutes:
                 "uterm_registry": registry,
                 "uterm_config": cfg,
             },
-            state={"uterm_principal": SimpleNamespace(subject_id="alice")},
+            state={"uterm_principal": SimpleNamespace(tenant_id=None, subject_id="alice")},
         )
 
     async def test_connect_ok_full_config(self) -> None:
@@ -1834,7 +1852,7 @@ class TestProfilesRoutes:
             input_mode="hijack",
             recording_enabled=True,
         )
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
@@ -1876,7 +1894,7 @@ class TestProfilesRoutes:
             recording_enabled=False,
             connector_type="ushell",
         )
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
@@ -1891,7 +1909,7 @@ class TestProfilesRoutes:
 
     async def test_connect_unknown_profile_404(self) -> None:
         endpoint = _endpoint(self._router(), self._CONNECT, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
@@ -1908,7 +1926,7 @@ class TestProfilesRoutes:
     async def test_connect_cannot_read_profile_403(self) -> None:
         endpoint = _endpoint(self._router(), self._CONNECT, "POST")
         prof = self._profile()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=False)
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
@@ -1925,7 +1943,7 @@ class TestProfilesRoutes:
     async def test_connect_cannot_create_session_403(self) -> None:
         endpoint = _endpoint(self._router(), self._CONNECT, "POST")
         prof = self._profile()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=False)
         registry = MagicMock()
@@ -1942,7 +1960,7 @@ class TestProfilesRoutes:
 
         endpoint = _endpoint(self._router(), self._CONNECT, "POST")
         prof = self._profile()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
@@ -1957,7 +1975,7 @@ class TestProfilesRoutes:
     async def test_connect_value_error_409(self) -> None:
         endpoint = _endpoint(self._router(), self._CONNECT, "POST")
         prof = self._profile()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
         authz.can_use_connector = AsyncMock(return_value=True)
@@ -2078,7 +2096,7 @@ class TestApiKeysRoutes:
 
     async def test_create_ok_returns_record_and_audits(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         record = self._record(key_id="kid-9", name="deploy", tenant_id="acme", scopes=frozenset({"admin", "viewer"}))
@@ -2127,7 +2145,7 @@ class TestApiKeysRoutes:
 
     async def test_create_rejects_client_supplied_tenant_id_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2140,7 +2158,7 @@ class TestApiKeysRoutes:
 
     async def test_create_expires_none_passes_through(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         record = self._record(expires_at=None)
@@ -2153,7 +2171,7 @@ class TestApiKeysRoutes:
 
     async def test_create_not_admin_403_short_circuits(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=False)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2166,7 +2184,7 @@ class TestApiKeysRoutes:
 
     async def test_create_disabled_403_short_circuits(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2179,7 +2197,7 @@ class TestApiKeysRoutes:
 
     async def test_create_missing_name_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2192,7 +2210,7 @@ class TestApiKeysRoutes:
 
     async def test_create_scopes_key_absent_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2205,7 +2223,7 @@ class TestApiKeysRoutes:
 
     async def test_create_scopes_not_list_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2218,7 +2236,7 @@ class TestApiKeysRoutes:
 
     async def test_create_scopes_empty_after_strip_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2231,7 +2249,7 @@ class TestApiKeysRoutes:
 
     async def test_create_invalid_scopes_422_sorted_detail(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2244,7 +2262,7 @@ class TestApiKeysRoutes:
 
     async def test_create_expires_too_small_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock()
@@ -2257,7 +2275,7 @@ class TestApiKeysRoutes:
 
     async def test_create_expires_boundary_60_ok(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_for_tenant = MagicMock(return_value=("raw", self._record()))
@@ -2270,7 +2288,7 @@ class TestApiKeysRoutes:
 
     async def test_list_ok_returns_rows(self) -> None:
         list_keys = _endpoint(self._router(), self._KEYS, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.list_keys = MagicMock(
@@ -2325,7 +2343,7 @@ class TestApiKeysRoutes:
     async def test_list_tenant_scoped_uses_for_tenant(self) -> None:
         # A tenant admin lists only their tenant's keys via list_keys_for_tenant.
         list_keys = _endpoint(self._router(), self._KEYS, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.list_keys_for_tenant = MagicMock(return_value=[self._record(key_id="a", tenant_id="acme")])
@@ -2338,7 +2356,7 @@ class TestApiKeysRoutes:
 
     async def test_list_empty(self) -> None:
         list_keys = _endpoint(self._router(), self._KEYS, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.list_keys = MagicMock(return_value=[])
@@ -2347,7 +2365,7 @@ class TestApiKeysRoutes:
 
     async def test_list_not_admin_403_short_circuits(self) -> None:
         list_keys = _endpoint(self._router(), self._KEYS, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=False)
         store = MagicMock()
         store.list_keys = MagicMock()
@@ -2360,7 +2378,7 @@ class TestApiKeysRoutes:
 
     async def test_list_disabled_403_short_circuits(self) -> None:
         list_keys = _endpoint(self._router(), self._KEYS, "GET")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.list_keys = MagicMock()
@@ -2375,7 +2393,7 @@ class TestApiKeysRoutes:
 
     async def test_revoke_ok_returns_and_audits(self) -> None:
         revoke = _endpoint(self._router(), self._KEY, "DELETE")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.revoke = MagicMock(return_value=True)
@@ -2401,7 +2419,7 @@ class TestApiKeysRoutes:
         # A tenant admin revokes only via revoke_for_tenant, scoped to their
         # tenant; a key owned by another tenant reads back as unknown (404).
         revoke = _endpoint(self._router(), self._KEY, "DELETE")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.revoke_for_tenant = MagicMock(return_value=False)
@@ -2416,7 +2434,7 @@ class TestApiKeysRoutes:
 
     async def test_revoke_unknown_key_404_no_audit(self) -> None:
         revoke = _endpoint(self._router(), self._KEY, "DELETE")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.revoke = MagicMock(return_value=False)
@@ -2431,7 +2449,7 @@ class TestApiKeysRoutes:
 
     async def test_revoke_not_admin_403_short_circuits(self) -> None:
         revoke = _endpoint(self._router(), self._KEY, "DELETE")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=False)
         store = MagicMock()
         store.revoke = MagicMock()
@@ -2444,7 +2462,7 @@ class TestApiKeysRoutes:
 
     async def test_revoke_disabled_403_short_circuits(self) -> None:
         revoke = _endpoint(self._router(), self._KEY, "DELETE")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.revoke = MagicMock()
@@ -2459,6 +2477,11 @@ class TestApiKeysRoutes:
 # ===========================================================================
 # routes/approvals.py
 # ===========================================================================
+
+
+def _registry_of_one() -> MagicMock:
+    """Every session is there; whose it is, ``authz_in_tenant`` says."""
+    return MagicMock(get_definition=AsyncMock(return_value=object()))
 
 
 class TestApprovalsRoutes:
@@ -2481,12 +2504,12 @@ class TestApprovalsRoutes:
         status: str = "pending",
         created_at: float = 100.0,
         expires_at: float = 200.0,
-        group_id: Any = "UNSET",
-        is_fanout: Any = "UNSET",
+        group_id: str | None = None,
+        is_fanout: bool = False,
     ) -> SimpleNamespace:
         from provide.uterm.server.bridge.hub.approvals import ApprovalStatus
 
-        ns = SimpleNamespace(
+        return SimpleNamespace(
             id=req_id,
             worker_id=worker_id,
             submitter_id=submitter_id,
@@ -2495,12 +2518,10 @@ class TestApprovalsRoutes:
             created_at=created_at,
             expires_at=expires_at,
             revision=1,
+            group_id=group_id,
+            is_fanout=is_fanout,
+            worker_ids=(worker_id,) if is_fanout else (),
         )
-        if group_id != "UNSET":
-            ns.group_id = group_id
-        if is_fanout != "UNSET":
-            ns.is_fanout = is_fanout
-        return ns
 
     def _state(self, *, requests=None, authz=None, principal=_UNSET, hub=None) -> MagicMock:
         principal = object() if principal is _UNSET else principal
@@ -2515,12 +2536,12 @@ class TestApprovalsRoutes:
             hub.approval_store = store
             hub.resolve_approval = AsyncMock()
         return _request(
-            app_state={"uterm_hub": hub, "uterm_authz": authz},
+            app_state={"uterm_hub": hub, "uterm_authz": authz, "uterm_registry": _registry_of_one()},
             state={"uterm_principal": principal},
         )
 
     def _admin_authz(self, *, is_admin: bool = True) -> MagicMock:
-        authz = MagicMock(name="authz")
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=is_admin)
         return authz
 
@@ -2571,15 +2592,6 @@ class TestApprovalsRoutes:
             }
         ]
         authz.is_admin.assert_awaited_once_with(req.state.uterm_principal)
-
-    async def test_list_getattr_defaults_when_fields_absent(self) -> None:
-        list_approvals = _endpoint(self._router(), self._LIST, "GET")
-        # group_id / is_fanout intentionally absent → getattr defaults None / False.
-        row = self._approval(req_id="r-1")
-        req = self._state(requests={"r-1": row}, authz=self._admin_authz())
-        out = await list_approvals(req)
-        assert out[0]["group_id"] is None
-        assert out[0]["is_fanout"] is False
 
     async def test_list_excludes_non_pending_requests(self) -> None:
         list_approvals = _endpoint(self._router(), self._LIST, "GET")
@@ -2639,7 +2651,7 @@ class TestApprovalsRoutes:
         hub.resolve_approval = AsyncMock(return_value=(True, None))
         authz = self._admin_authz()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": authz},
+            app_state={"uterm_hub": hub, "uterm_authz": authz, "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         out = await approve("r-5", req)
@@ -2660,7 +2672,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         with pytest.raises(HTTPException) as exc:
@@ -2682,7 +2694,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock(side_effect=RuntimeError("delivery exploded"))
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
 
@@ -2701,7 +2713,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         with pytest.raises(HTTPException) as exc:
@@ -2742,8 +2754,8 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
-            state={"uterm_principal": SimpleNamespace(subject_id="alice")},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
+            state={"uterm_principal": SimpleNamespace(tenant_id=None, subject_id="alice")},
         )
         with pytest.raises(HTTPException) as exc:
             await approve("r-5", req)
@@ -2765,8 +2777,8 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
-            state={"uterm_principal": SimpleNamespace(subject_id="alice")},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
+            state={"uterm_principal": SimpleNamespace(tenant_id=None, subject_id="alice")},
         )
         with pytest.raises(HTTPException) as exc:
             await reject("r-8", req)
@@ -2788,7 +2800,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         out = await reject("r-8", req, "too risky")
@@ -2811,7 +2823,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         out = await reject("r-8", req)
@@ -2829,7 +2841,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         with pytest.raises(HTTPException) as exc:
@@ -2849,7 +2861,7 @@ class TestApprovalsRoutes:
         hub.approval_store = store
         hub.resolve_approval = AsyncMock()
         req = _request(
-            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
             state={"uterm_principal": object()},
         )
         with pytest.raises(HTTPException) as exc:
@@ -2925,7 +2937,7 @@ class TestSseRoutes:
         ep = _endpoint(self._router(), self._PATH)
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=SimpleNamespace())
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=False)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_authz": az, "uterm_hub": MagicMock()},
@@ -2947,7 +2959,7 @@ class TestSseRoutes:
             yield "data: x\n\n"
 
         reg.stream_session_events = MagicMock(return_value=_gen())
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_authz": az, "uterm_hub": MagicMock()},
@@ -2969,7 +2981,7 @@ class TestSseRoutes:
             yield "x"
 
         reg.stream_session_events = MagicMock(return_value=_gen())
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=True)
         req = _request(
             app_state={"uterm_registry": reg, "uterm_authz": az, "uterm_hub": MagicMock()},
@@ -3119,7 +3131,7 @@ class TestGetattrAndBranchKills:
         # principal None (present) + authz present whose is_admin(None) → True. Original short-circuits
         # to coarse via `principal is None or ...`; the `and` mutant proceeds to is_admin → full.
         sp = _endpoint(self._posture_router(), "/api/security-posture")
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         authz.has_role = AsyncMock(return_value=False)
         req = _request(app_state={"uterm_config": object(), "uterm_authz": authz}, state={"uterm_principal": None})
@@ -3132,7 +3144,7 @@ class TestGetattrAndBranchKills:
 
         sp = _endpoint(self._posture_router(), "/api/security-posture")
         principal = object()
-        authz = MagicMock()
+        authz = authz_in_tenant()
         authz.is_admin = AsyncMock(return_value=True)
         authz.has_role = AsyncMock(return_value=False)
         req = _request(app_state={"uterm_config": object(), "uterm_authz": authz}, state={"uterm_principal": principal})

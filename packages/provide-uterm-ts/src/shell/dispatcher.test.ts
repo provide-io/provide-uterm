@@ -231,9 +231,10 @@ describe("the commands a host supplies", () => {
   });
 
   it("refuses one that was not, rather than pretending", async () => {
-    const output = (await dispatcher().dispatch("fetch https://example.test"))[0] as string;
+    // No command evaluates code: `py` is a word like any other.
+    const output = (await dispatcher().dispatch("py 1 + 1"))[0] as string;
     expect(output).toContain("unknown command");
-    expect(output).toContain("fetch");
+    expect(output).toContain("py");
   });
 
   it("waits for a command that takes its time", async () => {

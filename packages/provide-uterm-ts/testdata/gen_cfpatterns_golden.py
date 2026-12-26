@@ -57,6 +57,11 @@ PATTERNS = [
     "(aa|bb)",
     "(abc|abd|ab)",
     "(?:a|b)c|(?:a|b)d",
+    "(?:a|b)c|(?:a|d)d",
+    "(ab|ac|bd)",
+    "(a?|a*)",
+    "((?:a)|b)+",
+    "((?:a|b)|c)+",
     # How often something is repeated.
     "a?",
     "a??",

@@ -10,24 +10,31 @@
  * Whoever gets here has been let in; what they may see is decided here.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { validateGlobalCapabilities } from "./api-dispatch.ts";
-import { readBody } from "./body.ts";
-import { createSession, type GlobalHandler, noRegistry } from "./global-access.ts";
+import { bodyProblem, readBody, readText } from "./body.ts";
+import { createSession, type GlobalHandler, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import type { Principal } from "./jwt.ts";
+import { isAdmin, isAdminOf, type Principal } from "./jwt.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
-import { listKeys, listKvSessions, SESSION_KEY_PREFIX } from "./registry.ts";
+import { listKeys, listKvSessions, readKvSession, SESSION_KEY_PREFIX, type SessionRegistryKV } from "./registry.ts";
+import { isAShell } from "./session-id.ts";
+import { deleteSession } from "./session-stub.ts";
 import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
+import type { WorkerEnv } from "./workerd.ts";
 
 /** Whether somebody may see that a session is there. */
-function maySee(session: Record<string, unknown>, { subjectId, roles }: Principal): boolean {
+function maySee(session: Record<string, unknown>, principal: Principal): boolean {
   const { visibility } = session;
+  const id = String(session.session_id);
   return (
-    roles.includes("admin") ||
-    session.owner === subjectId ||
-    visibility === "public" ||
-    (visibility === "operator" && roles.includes("operator"))
+    isAdmin(principal) ||
+    (!isAShell(id) &&
+      (isAdminOf(principal, id) ||
+        session.owner === principal.subjectId ||
+        visibility === "public" ||
+        (visibility === "operator" && principal.roles.includes("operator"))))
   );
 }
 
@@ -41,17 +48,99 @@ const listSessions: GlobalHandler = async ({ env, principal }) => {
   );
 };
 
-/** Clear the registry, for which the route wants an admin. The sessions themselves go on, and come back to it. */
-const deleteSessions: GlobalHandler = async ({ env }) => {
+/** A Worker makes no sessions: it cannot start what they show. `/api/connect` describes one for a worker to come to. */
+const makeSession: GlobalHandler = async () =>
+  jsonResponse({ error: "session_create_unsupported", supported: false }, 501);
+
+/**
+ * The state that the sessions are in which are to go, or nothing for all of them.
+ *
+ * A body that cannot be read is no order to delete everything, and nor is one
+ * with a filter that would be passed over.
+ */
+async function chosenState(request: Request): Promise<string | Response> {
+  const refuse = (error: string, status = 422) => jsonResponse({ error }, status);
+  const text = await readText(request);
+  if (text === undefined) {
+    return refuse("request body too large", 413);
+  }
+  let body: unknown;
+  try {
+    body = parseJson(text);
+  } catch {
+    // Nor is it an object then.
+  }
+  const problem = bodyProblem(body, {});
+  if (problem !== undefined) {
+    return refuse(problem);
+  }
+  const { filter = {} } = body as { filter?: unknown };
+  if (bodyProblem(filter, {}) !== undefined) {
+    return refuse("filter must be an object");
+  }
+  const { state = "", ...others } = filter as { state?: unknown };
+  if (Object.keys(others).length > 0) {
+    // The edge does not know since when a session has been stopped.
+    return refuse("sessions can only be filtered by state");
+  }
+  if (typeof state !== "string") {
+    return refuse("state must be a string");
+  }
+  return state.trim();
+}
+
+/** Whether a session's entry says that it is in a state. */
+async function isIn(state: string, kv: SessionRegistryKV, id: string): Promise<boolean> {
+  try {
+    return (await readKvSession(kv, id))?.lifecycle_state === state;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Have a session's own object delete it. @returns Whether it is gone. */
+async function removeSession(request: Request, env: WorkerEnv, id: string): Promise<boolean> {
+  const headers = new Headers(request.headers);
+  // Of a body that is not passed on.
+  headers.delete("Content-Length");
+  headers.delete("Content-Type");
+  const url = new URL(`/api/sessions/${encodeURIComponent(id)}`, request.url);
+  try {
+    const { ok, status } = await deleteSession(new Request(url, { method: "DELETE", headers }), env, id);
+    return ok || status === 404;
+  } catch (error) {
+    console.warn(`session not deleted session_id=${id}: ${(error as Error).message}`);
+    return false;
+  }
+}
+
+/** Delete every session there is, or those in one state, for which the route wants an admin. */
+const deleteSessions: GlobalHandler = async ({ request, env }) => {
   const kv = env.SESSION_REGISTRY;
   if (kv === undefined) {
     return noRegistry();
   }
-  const keys = await listKeys(kv, SESSION_KEY_PREFIX);
-  for (const key of keys) {
-    await kv.delete(key);
+  const state = await chosenState(request);
+  if (typeof state !== "string") {
+    return state;
   }
-  return jsonResponse({ ok: true, deleted: keys.length });
+  let deleted = 0;
+  const failed: string[] = [];
+  for (const key of await listKeys(kv, SESSION_KEY_PREFIX)) {
+    const id = key.slice(SESSION_KEY_PREFIX.length);
+    if (state !== "" && !(await isIn(state, kv, id))) {
+      continue;
+    }
+    if (await removeSession(request, env, id)) {
+      deleted += 1;
+    } else {
+      failed.push(id);
+    }
+  }
+  return jsonResponse({ ok: failed.length === 0, deleted, ...(failed.length > 0 && { failed }) });
 };
 
 /** Make a session for a worker to come to. It is the caller's, and private. */
@@ -69,9 +158,13 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   if (kv === undefined) {
     return noRegistry();
   }
+  const connectorType = fields.connector_type || "shell";
+  if (!mayConnectBy(connectorType, principal)) {
+    return jsonResponse({ error: "forbidden" }, 403);
+  }
   return await createSession(kv, principal, {
     ...(fields.display_name ? { display_name: fields.display_name } : {}),
-    connector_type: fields.connector_type || "shell",
+    connector_type: connectorType,
     input_mode: fields.input_mode || "open",
     tags: fields.tags ?? [],
     recording_enabled: true,
@@ -81,8 +174,7 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
 /** What the Worker answers for, by capability. */
 export const FLEET_CAPABILITIES: Readonly<Record<string, GlobalHandler>> = {
   "sessions.list": listSessions,
-  // The Worker makes no sessions this way, and answers with the ones there are.
-  "sessions.create": listSessions,
+  "sessions.create": makeSession,
   "sessions.bulk_delete": deleteSessions,
   "tunnels.connect": connect,
   "pam_events.ingest": ingestPamEvent,

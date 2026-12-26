@@ -44,6 +44,7 @@ except ImportError as _e:  # pragma: no cover
 
 from provide.telemetry import get_logger
 from provide.uterm.server.bridge.hub.registry import close_console
+from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
@@ -337,13 +338,10 @@ async def _leased_graphical_session(
     lease (not merely possess the hijack_id). Missing lease/session → 404;
     ownership mismatch → 403.
     """
-    from provide.uterm.server.bridge.routes.rest import _principal_subject
-
     hs = await hub.get_rest_session(worker_id, hijack_id)
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-    requester = _principal_subject(request)
-    if hs.acquired_by is not None and requester != hs.acquired_by:
+    if hs.acquired_by is not None and identity_of(request.state.uterm_principal) != hs.acquired_by:
         return JSONResponse({"error": "hijack lease not owned by caller"}, status_code=403)
     gui = _graphical_session(hub, worker_id)
     if gui is None:

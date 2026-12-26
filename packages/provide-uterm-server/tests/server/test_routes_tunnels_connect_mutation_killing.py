@@ -37,6 +37,8 @@ from fastapi import HTTPException
 from provide.uterm.server.egress import EgressBlockedError
 from provide.uterm.server.registry import SessionValidationError
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.tunnels"
 _FIXED_UUID = uuid_mod.UUID("0123456789abcdef0123456789abcdef")
 # uuid4().hex[:12] of the above — pins the slice bounds, not just the prefix.
@@ -82,11 +84,11 @@ def _request(
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id)
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id)
 
 
 def _authz(*, can_create: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_create_session = AsyncMock(return_value=can_create)
     az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
     return az

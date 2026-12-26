@@ -47,6 +47,8 @@ export interface SessionMeta {
   tags?: string[];
   owner?: string | null;
   visibility?: string;
+  /** The page that guests of a tunnel are sent to. */
+  share_page?: string;
 }
 
 /**

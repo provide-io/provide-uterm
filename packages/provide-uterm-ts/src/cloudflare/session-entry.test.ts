@@ -92,6 +92,10 @@ describe("what the registry says of a session", () => {
     await entry.refresh("s1", 5);
     expect(entry.workerTokenHash).toBe("w-digest");
     expect(entry.unreadable).toBe(true);
+    const unread = new SessionEntry(kv);
+    await unread.refresh("s1", 5);
+    expect(unread).toMatchObject({ unreadable: true, presence: false });
+    asked.pop();
     vi.advanceTimersByTime(MISSING_ENTRY_TTL_S * 1000 - 1);
     await entry.refresh("s1", 5);
     expect(asked).toHaveLength(2);

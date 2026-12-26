@@ -32,6 +32,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.sessions"
 _SID = "s-1"
 
@@ -43,11 +45,11 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_read: bool = True, can_mutate: bool = True, can_read_recording: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_read_session = AsyncMock(return_value=can_read)
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     az.can_read_recording = AsyncMock(return_value=can_read_recording)

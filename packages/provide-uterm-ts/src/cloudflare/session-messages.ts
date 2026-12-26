@@ -73,7 +73,7 @@ function refuse(session: Session, socket: RuntimeSocket, message: string): void 
 function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: SessionFrame): boolean {
   switch (frame.type) {
     case "snapshot":
-      session.state.snapshot = { type: "snapshot", screen: frame.screen, ts: frame.ts };
+      session.state.snapshot = frame;
       break;
     case "analysis":
       session.state.analysis = String(frame.formatted) || session.state.analysis;
@@ -143,6 +143,11 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       // answer the prompt they are waiting for.
       if (session.state.hijack.session === undefined || session.holdsHijack(socket)) {
         session.requestSnapshot();
+      }
+      break;
+    case "analyze_req":
+      if (session.holdsHijack(socket)) {
+        session.requestAnalysis();
       }
       break;
     case "presence_update":

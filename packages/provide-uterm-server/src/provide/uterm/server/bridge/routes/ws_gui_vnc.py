@@ -39,6 +39,7 @@ except ImportError as _e:  # pragma: no cover
 
 from provide.telemetry import get_logger
 from provide.uterm.bridge.policy import can_inject
+from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.bridge.routes.rest_gui import CAP_DRIVE, has_attach_capability
 from provide.uterm.vnc import DEFAULT_UPDATE_DRIVE_INTERVAL_S, run_human_relay_streams
 
@@ -118,7 +119,7 @@ def check_vnc_relay_authz(
         return "invalid or expired hijack session"
     subject = principal_subject_id(principal)
     acquired_by = getattr(hijack_session, "acquired_by", None)
-    if acquired_by is not None and subject != acquired_by:
+    if acquired_by is not None and identity_of(principal) != acquired_by:
         return "hijack lease not owned by caller"
     if not may_attach:
         return "insufficient privileges"

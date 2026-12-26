@@ -22,6 +22,7 @@ from pydantic import ConfigDict, Field, PrivateAttr, ValidationInfo, field_valid
 
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server import config_schema_gateway as gateway_rules
+from provide.uterm.server.api_keys import configured_tenant_id
 from provide.uterm.server.bridge.ratelimit import MIN_RATE_PER_SEC
 from provide.uterm.server.config_schema_base import SERVER_BUILTIN_CONNECTOR_TYPES as SERVER_BUILTIN_CONNECTOR_TYPES
 from provide.uterm.server.config_schema_base import ServerBaseModel as ServerBaseModel
@@ -468,6 +469,10 @@ class PamConfig(ServerBaseModel):
     # configured URL who owns the login and uses the answer. "none": today's
     # behaviour, no owner.
     capture_owner: Literal["pam_user", "hook", "none"] = "pam_user"
+    # The tenant that the sessions of this machine's logins belong to. Without
+    # it they belong to none: their owner without a tenant and the admins of
+    # the whole server reach them.
+    tenant_id: str | None = None
     # The URL uterm POSTs to under capture_owner = "hook". Required when
     # capture_owner is "hook". Held to https:// or http:// to a loopback host.
     capture_owner_hook_url: str | None = None
@@ -500,6 +505,11 @@ class PamConfig(ServerBaseModel):
         if value not in CAPTURE_SOCKET_MODES:
             raise ValueError(f"pam.capture_socket_mode must be 0o600 or 0o660, got: {oct(value)}")
         return value
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _validate_tenant_id(cls, value: str | None) -> str | None:
+        return configured_tenant_id(value)
 
     @model_validator(mode="after")
     def _validate_outbound_url_schemes(self) -> PamConfig:

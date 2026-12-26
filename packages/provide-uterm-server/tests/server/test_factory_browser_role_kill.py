@@ -69,11 +69,22 @@ class _Authz:
 
     def __init__(self, *, can_read: bool) -> None:
         self.can_read = can_read
+        self.of_the_tenant = True
+        self.reached: list[tuple[Any, Any]] = []
+        self.belonging: list[tuple[Any, Any]] = []
         self.asked: list[tuple[Any, Any]] = []
 
     async def can_read_session(self, principal: Any, session: Any) -> bool:
         self.asked.append((principal, session))
         return self.can_read
+
+    async def reaches(self, principal: Any, session: Any) -> bool:
+        self.reached.append((principal, session))
+        return self.of_the_tenant
+
+    async def belongs(self, principal: Any, session: Any) -> bool:
+        self.belonging.append((principal, session))
+        return self.of_the_tenant
 
     async def is_admin(self, _principal: Any) -> bool:
         return False
@@ -165,6 +176,27 @@ async def test_an_admin_is_still_an_admin_under_the_opt_in() -> None:
     assert await _resolver(app)(_ws(_principal("admin")), _WORKER) == "admin"
 
 
+@pytest.mark.parametrize("role", ["admin", "operator", "viewer"])
+async def test_whoever_has_a_tenant_at_most_watches_an_unregistered_worker(role: str) -> None:
+    """It is of no tenant, so it is of nobody who has one."""
+    person = Principal(subject_id="someone", tenant_id="acme", roles=frozenset({role}))
+
+    with pytest.raises(WebSocketException) as refusal:
+        await _resolver(_app())(_ws(person), _WORKER)
+    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
+
+    ws = _ws(person)
+    assert await _resolver(_app(allow_adhoc=True))(ws, _WORKER) == "viewer"
+    assert ws.state.uterm_only_watches is True
+
+
+@pytest.mark.parametrize("role", ["operator", "viewer"])
+async def test_whoever_has_no_tenant_is_at_home_on_an_unregistered_worker(role: str) -> None:
+    ws = _ws(_principal(role))
+    assert await _resolver(_app(allow_adhoc=True))(ws, _WORKER) == role
+    assert ws.state.uterm_only_watches is False
+
+
 # ---------------------------------------------------------------------------
 # A registered session — authorize, then decide the role
 # ---------------------------------------------------------------------------
@@ -208,6 +240,23 @@ async def test_the_policy_is_asked_about_this_caller_and_this_session(
 
     assert authz.asked == [(principal, session)]
     assert policy.asked == [(principal, session)]
+
+
+@pytest.mark.parametrize("of_the_tenant", [True, False])
+async def test_whoever_is_not_of_the_sessions_tenant_only_watches(
+    monkeypatch: pytest.MonkeyPatch, of_the_tenant: bool
+) -> None:
+    """What the hub sends to those who work in the session goes by this mark."""
+    session = MagicMock()
+    app, authz, _policy = _app_with(monkeypatch, can_read=True, session=session)
+    authz.of_the_tenant = of_the_tenant
+    principal = _principal("viewer")
+    ws = _ws(principal)
+
+    await _resolver(app)(ws, _WORKER)
+
+    assert ws.state.uterm_only_watches is not of_the_tenant
+    assert authz.reached == [(principal, session)]
 
 
 async def test_the_session_looked_up_is_the_one_the_browser_asked_for(
@@ -353,6 +402,11 @@ async def test_the_fanout_session_check_defers_to_this_servers_authorization(
 
     authz.can_read = True
     assert await controller._can_read_session(principal, session) is True
+    assert authz.belonging == [(principal, session)] * 2
+
+    # Who may only watch a public session does not type into it with a group.
+    authz.of_the_tenant = False
+    assert await controller._can_read_session(principal, session) is False
 
 
 async def test_the_fanout_admin_check_defers_to_this_servers_authorization(

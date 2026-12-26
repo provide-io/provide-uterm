@@ -41,7 +41,7 @@ def _make_group(worker_ids: list[str], **kwargs: object) -> FanOutGroup:
         group_id="g1",
         name="test-group",
         worker_ids=worker_ids,
-        created_by="admin",
+        created_by="/admin",
         created_at=time.time(),
         mode="sequential",
         quiesce_ms=300,
@@ -60,7 +60,7 @@ async def test_sequential_iterates_in_order() -> None:
     hub = await _make_hub_with_workers("w1", "w2", "w3")
     ctrl = FanOutController(hub)
     group = _make_group(["w1", "w2", "w3"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     order: list[str] = []
 
@@ -138,7 +138,7 @@ async def test_public_send_dispatches_sequential_group() -> None:
         can_read_session=AsyncMock(return_value=True),
     )
     group = _make_group(["w1"])
-    await controller.create_group(group, principal="admin")
+    await controller.create_group(group, principal="/admin")
 
     result = await controller.send(
         group.group_id,
@@ -190,7 +190,7 @@ async def test_sequential_stop_on_first_error() -> None:
         stop_on_first_error=True,
         error_pattern=r"ERROR:",
     )
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     _orig_send = hub.send_worker
     _bg_tasks: list[asyncio.Task[None]] = []

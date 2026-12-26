@@ -104,7 +104,7 @@ def test_a_revoked_share_viewer_is_refused_too(client: TestClient) -> None:
 def test_a_listing_carries_the_summary_fields_only(client: TestClient) -> None:
     entries = client.get("/api/previous-sessions", headers=as_caller("bob")).json()["sessions"]
     [entry] = [e for e in entries if e["id"] == BOBS]
-    assert set(entry) == {"id", "display_name", "owner", "ended_at", "cols", "rows"}
+    assert set(entry) == {"id", "display_name", "owner", "tenant_id", "ended_at", "cols", "rows"}
     assert (entry["id"], entry["display_name"], entry["owner"], entry["cols"], entry["rows"]) == (
         BOBS,
         "bob (pts/1) [live]",
@@ -119,7 +119,8 @@ def test_the_owner_reads_the_screen_and_scrollback(client: TestClient) -> None:
     response = client.get(f"/api/previous-sessions/{PRIVATE}", headers=as_caller("alice"))
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"id", "display_name", "owner", "ended_at", "cols", "rows", "screen", "scrollback"}
+    summary = {"id", "display_name", "owner", "tenant_id", "ended_at", "cols", "rows"}
+    assert set(body) == summary | {"screen", "scrollback"}
     assert (body["id"], body["screen"], body["scrollback"]) == (PRIVATE, "alice's private screen", ["one", "two"])
 
 

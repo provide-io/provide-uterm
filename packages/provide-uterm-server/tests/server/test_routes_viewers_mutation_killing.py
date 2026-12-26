@@ -22,13 +22,15 @@ from fastapi import APIRouter, HTTPException
 
 from provide.uterm.server.routes import viewers
 
+from .tenant_helpers import authz_in_tenant
+
 _SID = "s-1"
 
 
 def _request(
     *, can_mutate: bool = True, definition: Any = "present", admin: bool = False, body: bytes | list[bytes] = b""
 ) -> SimpleNamespace:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     az.is_admin = AsyncMock(return_value=admin)
     az.revoke_share_viewers = MagicMock(return_value=123.5)
@@ -42,7 +44,7 @@ def _request(
     state = SimpleNamespace(uterm_authz=az, uterm_registry=registry, uterm_hub=hub)
     return SimpleNamespace(
         app=SimpleNamespace(state=state),
-        state=SimpleNamespace(uterm_principal=SimpleNamespace(subject_id="owner-1", roles=set())),
+        state=SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id=None, subject_id="owner-1", roles=set())),
         client=SimpleNamespace(host="10.0.0.9"),
         stream=_Stream([body] if isinstance(body, bytes) else body),
     )
@@ -106,7 +108,7 @@ async def test_revoke_records_the_cutoff_then_closes_through_the_hub(
     request = _request()
     result = await viewers.revoke_viewers(request, _SID)  # type: ignore[arg-type]
     az = request.app.state.uterm_authz
-    az.revoke_share_viewers.assert_called_once_with(_SID, revoker="owner-1", on_evict=ANY)
+    az.revoke_share_viewers.assert_called_once_with(_SID, revoker="/owner-1", on_evict=ANY)
     closer.assert_awaited_once_with(request.app.state.uterm_hub, az, _SID)
     # Event streams are ended too, and counted with the sockets: 2 + 3.
     streams.finder.assert_called_once_with(request.app)
@@ -211,7 +213,7 @@ async def test_cutoffs_of_deleted_sessions_are_forgotten_before_the_revoke(close
     registry.unknown_sessions.assert_awaited_once_with(["gone", "alive"])
     registry.get_definition.assert_awaited_once_with(_SID)
     assert order.mock_calls[0] == call.forget("gone")
-    assert order.mock_calls[1] == call.revoke(_SID, revoker="owner-1", on_evict=ANY)
+    assert order.mock_calls[1] == call.revoke(_SID, revoker="/owner-1", on_evict=ANY)
     assert len(order.mock_calls) == 2
 
 

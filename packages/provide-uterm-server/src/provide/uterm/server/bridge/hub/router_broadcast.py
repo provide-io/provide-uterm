@@ -41,6 +41,7 @@ from provide.uterm.server.bridge.hub.startup_backlog import (
     HIJACK_STATE,
     OUTPUT_POLICY_FRAME_TYPES,
     hold_for_starting_browsers,
+    is_for,
 )
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, CHANNEL_HTTP, encode_frame
 
@@ -200,7 +201,9 @@ async def _broadcast_to_current_browsers(
         ):
             return
         browsers_with_roles = [
-            (ws, role) for ws, role in st.browsers.items() if ws not in hub._startup_pending_browsers
+            (ws, role)
+            for ws, role in st.browsers.items()
+            if ws not in hub._startup_pending_browsers and is_for(ws, msg)
         ]
         hold_for_starting_browsers(hub, st, msg)
 

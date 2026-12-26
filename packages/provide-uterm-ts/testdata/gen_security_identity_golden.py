@@ -83,9 +83,11 @@ differently admits somebody the reference refuses.
   approvals in ``held`` a browser that connects to ``w1`` is sent at once as
   ``approval_pending``, and ``typed`` what each browser in a session is sent when
   the input policy holds ``command`` there, and what its terminal is sent when
-  that is rejected. ``who`` is ``admin`` of the server, admin of that session
-  alone by a share (``session_admin``), ``operator`` or ``viewer``. Only the first
-  may decide, and reads it whole.
+  that is rejected. ``who`` is ``admin`` of the server, ``tenant_admin`` of the
+  session's tenant, an ``outsider`` who is of another tenant and may only watch,
+  admin of that session alone by a share (``session_admin``), ``operator`` or
+  ``viewer``. Only the first two may decide, and read it whole. ``tenants`` has
+  the tenant of each session.
 * ``typed_events``: the ``keys`` of the ``input_send`` and ``hijack_send`` events after
   a browser and a REST lease typed ``keys``: without their secrets, and cut to 120
   characters after that.
@@ -96,7 +98,7 @@ differently admits somebody the reference refuses.
   seeded target of its own, one of another tenant's, and one that does not
   exist. The last two are the same, so nobody learns what another tenant has.
 * ``hijack_lease``: who may release a REST lease ``alice`` took on ``carol``'s
-  session, asked at the first moment anybody can know its id: while the state
+  session, which is of ``tenant``, asked at the first moment anybody can know its id: while the state
   change that announces it is being broadcast. ``status`` is the release's.
 * ``webhook_allow``: a delegated decision, from the raw 200 response body. Only
   the JSON literal ``true`` under ``allow`` allows. It binds every webhook that
@@ -142,7 +144,7 @@ from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import egress
 from provide.uterm.server.app.factory_tunnel_auth import share_session_id_for, share_session_patterns
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import TermHub
@@ -166,7 +168,7 @@ from provide.uterm.server.graphical_targets import (
     InMemoryGraphicalTargetRegistry,
     scope_for_tenant,
 )
-from provide.uterm.server.models import AuthConfig
+from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
 from provide.uterm.tunnel.token_hash import hash_token
@@ -397,25 +399,35 @@ async def _allow_case(name: str, body: str) -> dict[str, Any]:
     return {"name": name, "body": body, "allowed": allowed}
 
 
-# (name, who acquires or null for nobody signed in, who releases, whether they are an admin)
-LEASE_CASES: list[tuple[str, str | None, str, bool]] = [
-    ("the acquirer", "alice", "alice", False),
-    ("a stranger who knows the id", "alice", "mallory", False),
-    ("the session's owner", "alice", "carol", False),
-    ("an admin", "alice", "root", True),
-    ("a lease nobody signed in for", None, "mallory", False),
+# (name, who acquires or null for nobody signed in, who releases, whether they are an admin, their tenant).
+# The session is carol's, of acme, as is whoever acquires.
+LEASE_CASES: list[tuple[str, str | None, str, bool, str | None]] = [
+    ("the acquirer", "alice", "alice", False, "acme"),
+    ("a stranger who knows the id", "alice", "mallory", False, "acme"),
+    ("the session's owner", "alice", "carol", False, "acme"),
+    ("an admin", "alice", "root", True, "acme"),
+    ("an admin of the server", "alice", "root", True, None),
+    ("a lease nobody signed in for", None, "mallory", False, "acme"),
+    ("somebody of the acquirer's name in another tenant", "alice", "alice", False, "globex"),
+    ("somebody of the acquirer's name in no tenant", "alice", "alice", False, None),
+    ("somebody of the owner's name in another tenant", "alice", "carol", False, "globex"),
+    ("an admin of another tenant", "alice", "root", True, "globex"),
 ]
 
 
-def _lease_request(subject: str | None, *, admin: bool = False) -> Request:
-    principal = None if subject is None else Principal(subject_id=subject, roles=frozenset(), scopes=frozenset())
+def _lease_request(subject: str | None, *, admin: bool = False, tenant: str | None = "acme") -> Request:
+    roles = frozenset({"admin" if admin else "viewer"})
+    principal = None if subject is None else Principal(subject, tenant_id=tenant, roles=roles)
+    session = SessionDefinition(session_id="w1", connector_type="shell", owner="carol", tenant_id="acme")
     app = mock.Mock()
-    app.state.uterm_registry.get_definition = mock.AsyncMock(return_value=mock.Mock(owner="carol"))
-    app.state.uterm_authz.is_admin = mock.AsyncMock(return_value=admin)
+    app.state.uterm_registry.get_definition = mock.AsyncMock(return_value=session)
+    app.state.uterm_authz = AuthorizationService()
     return Request({"type": "http", "app": app, "client": None, "state": {"uterm_principal": principal}})
 
 
-async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: bool) -> dict[str, Any]:
+async def _lease_case(
+    name: str, acquirer: str | None, releaser: str, admin: bool, tenant: str | None
+) -> dict[str, Any]:
     hub = TermHub()
     await hub.register_worker("w1", mock.AsyncMock())
     statuses: list[int] = []
@@ -425,7 +437,7 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
         if statuses or state is None or state.hijack_session is None:
             return
         statuses.append(0)
-        request = _lease_request(releaser, admin=admin)
+        request = _lease_request(releaser, admin=admin, tenant=tenant)
         answer = await _hijack_release(hub, request, worker_id, state.hijack_session.hijack_id)
         statuses[0] = answer.status_code if isinstance(answer, JSONResponse) else 200
 
@@ -435,7 +447,9 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
         "name": name,
         "acquired_by": acquirer,
         "session_owner": "carol",
+        "tenant": "acme",
         "requester": releaser,
+        "requester_tenant": tenant,
         "admin": admin,
         "status": statuses[0],
     }

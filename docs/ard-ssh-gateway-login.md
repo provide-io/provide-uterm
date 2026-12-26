@@ -195,6 +195,10 @@ ordinary principal and every ordinary rule applies: visibility, tenant, roles,
 leases, policies, `ushell` for admins alone. `claims` carries `gateway` and
 `ssh_key` for audit and policy webhooks. A share link counts for nothing here.
 
+Sessions belong to a tenant (`docs/security-considerations.md`), and a key stands
+for somebody of the tenant that it was registered in: it lists and opens the
+sessions of that one, and watches public ones.
+
 What the corpus `gatewaylogin` holds every port to, step by step:
 
 - The pass is judged before every other way to log in, the shortcut for browser

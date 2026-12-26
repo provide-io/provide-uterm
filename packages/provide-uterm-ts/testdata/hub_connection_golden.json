@@ -419,7 +419,7 @@
   "named subject": {
    "counted": true,
    "tracked": {
-    "alice": 1
+    "/alice": 1
    }
   }
  },

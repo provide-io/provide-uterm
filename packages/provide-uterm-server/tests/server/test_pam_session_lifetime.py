@@ -168,6 +168,7 @@ async def test_notify_payload_is_not_ephemeral() -> None:
 
 
 async def test_relay_route_payload_is_not_ephemeral() -> None:
+    from provide.uterm.server.bridge.identity import Principal
     from provide.uterm.server.routes.pam_events import pam_event_capability_handlers
 
     registry = MagicMock()
@@ -176,7 +177,7 @@ async def test_relay_route_payload_is_not_ephemeral() -> None:
     authz.can_create_session = AsyncMock(return_value=True)
     request = MagicMock()
     request.app.state = SimpleNamespace(uterm_registry=registry, uterm_authz=authz)
-    request.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id="a", roles=set()))
+    request.state = SimpleNamespace(uterm_principal=Principal("a"))
     request.json = AsyncMock(return_value={"event": "open", "username": "alice", "tty": "/dev/pts/3"})
 
     await pam_event_capability_handlers()["pam_events.ingest"](request)

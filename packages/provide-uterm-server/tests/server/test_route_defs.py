@@ -20,6 +20,8 @@ from provide.uterm.api_routes import API_ROUTES, HttpMethod, RouteDef, RouteScop
 from provide.uterm.server.routes.api import create_api_router
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
+from .tenant_helpers import authz_in_tenant
+
 _EXPECTED_SESSION_ROUTE_CONTRACT = frozenset(
     {
         ("sessions.list", "sessions.list"),
@@ -393,8 +395,8 @@ async def test_profile_capability_handlers_deny_viewer_create_and_connect() -> N
     from provide.uterm.server.routes.profiles import profile_capability_handlers
 
     handlers = profile_capability_handlers()
-    principal = SimpleNamespace(subject_id="viewer", roles=frozenset({"viewer"}))
-    authorization = MagicMock()
+    principal = SimpleNamespace(subject_id="viewer", tenant_id=None, roles=frozenset({"viewer"}))
+    authorization = authz_in_tenant()
     authorization.can_create_session = AsyncMock(return_value=False)
     authorization.can_read_profile = AsyncMock(return_value=True)
     profile = MagicMock()
@@ -443,7 +445,7 @@ async def test_webhook_list_capability_keeps_control_authorization() -> None:
 
     principal = SimpleNamespace(subject_id="viewer", roles=frozenset({"viewer"}))
     definition = SimpleNamespace(session_id="s1")
-    authorization = MagicMock()
+    authorization = authz_in_tenant()
     authorization.can_mutate_session = AsyncMock(return_value=False)
     registry = MagicMock()
     registry.get_definition = AsyncMock(return_value=definition)

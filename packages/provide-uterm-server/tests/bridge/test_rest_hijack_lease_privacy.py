@@ -13,11 +13,13 @@ from unittest.mock import AsyncMock
 
 from fastapi import Request
 
+from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import HijackAcquireRequest
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release, _hijack_snapshot
+from provide.uterm.server.models import SessionDefinition
 
 
 class _OperatorPolicy:
@@ -28,8 +30,10 @@ class _OperatorPolicy:
 def _request(subject: str, role: str) -> Request:
     app = SimpleNamespace(
         state=SimpleNamespace(
-            uterm_registry=SimpleNamespace(get_definition=AsyncMock(return_value=SimpleNamespace(owner="carol"))),
-            uterm_authz=SimpleNamespace(is_admin=AsyncMock(return_value=False)),
+            uterm_registry=SimpleNamespace(
+                get_definition=AsyncMock(return_value=SessionDefinition(session_id="w1", owner="carol"))
+            ),
+            uterm_authz=AuthorizationService(),
         )
     )
     principal = Principal(subject_id=subject, roles=frozenset({role}), scopes=frozenset())
@@ -98,4 +102,4 @@ async def test_the_lease_belongs_to_its_acquirer_before_anyone_hears_of_it() -> 
     assert [getattr(answer, "status_code", 200) for answer in attempts] == [403]
     lease = await hub.get_rest_session("w1", acquired["hijack_id"])
     assert lease is not None
-    assert lease.acquired_by == "alice"
+    assert lease.acquired_by == "/alice"

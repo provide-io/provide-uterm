@@ -66,7 +66,9 @@ DENIED_PATHS = [
 
 async def _denied(path: str) -> dict[str, Any]:
     sink = mock.AsyncMock()
-    private = SessionDefinition(session_id="private", display_name="p", owner="carol", visibility="private")
+    private = SessionDefinition(
+        session_id="private", display_name="p", owner="carol", visibility="private", tenant_id="acme"
+    )
     registry = mock.Mock(get_definition=mock.AsyncMock(side_effect={"private": private, "missing": None}.get))
     app = mock.Mock()
     app.state.uterm_hub = TermHub(telemetry_sink=sink)

@@ -47,6 +47,7 @@ from provide.uterm.server.bridge.frames import (
 )
 from provide.uterm.server.bridge.hub.approval_announcements import show_pending_approvals
 from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.models import VALID_ROLES
 from provide.uterm.server.bridge.ratelimit import TokenBucket
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
@@ -359,12 +360,12 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
                 "server_max": MAX_PROTOCOL_VERSION,
             },
         }
-        if hasattr(hub, "deckmux_on_browser_connect"):
+        _dm_connect: Any = None if only_watches(websocket) else getattr(hub, "deckmux_on_browser_connect", None)
+        if _dm_connect is not None:
             _hello_kwargs["presence_enabled"] = True
         await websocket.send_text(encode_control_frame(make_hello_frame(**_hello_kwargs)))
         await websocket.send_text(encode_control_frame(await hub.hijack_state_msg_for(worker_id, websocket)))
 
-        _dm_connect: Any = getattr(hub, "deckmux_on_browser_connect", None)
         if _dm_connect is not None:
             # UTERM_TEST_MODE=1: use connection-scoped DeckMux identity so
             # multi-tab Playwright sees distinct users (shared test admin).

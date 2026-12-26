@@ -1484,7 +1484,7 @@
   ],
   "gui_lease": [
     {
-      "acquired_by": "alice",
+      "acquired_by": "acme/alice",
       "caller": "alice",
       "status": {
         "click": 200,
@@ -1495,7 +1495,7 @@
       }
     },
     {
-      "acquired_by": "alice",
+      "acquired_by": "acme/alice",
       "caller": "bob",
       "status": {
         "click": 403,
@@ -1506,8 +1506,30 @@
       }
     },
     {
-      "acquired_by": "alice",
+      "acquired_by": "acme/alice",
       "caller": null,
+      "status": {
+        "click": 403,
+        "drag": 403,
+        "key": 403,
+        "screenshot": 403,
+        "type": 403
+      }
+    },
+    {
+      "acquired_by": "globex/alice",
+      "caller": "alice",
+      "status": {
+        "click": 403,
+        "drag": 403,
+        "key": 403,
+        "screenshot": 403,
+        "type": 403
+      }
+    },
+    {
+      "acquired_by": "/alice",
+      "caller": "alice",
       "status": {
         "click": 403,
         "drag": 403,
