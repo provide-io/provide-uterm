@@ -186,7 +186,9 @@ describe("what the program sends", () => {
 
   it("is output of the terminal on whatever other channel, also when a character is split", async () => {
     const { hub, browser, agent } = await build();
-    const tell = vi.spyOn(hub, "tell");
+    const tell = vi.spyOn(hub.router, "broadcast");
+    const active = vi.spyOn(hub.store, "touchActivity");
+    const texts = ["\ufeff", "h", "é", "😀", "!", "\ufffd"];
     for (const byte of bytes("\ufeffhé😀!")) {
       await agent.type(encodeFrame(CHANNEL_DATA, Uint8Array.of(byte)));
     }
@@ -194,11 +196,11 @@ describe("what the program sends", () => {
     const seen = browser.news();
     expect(seen.map(({ data }) => data).join("")).toBe("\ufeffhé😀!\ufffd");
     // Nothing is told of a byte that is no character yet.
-    expect(tell.mock.calls).toEqual(
-      ["\ufeff", "h", "é", "😀", "!", "\ufffd"].map((data) => ["w1", { type: "term", data, ts: NOW }]),
-    );
-    expect(await hub.recentEvents("w1", 100, { principal: undefined } as never)).not.toContainEqual(
-      expect.objectContaining({ type: "term" }),
+    expect(tell.mock.calls).toEqual(texts.map((data) => ["w1", { type: "term", data, ts: NOW }]));
+    expect(active).toHaveBeenCalledTimes(texts.length);
+    const events = await hub.recentEvents("w1", 100, { principal: undefined } as never);
+    expect(events.filter(({ type }) => type === "term").map(({ data }) => data)).toEqual(
+      texts.map((data) => ({ data })),
     );
     await agent.leave();
   });
