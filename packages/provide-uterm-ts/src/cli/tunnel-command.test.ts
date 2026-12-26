@@ -43,7 +43,10 @@ describe("uterm-ts tunnel", () => {
     const { server, port, command, far } = await tunnelled();
     expect(server.asked[0]?.body).toEqual({ tunnel_type: "tcp", display_name: `tcp:${port}`, local_port: port });
     expect(server.asked[0]?.headers["user-agent"]).toBe("uterm-tunnel/1.0");
-    expect(far.controls()).toEqual([{ type: "open", channel: CHANNEL_TCP, tunnel_type: "tcp", local_port: port }]);
+    // Sent is not yet arrived.
+    await vi.waitFor(() =>
+      expect(far.controls()).toEqual([{ type: "open", channel: CHANNEL_TCP, tunnel_type: "tcp", local_port: port }]),
+    );
     expect(command.printed.slice(0, 2)).toEqual([`Tunneling localhost:${port}...`, `  Share: ${ANSWER.share_url}`]);
 
     const { socket, seen } = await client(port);
