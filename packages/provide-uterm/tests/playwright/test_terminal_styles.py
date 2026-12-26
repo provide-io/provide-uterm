@@ -34,10 +34,9 @@ def test_a_terminal_hides_what_it_only_works_with(
     expect(terminal.locator(".xterm-helper-textarea")).to_have_css("opacity", "0", timeout=10000)
     expect(terminal.locator(".xterm-char-measure-element").first).to_have_css("visibility", "hidden")
     expect(terminal.locator(".xterm-viewport")).to_have_css("position", "absolute")
-    # The first row is at the top.
-    assert terminal.evaluate("(t) => t.querySelector('.xterm-rows').getBoundingClientRect().top") == terminal.evaluate(
-        "(t) => t.getBoundingClientRect().top"
-    )
+    # The first row is at the top. Both read at once: the page may still move the terminal.
+    top = "getBoundingClientRect().top"
+    assert terminal.evaluate(f"(t) => t.querySelector('.xterm-rows').{top} - t.{top}") == 0
 
 
 @pytest.mark.parametrize("width", [1280, 390])
