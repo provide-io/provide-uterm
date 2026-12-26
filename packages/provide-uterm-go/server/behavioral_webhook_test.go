@@ -49,6 +49,7 @@ func TestBehavioralAuditWebhookSaysWhoTypesHow(t *testing.T) {
 	}
 	want := map[string]any{
 		"worker_id": "w1", "client_id": "alice", "metadata": map[string]any{"k": "v"},
+		"tenant_id": nil, "session_tenant_id": nil,
 		"heuristics": map[string]any{"cps": 40.0, "jitter": 0.25, "timestamp": 1.7e9},
 		"thresholds": map[string]any{"max_cps": 12.5, "min_jitter": nil},
 	}

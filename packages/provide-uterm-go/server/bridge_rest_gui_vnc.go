@@ -17,6 +17,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
@@ -24,9 +28,6 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/policy"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // What the VNC socket is closed with. The page cannot read the HTTP status of a
@@ -107,7 +108,7 @@ func (s *Server) refusesVnc(ctx context.Context, p *serverauth.Principal, worker
 		return vncNoRights
 	case lease == nil:
 		return vncNoLease
-	case lease.AcquiredBy != nil && *lease.AcquiredBy != p.SubjectID:
+	case lease.AcquiredBy != nil && *lease.AcquiredBy != identityOf(p):
 		return vncNotHis
 	case !mayAttach:
 		return vncNoRights
@@ -249,7 +250,7 @@ func (s *Server) dialLitevirtTarget(ctx context.Context, target *graphical.Defin
 		grpc.WithTransportCredentials(transport),
 		grpc.WithNoProxy(),
 		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
-			return egress.DialFirst(ctx, dialConsole, "tcp", address, addresses, rfbDialTimeout)
+			return egress.DialFirst(ctx, dialConsole, "tcp", address, addresses, consoleDialTimeout)
 		}))
 	if err != nil {
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())

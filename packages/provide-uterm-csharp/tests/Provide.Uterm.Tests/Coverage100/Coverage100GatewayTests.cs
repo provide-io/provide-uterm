@@ -142,18 +142,17 @@ public sealed class Coverage100GatewayTests
         await telnet.StopAsync();
         await telnet.StopAsync(); // idempotent
 
-        await using var ssh = new SshGateway();
-        await ssh.StopAsync(); // never started
-        await ssh.StartAsync("127.0.0.1", FreePort());
-        await AssertClosedByServerAsync(ssh.Port);
+        await using var second = new TelnetGateway();
+        await second.StopAsync(); // never started
+        await second.StartAsync("127.0.0.1", FreePort());
         var ok = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ssh.OnAccept = (c, _) =>
+        second.OnAccept = (c, _) =>
         {
             c.Dispose();
             ok.TrySetResult();
             return Task.CompletedTask;
         };
-        await AssertClosedByServerAsync(ssh.Port);
+        await AssertClosedByServerAsync(second.Port);
         await ok.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 

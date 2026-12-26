@@ -25,14 +25,14 @@ public static class AuditChain
 
     private static readonly string[] PayloadKeys =
     [
-        "seq", "ts", "mono_ns", "action", "principal",
-        "session_id", "source_ip", "detail", "prev_hash",
+        "seq", "ts", "mono_ns", "action", "principal", "tenant_id",
+        "session_id", "session_tenant_id", "source_ip", "detail", "prev_hash",
     ];
 
     internal static readonly string[] RecordKeys =
     [
-        "seq", "ts", "mono_ns", "action", "principal",
-        "session_id", "source_ip", "detail", "prev_hash", "record_hash",
+        "seq", "ts", "mono_ns", "action", "principal", "tenant_id",
+        "session_id", "session_tenant_id", "source_ip", "detail", "prev_hash", "record_hash",
     ];
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
@@ -218,7 +218,9 @@ public static class AuditChain
         string prevHash,
         string action = "event",
         string principal = "system",
+        string? tenantId = null,
         string sessionId = "",
+        string? sessionTenantId = null,
         string sourceIp = "",
         object? detail = null,
         double? ts = null,
@@ -231,7 +233,9 @@ public static class AuditChain
             ["mono_ns"] = monoNs ?? DateTime.UtcNow.Ticks,
             ["action"] = action,
             ["principal"] = principal,
+            ["tenant_id"] = tenantId,
             ["session_id"] = sessionId,
+            ["session_tenant_id"] = sessionTenantId,
             ["source_ip"] = sourceIp,
             ["detail"] = detail ?? new Dictionary<string, object?>(),
             ["prev_hash"] = prevHash,

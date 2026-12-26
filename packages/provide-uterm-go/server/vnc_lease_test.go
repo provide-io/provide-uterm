@@ -115,6 +115,7 @@ func relayedAfter(t *testing.T, change func(*testServer)) (*testServer, *hub.Man
 	})
 	ts.hub = ts.srv.deps.Hub
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	lease := acquireLease(t, ts, "w1", tenantHeaders("admin", "acme"))
 	change(ts)
 	far := &console{pictures: make(chan []byte, 1), left: make(chan struct{}), hungUp: make(chan struct{})}

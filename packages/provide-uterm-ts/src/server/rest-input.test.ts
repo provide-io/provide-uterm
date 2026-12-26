@@ -344,7 +344,7 @@ describe("a command that waits for approval", () => {
     const told: Record<string, unknown>[] = [];
     const watching = new FakeSocket();
     watching.sendText = async (payload) => void told.push(...frames(payload));
-    server.state.browsers.set(new BrowserPeer(watching, anonymousPrincipal()), "viewer");
+    server.state.browsers.set(new BrowserPeer(watching, { principal: anonymousPrincipal() }), "viewer");
     await server.send("ls\n");
     await server.hub.approvalFlow.resolve("one", "r1", false);
     expect(told).toEqual([

@@ -17,6 +17,7 @@
 
 import { identityIn } from "../auth/tenancy.ts";
 import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/contracts.ts";
+import { heldBy, tellToPause } from "./lease.ts";
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
 import { redactForRecipient } from "./output-redaction.ts";
 import { type GreetedHub, tellBacklog } from "./startup-backlog.ts";
@@ -80,6 +81,8 @@ export interface ConnectionHubCallbacks extends GreetedHub {
   maxWorkers: number;
   /** How many browsers one authenticated principal may hold. */
   maxConnectionsPerPrincipal: number;
+  /** A worker that has just connected could not be told of the lease. */
+  pauseFailed?(workerId: string, error: unknown): void;
 }
 
 /** Construction options for {@link ConnectionManager}. */
@@ -88,6 +91,8 @@ export interface ConnectionManagerOptions {
   hub: ConnectionHubCallbacks;
   /** Monotonic clock in seconds. */
   now?: () => number;
+  /** Wall clock in seconds, for what a worker is sent. */
+  wallNow?: () => number;
   /** Makes the token `ws` may come back with, when there is anywhere to keep one. */
   createResumeToken?: ((workerId: string, role: BrowserRole, ws: Connection) => Promise<string>) | undefined;
 }
@@ -173,6 +178,7 @@ function countedPerson(ws: Connection): string | undefined {
 export class ConnectionManager {
   readonly #hub: ConnectionHubCallbacks;
   readonly #now: () => number;
+  readonly #wallNow: () => number;
   readonly #createResumeToken: ConnectionManagerOptions["createResumeToken"];
   /**
    * Which browsers each authenticated principal currently holds.
@@ -188,22 +194,26 @@ export class ConnectionManager {
   constructor(options: ConnectionManagerOptions) {
     this.#hub = options.hub;
     this.#now = options.now ?? monotonicNow;
+    this.#wallNow = options.wallNow ?? (() => Date.now() / 1000);
     this.#createResumeToken = options.createResumeToken;
   }
 
   /**
    * Register `ws` as the worker for `workerId`.
    *
-   * Reports whether a hijack was cleared, so the caller can tell the browsers.
-   * A connection that stood until now is closed with a code that tells it not
-   * to come back.
+   * Reports whether the worker had a lease that has expired and has none now,
+   * so that the caller can tell the browsers. A connection that stood until now
+   * is closed with a code that tells it not to come back.
    *
-   * A lease is cleared **only when it has actually expired**. Worker sockets
-   * drop routinely — a Durable Object rotating, a manager restarting, a
-   * network blip — and clearing the hijack on every register meant one blip
-   * silently invalidated the holder's hijack id, every later send 404'd, and
-   * a long run cratered. Time-bounded expiry is the security guarantee; a
-   * reconnect is not a security event.
+   * A lease is cleared **only when it has actually expired**, whoever has it.
+   * Worker sockets drop routinely — a Durable Object rotating, a manager
+   * restarting, a network blip — and clearing the hijack on every register
+   * meant one blip silently invalidated the holder's hijack id, every later
+   * send 404'd, and a long run cratered. Time-bounded expiry is the security
+   * guarantee; a reconnect is not a security event.
+   *
+   * A worker that connects under a lease is told to pause before anything else
+   * is sent to it. It is not waited for: what is sent later arrives later.
    *
    * @param arrival The connection's {@link workerArrival}; without one it
    *   arrives now.
@@ -222,16 +232,14 @@ export class ConnectionManager {
       throw new WorkerReplacedError(workerId);
     }
 
-    const now = this.#now();
-    const session = state.hijackSession;
-    const expired = session !== undefined && session.leaseExpiresAt <= now;
-    const prevWasHijacked = expired || (session === undefined && state.hijackOwner !== undefined);
-    if (expired) {
-      state.hijackSession = undefined;
-    }
-    if (prevWasHijacked) {
-      state.hijackOwner = undefined;
-      state.hijackOwnerExpiresAt = undefined;
+    const lease = state.lease;
+    const { restExpired, dashExpired } = lease.expire(this.#now());
+    state.applyLease(lease);
+    if (!lease.isIdle) {
+      tellToPause(ws, heldBy(lease), this.#wallNow()).catch((error: unknown) => {
+        // It is gone already, and will be taken off.
+        this.#hub.pauseFailed?.(workerId, error);
+      });
     }
     const replaced = state.workerWs === ws ? undefined : state.workerWs;
     state.workerWs = ws;
@@ -239,7 +247,7 @@ export class ConnectionManager {
     if (replaced !== undefined) {
       closeReplaced(replaced);
     }
-    return prevWasHijacked;
+    return (restExpired || dashExpired) && lease.isIdle;
   }
 
   /**

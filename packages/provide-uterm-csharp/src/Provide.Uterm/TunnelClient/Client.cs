@@ -45,7 +45,7 @@ public sealed class Client : IAsyncDisposable
             ws.Options.SetRequestHeader("Authorization", "Bearer " + _token);
         }
 
-        await ws.ConnectAsync(new Uri(_wsUrl), cancellationToken).ConfigureAwait(false);
+        await Transports.WebSocketDial.ConnectAsync(ws, new Uri(_wsUrl), cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _conn = ws;
@@ -324,6 +324,9 @@ public sealed class PtyShareSession : IAsyncDisposable
     private Task _said = Task.CompletedTask;
     public string Command { get; }
     public bool Running => _proc is { HasExited: false };
+
+    /// <summary>Done once the program that was started has ended.</summary>
+    internal Task Ended => _proc!.WaitForExitAsync();
 
     public PtyShareSession(string command = "/bin/sh")
     {

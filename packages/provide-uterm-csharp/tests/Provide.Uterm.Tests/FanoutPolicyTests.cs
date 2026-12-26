@@ -72,7 +72,7 @@ public sealed class FanoutPolicyTests
         var authorizer = new Authorizer();
         var controller = new Controller(
             UtermServer.FanoutHubFor(hub), new ControllerConfig { Authorizer = authorizer, PolicyGate = gate });
-        controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = [.. members] }, "alice");
+        controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = [.. members] }, Alice.Identity);
         return new Setup(hub, controller, gate, authorizer, worker);
     }
 
@@ -144,7 +144,9 @@ public sealed class FanoutPolicyTests
         s.Gate.Decision = PolicyDecision.Allow();
         Assert.True(Assert.Single((await s.SendAsync()).Results).Ok);
         Assert.Equal(("alice", "admin", "fanout_send"), (s.Gate.Asked!.ClientId, s.Gate.Asked.Role, s.Gate.Asked.Action));
-        Assert.Equal(["g1", true], s.Gate.Asked.Metadata.OrderBy(m => m.Key).Select(m => m.Value));
+        Assert.Equal(
+            """[["group_id","g1"],["is_fanout",true],["session_tenant_ids",{"w1":null}]]""",
+            JsonSerializer.Serialize(s.Gate.Asked.Metadata.OrderBy(m => m.Key).Select(m => new[] { m.Key, m.Value })));
 
         s.Gate.Decision = new PolicyDecision { Action = PolicyActions.Deny, Reason = "frozen" };
         var refused = await s.SendAsync();
@@ -186,7 +188,7 @@ public sealed class FanoutPolicyTests
         Assert.Equal(ApprovalResolution.Refused("fanout_delivery_failed:w1"), await s.ApproveAsync(second.ApprovalId!));
 
         var third = await s.SendAsync();
-        s.Controller.DeleteGroup("g1", "alice");
+        s.Controller.DeleteGroup("g1", Alice.Identity);
         Assert.Equal(ApprovalResolution.Refused("fanout_error:fan-out group not found"), await s.ApproveAsync(third.ApprovalId!));
         Assert.Empty(s.Worker.Inputs);
     }
@@ -218,7 +220,7 @@ public sealed class FanoutPolicyTests
     {
         var hub = withHub ? new HubWithoutApprovals() : null;
         var controller = new Controller(hub, new ControllerConfig { Authorizer = new Authorizer(), PolicyGate = new Gate() });
-        controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = ["w1"] }, "alice");
+        controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = ["w1"] }, Alice.Identity);
         Assert.Equal("fan-out approval store is unavailable", (await controller.SendAsync("g1", Command, Alice)).Error);
     }
 
@@ -366,14 +368,16 @@ public sealed class FanoutPolicyTests
         var records = new List<IReadOnlyDictionary<string, object?>>();
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
+            Configure = config => config.Sessions[^1].TenantId = "acme",
             Deps = (config, hub) => C100Server.Default(config, hub, audit: new() { OnAction = records.Add }),
         });
         var who = Text(recorded.GetProperty("records")[0], "principal")!;
-        using var http = s.Http(s.Token(who, "admin"));
+        var token = s.TokenFor(who, Text(recorded.GetProperty("records")[0], "tenant_id"), "admin");
+        using var http = s.Http(token);
         var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"name":"g","worker_ids":["demo"],"quiesce_ms":1,"max_response_ms":200}""");
         var id = Text(group, "group_id")!;
         records.Clear();
-        using var socket = await s.BrowserAsync(s.Token(who, "admin"));
+        using var socket = await s.BrowserAsync(token);
         var frame = new Dictionary<string, object?> { ["type"] = "fanout_send", ["group_id"] = id, ["data"] = Text(recorded, "data") };
         await socket.SendAsync(
             Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(frame)), WebSocketMessageType.Text, true, CancellationToken.None);
@@ -384,7 +388,7 @@ public sealed class FanoutPolicyTests
                 .Select(one => one.Control).FirstOrDefault(one => one["type"] is "fanout_result");
         }
 
-        var seen = JsonSerializer.Serialize(records.Select(record => new { detail = record["detail"], @event = record["action"], principal = record["principal"] }))
+        var seen = JsonSerializer.Serialize(records.Select(record => new { detail = record["detail"], @event = record["action"], principal = record["principal"], tenant_id = record["tenant_id"] }))
             .Replace(id, "g-long", StringComparison.Ordinal).Replace((string)answer["send_id"]!, "send-1", StringComparison.Ordinal);
         Assert.True(JsonElement.DeepEquals(recorded.GetProperty("records"), JsonElement.Parse(seen)), seen);
     }

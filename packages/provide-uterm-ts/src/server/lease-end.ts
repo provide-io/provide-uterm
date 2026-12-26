@@ -51,23 +51,33 @@ export async function endLease(
 /** The visit that each lease is, by the id of the lease. */
 const leasesOf = perApp(() => new Map<string, Visit>());
 
-/** Whether two callers are one person, whom an issuer of sign-ins knows by one name. */
-const isSamePerson = (one: ServerPrincipal, other: ServerPrincipal): boolean =>
-  identityOf(one) === identityOf(other) && one.claims.iss === other.claims.iss;
+/**
+ * Whether `one` is a sign-in of the same person as `other`, and ends later.
+ *
+ * The same person is one whom the same issuer knows by the same name. A sign-in
+ * whose end is not known is not compared: it is of another kind.
+ */
+export const outlasts = (one: ServerPrincipal, other: ServerPrincipal): boolean =>
+  identityOf(one) === identityOf(other) &&
+  one.claims.iss === other.claims.iss &&
+  one.signed_in_until !== undefined &&
+  other.signed_in_until !== undefined &&
+  one.signed_in_until > other.signed_in_until;
 
 /**
- * Have a lease last as long as the sign-in of `call`, if that is a newer one of whoever took it.
+ * Have the lease that `call` uses last as long as its sign-in, if that is a newer one of whoever has the lease.
  *
- * Another person's never does that, though they may use the lease.
+ * From then on it is held with all that came with `call`, which was let in to
+ * drive the session: a link that came with the sign-in before counts no more.
  */
-export function carryOver(app: AppServices, { principal, share }: RouteCall, hijackId: string): void {
-  const visit = leasesOf(app).get(hijackId);
-  if (visit === undefined || !isSamePerson(principal, visit.visitor.principal)) {
+export function carryOver(app: AppServices, { params, principal, share }: RouteCall): void {
+  const visit = leasesOf(app).get(params.hijack_id as string);
+  if (visit?.sessionId !== params.worker_id || visit === undefined) {
     return;
   }
-  const { signed_in_until: until = Number.POSITIVE_INFINITY } = visit.visitor.principal;
-  if ((principal.signed_in_until ?? 0) > until) {
+  if (outlasts(principal, visit.visitor.principal)) {
     visit.visitor = { principal, share };
+    visitsOf(app).changed(visit);
   }
 }
 

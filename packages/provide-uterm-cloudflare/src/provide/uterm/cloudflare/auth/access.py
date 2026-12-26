@@ -100,17 +100,20 @@ def is_there_for(principal: Principal, session: Thing, session_id: str) -> bool:
 
 def session_record(record: dict[str, Any], *, within: bool) -> dict[str, Any]:
     """The record of a session as an answer shows it. Whose it is, is for those *within* its tenant."""
-    return record if within else record | {"owner": None}
+    return record if within else record | {"owner": None, "tenant_id": None}
 
 
 # What waits for somebody's decision, and what became of it.
 _EVENTS_OF_THE_PEOPLE = frozenset({"terminal.fanout.hold", "approval_resolved"})
-# Where an event says who did it.
-_WHO = frozenset({"owner", "principal"})
+# Where an event says who did it, or whose the session is.
+_WHO = frozenset({"owner", "principal", "tenant_id"})
 
 
 def without_people(event: dict[str, Any]) -> dict[str, Any] | None:
-    """*event* for somebody who only watches the session: without who did it, or ``None`` if it is not for them."""
+    """*event* for somebody who only watches the session, or ``None`` if it is not for them.
+
+    It says neither who did it nor whose the session is.
+    """
     if event["type"] in _EVENTS_OF_THE_PEOPLE:
         return None
     return {**event, "data": {name: value for name, value in event["data"].items() if name not in _WHO}}

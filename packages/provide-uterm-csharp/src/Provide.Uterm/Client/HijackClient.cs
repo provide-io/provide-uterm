@@ -76,8 +76,14 @@ public sealed class HijackClient : IDisposable
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase);
         _ownsHttp = httpClient is null;
-        _http = httpClient ?? new HttpClient();
+        _http = httpClient ?? new HttpClient(NewHandler());
     }
+
+    /// <summary>
+    /// The transport of a client that carries a token: it follows no redirect, since what
+    /// is sent along is for the server that was named, and not for one that it names.
+    /// </summary>
+    internal static HttpClientHandler NewHandler() => new() { AllowAutoRedirect = false };
 
     public static HijackClient WithBearer(string baseUrl, string token, string? entityPrefix = null) =>
         new(baseUrl, entityPrefix, headers: new Dictionary<string, string>
@@ -374,6 +380,14 @@ public sealed class HijackClient : IDisposable
         }
 
         using var resp = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
+        if ((int)resp.StatusCode is >= 300 and < 400)
+        {
+            // What it says is not handed on: it names where to go instead, and that is not
+            // the server's to choose.
+            var refusal = $"redirect refused: HTTP {(int)resp.StatusCode}";
+            throw new ApiException((int)resp.StatusCode, refusal, new Dictionary<string, object?> { ["error"] = refusal });
+        }
+
         var raw = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
         object? parsed;
         try

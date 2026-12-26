@@ -229,7 +229,7 @@ public sealed class FanoutSecurityScenarioTests
         foreach (var id in members)
         {
             hub.Conn.RegisterWorker(id, workers[id]);
-            hub.Conn.RegisterBrowser(id, observers[id], "viewer", principalSubjectId: "watcher");
+            hub.Conn.RegisterBrowser(id, observers[id], "viewer", principal: "watcher");
             await hub.Conn.ActivateBrowserBroadcastsAsync(id, observers[id]);
         }
 
@@ -374,7 +374,7 @@ public sealed class FanoutSecurityScenarioTests
         if (!Flag(input, "omit_authorizers")) config.Authorizer = new ScenarioAuthorizer(readable);
         var controller = new Controller(hub, config);
         var group = Group(input);
-        controller.CreateGroup(group, group.CreatedBy);
+        controller.CreateGroup(group, Principal.IdentityIn(null, group.CreatedBy));
         return (controller, hub);
     }
 
@@ -393,7 +393,7 @@ public sealed class FanoutSecurityScenarioTests
         if (preseedGroup)
         {
             var group = Group(input);
-            controller.CreateGroup(group, group.CreatedBy);
+            controller.CreateGroup(group, Principal.IdentityIn(null, group.CreatedBy));
         }
         return (controller, hub);
     }
@@ -404,7 +404,7 @@ public sealed class FanoutSecurityScenarioTests
         return new Group
         {
             GroupId = Text(group, "id"), Name = "fixture-group", WorkerIds = Strings(group["members"]),
-            CreatedBy = Text(group, "creator"), Grants = Strings(group["grants"]), Mode = "parallel",
+            CreatedBy = Text(group, "creator"), Grants = [.. Strings(group["grants"]).Select(one => Principal.IdentityIn(null, one))], Mode = "parallel",
             QuiesceMs = 1,
             MaxResponseMs = Number(input, "max_response_ms") is > 0 and var value ? value : DefaultMaxResponseMs,
             DivergenceThreshold = 0.8,
@@ -498,6 +498,8 @@ public sealed class FanoutSecurityScenarioTests
     {
         private readonly LocalAuthorizationProvider _local = new();
 
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => _local.CanReadProfile(p, profile);
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => _local.CanMutateProfile(p, profile);
         public StringSet CapabilitiesFor(Principal p) => _local.CapabilitiesFor(p);
         public bool HasCapability(Principal p, string capability) => _local.HasCapability(p, capability);
         public bool IsAdmin(Principal p) => _local.IsAdmin(p);

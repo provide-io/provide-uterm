@@ -32,6 +32,7 @@ internal static class SettingTable
     public const string Sessions = "sessions";
 
     private const string NoRegistry = "it announces itself to no registry";
+    private const string NoGateway = "it lets nobody in through an SSH gateway";
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
     private const string NoCapture = "it keeps no captured sessions";
@@ -76,8 +77,6 @@ internal static class SettingTable
             ["header_mode_acknowledged"] = Applied(Flag),
             ["require_jwt_in_production"] = Applied(Flag),
             ["trusted_proxy_ips"] = Applied(Texts),
-            ["upstream_proxy_secret"] = Warned(Text, "nothing it serves is signed by an upstream proxy"),
-            ["require_upstream_proxy_secret"] = Refused(Flag, "it checks no upstream proxy's signature", false),
             ["jwt_default_role"] = Applied(Text),
             ["cf_access_team_domain"] = Applied(Text),
             ["identity_provider"] = Applied(Choice("local", "webhook")),
@@ -90,7 +89,9 @@ internal static class SettingTable
             ["webhook_idp_forward_headers"] = Applied(Texts),
             ["webhook_idp_forward_cookies"] = Applied(Texts),
             ["allow_adhoc_browser_observers"] = Applied(Flag),
-        }, Rule: ProxySecret),
+            ["gateways"] = Warned(Gateways, NoGateway),
+            ["ssh_key_max_idle_days"] = Warned(Whole, NoGateway, 30L) with { Check = GatewayRules.KeyIdleDays },
+        }),
         ["control_plane"] = new("ControlPlaneConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
             ["backend"] = Applied(Choice("memory", "sqlite")),
@@ -180,6 +181,7 @@ internal static class SettingTable
             ["relay_token"] = Warned(Text, NoPam),
             ["capture_socket_dir"] = Warned(Text, NoPam),
             ["capture_owner"] = Warned(Choice("pam_user", "hook", "none"), NoPam, "pam_user"),
+            ["tenant_id"] = Warned(Text, NoPam),
             ["capture_owner_hook_url"] = Warned(Text, NoPam),
             ["capture_owner_hook_secret"] = Warned(Text, NoPam),
             ["capture_owner_hook_timeout_s"] = Warned(Number, NoPam, 1.0),
@@ -219,7 +221,7 @@ internal static class SettingTable
             ["session_id"] = Applied(Text),
             ["display_name"] = Applied(Text),
             ["connector_type"] = Warned(Text, "it dials nothing, so the session waits for a worker to attach", "shell")
-                with { Serves = ["shell", "ushell", "pty"] },
+                with { Serves = ["shell", "ushell"] },
             ["connector_config"] = Applied(Table),
             ["input_mode"] = Applied(Choice("hijack", "open")),
             ["auto_start"] = Applied(Flag),
@@ -227,6 +229,7 @@ internal static class SettingTable
             ["recording_enabled"] = Applied(Flag),
             ["created_at"] = Warned(Moment, "a session is as old as the server's run"),
             ["owner"] = Applied(Text),
+            ["tenant_id"] = Applied(Text),
             ["visibility"] = Applied(Choice("public", "operator", "private")),
             ["ephemeral"] = Applied(Flag),
             ["presence"] = Warned(Flag, "presence is shown on every session", false),
@@ -294,10 +297,6 @@ internal static class SettingTable
     private static string? CaptureSocketMode(object value) =>
         // 0o600 and 0o660: C# has no octal literal.
         (long)value is 384 or 432 ? null : "pam.capture_socket_mode must be 0o600 or 0o660, got: " + PamRules.Octal((long)value);
-
-    private static void ProxySecret(TomlTable auth) => Need(
-        auth, "require_upstream_proxy_secret", true, "upstream_proxy_secret",
-        "auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True");
 
     private static void ChainFile(TomlTable audit) => Need(
         audit, "chain_enabled", true, "chain_file",

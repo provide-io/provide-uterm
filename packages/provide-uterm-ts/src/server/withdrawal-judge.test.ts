@@ -226,6 +226,47 @@ describe("what a policy engine judges", () => {
   });
 });
 
+describe("a worker without a session", () => {
+  /** Somebody at the terminal of one, and what becomes of them when `provider` judges. */
+  function at(provider: AuthorizationProvider, allowAdhocObservers: boolean) {
+    const authorization = new Authorization(provider);
+    const judge = new SessionJudge({
+      authorization,
+      definition: () => undefined,
+      linkGoodUntil: () => Number.NEGATIVE_INFINITY,
+      keyGoodUntil: () => Number.POSITIVE_INFINITY,
+      isAgents: () => false,
+      allowAdhocObservers,
+      now: () => NOW,
+    });
+    const there = new Visit("s1", "terminal", world("public").visitor("bob", null));
+    return { judge, there: Object.assign(there, { role: "viewer", isAdhoc: true }) };
+  }
+
+  it("is watched for as long as anybody may", async () => {
+    const may = at(LOCAL_AUTHORIZATION, true);
+    expect(await may.judge.judge(may.there)).toBeUndefined();
+    const mayNot = at(LOCAL_AUTHORIZATION, false);
+    expect(asSaid(await mayNot.judge.judge(mayNot.there))).toEqual({
+      as: "changed",
+      status: 403,
+      detail: "insufficient privileges",
+    });
+  });
+});
+
+it("a question that nobody answers does not matter to somebody who may without it", async () => {
+  const silent: AuthorizationProvider = {
+    ...LOCAL_AUTHORIZATION,
+    listening: (silence) => {
+      silence("session.read: away");
+      return LOCAL_AUTHORIZATION;
+    },
+  };
+  const { judge, visit } = world("of the operators", silent);
+  expect(await judge.judge(await visit({ door: "reader", who: "bob", link: null }))).toBeUndefined();
+});
+
 describe("how long something is good", () => {
   it("is until the first thing ends that it rests on, and what has ended is not waited for", async () => {
     const { judge, visit, change } = world("of the operators");

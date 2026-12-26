@@ -181,7 +181,7 @@ public sealed class TermBridge : IWorkerLink, IAsyncDisposable
     public async Task ConnectAsync(Uri hubUri, CancellationToken cancellationToken = default)
     {
         var ws = new System.Net.WebSockets.ClientWebSocket();
-        await ws.ConnectAsync(hubUri, cancellationToken);
+        await Transports.WebSocketDial.ConnectAsync(ws, hubUri, cancellationToken);
         _ws = ws;
     }
 

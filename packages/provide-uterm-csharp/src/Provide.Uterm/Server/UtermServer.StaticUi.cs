@@ -56,10 +56,7 @@ public sealed partial class UtermServer
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanReadSession(p, def)) return DetailError(403, "insufficient privileges");
         var surface = kind == "session" ? "user" : "operator";

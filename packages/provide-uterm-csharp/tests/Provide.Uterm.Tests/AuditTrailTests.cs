@@ -51,7 +51,7 @@ public sealed class AuditTrailTests
         internal async Task<(int Status, JsonElement Body, JsonElement Records)> DoAsync(string method, string path, string? body = null)
         {
             records.Clear();
-            using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = body is null ? null : new StringContent(body) };
+            using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = body is null ? null : new StringContent(body, null, "application/json") };
             using var response = await Http.SendAsync(request);
             var answer = await response.Content.ReadAsStringAsync();
             return (
@@ -71,8 +71,9 @@ public sealed class AuditTrailTests
         JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expected), actual),
         $"{name}: expected {JsonSerializer.Serialize(expected)}, got {actual}");
 
-    private static object Recorded(string action, string sessionId, object detail) =>
-        new { action, principal = "root", session_id = sessionId, source_ip = Loopback, detail };
+    private static object Recorded(
+        string action, string sessionId, object detail, string? tenant = null, string? sessionTenant = null) =>
+        new { action, principal = "root", tenant_id = tenant, session_id = sessionId, session_tenant_id = sessionTenant, source_ip = Loopback, detail };
 
     [Fact]
     public async Task A_new_owner_is_recorded_with_the_old_one()
@@ -89,7 +90,9 @@ public sealed class AuditTrailTests
                 {
                     action = record.GetProperty("action"),
                     principal = record.GetProperty("principal"),
+                    tenant_id = record.GetProperty("tenant_id"),
                     session_id = record.GetProperty("session_id"),
+                    session_tenant_id = record.GetProperty("session_tenant_id"),
                     source_ip = Loopback,
                     detail = record.GetProperty("detail"),
                 }),
@@ -129,7 +132,7 @@ public sealed class AuditTrailTests
     {
         var golden = Golden("fanout_routes_golden.json", "audit").EnumerateArray().ToList();
         Assert.Equal(8, golden.Count);
-        await using var s = await Audited.StartAsync();
+        await using var s = await Audited.StartAsync(cfg => cfg.Sessions[^1].TenantId = "acme", tenant: "acme");
         s.Server.Hub.Conn.RegisterWorker(C100Server.Session, new RecordingWorker());
         var other = """{"grantee":"intruder@example.org"}""";
         var id = "";
@@ -157,7 +160,7 @@ public sealed class AuditTrailTests
                 detail["send_id"] = "send-1";
             }
 
-            said.Add(new { @event = Text(record, "action"), principal = "operator@example.org", detail });
+            said.Add(new { @event = Text(record, "action"), principal = "operator@example.org", tenant_id = Text(record, "tenant_id"), detail });
         }
 
         AssertSame("the records", golden[..7], JsonSerializer.SerializeToElement(said));
@@ -210,24 +213,47 @@ public sealed class AuditTrailTests
         var all = s.Server.Deps.Registry.ListWithDefinitions().Select(item => item.Status!.SessionId).ToList();
         (_, _, records) = await s.DoAsync("DELETE", "/api/sessions", """{"filter":{}}""");
         AssertSame("bulk delete", new[] { Recorded("session.bulk_delete", string.Join(',', all), new { count = all.Count, filter = new { } }) }, records);
+
+        // An admin of the whole server deletes those of several tenants, each with a record of its own.
+        await using var several = await Audited.StartAsync(cfg => cfg.Sessions =
+        [
+            new SessionDefinition { SessionId = "c1", TenantId = "acme" },
+            new SessionDefinition { SessionId = "c2" },
+            new SessionDefinition { SessionId = "c3", TenantId = "acme" },
+        ]);
+        (_, _, records) = await several.DoAsync("DELETE", "/api/sessions", """{"filter":{}}""");
+        AssertSame(
+            "bulk delete of several",
+            new[]
+            {
+                Recorded("session.bulk_delete", "c1,c3", new { count = 2, filter = new { } }, sessionTenant: "acme"),
+                Recorded("session.bulk_delete", "c2", new { count = 1, filter = new { } }),
+            },
+            records);
     }
 
     [Fact]
     public async Task Every_key_tunnel_and_viewer_that_comes_or_goes_is_recorded()
     {
-        await using var s = await Audited.StartAsync(cfg => cfg.Auth.ApiKeysEnabled = true, tenant: "acme");
+        await using var s = await Audited.StartAsync(
+            cfg =>
+            {
+                cfg.Auth.ApiKeysEnabled = true;
+                cfg.Sessions[^1].TenantId = "acme";
+            },
+            tenant: "acme");
         var (_, key, records) = await s.DoAsync("POST", "/api/keys", """{"name":"ci","scopes":["viewer"]}""");
-        AssertSame("key", new[] { Recorded("api_key.create", "", new { key_id = Text(key, "key_id"), name = "ci", tenant_id = "acme" }) }, records);
+        AssertSame("key", new[] { Recorded("api_key.create", "", new { key_id = Text(key, "key_id"), name = "ci", tenant_id = "acme" }, "acme") }, records);
         (_, _, records) = await s.DoAsync("DELETE", "/api/keys/" + Text(key, "key_id"));
-        AssertSame("key revoked", new[] { Recorded("api_key.revoke", "", new { key_id = Text(key, "key_id") }) }, records);
+        AssertSame("key revoked", new[] { Recorded("api_key.revoke", "", new { key_id = Text(key, "key_id"), tenant_id = "acme" }, "acme") }, records);
 
         (_, var tunnel, records) = await s.DoAsync("POST", "/api/tunnels", """{"tunnel_type":"http","ttl_s":120}""");
         var id = Text(tunnel, "tunnel_id")!;
-        AssertSame("tunnel", new[] { Recorded("tunnel.create", id, new { tunnel_type = "http", ttl_s = 120 }) }, records);
+        AssertSame("tunnel", new[] { Recorded("tunnel.create", id, new { tunnel_type = "http", ttl_s = 120 }, "acme", "acme") }, records);
         (_, _, records) = await s.DoAsync("POST", $"/api/tunnels/{id}/tokens/rotate");
-        AssertSame("rotated", new[] { Recorded("tunnel.tokens.rotate", id, new { }) }, records);
+        AssertSame("rotated", new[] { Recorded("tunnel.tokens.rotate", id, new { }, "acme", "acme") }, records);
         (_, _, records) = await s.DoAsync("DELETE", $"/api/tunnels/{id}/tokens");
-        AssertSame("revoked", new[] { Recorded("tunnel.tokens.revoke", id, new { }) }, records);
+        AssertSame("revoked", new[] { Recorded("tunnel.tokens.revoke", id, new { }, "acme", "acme") }, records);
 
         foreach (var (body, subject) in new[] { ((string?)null, (string?)null), ("""{"subject":"share:demo:x"}""", "share:demo:x") })
         {
@@ -235,7 +261,7 @@ public sealed class AuditTrailTests
             Assert.Equal(200, status);
             var detail = new Dictionary<string, object?> { ["closed"] = 0, ["revoked_at"] = revoked.GetProperty("revoked_at") };
             if (subject is not null) detail["subject"] = subject;
-            AssertSame("viewers", new[] { Recorded("session.viewers.revoke", "demo", detail) }, records);
+            AssertSame("viewers", new[] { Recorded("session.viewers.revoke", "demo", detail, "acme", "acme") }, records);
         }
     }
 
@@ -251,30 +277,30 @@ public sealed class AuditTrailTests
             var request = new AuthRequest { SourceIp = "203.0.113.7" };
             foreach (var (name, value) in headers) request.Headers[name] = value;
             await new LocalIdentityProvider(auth, keys) { Audit = trail }.AuthenticateAsync(request);
-            return string.Join('|', records.Select(record => $"{record["action"]} {record["principal"]} {JsonSerializer.Serialize(record["detail"])}"));
+            return string.Join('|', records.Select(record => $"{record["action"]} {record["tenant_id"]}/{record["principal"]} {JsonSerializer.Serialize(record["detail"])}"));
         }
 
         var header = new AuthConfig { Mode = "header", TrustedProxyIps = ["203.0.113.9"] };
         Assert.Equal(
-            """auth.failure  {"method":"header","reason":"untrusted_source","source_ip":"203.0.113.7"}""", await TriedAsync(header, []));
+            """auth.failure / {"method":"header","reason":"untrusted_source","source_ip":"203.0.113.7"}""", await TriedAsync(header, []));
         header.TrustedProxyIps = [];
         Assert.Equal("", await TriedAsync(header, []));
 
         await using var server = await C100Server.StartAsync();
         Assert.Equal(
-            "auth.success ada {}", await TriedAsync(server.Config.Auth, new() { ["authorization"] = "Bearer " + server.Token("ada", "viewer") }));
+            "auth.success acme/ada {}", await TriedAsync(server.Config.Auth, new() { ["authorization"] = "Bearer " + server.TokenFor("ada", "acme", "viewer") }));
         Assert.Equal(
-            """auth.failure  {"error":"SecurityTokenMalformedException"}""",
+            """auth.failure / {"error":"SecurityTokenMalformedException"}""",
             await TriedAsync(server.Config.Auth, new() { ["authorization"] = "Bearer not-a-token" }));
 
         header.ApiKeysEnabled = true;
         var keys = new ApiKeyStore();
-        Assert.Equal("""auth.failure  {"method":"api_key"}""", await TriedAsync(header, new() { ["x-api-key"] = "unknown" }, keys));
+        Assert.Equal("""auth.failure / {"method":"api_key"}""", await TriedAsync(header, new() { ["x-api-key"] = "unknown" }, keys));
         foreach (var (scope, tenant, said) in new[]
                  {
-                     ("viewer", "", """auth.failure  {"method":"api_key","key_id":"ID","reason":"missing_or_invalid_tenant"}"""),
-                     ("janitor", "acme", """auth.failure  {"method":"api_key","key_id":"ID","reason":"unrecognized_or_empty_scope"}"""),
-                     ("viewer", "acme", """auth.success ID {"method":"api_key"}"""),
+                     ("viewer", "", """auth.failure / {"method":"api_key","key_id":"ID","reason":"missing_or_invalid_tenant"}"""),
+                     ("janitor", "acme", """auth.failure / {"method":"api_key","key_id":"ID","reason":"unrecognized_or_empty_scope"}"""),
+                     ("viewer", "acme", """auth.success acme/ID {"method":"api_key"}"""),
                  })
         {
             var (raw, key) = keys.Create("k", StringSet.Of(scope), null, tenant);

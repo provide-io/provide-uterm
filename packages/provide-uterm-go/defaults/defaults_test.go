@@ -46,6 +46,7 @@ func TestConstantValues(t *testing.T) {
 		{"WSPingTimeout", WSPingTimeout, 20},
 		{"WSCloseTimeout", WSCloseTimeout, 10},
 		{"ReconnectMaxRetries", ReconnectMaxRetries, 5},
+		{"ShutdownLimitS", ShutdownLimitS, 10},
 		{"MaxEventDataChars", MaxEventDataChars, 8192},
 	}
 	for _, c := range intConsts {

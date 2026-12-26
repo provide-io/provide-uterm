@@ -86,7 +86,9 @@ public sealed class TunnelLinkRightsTests
             return null;
         }
 
-        var hello = new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(socket))!).OfType<ControlChunk>().First();
+        // Whoever may not see it is let on, and told so by the close.
+        if (await C100Server.NextMessageAsync(socket) is not { } first) return null;
+        var hello = new ControlFrameDecoder().Feed(first).OfType<ControlChunk>().First();
         return (string)hello.Control["role"]!;
     }
 
@@ -149,7 +151,7 @@ public sealed class TunnelLinkRightsTests
     }
 
     /// <summary>A policy engine that allows everything and notes whom it is asked about.</summary>
-    private sealed class Lenient(bool admins = true) : IAuthorizationProvider
+    internal sealed class Lenient(bool admins = true) : IAuthorizationProvider
     {
         public List<string> Asked { get; } = [];
 
@@ -159,6 +161,8 @@ public sealed class TunnelLinkRightsTests
             return true;
         }
 
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => Ask(p, "profile");
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => Ask(p, "profile.mutate");
         public StringSet CapabilitiesFor(Principal p) => Ask(p, "capabilities") ? StringSet.Of("everything") : [];
         public bool HasCapability(Principal p, string capability) => Ask(p, capability);
         public bool IsAdmin(Principal p) => Ask(p, "admin") && admins;
@@ -176,7 +180,7 @@ public sealed class TunnelLinkRightsTests
     {
         var engine = new Lenient();
         var authz = new AuthorizationService(engine);
-        var session = new SessionDefinition { SessionId = "s1", Owner = "alice" };
+        var session = new SessionDefinition { SessionId = "s1", Owner = "alice", TenantId = "t" };
         var link = new Principal { SubjectId = "share:s1:operator", Roles = StringSet.Of("admin"), AdminSessionScope = "s1", TunnelShareRole = "operator" };
 
         var guest = Principal.Anonymous().With(link);
@@ -211,12 +215,12 @@ public sealed class TunnelLinkRightsTests
 
     /// <summary>
     /// A policy engine that lets everybody do everything opens no ushell to somebody it does
-    /// not call an admin. A hosted <c>pty</c> is one too, until it starts a program.
+    /// not call an admin. A <c>pty</c> is like any other session once it is there.
     /// </summary>
     [Theory]
     [InlineData("ushell", false)]
     [InlineData(" UShell ", false)]
-    [InlineData("pty", false)]
+    [InlineData("pty", true)]
     [InlineData("shell", true)]
     [InlineData("ssh", true)]
     public void No_policy_engine_opens_ushell_to_somebody_who_is_no_admin(string connector, bool allowed)

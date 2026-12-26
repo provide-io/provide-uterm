@@ -52,11 +52,13 @@ func (b *BehavioralAuditWebhook) AuditConnection(
 	ctx context.Context, h hub.ConnectionHeuristics, pc hub.PolicyContext, th hub.BehavioralThresholds,
 ) (hub.PolicyDecision, error) {
 	body, err := json.Marshal(map[string]any{
-		"worker_id":  pc.WorkerID,
-		"client_id":  pc.ClientID,
-		"heuristics": map[string]any{"cps": h.CPS, "jitter": h.Jitter, "timestamp": h.Timestamp},
-		"thresholds": map[string]any{"max_cps": th.MaxCPS, "min_jitter": th.MinJitter},
-		"metadata":   pc.Metadata,
+		"worker_id":         pc.WorkerID,
+		"client_id":         pc.ClientID,
+		"tenant_id":         pc.TenantID,
+		"session_tenant_id": pc.SessionTenantID,
+		"heuristics":        map[string]any{"cps": h.CPS, "jitter": h.Jitter, "timestamp": h.Timestamp},
+		"thresholds":        map[string]any{"max_cps": th.MaxCPS, "min_jitter": th.MinJitter},
+		"metadata":          pc.Metadata,
 	})
 	if err != nil {
 		return b.failed, nil

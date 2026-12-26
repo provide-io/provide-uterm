@@ -131,7 +131,7 @@ try
         var baseUrl = $"http://127.0.0.1:{port}";
         Ok("server listening " + baseUrl);
 
-        using var client = new HttpClient { BaseAddress = new Uri(baseUrl) };
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(baseUrl) };
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 

@@ -66,7 +66,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         cts.CancelAfter(options.Timeout);
         try
         {
-            await ws.ConnectAsync(new Uri(url), cts.Token);
+            await WebSocketDial.ConnectAsync(ws, new Uri(url), cts.Token);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

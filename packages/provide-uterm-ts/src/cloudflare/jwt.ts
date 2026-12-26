@@ -43,6 +43,10 @@ export interface Principal {
   adminOf?: string | undefined;
   /** The tenant that they are of, if any. */
   tenantId?: string | undefined;
+  /** Who says so. Two of them may each have somebody of one name. */
+  issuer?: string | undefined;
+  /** When their sign-in is over, in seconds since the epoch. Nothing if that is too far off to count. */
+  signedInUntil?: number | undefined;
 }
 
 /** Whether somebody is an admin of the whole deployment. One with a tenant is an admin of that. */
@@ -240,10 +244,43 @@ export function checkExp(payload: unknown, now: number, leeway: number): void {
   if (exp === undefined || exp === null) {
     throw new JwtValidationError("missing exp claim");
   }
-  if (now > (exp as number) + leeway) {
+  if (typeof exp !== "number") {
+    throw new JwtValidationError("invalid exp claim");
+  }
+  if (now > exp + leeway) {
     throw new JwtValidationError("token has expired");
   }
 }
+
+/**
+ * How much the clocks may differ, in seconds.
+ *
+ * Never negative: the setting means tolerance, and read literally a
+ * negative one would expire a token *early*, which is the opposite.
+ */
+const leewayOf = (config: JwtConfig): number => Math.max(0, Math.trunc(config.clock_skew_seconds));
+
+/**
+ * When a sign-in is over that a token stands for, in seconds since the epoch.
+ *
+ * To the whole second, in every implementation, and nothing if a number cannot
+ * say it. Whatever was opened with the token ends then, so from then on it
+ * opens nothing.
+ */
+export function signInEndOf(payload: unknown, config: JwtConfig): number | undefined {
+  const end = Math.trunc(claim(payload, "exp") as number) + leewayOf(config);
+  return Number.isSafeInteger(end) ? end : undefined;
+}
+
+/** Who issued a token, if it says so. */
+export function issuerOf(payload: unknown): string | undefined {
+  const issuer = claim(payload, "iss");
+  return typeof issuer === "string" ? issuer : undefined;
+}
+
+/** Whether two principals are one person, whom one issuer knows by one name in one tenant. */
+export const isSamePerson = (one: Principal, other: Principal): boolean =>
+  nameOf(one) === nameOf(other) && one.issuer === other.issuer;
 
 /** Refuse a token that is not valid yet. */
 export function checkNbf(payload: unknown, now: number, leeway: number): void {
@@ -281,9 +318,7 @@ export function checkAudience(payload: unknown, config: JwtConfig): void {
  * pin it from the outside.
  */
 export function validateClaims(payload: unknown, config: JwtConfig, now: number = Date.now() / 1000): void {
-  // Never negative: the setting means tolerance, and read literally a
-  // negative one would expire a token *early*, which is the opposite.
-  const leeway = Math.max(0, Math.trunc(config.clock_skew_seconds));
+  const leeway = leewayOf(config);
   checkExp(payload, now, leeway);
   checkNbf(payload, now, leeway);
   checkIssuer(payload, config);

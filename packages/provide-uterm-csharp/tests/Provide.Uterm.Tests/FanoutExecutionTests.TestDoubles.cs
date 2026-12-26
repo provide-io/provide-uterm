@@ -38,7 +38,7 @@ public sealed partial class FanoutExecutionTests
             QuiesceMs = 5,
             MaxResponseMs = 100,
             DivergenceThreshold = threshold,
-        }, "alice");
+        }, Admin("alice").Identity);
         return controller;
     }
 

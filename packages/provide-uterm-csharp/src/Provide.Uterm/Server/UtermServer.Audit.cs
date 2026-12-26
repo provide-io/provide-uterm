@@ -14,9 +14,26 @@ public sealed partial class UtermServer
     /// <summary>How much of a fanned-out command its audit record shows.</summary>
     private const int AuditedCommandChars = 120;
 
+    /// <param name="ctx">The request.</param>
+    /// <param name="action">What it did, dot-delimited.</param>
+    /// <param name="principal">Who made it.</param>
+    /// <param name="sessionId">The session it was done to, if any.</param>
+    /// <param name="sessionTenantId">That session's tenant, if it has one.</param>
+    /// <param name="detail">What else there is to say.</param>
     private void Audit(
-        HttpContext ctx, string action, Principal principal, string sessionId = "", Dictionary<string, object?>? detail = null) =>
-        _deps.Audit.Record(action, principal.SubjectId, sessionId, ctx.Connection.RemoteIpAddress?.ToString() ?? "", detail);
+        HttpContext ctx,
+        string action,
+        Principal principal,
+        string sessionId = "",
+        string? sessionTenantId = null,
+        Dictionary<string, object?>? detail = null) => _deps.Audit.Record(
+            action,
+            principal.SubjectId,
+            sessionId,
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "",
+            detail,
+            principal.TenantId,
+            sessionTenantId);
 
     /// <summary>
     /// A command as an audit record shows it. Hidden first and cut then: a cut could

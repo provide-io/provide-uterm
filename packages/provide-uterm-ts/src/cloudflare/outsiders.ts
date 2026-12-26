@@ -23,8 +23,8 @@ const OF_THE_PEOPLE: ReadonlySet<string> = new Set([
   "approval_resolved",
 ]);
 
-/** Where a frame or an event says who did it. */
-const WHO: ReadonlySet<string> = new Set(["owner", "principal"]);
+/** Where a frame or an event says who did it, or whose session it is. */
+const WHO: ReadonlySet<string> = new Set(["owner", "principal", "tenant_id"]);
 
 /** What an outsider learns of a session's record. Neither whose it is nor what it connects to. */
 const RECORD_FIELDS: ReadonlySet<string> = new Set([

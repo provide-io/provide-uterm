@@ -80,8 +80,9 @@ describe("a tunnel", () => {
   });
 
   it("closes what its links opened when they are revoked", async () => {
-    const { tunnel_id: id, share_url: link } = await makeTunnel();
+    const { tunnel_id: id, share_url: link, worker_token: token } = await makeTunnel();
     const { headers } = await follow(link);
+    const agent = await app.connect(`/tunnel/${id}`, { token });
     const [guest, own] = [
       await app.connect(`/ws/browser/${id}/term`, { headers }),
       await app.connect(`/ws/browser/${id}/term`, await maker()),
@@ -91,9 +92,24 @@ describe("a tunnel", () => {
     await sleep(ASLEEP_AFTER_MS);
     expect((await app.ask(`/api/tunnels/${id}/tokens`, { method: "DELETE", ...(await maker()) })).status).toBe(200);
     expect(await guest.gone()).toEqual({ code: 4410, reason: "viewer access revoked" });
+    expect(await agent.gone()).toEqual({ code: 4410, reason: "the token of this tunnel is no longer valid" });
+    await own.next("worker_disconnected");
     own.say({ type: "ping" });
     await own.next("heartbeat");
     await own.close();
+  });
+
+  it("closes a terminal when the sign-in ends that opened it, though the object sleeps", async () => {
+    const { tunnel_id: id } = await makeTunnel();
+    // It is over as long as the clocks may differ, but for a little more than it takes to fall asleep.
+    const exp = Math.trunc(Date.now() / 1000) - 30 + ASLEEP_AFTER_MS / 1000 + 3;
+    const token = await tokenFor("ann", ["operator"], { exp });
+    const own = await app.connect(`/ws/browser/${id}/term`, { token });
+    await own.next("hello");
+    await sleep(ASLEEP_AFTER_MS);
+    expect(own.closed).toBeUndefined();
+    expect(await own.gone()).toEqual({ code: 4401, reason: "your sign-in has ended" });
+    expect(await app.upgrade(`/ws/browser/${id}/term`, { token })).toBe(401);
   });
 
   it("closes the terminals of those it is no longer shown to", async () => {

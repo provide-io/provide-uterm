@@ -99,7 +99,7 @@ func TestOutputPolicyCorpus(t *testing.T) {
 				g.DivergenceThreshold = row.Group.DivergenceThreshold
 			}
 		})
-		if _, err := ctrl.CreateGroup(group, "bob"); err != nil {
+		if _, err := ctrl.CreateGroup(group, "/bob"); err != nil {
 			t.Fatal(err)
 		}
 		bob := &serverauth.Principal{SubjectID: "bob", Roles: serverauth.NewSet(row.Role)}
@@ -128,7 +128,7 @@ func TestAnAnswerWithoutAPolicyIsWithheld(t *testing.T) {
 		h.onSend = func(id string) { waitAndEmitTerm(bus, id, "secret") }
 		h.redact = func(string, *hub.Principal) (string, error) { return "", errors.New("no policy") }
 		ctrl := newCtrl(h)
-		if _, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.Mode = mode }), "admin"); err != nil {
+		if _, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.Mode = mode }), "/admin"); err != nil {
 			t.Fatal(err)
 		}
 		got := mustSend(t, ctrl, "g1", "id\r", "admin", 0, 0)

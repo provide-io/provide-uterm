@@ -79,7 +79,7 @@ func TestServiceCorpusUpdates(t *testing.T) {
 func replayUpdate(t *testing.T, raw string, sent []string, warningReset bool) {
 	t.Helper()
 	d, h := newService()
-	ws, who := &fakeWS{}, fakePrincipal{"u1", "Alice"}
+	ws, who := &fakeWS{}, fakePrincipal{subjectID: "u1", displayName: "Alice", tenant: &acme}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", who)
 	d.GetPresenceStore("w1").SetOwner("u1")
 	tm := d.GetTransferManager("w1", nil)
@@ -138,14 +138,15 @@ func TestServiceCorpusQueue(t *testing.T) {
 		t.Fatal("empty corpus")
 	}
 	d, h := newService()
-	ws, who := &fakeWS{}, fakePrincipal{subjectID: "00000000000000000000000000000001", displayName: "Coral Cobra"}
-	_, _ = d.OnBrowserConnect("w1", ws, "viewer", who)
+	ws := &fakeWS{}
+	ws.id = fmt.Sprintf("%032x", 1)
+	_, _ = d.OnBrowserConnect("w1", ws, "viewer", nil)
 	replay := func(sent string, want records) {
 		t.Helper()
 		h.reset()
 		var msg map[string]any
 		decodeUseNumber(t, sent, &msg)
-		if err := d.HandleMessage("w1", ws, msg, who); err != nil {
+		if err := d.HandleMessage("w1", ws, msg, nil); err != nil {
 			t.Fatalf("%s: %v", sent, err)
 		}
 		if h.count() != len(want) {
@@ -166,6 +167,9 @@ func TestServiceCorpusQueue(t *testing.T) {
 	replay(`{"type":"queued_input","keys":"!"}`, queue.After)
 }
 
+// acme and globex are tenants of the corpus.
+var acme, globex = "acme", "globex"
+
 // said is a list of broadcasts, as the corpus and as the fake hub hold it.
 type said []struct {
 	WorkerID string          `json:"worker_id"`
@@ -177,6 +181,86 @@ func compare(t *testing.T, label string, got any, want json.RawMessage) {
 	t.Helper()
 	if got, want := canonical(t, mustJSON(t, got)), canonical(t, string(want)); got != want {
 		t.Errorf("%s:\n  go:     %s\n  python: %s", label, got, want)
+	}
+}
+
+// socket is the nth connection that the corpus counts.
+func socket(n int) *fakeWS {
+	ws := &fakeWS{}
+	ws.id = fmt.Sprintf("%032x", n)
+	return ws
+}
+
+// told compares what was broadcast, at most one message, with the corpus.
+func told(t *testing.T, label string, h *fakeHub, want said) {
+	t.Helper()
+	if h.count() != len(want) {
+		t.Errorf("%s: %d broadcasts, Python sends %d", label, h.count(), len(want))
+		return
+	}
+	if len(want) > 1 {
+		t.Fatalf("%s: this test compares one broadcast", label)
+	}
+	if len(want) == 1 {
+		compare(t, label, h.last().msg, want[0].Msg)
+	}
+	h.reset()
+}
+
+// TestServiceCorpusPeople replays § identity and namesakes: a name means somebody
+// within a tenant, and only a browser itself is told who it is.
+func TestServiceCorpusPeople(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/deckmux_service_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Identity  map[string]json.RawMessage
+		Namesakes struct {
+			Sync  json.RawMessage `json:"last_sync"`
+			Steps map[string]said
+			Left  said `json:"broadcast_on_leave"`
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Identity) != 4 || len(corpus.Namesakes.Steps) != 6 {
+		t.Fatalf("%+v %v", corpus, err)
+	}
+	for name, who := range map[string]any{
+		"anonymous":          nil,
+		"blank_display_name": fakePrincipal{subjectID: "sre:carol", tenant: &acme},
+		"named":              fakePrincipal{subjectID: "sre:alice", displayName: "Alice", tenant: &acme},
+		"unnamed_principal":  fakePrincipal{subjectID: "sre:bob", tenant: &acme},
+	} {
+		d, _ := newService()
+		sync, _ := d.OnBrowserConnect("w1", socket(1), "viewer", who)
+		compare(t, name, sync, corpus.Identity[name])
+	}
+
+	d, h := newService()
+	people := []fakePrincipal{{subjectID: "alice", tenant: &acme}, {subjectID: "alice", tenant: &globex}, {subjectID: "alice"}, {subjectID: "acme/alice"}}
+	var last map[string]any
+	for n, one := range people {
+		last, _ = d.OnBrowserConnect("w1", socket(n+1), "viewer", one)
+	}
+	compare(t, "the last to come", last, corpus.Namesakes.Sync)
+	h.reset()
+	tabs := []*fakeWS{socket(1), socket(2), socket(3)}
+	for _, step := range []struct {
+		name string
+		who  int
+		msg  map[string]any
+	}{
+		{"asks", 0, map[string]any{"type": "control_request"}},
+		{"a_namesake_asks", 1, map[string]any{"type": "control_request"}},
+		{"one_without_a_tenant_asks", 2, map[string]any{"type": "control_request"}},
+		{"a_namesake_moves", 1, map[string]any{"type": "presence_update", "scroll_line": 7}},
+		{"types", 2, map[string]any{"type": "queued_input", "keys": "ls"}},
+		{"gives_it_back", 0, map[string]any{"type": "control_request"}},
+	} {
+		if err := d.HandleMessage("w1", tabs[step.who], step.msg, people[step.who]); err != nil {
+			t.Fatal(err)
+		}
+		told(t, step.name, h, corpus.Namesakes.Steps[step.name])
 	}
 }
 
@@ -210,24 +294,9 @@ func TestServiceCorpusConnections(t *testing.T) {
 	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Tabs.Closed) != 4 || corpus.Last.Kept == nil {
 		t.Fatalf("%+v %v", corpus, err)
 	}
-	socket := func(n int) *fakeWS {
-		ws := &fakeWS{}
-		ws.id = fmt.Sprintf("%032x", n)
-		return ws
-	}
 	told := func(label string, h *fakeHub, want said) {
 		t.Helper()
-		if h.count() != len(want) {
-			t.Errorf("%s: %d broadcasts, Python sends %d", label, h.count(), len(want))
-			return
-		}
-		if len(want) > 1 {
-			t.Fatalf("%s: this test compares one broadcast", label)
-		}
-		if len(want) == 1 {
-			compare(t, label, h.last().msg, want[0].Msg)
-		}
-		h.reset()
+		told(t, label, h, want)
 	}
 	connect := func(d *DeckMuxPresence, ws Conn, role string, who any) map[string]any {
 		t.Helper()
@@ -237,7 +306,7 @@ func TestServiceCorpusConnections(t *testing.T) {
 		}
 		return sync
 	}
-	alice := fakePrincipal{"sre:alice", "Alice"}
+	alice := fakePrincipal{subjectID: "sre:alice", displayName: "Alice", tenant: &acme}
 
 	d, _ := newService()
 	connect(d, socket(1), "viewer", nil)

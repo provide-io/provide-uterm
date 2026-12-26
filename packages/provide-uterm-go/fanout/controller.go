@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -67,6 +68,8 @@ type Hub interface {
 	// RedactTextForPrincipal returns text as the output policy lets principal
 	// read it.
 	RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *hub.Principal) (string, error)
+	// SessionTenant is the tenant that a session is of.
+	SessionTenant(workerID string) *string
 	// EventBus returns the hub's event bus (nil when unconfigured).
 	EventBus() *hub.EventBus
 }
@@ -254,7 +257,7 @@ func (c *Controller) authorize(
 	if !c.authorizer.IsGlobalAdmin(principal) {
 		return nil, ErrAdminRequired
 	}
-	group := c.authorizedGroup(groupID, principal.SubjectID)
+	group := c.authorizedGroup(groupID, identity.In(principal.TenantID, principal.SubjectID))
 	if group == nil {
 		return nil, nil
 	}
@@ -317,7 +320,7 @@ func (c *Controller) answer(
 ) SessionResult {
 	output, elapsed := capture.Collect(ctx, quiesceMS, maxMS)
 	delta, err := c.hub.RedactTextForPrincipal(ctx, workerID, output,
-		&hub.Principal{SubjectID: principal.SubjectID, Roles: principal.Roles.Flags(), Claims: principal.Claims})
+		&hub.Principal{SubjectID: principal.SubjectID, TenantID: principal.TenantID, Roles: principal.Roles.Flags(), Claims: principal.Claims})
 	if err != nil {
 		return SessionResult{WorkerID: workerID}
 	}

@@ -51,18 +51,16 @@ public sealed class GatewayRedirectTests
         second.EnqueueText(Frame("resume_ok", "token", "t-1") + "here\n");
         second.EnqueueClose();
         var local = new ScriptedDuplexStream();
-        var identity = new Dictionary<string, object?> { ["type"] = "identity" };
 
-        var urls = await RunAsync(() => GatewayDrive.RunSshAsync(local, Start, identity), first, second);
+        var urls = await RunAsync(() => GatewayDrive.RunAsync(local, Start), first, second);
 
         Assert.Equal(new[] { Start, "ws://scripted/ws/room?b=2" }, urls);
-        Assert.Equal("\r\n[Session resumed]\r\nhere\n", Encoding.Latin1.GetString(local.Written));
+        Assert.Equal("\r\n[Session resumed]\r\nhere\r\n", Encoding.Latin1.GetString(local.Written));
         Assert.Equal(1, first.CloseCalls);
         var hello = ControlChannelCodec.EncodeControlFrame(GatewayPump.HelloFrame());
-        var who = ControlChannelCodec.EncodeControlFrame(identity);
-        Assert.Equal(new[] { who, hello }, first.Sent.Select(m => Encoding.UTF8.GetString(m.Data)));
+        Assert.Equal(new[] { hello }, first.Sent.Select(m => Encoding.UTF8.GetString(m.Data)));
         Assert.Equal(
-            new[] { who, Frame("resume", "token", "t-1"), hello },
+            new[] { Frame("resume", "token", "t-1"), hello },
             second.Sent.Select(m => Encoding.UTF8.GetString(m.Data)));
     }
 

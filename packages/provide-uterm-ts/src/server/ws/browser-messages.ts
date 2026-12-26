@@ -11,6 +11,7 @@
  */
 
 import { makeHeartbeatAckFrame, makePongFrame } from "../../frames/index.ts";
+import { TUNNEL_NOT_STEPPED } from "../../hub/index.ts";
 import { pyStr } from "../../pycompat/index.ts";
 import { typeFromBrowser } from "../browser-input.ts";
 import { SESSION_HUB_DASHBOARD_LEASE_S, type SessionHub } from "../session-hub.ts";
@@ -106,9 +107,10 @@ async function takeOver(session: BrowserSession): Promise<void> {
     await peer.complain("Hijack not available in open input mode.");
     return;
   }
+  const { workerWs } = state;
   // The worker is paused before the lease is written, so that whoever else
   // asks meanwhile still finds it free.
-  if (!(await hub.sendWorker(workerId, dashboardControl(hub, "pause")))) {
+  if (workerWs === undefined || !(await hub.sendWorker(workerId, dashboardControl(hub, "pause")))) {
     await refuse(session, NO_WORKER);
     return;
   }
@@ -124,6 +126,7 @@ async function takeOver(session: BrowserSession): Promise<void> {
     return;
   }
   session.tookOver = true;
+  await hub.lease.pauseSuccessor(workerId, workerWs);
   hub.report("hijack.acquired", workerId, {
     metadata: { hijack_type: "dashboard", lease_s: SESSION_HUB_DASHBOARD_LEASE_S },
   });
@@ -142,6 +145,10 @@ async function refuse({ hub, workerId, peer }: BrowserSession, why: string): Pro
 async function step({ hub, workerId, peer }: BrowserSession): Promise<void> {
   const generation = hub.lease.captureDashboardOwnership(workerId, peer);
   if (generation === undefined) {
+    return;
+  }
+  if (hub.registry.get(workerId)?.isTunnelWorker) {
+    await peer.complain(TUNNEL_NOT_STEPPED);
     return;
   }
   if ((await hub.lease.sendOwned(workerId, dashboardControl(hub, "step"), peer, generation)) !== undefined) {

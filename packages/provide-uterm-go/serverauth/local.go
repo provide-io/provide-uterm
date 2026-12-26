@@ -21,6 +21,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -37,8 +38,8 @@ type LocalIdentityProvider struct {
 	Auth        *serverconfig.AuthConfig
 	APIKeyStore *ApiKeyStore
 	// Audit, when set, is told of each caller that was let in, and of each whose
-	// credentials were refused.
-	Audit  func(action, principal string, detail map[string]any)
+	// credentials were refused. principal is a name within tenant.
+	Audit  func(action, principal string, tenant *string, detail map[string]any)
 	logger *slog.Logger
 	// now is the clock tokens are dated by.
 	now func() time.Time
@@ -76,7 +77,7 @@ func (p *LocalIdentityProvider) Authenticate(_ context.Context, req *Request) (*
 		if len(trusted) > 0 && !containsStr(trusted, req.SourceIP) {
 			p.logger.Warn("header_auth_rejected_untrusted_source",
 				"source", req.SourceIP, "trusted", sortedCopy(trusted))
-			p.audit("auth.failure", "", map[string]any{"method": "header", "reason": "untrusted_source", "source_ip": req.SourceIP})
+			p.audit("auth.failure", "", nil, map[string]any{"method": "header", "reason": "untrusted_source", "source_ip": req.SourceIP})
 			return AnonymousPrincipal(), nil
 		}
 		return p.PrincipalFromHeaderAuth(req), nil
@@ -95,22 +96,22 @@ func (p *LocalIdentityProvider) Authenticate(_ context.Context, req *Request) (*
 	principal, err := p.PrincipalFromJWTToken(token)
 	if err != nil {
 		p.logger.Warn("jwt_auth_failed", "error", err)
-		p.audit("auth.failure", "", map[string]any{"error": err.Error()})
+		p.audit("auth.failure", "", nil, map[string]any{"error": err.Error()})
 		return AnonymousPrincipal(), nil
 	}
-	p.audit("auth.success", principal.SubjectID, nil)
+	p.audit("auth.success", principal.SubjectID, principal.TenantID, nil)
 	return principal, nil
 }
 
-func (p *LocalIdentityProvider) audit(action, principal string, detail map[string]any) {
+func (p *LocalIdentityProvider) audit(action, principal string, tenant *string, detail map[string]any) {
 	if p.Audit != nil {
-		p.Audit(action, principal, detail)
+		p.Audit(action, principal, tenant, detail)
 	}
 }
 
 // refusedKey audits an API key that is known and still lets nobody in.
 func (p *LocalIdentityProvider) refusedKey(record *ApiKey, reason string) {
-	p.audit("auth.failure", "", map[string]any{"method": "api_key", "key_id": record.KeyID, "reason": reason})
+	p.audit("auth.failure", "", nil, map[string]any{"method": "api_key", "key_id": record.KeyID, "reason": reason})
 }
 
 // extractJWTToken resolves JWT material for jwt mode. Order (first wins):
@@ -177,7 +178,7 @@ func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal
 	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), percentDecoded(req.Cookie(p.Auth.PrincipalCookie)), "anonymous")
 	roleRaw := firstNonEmpty(req.Header(p.Auth.RoleHeader), req.Cookie(p.Auth.RoleCookie), "")
 	rawTenant := firstNonEmpty(req.Header(p.Auth.TenantHeader), req.Cookie(p.Auth.TenantCookie))
-	tenant := CanonicalTenantID(rawTenant)
+	tenant := identity.CanonicalTenant(rawTenant)
 	if strings.TrimSpace(rawTenant) != "" && tenant == nil {
 		// A supplied-but-invalid tenant fails closed to anonymous.
 		return AnonymousPrincipal()
@@ -207,10 +208,10 @@ func (p *LocalIdentityProvider) PrincipalFromAPIKey(req *Request) *Principal {
 	record := p.APIKeyStore.Validate(rawKey)
 	if record == nil {
 		p.logger.Warn("api_key_auth_failed", "key_id", "unknown")
-		p.audit("auth.failure", "", map[string]any{"method": "api_key"})
+		p.audit("auth.failure", "", nil, map[string]any{"method": "api_key"})
 		return nil
 	}
-	tenant := CanonicalTenantID(record.TenantID)
+	tenant := identity.CanonicalTenant(record.TenantID)
 	if tenant == nil {
 		p.logger.Warn("api_key_auth_failed", "key_id", record.KeyID, "reason", "missing_or_invalid_tenant")
 		p.refusedKey(record, "missing_or_invalid_tenant")
@@ -230,7 +231,7 @@ func (p *LocalIdentityProvider) PrincipalFromAPIKey(req *Request) *Principal {
 		p.refusedKey(record, "unrecognized_or_empty_scope")
 		return nil
 	}
-	p.audit("auth.success", record.KeyID, map[string]any{"method": "api_key"})
+	p.audit("auth.success", record.KeyID, tenant, map[string]any{"method": "api_key"})
 	return &Principal{
 		SubjectID: "apikey:" + record.KeyID,
 		TenantID:  tenant,
@@ -275,7 +276,7 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 		return nil, errors.New("sub claim is required")
 	}
 	rawTenant := strings.TrimSpace(asStr(claim(claims, p.Auth.JWTTenantClaim)))
-	tenant := CanonicalTenantID(rawTenant)
+	tenant := identity.CanonicalTenant(rawTenant)
 	if rawTenant != "" && tenant == nil {
 		return nil, errors.New("invalid tenant_id claim")
 	}

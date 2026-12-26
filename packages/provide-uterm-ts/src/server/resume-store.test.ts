@@ -28,7 +28,7 @@ describe.each(BACKENDS)("a token in %s", (backend) => {
 
   it("keeps what a connection was, and nobody can guess it", async () => {
     const { tokens } = await store();
-    const token = await tokens.create("w", "admin");
+    const token = await tokens.create("w", "admin", "ann");
     expect(token).toMatch(/^[0-9a-f]{64}$/);
     expect(await tokens.create("w", "admin")).not.toBe(token);
     expect(await tokens.get(token)).toEqual({
@@ -37,6 +37,7 @@ describe.each(BACKENDS)("a token in %s", (backend) => {
       role: "admin",
       expiresAt: NOW + RESUME_TTL_S,
       createdAt: NOW,
+      holder: "ann",
       wasHijackOwner: false,
     });
   });

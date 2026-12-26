@@ -217,6 +217,8 @@ Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (
 
 The socket opens for an operator or admin with an owned, live hijack lease who also has the capability `graphical.session.attach` and may drive the session (`session.control.hijack`), by who they are or by a control link; an unknown session is refused. The lease alone is not enough, for it outlives the right it was taken by. Whoever is refused gets close code 1008 and nothing is dialled. The corpus is `vncdoor`.
 
+One difference: C# drops the keys, clicks and pastes under a lease that names nobody as its holder, and shows the screen. Python lets them through. The routes of a server always name a holder, so only a program that takes its leases from the hub itself can meet it.
+
 ## Verification
 
 Security regressions for these surfaces live in:

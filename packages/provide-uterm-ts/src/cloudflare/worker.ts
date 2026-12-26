@@ -25,7 +25,7 @@ import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound, withSe
 import { extractBearerOrCookie } from "./jwt.ts";
 import { servePage } from "./pages.ts";
 import { requirePrincipal } from "./principal.ts";
-import { hasWorkerToken } from "./session-auth.ts";
+import { workerOf } from "./session-auth.ts";
 import { SessionEntry } from "./session-entry.ts";
 import { namesASession, pathOf } from "./session-id.ts";
 import { askSession, deleteSession } from "./session-stub.ts";
@@ -169,12 +169,11 @@ async function turnAway(
 ): Promise<Response | undefined> {
   if (isUpgrade(request.headers) && WORKER_SOCKET.test(path)) {
     const entry = new SessionEntry(env.SESSION_REGISTRY);
-    if (extractBearerOrCookie(request) !== undefined && !hasWorkerToken(request, config, entry, wallNow())) {
+    const isWorker = (): boolean => workerOf(request, config, entry, wallNow()) !== undefined;
+    if (extractBearerOrCookie(request) !== undefined && !isWorker()) {
       await entry.refresh(workerId);
     }
-    return entry.unreadable || hasWorkerToken(request, config, entry, wallNow())
-      ? undefined
-      : jsonResponse({ error: "worker authentication required" }, 403);
+    return entry.unreadable || isWorker() ? undefined : jsonResponse({ error: "worker authentication required" }, 403);
   }
   return (await guestOf(request, env, config, workerId))
     ? undefined

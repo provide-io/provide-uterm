@@ -98,9 +98,7 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
   }
   const { events, finish } = subscription;
   // Nobody waits for an answer whose caller has gone, or may not have it.
-  const { signal } = call.request;
-  const leave = () => events.close();
-  signal.addEventListener("abort", leave);
+  call.request.signal.addEventListener("abort", () => events.close());
   try {
     const collected: Record<string, unknown>[] = [];
     const until = performance.now() + timeoutMs;
@@ -114,7 +112,6 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
     }
     return Response.json({ events: collected, dropped_count: events.dropped, timed_out: next === "timed out" });
   } finally {
-    signal.removeEventListener("abort", leave);
     finish();
   }
 }
@@ -125,8 +122,7 @@ async function stream(app: AppServices, call: RouteCall): Promise<Response> {
   const types = query
     .text("event_types", 500)
     ?.split(",")
-    .map((type) => type.trim())
-    .filter((type) => type !== "");
+    .map((type) => type.trim());
   const pattern = query.text("pattern", 200);
   if (query.errors.length > 0) {
     return validationFailure(query.errors);

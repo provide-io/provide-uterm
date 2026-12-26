@@ -30,6 +30,10 @@ public static class TerminalDefaults
     /// <summary>TCP/TLS/HTTP opening deadline (seconds).</summary>
     public const double WsOpenTimeout = 10.0;
     public const int WsCloseTimeout = 10;
+    /// <summary>How long a server that shuts down waits for open connections (seconds), before it ends them.</summary>
+    public const int ShutdownLimitS = 10;
+    /// <summary>How long it may take to reach a graphical console and to agree with it on a session (seconds).</summary>
+    public const int ConsoleHandshakeS = 15;
     public const int ReconnectMaxRetries = 5;
     public const double ReconnectBaseBackoffS = 0.5;
     public const double ReconnectMaxBackoffS = 30.0;

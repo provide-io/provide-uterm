@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Fanout;
 using Provide.Uterm.ServerAuth;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -54,8 +55,12 @@ public sealed partial class UtermServer
         public bool IsGlobalAdmin(Provide.Uterm.ServerAuth.Principal principal) => _authz.IsAdmin(principal);
 
         public bool CanReadMember(Provide.Uterm.ServerAuth.Principal principal, string workerId) =>
-            _registry.TryGetDefinition(workerId, out var definition) && _authz.CanReadSession(principal, definition);
+            _registry.TryGetDefinition(workerId, out var definition) && CanType(_authz, principal, definition);
     }
+
+    /// <summary>Whether a group of <paramref name="principal"/>'s may type in the session. To watch a public one is not enough.</summary>
+    private static bool CanType(AuthorizationService authz, Principal principal, SessionDefinition session) =>
+        authz.Belongs(principal, session) && authz.CanReadSession(principal, session);
 
     private async Task<(Provide.Uterm.ServerAuth.Principal Principal, IResult? Error)> RequireFanoutAdmin(HttpContext ctx)
     {
@@ -96,6 +101,8 @@ public sealed partial class UtermServer
             return _hub.Conn.BroadcastToBrowsersAsync(workerId, dict, ct);
         }
 
+        public string? TenantOf(string workerId) => _hub.TenantOf(workerId);
+
         public IFanoutOutputSubscription SubscribeOutput(string workerId)
         {
             var (subscription, unsubscribe) = _hub.OperationBus.Watch(workerId, ["term", "snapshot"]);
@@ -103,12 +110,12 @@ public sealed partial class UtermServer
         }
 
         public async Task<string> ShownToAsync(string workerId, string output, Principal reader, CancellationToken ct) =>
-            await _hub.RedactorForAsync(ReadsOutput(workerId, reader), ct).ConfigureAwait(false) is { } redactor
+            await _hub.RedactorForAsync(ContextOf(_hub, workerId, reader, "output"), ct).ConfigureAwait(false) is { } redactor
                 ? redactor.Redact(output)
                 : output;
 
         public async Task<string?> HoldAsync(
-            string groupId, IReadOnlyList<string> members, string command, string submitter,
+            string groupId, IReadOnlyList<string> members, string command, Principal submitter,
             Func<CancellationToken, Task<Hub.ApprovalDelivery>> release, CancellationToken ct)
         {
             var now = _hub.Clock.Wall();
@@ -116,7 +123,8 @@ public sealed partial class UtermServer
             {
                 Id = Guid.NewGuid().ToString("N"),
                 WorkerId = "group:" + groupId,
-                SubmitterId = submitter,
+                SubmitterId = submitter.SubjectId,
+                SubmitterTenantId = submitter.TenantId,
                 Command = command,
                 CreatedAt = now,
                 ExpiresAt = now + ApprovalTimeoutS,
@@ -136,7 +144,7 @@ public sealed partial class UtermServer
                     ["group_id"] = groupId,
                     ["command"] = shown,
                     ["request_id"] = approval.Id,
-                    ["principal"] = submitter,
+                    ["principal"] = submitter.SubjectId,
                 });
             }
 
@@ -242,7 +250,7 @@ public sealed partial class UtermServer
 
         foreach (var wid in workerIds)
         {
-            if (!_deps.Registry.TryGetDefinition(wid, out var def))
+            if (!TryKnownSession(p, wid, out var def))
             {
                 if (!_deps.Config.FanoutAllowUnknownMembers)
                 {
@@ -250,7 +258,7 @@ public sealed partial class UtermServer
                 }
                 continue;
             }
-            if (!_deps.Authz.CanReadSession(p, def))
+            if (!CanType(_deps.Authz, p, def))
             {
                 return BridgeError(403, "forbidden: no read access to session " + wid);
             }
@@ -269,7 +277,7 @@ public sealed partial class UtermServer
         };
         try
         {
-            var groupId = fanout.CreateGroup(group, p.SubjectId);
+            var groupId = fanout.CreateGroup(group, p.Identity);
             Audit(ctx, "fanout.create_group", p, detail: new() { ["group_id"] = groupId, ["name"] = name });
             return Results.Json(new
             {
@@ -315,7 +323,7 @@ public sealed partial class UtermServer
     {
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
-        var groups = EnsureFanout().ListGroups(p.SubjectId).Select(g => new
+        var groups = EnsureFanout().ListGroups(p.Identity).Select(g => new
         {
             group_id = g.GroupId,
             name = g.Name,
@@ -330,14 +338,14 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
         var fanout = EnsureFanout();
-        var existing = fanout.GetGroup(groupId, p.SubjectId);
+        var existing = fanout.GetGroup(groupId, p.Identity);
         if (existing is null) return BridgeError(404, "group not found");
-        if (!string.Equals(existing.CreatedBy, p.SubjectId, StringComparison.Ordinal))
+        if (!string.Equals(existing.CreatedBy, p.Identity, StringComparison.Ordinal))
         {
             return BridgeError(403, "only the group creator can delete it");
         }
 
-        fanout.DeleteGroup(groupId, p.SubjectId);
+        fanout.DeleteGroup(groupId, p.Identity);
         Audit(ctx, "fanout.delete_group", p, detail: new() { ["group_id"] = groupId });
         return Results.NoContent();
     }
@@ -347,7 +355,7 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
         var fanout = EnsureFanout();
-        var group = fanout.GetGroup(groupId, p.SubjectId);
+        var group = fanout.GetGroup(groupId, p.Identity);
         if (group is null)
         {
             return BridgeError(404, "group not found");
@@ -419,9 +427,9 @@ public sealed partial class UtermServer
 
         // Nothing is said about a group that is not the caller's.
         var fanout = EnsureFanout();
-        if (fanout.GetGroup(groupId, principal.SubjectId) is null) return;
+        if (fanout.GetGroup(groupId, principal.Identity) is null) return;
         var sent = await fanout.SendAsync(groupId, data, principal, ct: ct).ConfigureAwait(false);
-        _deps.Audit.Record("fanout.send", principal.SubjectId, "", "", SentTo(groupId, data, sent));
+        _deps.Audit.Record("fanout.send", principal.SubjectId, detail: SentTo(groupId, data, sent), tenantId: principal.TenantId);
         var answer = FanoutAnswer(sent);
         answer["type"] = "fanout_result";
         await TellAsync(answer).ConfigureAwait(false);
@@ -435,9 +443,9 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
         var fanout = EnsureFanout();
-        var existing = fanout.GetGroup(groupId, p.SubjectId);
+        var existing = fanout.GetGroup(groupId, p.Identity);
         if (existing is null) return BridgeError(404, "group not found");
-        if (!string.Equals(existing.CreatedBy, p.SubjectId, StringComparison.Ordinal))
+        if (!string.Equals(existing.CreatedBy, p.Identity, StringComparison.Ordinal))
         {
             return BridgeError(403, "only the group creator can grant access");
         }
@@ -445,7 +453,8 @@ public sealed partial class UtermServer
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         if (TextRefusal(body, "grantee", LongestGrantee) is { } badGrantee) return badGrantee;
         var grantee = Str(body, "grantee");
-        fanout.GrantAccess(groupId, grantee, p.SubjectId);
+        // Somebody of the creator's own tenant: a name says nothing about another's.
+        fanout.GrantAccess(groupId, Principal.IdentityIn(p.TenantId, grantee), p.Identity);
         Audit(ctx, "fanout.grant_access", p, detail: new() { ["group_id"] = groupId, ["grantee"] = grantee });
         return Results.NoContent();
     }

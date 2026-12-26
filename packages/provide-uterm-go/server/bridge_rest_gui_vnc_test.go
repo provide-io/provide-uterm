@@ -28,6 +28,7 @@ func humanVncServer(t *testing.T, targets ...*graphical.Definition) (*testServer
 	t.Helper()
 	ts := attachTestServer(t, targets...)
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	hdr := tenantHeaders("admin", "acme") // X-Subject=u1
 	rec := ts.do("POST", "/worker/w1/hijack/acquire", `{"owner":"vnc","lease_s":120}`, hdr)
 	if rec.Code != http.StatusOK {
@@ -68,7 +69,10 @@ func TestThereIsNoConsoleForAPerson(t *testing.T) {
 		}
 	}
 	// Whoever is of no tenant has no targets.
-	code, reason := endOfVnc(t, base, vncPath("w1", hid, "gt-dead"), map[string]string{"X-Subject": "u1", "X-Role": "admin"})
+	ts.reg.inTenant("w1", nil)
+	ts.do("POST", "/worker/w1/hijack/"+hid+"/release", "", as("u1", "admin"))
+	nobodys := acquireLease(t, ts, "w1", as("u1", "admin"))
+	code, reason := endOfVnc(t, base, vncPath("w1", nobodys, "gt-dead"), as("u1", "admin"))
 	if code != 1013 || reason != vncNoUpstream {
 		t.Errorf("without a tenant: %d %q", code, reason)
 	}

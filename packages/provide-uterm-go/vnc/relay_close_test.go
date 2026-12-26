@@ -149,3 +149,15 @@ func TestAPageIsToldThatItsConsoleEnded(t *testing.T) {
 		t.Errorf("the viewer is told %v", err)
 	}
 }
+
+// What a viewer types while the end of the session is on its way is not for the console.
+func TestAnEndedSessionTakesNoInput(t *testing.T) {
+	over := make(chan struct{})
+	if isOver(over) || isOver(nil) {
+		t.Error("a session that goes on is over")
+	}
+	close(over)
+	if !isOver(over) {
+		t.Error("a session that has ended goes on")
+	}
+}

@@ -6,8 +6,13 @@
 package manager
 
 import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,18 +80,24 @@ func updateCommandHistory(a *AgentStatus, seq int, updates map[string]any) {
 	}
 }
 
-// queueManagerCommand queues a manager command onto the agent, mirroring
-// _queue_manager_command.
+// queueManagerCommand has a command wait for the agent, in place of one it has not taken.
+// Its number is one no command before it had: a worker says with each report which one it
+// has, and is given none with that number. Mirrors _queue_manager_command.
 func queueManagerCommand(a *AgentStatus, commandType string, payload map[string]any) map[string]any {
 	replacedSeq := a.PendingCommandSeq
+	seq := max(replacedSeq, 0)
+	for _, row := range a.ManagerCommandHistory {
+		seq = max(seq, asInt(row["seq"]))
+	}
+	seq++
 	if replacedSeq > 0 && a.PendingCommandType != nil && *a.PendingCommandType != "" {
 		updateCommandHistory(a, replacedSeq, map[string]any{
 			"status":      "replaced",
-			"replaced_by": replacedSeq + 1,
+			"replaced_by": seq,
 			"updated_at":  nowUnix(),
 		})
 	}
-	a.PendingCommandSeq = replacedSeq + 1
+	a.PendingCommandSeq = seq
 	a.PendingCommandType = strPtr(commandType)
 	a.PendingCommandPayload = copyMap(payload)
 	var replaces any
@@ -165,6 +176,24 @@ func buildPendingCommandResponse(a *AgentStatus, ackSeq int) map[string]any {
 	}
 }
 
+// wholeNumber is the reference's int() of a decoded JSON value. One too large for any
+// count stays too large.
+func wholeNumber(value any) (int, bool) {
+	switch v := value.(type) {
+	case bool:
+		if v {
+			return 1, true
+		}
+		return 0, true
+	case float64:
+		return int(min(max(v, -math.MaxInt32), math.MaxInt32)), true
+	case string:
+		number, err := strconv.Atoi(strings.TrimSpace(v))
+		return number, err == nil || errors.Is(err, strconv.ErrRange)
+	}
+	return 0, false
+}
+
 // copyMap returns a shallow copy of m (never nil).
 func copyMap(m map[string]any) map[string]any {
 	out := map[string]any{}
@@ -178,22 +207,58 @@ func copyMap(m map[string]any) map[string]any {
 // _manager_config_dir (the bare default is empty).
 func managerConfigDir() string { return strings.TrimSpace(DefaultManagerConfig().SpawnConfigDir) }
 
-// absolutePath is filepath.Abs, swappable in tests: it fails only without a
-// working directory, which not every platform can be made to lose.
-var absolutePath = filepath.Abs
+// workingDirectory is os.Getwd, swappable in tests: it fails only without a working
+// directory, which not every platform can be made to lose.
+var workingDirectory = os.Getwd
 
-// realpath resolves p to an absolute, symlink-resolved path (best effort for
-// non-existent leaves), matching os.path.realpath semantics closely enough for
-// the containment check.
-func realpath(p string) string {
-	abs, err := absolutePath(p)
-	if err != nil {
-		abs = p
+// maxLinks is how many links a path may lead through. One that leads through more leads
+// in a circle.
+const maxLinks = 255
+
+// realpath is where p leads: absolute, with every link on the way followed, also when what
+// is at its end does not exist. The links that are left of a path that leads in a circle
+// stay as they are, for nothing can be opened by it.
+func realpath(p string) (string, error) {
+	if strings.ContainsRune(p, 0) {
+		return "", fmt.Errorf("a zero byte is in no path: %q", p)
 	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		return resolved
+	if !filepath.IsAbs(p) {
+		here, err := workingDirectory()
+		if err != nil {
+			return "", err
+		}
+		p = here + string(filepath.Separator) + p
 	}
-	return abs
+	root := filepath.VolumeName(p) + string(filepath.Separator)
+	place := root
+	rest := pathParts(strings.TrimPrefix(p, filepath.VolumeName(p)))
+	for links := 0; len(rest) > 0; {
+		part := rest[0]
+		rest = rest[1:]
+		if part == ".." {
+			place = filepath.Dir(place)
+			continue
+		}
+		next := filepath.Join(place, part)
+		target, err := os.Readlink(next)
+		if err != nil || links == maxLinks {
+			place = next
+			continue
+		}
+		links++
+		if filepath.IsAbs(target) {
+			place = root
+		}
+		rest = append(pathParts(target), rest...)
+	}
+	return place, nil
+}
+
+// pathParts are the names in a path, without those that lead nowhere.
+func pathParts(p string) []string {
+	return slices.DeleteFunc(strings.Split(filepath.ToSlash(p), "/"), func(part string) bool {
+		return part == "" || part == "."
+	})
 }
 
 // configPathRejectedError is a spawn config_path the sandbox refuses, mirroring
@@ -222,8 +287,11 @@ func validateConfigPath(configPath, configDirEnv string, getenv func(string) str
 		msg := "config dir is not configured; refusing to spawn from an unrestricted path"
 		return "", &configPathRejectedError{detail: msg, public: msg}
 	}
-	base := realpath(baseRaw)
-	resolved := realpath(configPath)
+	base, err := realpath(baseRaw)
+	resolved, notAPath := realpath(configPath)
+	if err = errors.Join(err, notAPath); err != nil {
+		return "", &configPathRejectedError{detail: err.Error(), public: "config_path is outside the spawn config dir"}
+	}
 	suffix := strings.ToLower(filepath.Ext(resolved))
 	if suffix != ".yaml" && suffix != ".yml" {
 		return "", &configPathRejectedError{
@@ -238,6 +306,19 @@ func validateConfigPath(configPath, configDirEnv string, getenv func(string) str
 		}
 	}
 	return resolved, nil
+}
+
+// checkedConfigPaths is validateConfigPath for each of several paths.
+func checkedConfigPaths(paths []string, configDirEnv string, getenv func(string) string) ([]string, *configPathRejectedError) {
+	checked := make([]string, 0, len(paths))
+	for _, p := range paths {
+		one, rejected := validateConfigPath(p, configDirEnv, getenv)
+		if rejected != nil {
+			return nil, rejected
+		}
+		checked = append(checked, one)
+	}
+	return checked, nil
 }
 
 // isRelativeTo reports whether child is base or a descendant of base.

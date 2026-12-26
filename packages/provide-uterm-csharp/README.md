@@ -22,7 +22,7 @@ Parity-label definitions — `served`, `unserved`, `unsupported`, `partial`,
 | Area | Parity evidence |
 |---|---|
 | `ControlChannel` | DLE/STX encode/decode, DLE escaping, incremental feed |
-| `CtrlMsg` | 544-case HMAC identity-signature corpus (CPython-exact) |
+| `CtrlMsg` | Control-message builders and canonical JSON (CPython-exact) |
 | `Frames` | Frame types + builders |
 | `Vt` / `Emulator` | pyte-compatible screen/stream |
 | `Hub` / `Server` | Lease, presence, REST health/sessions, WS host |
@@ -72,7 +72,7 @@ says of each setting in it what this server does:
 - **applied**: it acts on the setting;
 - **refused**: ignoring the setting would leave a protection off or lose data, so
   the server does not start when it is set to anything but its default. Those are
-  `auth.require_upstream_proxy_secret`, `auth.delegate_roles` off,
+  `auth.delegate_roles` off,
   the recording store `webhook`,
   `recording.screen_interval_s`, the persistence of PAM capture sessions,
   `pam.notify_socket`, the registry, behavioral audit and telemetry webhooks and

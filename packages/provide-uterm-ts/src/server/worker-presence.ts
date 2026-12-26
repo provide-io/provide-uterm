@@ -9,7 +9,7 @@ import { makeWorkerConnectedFrame, makeWorkerDisconnectedFrame } from "../frames
 import type { WorkerSocket } from "../hub/index.ts";
 import type { SessionHub } from "./session-hub.ts";
 
-/** Whoever held the worker that was there before holds nothing any more. */
+/** Whoever held the worker holds nothing any more. */
 async function tellReleased(hub: SessionHub, workerId: string): Promise<void> {
   hub.store.notifyHijackChanged(workerId, { enabled: false });
   await hub.router.broadcastHijackState(workerId);
@@ -18,12 +18,12 @@ async function tellReleased(hub: SessionHub, workerId: string): Promise<void> {
 /**
  * A worker is registered. Its browsers are told.
  *
- * @param wasHijacked What registering it answered.
+ * @param leaseEnded What registering it answered.
  */
-export async function workerJoined(hub: SessionHub, workerId: string, wasHijacked: boolean): Promise<void> {
+export async function workerJoined(hub: SessionHub, workerId: string, leaseEnded: boolean): Promise<void> {
   hub.store.touchActivity(workerId);
   hub.logger.info({ worker_id: workerId }, "term_worker_connected");
-  if (wasHijacked) {
+  if (leaseEnded) {
     await tellReleased(hub, workerId);
   }
   await hub.tell(workerId, makeWorkerConnectedFrame(workerId, { ts: hub.wallNow() }));
@@ -34,9 +34,14 @@ async function takeOff(hub: SessionHub, workerId: string, socket: WorkerSocket):
   const { shouldBroadcast, wasHijacked } = hub.connections.deregisterWorker(workerId, socket);
   if (shouldBroadcast) {
     hub.events.closeWorker(workerId);
+    const release = () => (wasHijacked ? tellReleased(hub, workerId) : undefined);
+    // The reference tells of a tunnel's lease first.
+    if (socket.isTunnel) {
+      await release();
+    }
     await hub.tell(workerId, makeWorkerDisconnectedFrame(workerId, { ts: hub.wallNow() }));
-    if (wasHijacked) {
-      await tellReleased(hub, workerId);
+    if (!socket.isTunnel) {
+      await release();
     }
   }
   await hub.pruneIfIdle(workerId);

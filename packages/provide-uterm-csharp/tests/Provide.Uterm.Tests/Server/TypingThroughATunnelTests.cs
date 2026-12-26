@@ -99,12 +99,7 @@ public sealed class TypingThroughATunnelTests
             while (Encoding.UTF8.GetByteCount(seen) < typed.Length)
             {
                 var message = await browser.ReceiveAsync(buffer, limit.Token);
-                foreach (var chunk in decoder.Feed(Encoding.UTF8.GetString(buffer, 0, message.Count)))
-                {
-                    seen += chunk is DataChunk data ? data.Data
-                        : chunk is ControlChunk { Control: var control } && control["type"] is "term" ? control["data"]
-                        : "";
-                }
+                seen += string.Concat(decoder.Feed(Encoding.UTF8.GetString(buffer, 0, message.Count)).OfType<DataChunk>().Select(chunk => chunk.Data));
             }
 
             Assert.Equal(string.Concat(Typed), seen);
