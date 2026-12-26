@@ -82,22 +82,15 @@ fn environ(payload: &[u8]) -> BTreeMap<String, String> {
     feed([&stream[..]]).0.env().clone()
 }
 
-/// Each stream is in the corpus whole and byte by byte. How a stream is split
-/// must not matter, so both are held to the result for the whole one. (The
-/// reference that recorded the corpus lost an `IAC SE` split across two reads,
-/// and with it the rest of the session.)
+/// Replay every recorded read pattern against its own expected outcome.
 #[test]
 fn golden_streams() {
     let doc = corpus();
     let rows = doc["streams"].as_array().unwrap();
-    assert_eq!(rows.len(), 50);
+    assert_eq!(rows.len(), 54);
     for row in rows {
         let name = &row["name"];
         let chunked = row["chunked"].as_bool().unwrap();
-        let want = rows
-            .iter()
-            .find(|r| r["name"] == *name && r["chunked"] == false)
-            .unwrap();
         let stream = latin1(&row["stream"]);
         let size = if chunked { 1 } else { stream.len().max(1) };
         assert_eq!(
@@ -106,14 +99,14 @@ fn golden_streams() {
             "{name}"
         );
         let (negotiator, out) = feed(stream.chunks(size));
-        assert_eq!(out.cleaned, latin1(&want["cleaned"]), "{name} {chunked}");
-        assert_eq!(out.reply, latin1(&want["reply"]), "{name} {chunked}");
-        assert_eq!(negotiator.term(), want["term"].as_str().unwrap(), "{name}");
-        assert_eq!(negotiator.env(), &env(&want["env"]), "{name} {chunked}");
-        assert_eq!(negotiator.done(), want["done"].as_bool().unwrap(), "{name}");
+        assert_eq!(out.cleaned, latin1(&row["cleaned"]), "{name} {chunked}");
+        assert_eq!(out.reply, latin1(&row["reply"]), "{name} {chunked}");
+        assert_eq!(negotiator.term(), row["term"].as_str().unwrap(), "{name}");
+        assert_eq!(negotiator.env(), &env(&row["env"]), "{name} {chunked}");
+        assert_eq!(negotiator.done(), row["done"].as_bool().unwrap(), "{name}");
         assert_eq!(
             negotiator.derived_colormode(),
-            mode(&want["colormode"]),
+            mode(&row["colormode"]),
             "{name}"
         );
     }

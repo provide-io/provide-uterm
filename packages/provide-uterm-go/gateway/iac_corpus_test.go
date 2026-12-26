@@ -44,8 +44,7 @@ func sameIACOutcome(a, b iacOutcome) bool {
 // TestIACStreamsHoweverTheyAreCut replays the streams recorded from Python by
 // packages/provide-uterm-ts/testdata/gen_iac_golden.py, whole, cut in two at
 // every byte, and one byte at a time. TCP puts a read's end anywhere, so all
-// must lead to the whole stream's outcome. The corpus's own "chunked" rows are
-// left out: they record a terminator the reference loses when it is cut.
+// must lead to the whole stream's outcome.
 func TestIACStreamsHoweverTheyAreCut(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/iac_golden.json")
 	if err != nil {
@@ -54,9 +53,8 @@ func TestIACStreamsHoweverTheyAreCut(t *testing.T) {
 	var corpus struct {
 		Streams []struct {
 			iacOutcome
-			Name    string `json:"name"`
-			Chunked bool   `json:"chunked"`
-			Stream  string `json:"stream"`
+			Name   string `json:"name"`
+			Stream string `json:"stream"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(raw, &corpus); err != nil {
@@ -64,9 +62,6 @@ func TestIACStreamsHoweverTheyAreCut(t *testing.T) {
 	}
 	replayed := 0
 	for _, c := range corpus.Streams {
-		if c.Chunked {
-			continue
-		}
 		replayed++
 		var stream []byte
 		for _, r := range c.Stream {
@@ -84,7 +79,7 @@ func TestIACStreamsHoweverTheyAreCut(t *testing.T) {
 			t.Errorf("%s byte by byte: %+v, want %+v", c.Name, got, c.iacOutcome)
 		}
 	}
-	if replayed == 0 {
-		t.Fatal("empty IAC corpus")
+	if replayed != 54 {
+		t.Fatalf("replayed %d IAC rows, want 54", replayed)
 	}
 }
