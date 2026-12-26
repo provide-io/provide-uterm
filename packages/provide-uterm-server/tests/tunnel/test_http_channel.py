@@ -88,6 +88,8 @@ def test_no_frame_ends_the_tunnel(client: TestClient, channel: int, payload: byt
         client.websocket_connect("/tunnel/w1") as tunnel,
         connect_test_ws(client, "/ws/browser/w1/term") as viewer,
     ):
+        while viewer.receive_json()["type"] != "hijack_state":
+            pass  # not among the viewers before it has this
         tunnel.send_bytes(encode_frame(channel, payload))
         tunnel.send_bytes(encode_frame(CHANNEL_DATA, b"still here"))
         while (frame := viewer.receive_json()).get("data") != "still here":

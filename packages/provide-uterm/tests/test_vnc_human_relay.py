@@ -249,8 +249,16 @@ def test_socketpair_bidirectional_relay() -> None:
         client_payload = _handshake() + _key_event()
         server_payload = b"RFB-SERVER-BYTES-xyz"
 
+        got_video = b""
+
         def _client_peer() -> None:
+            nonlocal got_video
             browser_c.sendall(client_payload)
+            # It sees the video before it goes: what comes later is for nobody.
+            browser_c.settimeout(5.0)
+            with suppress(OSError):
+                while len(got_video) < len(server_payload) and (chunk := browser_c.recv(4096)):
+                    got_video += chunk
             browser_c.shutdown(socket.SHUT_WR)
 
         def _server_peer() -> None:
@@ -287,18 +295,6 @@ def test_socketpair_bidirectional_relay() -> None:
         t_client.join(timeout=2.0)
         t_server.join(timeout=2.0)
 
-        # What the "browser" peer received from the relay (upstream video).
-        got_video = b""
-        browser_c.settimeout(1.0)
-        try:
-            while True:
-                chunk = browser_c.recv(4096)
-                if not chunk:
-                    break
-                got_video += chunk
-        except (TimeoutError, OSError):
-            # Timeout or socket close ends the read; the assert below checks what arrived.
-            pass
         assert got_video == server_payload
 
         # What the "upstream" peer received (handshake + key, inject allowed).
