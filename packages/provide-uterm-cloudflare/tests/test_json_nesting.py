@@ -154,6 +154,58 @@ class TestDoors:
         assert _parse((await fleet.ask("/api/profiles", signed_in())).body) == []
 
 
+@pytest.mark.usefixtures("_no_parser_sees_it")
+class TestWhatTheObjectPutAway:
+    """Read back by another runtime, which goes on without what it cannot read."""
+
+    @staticmethod
+    async def _edge() -> Edge:
+        """A session with a row in every table, each with JSON that nests deep."""
+        edge = Edge(registry=Registry({"s1": {"visibility": "public", "owner": "someone"}}))
+        worker = await edge.worker()
+        await edge.say(worker, {"type": "snapshot", "screen": "one"})
+        hook = {"url": "https://hooks.example/one", "event_types": ["snapshot"]}
+        assert (await edge.ask("/api/sessions/s1/webhooks", method="POST", body=hook, headers=signed_in()))[0] == 200
+        edge.runtime.store.save_tunnel_invite_state("s1", {"_credentials_at": 1.0})
+        for table, column in (
+            ("session_state", "last_snapshot_json"),
+            ("session_events", "payload_json"),
+            ("session_meta", "tags_json"),
+            ("tunnel_invite_state", "entry_json"),
+            ("webhooks", "event_types_json"),
+        ):
+            changed = edge.database.execute(f"UPDATE {table} SET {column} = ?", (_nested(5000),))  # noqa: S608
+            assert changed.rowcount > 0, table
+        return edge
+
+    async def test_a_row(self) -> None:
+        edge = await self._edge()
+        edge.wake()
+        for path in ("", "/snapshot", "/events", "/recording/entries"):
+            assert (await edge.ask(f"/api/sessions/s1{path}", headers=signed_in()))[0] == 200, path
+        fleet = Fleet()
+        fleet.registry, fleet.objects["s1"] = edge.registry, edge
+        download = await fleet.ask("/api/sessions/s1/recording/download", signed_in())
+        assert [_parse(line)["data"] for line in download.body.text().splitlines()][:1] == [{}]
+        # Nobody can say which events it is for.
+        hooks = (await edge.ask("/api/sessions/s1/webhooks", headers=signed_in()))[1]["webhooks"]
+        assert [hook["event_types"] for hook in hooks] == [[]]
+        worker, browser = await edge.worker(), await edge.browser()
+        browser.take()
+        await edge.say(worker, {"type": "snapshot", "screen": "two"})
+        assert [frame["screen"] for frame in browser.take() if frame["type"] == "snapshot"] == ["two"]
+
+    async def test_a_socket_s_attachment(self) -> None:
+        edge = Edge()
+        browser, other = await edge.browser(), await edge.browser()
+        browser.attachment = "uterm-v2:" + _nested(5000)
+        edge.wake()
+        await edge.say(browser, {"type": "ping"})
+        other.take()
+        await edge.say(other, {"type": "ping"})
+        assert [frame["type"] for frame in other.take()] == ["heartbeat"]
+
+
 def _shape(body: str) -> object:
     """An answer without what is new in each."""
     answer = _parse(body)
