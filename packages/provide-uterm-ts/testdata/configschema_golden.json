@@ -405,6 +405,11 @@
         "optional": false,
         "required": false
       },
+      "ushell_block_private_addresses": {
+        "kind": "bool",
+        "optional": false,
+        "required": false
+      },
       "metrics_require_auth": {
         "kind": "bool",
         "optional": false,
@@ -1055,6 +1060,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1076,6 +1082,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1161,6 +1168,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "private",
         "egress_proxy_url": null
@@ -1182,6 +1190,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1203,6 +1212,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": true,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1224,6 +1234,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": true,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1293,6 +1304,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": true,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1314,6 +1326,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1332,6 +1345,44 @@
             "metrics_require_auth"
           ],
           "msg": "Input should be a valid boolean"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "a ushell kept off internal addresses",
+      "kwargs": {
+        "ushell_block_private_addresses": true
+      },
+      "accepted": {
+        "mode": "strict",
+        "dev_mode_acknowledged": false,
+        "csp": null,
+        "hsts": null,
+        "x_frame_options": null,
+        "x_content_type_options": null,
+        "referrer_policy": null,
+        "permissions_policy": null,
+        "block_private_connector_targets": false,
+        "ushell_block_private_addresses": true,
+        "metrics_require_auth": false,
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
+      }
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "a ushell kept off some addresses",
+      "kwargs": {
+        "ushell_block_private_addresses": "some"
+      },
+      "errors": [
+        {
+          "type": "bool_parsing",
+          "loc": [
+            "ushell_block_private_addresses"
+          ],
+          "msg": "Input should be a valid boolean, unable to interpret input"
         }
       ]
     },
@@ -1455,6 +1506,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
@@ -1492,6 +1544,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://proxy.example:3128"
@@ -1513,6 +1566,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "https://10.0.0.5:3129/"
@@ -1534,6 +1588,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://[::1]:3128"
@@ -1555,6 +1610,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://***@proxy.example:3128"
@@ -1576,6 +1632,7 @@
         "referrer_policy": null,
         "permissions_policy": null,
         "block_private_connector_targets": false,
+        "ushell_block_private_addresses": false,
         "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://***@proxy.example:3128"
@@ -4340,6 +4397,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -4550,6 +4608,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -4760,6 +4819,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -4955,6 +5015,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -5150,6 +5211,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -5345,6 +5407,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -5540,6 +5603,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -5735,6 +5799,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -6137,6 +6202,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
@@ -6374,6 +6440,7 @@
           "referrer_policy": null,
           "permissions_policy": null,
           "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
           "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null

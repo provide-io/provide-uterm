@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.bridge.hub.event_view import EventView
     from provide.uterm.server.capture_state import CaptureRecord, CaptureStateStore
+    from provide.uterm.shell._http import Send
 
 
 class SessionValidationError(ValueError):
@@ -87,6 +88,7 @@ class SessionRegistry:
         detector: PatternDetector | None = None,
         tunnel_tokens: dict[str, dict[str, object]] | None = None,
         block_private_connector_targets: bool = False,
+        ushell_send: Send | None = None,
         default_visibility: Visibility = "public",
         capture_state: CaptureStateStore | None = None,
         capture_socket_mode: int = OWNER_ONLY_CAPTURE_SOCKET_MODE,
@@ -100,13 +102,11 @@ class SessionRegistry:
         # socket is bound with, however the session was made.
         self._capture_socket_mode = capture_socket_mode
         self._recording = recording
-        # Egress SSRF posture for connector targets.  Cloud-metadata IPs are
-        # ALWAYS blocked at the chokepoint below; private/internal hosts are
-        # blocked only when this is True (multi-tenant / hosted posture).
+        # Whether connectors may reach private and internal hosts; cloud
+        # metadata is ALWAYS blocked at the chokepoint below.
         self._block_private = block_private_connector_targets
-        # Visibility for a session created without an explicit ``visibility``
-        # (server.security.default_session_visibility). Defaults to ``public``
-        # for back-compat; ``private`` gives a "private unless shared" posture.
+        self._ushell_send = ushell_send
+        # Of a session created without one (security.default_session_visibility).
         self._default_visibility = default_visibility
 
         if recording_store is None:
@@ -270,6 +270,7 @@ class SessionRegistry:
                 hub=self._hub,
                 detector=self._detector,
                 block_private_connector_targets=self._block_private,
+                ushell_send=self._ushell_send,
                 screen_keeper=self._capture_state.keeper(session) if self._capture_state is not None else None,
                 capture_socket_mode=self._capture_socket_mode,
             )

@@ -126,6 +126,7 @@
       "mode": "strict",
       "permissions_policy": null,
       "referrer_policy": null,
+      "ushell_block_private_addresses": false,
       "x_content_type_options": null,
       "x_frame_options": null
     },
