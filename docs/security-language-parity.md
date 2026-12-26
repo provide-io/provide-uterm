@@ -11,30 +11,23 @@ human-relay, and fan-out authorization/governance**.
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 and the `Y`/`N` qualifiers are defined once in
 [`docs/parity-labels.md`](./parity-labels.md). The served server backends are
-Python (FastAPI), Go, C#, Rust, and Cloudflare; the TypeScript server is
-`partial` (no PAM, no state kept across a restart), and is named
-below where it serves a control.
+Python (FastAPI), Go, C#, Rust, TypeScript, and Cloudflare.
 
-| Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | Notes |
-|---|:---:|:---:|:---:|:---:|:---:|---|
-| App JWT / dev_token / API key | Y | JWT only | Y | Y | Y | Shared model |
-| **CF Access email header as identity** | N (not used on FastAPI) | **Y, JWT-only** (unsigned email header **rejected**) | **N by design** | **N by design** | **N by design** | Never trust spoofable Access email headers |
-| **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | **Y** (same order as Go) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
-| Local RBAC authz | Y | Y | Y | Y | Y | viewer/operator/admin |
-| **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | Wired via `governance.authz_webhook_url` |
-| IdP webhook + signed response | Y | N/A | Y | Y | Y | Distinct from authz webhook |
-| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
-| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
-| GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
-| Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
+| Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | TypeScript | Notes |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|---|
+| App JWT / dev_token / API key | Y | JWT only | Y | Y | Y | Y | Shared model |
+| **CF Access email header as identity** | N (not used on FastAPI) | **Y, JWT-only** (unsigned email header **rejected**) | **N by design** | **N by design** | **N by design** | **N by design** | Never trust spoofable Access email headers |
+| **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | **Y** (same order as Go) | **Y** (same order as Go) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
+| Local RBAC authz | Y | Y | Y | Y | Y | Y | viewer/operator/admin |
+| **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`authorization-provider.ts`) | Wired via `governance.authz_webhook_url` |
+| IdP webhook + signed response | Y | N/A | Y | Y | Y | Y | Distinct from authz webhook |
+| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
+| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
+| GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Y | Cross-language |
+| Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Y | Cross-language |
 
-TypeScript has no column in this table. Its server authenticates in every mode, with key sets, Cloudflare Access tokens
-(read as Go does), API keys and the signed identity webhook, applies the local role
-rules or the authorization webhook on every route and WebSocket, lets a pending
-hijack block the next one, relays a console to a browser through the input
-filter under a lease bound to its principal, and pins the xterm files of a CDN
-with `ui.xterm_cdn_integrity`. A setting for a protection it does
-not implement stops it at startup, rather than being ignored; the
+A setting for a protection that the TypeScript server does not implement stops it
+at startup, rather than being ignored; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 ## Fan-out authorization and governance

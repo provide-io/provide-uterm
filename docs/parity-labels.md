@@ -10,7 +10,7 @@ repository links here instead of re-explaining them, so a cell means the same
 thing in `docs/protocol-matrix.md`, `docs/security-language-parity.md`, the
 roadmaps, and the per-package READMEs.
 
-Last updated: 2026-12-25.
+Last updated: 2026-12-26.
 
 ## Vocabulary
 
@@ -72,12 +72,13 @@ Two rules that follow from the ladder:
 
 ## Backend status
 
-Served server backends are **Python (FastAPI), Go, C#, Rust, and Cloudflare**.
-TypeScript is a **partial** port and is `unserved` for every server surface its
-Node server does not mount: keystroke sockets that a capture library names, and
-sessions as another account. What it does mount is enumerated in
-[`protocol-matrix.md`](./protocol-matrix.md#typescript-runtime-status). It must
-not be described as a full or served backend anywhere in this repository.
+Served server backends are **Python (FastAPI), Go, C#, Rust, TypeScript, and
+Cloudflare**. Node says neither who is at the other end of a Unix socket nor
+starts a terminal as another account, so the TypeScript server refuses to start
+with `pam.require_peer_uids`, believes no keystroke socket that a capture library
+names, and runs sessions as its own account only (`unsupported`).
+[`protocol-matrix.md`](./protocol-matrix.md#typescript-runtime-status) enumerates
+what it mounts.
 
 | Implementation | Server backend status | Where the claim is enforced |
 |---|---|---|
@@ -87,7 +88,7 @@ not be described as a full or served backend anywhere in this repository.
 | Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`); `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios; `ci/docker_language_smoke.sh`. Not in `multi-backend-playwright` |
 | Cloudflare, Python (Worker + Durable Object) | `served` | `packages/provide-uterm-cloudflare/tests` in the default pytest testpaths; `.ci/check_cf_vendor_tree.sh`; the `cf` service in `docker/docker-compose.yml` |
 | Cloudflare, TypeScript (`packages/provide-uterm-ts/src/cloudflare`) | `served` | `typescript-worker`: scenarios, the session-lifecycle contract and the end-to-end tests of the Python Worker in a local workerd; `npm-quality` and `ts-mutation-gate` |
-| TypeScript (`packages/provide-uterm-ts`) | `partial` — everything but keystroke sockets that a capture library names, and sessions as another account; it refuses to start with a setting whose protection it does not implement | `live-matrix` and `multi-backend-playwright` (`typescript`); `npm-quality` and `ts-mutation-gate`; `ci/docker_language_smoke.sh` |
+| TypeScript (`packages/provide-uterm-ts`) | `served` | `live-matrix` and `multi-backend-playwright` (`typescript`); `npm-quality` and `ts-mutation-gate`; `ci/docker_language_smoke.sh` |
 
 The TypeScript driver is registered in both roles in
 `conformance/live/harness/registry.py`: its client runs against every backend,
@@ -100,7 +101,7 @@ and every client runs against its server.
 - [`security-language-parity.md`](./security-language-parity.md) — authoritative
   product scope for security controls that differ by language.
 - [`typescript-port-roadmap.md`](./typescript-port-roadmap.md) — per-module
-  status of the partial TypeScript port.
+  status of the TypeScript port.
 - [`feature-roadmap.md`](./feature-roadmap.md) — feature-level status.
 - `docs/cloudflare-divergence-matrix.md` — intentional Cloudflare-vs-FastAPI
   differences, each with its pinning test.

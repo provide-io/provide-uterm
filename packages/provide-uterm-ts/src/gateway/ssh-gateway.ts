@@ -223,6 +223,7 @@ class GatewayConnection {
     });
     session.on("env", (accept, reject, { key, val }) => {
       if (this.#saysTooMuch(key, val)) {
+        logger().warn({ address: this.#address }, "gateway_too_much_environment");
         this.#socket.end();
         return;
       }

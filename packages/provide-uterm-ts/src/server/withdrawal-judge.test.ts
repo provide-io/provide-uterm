@@ -57,6 +57,7 @@ function world(name: string, provider: AuthorizationProvider = LOCAL_AUTHORIZATI
     linkGoodUntil: (_sessionId, holder, token) =>
       links?.tokens[holder] === token ? links.expiresAt : Number.NEGATIVE_INFINITY,
     keyGoodUntil: (keyId) => apiKeys.goodUntil(keyId),
+    isAgents: () => false,
     allowAdhocObservers: false,
     now: () => NOW,
   });
@@ -71,6 +72,8 @@ function world(name: string, provider: AuthorizationProvider = LOCAL_AUTHORIZATI
       roles: new Set([signedInAs]),
       scopes: new Set(["*"]),
       claims: iat === undefined ? {} : { iat },
+      // Whoever has a name has signed in.
+      ...(!["anonymous", "apikey"].includes(subject) && { signed_in_until: NOW + 60 }),
     };
     const held = link && linkHolder("s1", link === "watch" ? "share" : "control");
     const principal = held === null ? own : holding(own, held);
@@ -91,7 +94,14 @@ function world(name: string, provider: AuthorizationProvider = LOCAL_AUTHORIZATI
       }
       return visit;
     },
-    change({ session: becomes, links: linksAre, api_key: keyIs, viewers, deleted }: Change): void {
+    change(
+      { session: becomes, links: linksAre, api_key: keyIs, viewers, sign_in: signIn, deleted }: Change,
+      there: Visit,
+    ): void {
+      const { principal } = there.visitor;
+      if (signIn !== undefined && principal.signed_in_until !== undefined) {
+        principal.signed_in_until = NOW;
+      }
       if (linksAre === "revoked") {
         links = undefined;
       } else if (linksAre === "rotated") {
@@ -129,7 +139,7 @@ describe("what is judged after something changed", () => {
       const there = await visit(open);
       expect(judge.letIn(there)).toBe(true);
       expect(await judge.judge(there)).toBeUndefined();
-      happens(must(changes[change], change));
+      happens(must(changes[change], change), there);
       const end = asSaid(await judge.judge(there));
       if (end !== null) {
         gone.push({ id, ...end });
@@ -171,7 +181,7 @@ describe("what a policy engine judges", () => {
       const provider = new WebhookAuthorization({} as WebhookEndpoint, recording().logger);
       const { judge, visit, change } = world("of the operators", provider);
       const there = await visit(row.open);
-      change(must(changes[row.change], row.change));
+      change(must(changes[row.change], row.change), there);
       Object.assign(engineSays, row);
       const end = await judge.judge(there).then(asSaid, (error: unknown) => {
         expect(error).toBeInstanceOf(NoAnswerError);
@@ -220,25 +230,29 @@ describe("how long something is good", () => {
   it("is until the first thing ends that it rests on, and what has ended is not waited for", async () => {
     const { judge, visit, change } = world("of the operators");
     const driving = { door: "lease", who: "an API key", link: "drive" } as const;
-    expect(judge.goodForS(await visit({ door: "lease", who: "bob", link: null }))).toBe(Number.POSITIVE_INFINITY);
+    const bob = await visit({ door: "lease", who: "bob", link: null });
+    expect([judge.goodForS(bob), judge.lost(bob)]).toEqual([60, false]);
+    change({ sign_in: "expired" }, bob);
+    expect([judge.goodForS(bob), judge.lost(bob)]).toEqual([Number.POSITIVE_INFINITY, true]);
     const there = await visit(driving);
     expect([judge.goodForS(there), judge.lost(there)]).toEqual([60, false]);
-    change({ links: "expired" });
+    change({ links: "expired" }, there);
     expect([judge.goodForS(there), judge.lost(there)]).toEqual([60, true]);
-    change({ api_key: "expired" }); // pragma: allowlist secret
+    change({ api_key: "expired" }, there); // pragma: allowlist secret
     expect(judge.goodForS(there)).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("is for ever by a key that is not one of this server's", async () => {
     const { judge, visitor } = world("of the operators");
-    const principal = { ...visitor("bob", null).principal, subject_id: "apikey:of-somebody-else" };
+    const { signed_in_until: _never, ...bob } = visitor("bob", null).principal;
+    const principal = { ...bob, subject_id: "apikey:of-somebody-else" };
     const there = new Visit("s1", "reader", { principal });
     expect([judge.goodForS(there), judge.lost(there)]).toEqual([Number.POSITIVE_INFINITY, false]);
   });
 
   it("is over by a link whose token nobody has", async () => {
     const { judge, visitor } = world("of the operators");
-    const { principal } = visitor("bob", "watch");
+    const { principal } = visitor("nobody", "watch");
     expect(judge.lost(new Visit("s1", "reader", { principal }))).toBe(true);
   });
 });
