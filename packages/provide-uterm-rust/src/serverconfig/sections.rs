@@ -252,8 +252,11 @@ model! {
         /// Refuse connector targets on private networks. Cloud metadata
         /// addresses are refused in any case.
         block_private_connector_targets: bool = false,
-        /// Require a login for the metrics.
-        metrics_require_auth: bool = false,
+        /// Keep `fetch`, `render` and `cast` of a `ushell` to the internet.
+        /// Only admins use one, and without this they reach whatever the
+        /// server does. Switch it on in a cloud, whose metadata address hands
+        /// out the server's own credentials.
+        ushell_block_private_addresses: bool = false,
         /// The visibility of a session that names none.
         default_session_visibility: Visibility = Visibility::Public,
         /// The proxy every webhook request leaves through: `http://` or

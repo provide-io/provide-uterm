@@ -113,8 +113,7 @@ const PARTIAL_GIF: &str = "47494638396108000800810000000000ff00000000ff00000021f
     0a0000002c00000000080008000002078c8fa9cbed5d000021f904040a0000002c00000000020002000002029455003b";
 
 /// A frame smaller than the canvas is drawn over the frames before it. The
-/// expected frame is recorded from Python; the Go port stretches the small
-/// frame over the whole screen.
+/// expected frame is recorded from Python.
 #[test]
 fn partial_gif_frames_are_composed() {
     let data = hex::decode(PARTIAL_GIF).unwrap();
@@ -165,10 +164,16 @@ fn oversized_images_are_refused() {
     bmp.extend([1, 0, 24, 0]);
     bmp.extend([0; 24 + 64]);
     assert!(image_to_ansi_frames(&bmp, 4, 2, ColorMode::Truecolor).is_err());
-    // A GIF header declaring 65535x65535.
-    let mut gif = gif(&[solid(2, 2, RED)], 10);
-    gif[6..10].fill(0xff);
-    assert!(image_to_ansi_frames(&gif, 4, 2, ColorMode::Truecolor).is_err());
+    // GIF headers declaring 65535x65535 and a pixel too many to a side.
+    let gif = gif(&[solid(2, 2, RED)], 10);
+    for size in [[0xff; 4], [0x01, 0x20, 1, 0], [1, 0, 0x01, 0x20]] {
+        let mut gif = gif.clone();
+        gif[6..10].copy_from_slice(&size);
+        assert!(matches!(
+            image_to_ansi_frames(&gif, 4, 2, ColorMode::Truecolor),
+            Err(ImageError::TooLarge)
+        ));
+    }
 }
 
 #[test]

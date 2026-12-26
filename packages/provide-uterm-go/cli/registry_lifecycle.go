@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -19,9 +20,9 @@ import (
 // StartSession builds and starts the session's real connector (shell PTY / ssh /
 // telnet / websocket). Unknown id → 404.
 //
-// The states follow HostedSessionRuntime: "starting" for as long as the dial is
-// in flight, then "running" — or, when the dial fails, "stopped" with the
-// reason in last_error and the instant in stopped_at.
+// The states follow HostedSessionRuntime: "starting" until the session is dialled
+// and the hub reaches it, then "running" — or, when the dial fails, "stopped" with
+// the reason in last_error and the instant in stopped_at.
 //
 // "stopped", not "error", is where the reference comes to rest. Its _run loop
 // (runtime.py, ~425-482) does assign _state = "error" on a failed run, but that
@@ -64,11 +65,16 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 	e.dialing = dial
 	def := e.def
 	connect := r.connect
+	// Of a session that ended a moment ago, or whose bridge gave up.
+	old := takeRunning(e)
 	// Published before the lock is dropped, so a concurrent GET during a slow
 	// dial sees "starting" rather than the state the session had before.
 	e.lifecycle = server.LifecycleStarting
 	r.mu.Unlock()
 
+	if old.conn != nil || old.bridge != nil {
+		old.stop(ctx)
+	}
 	conn, err := connect(ctx, def)
 
 	r.mu.Lock()
@@ -83,14 +89,11 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 	e.dialing = nil
 	e.stoppedAt = nil
 	if err != nil {
-		msg := err.Error()
-		e.lastErr = &msg
+		e.lastErr = shownError(err)
 		// Where the reference's run loop lands when it gives up: stopped, with
 		// the reason and the instant. See the doc comment above for why this is
 		// not "error".
-		e.lifecycle = server.LifecycleStopped
-		now := float64(time.Now().UnixNano()) / 1e9
-		e.stoppedAt = &now
+		markStopped(e)
 		return r.snapshotStatus(e), nil
 	}
 	e.lastErr = nil
@@ -181,24 +184,50 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	conn, rec, keeper := e.conn, e.recorder, e.keeper
-	br := takeBridge(e)
-	e.conn, e.restartOwed = nil, false
+	old := takeRunning(e)
 	e.dialing = nil // Whoever dials for it finds that it is no longer wanted.
+	markStopped(e)
+	st := r.snapshotStatus(e)
+	r.mu.Unlock()
+	old.stop(ctx)
+	return st, nil
+}
+
+// markStopped notes that a session has come to rest. Caller holds r.mu.
+func markStopped(e *sessionEntry) {
 	e.lifecycle = server.LifecycleStopped
 	now := float64(time.Now().UnixNano()) / 1e9
 	e.stoppedAt = &now
-	st := r.snapshotStatus(e)
-	r.mu.Unlock()
-	// Detach from the hub before the connector goes: a worker whose socket
-	// outlived its terminal would still look leasable.
-	stopBridge(br)
-	settleRecording(rec)
-	saveLastScreen(keeper)
-	if conn != nil {
-		_ = conn.Stop(ctx)
+}
+
+// runningSession is what a session holds while it runs, taken from its entry to be stopped.
+type runningSession struct {
+	bridge   *bridge.TermBridge
+	recorder *sessionRecorder
+	keeper   *captureKeeper
+	conn     connectors.Connector
+}
+
+// takeRunning detaches what runs of a session, for the caller to stop once r.mu, which
+// it holds, is released: stopping waits for the bridge, which can be in the middle of a
+// dial against this same server.
+func takeRunning(e *sessionEntry) runningSession {
+	old := runningSession{e.bridge, e.recorder, e.keeper, e.conn}
+	e.bridge, e.linked, e.conn, e.restartOwed = nil, false, nil, false
+	return old
+}
+
+// stop detaches a session from the hub before its connector goes: a worker whose socket
+// outlived its terminal would still look leasable, and would keep reconnecting.
+func (old runningSession) stop(ctx context.Context) {
+	if old.bridge != nil {
+		old.bridge.Stop()
 	}
-	return st, nil
+	settleRecording(old.recorder)
+	saveLastScreen(old.keeper)
+	if old.conn != nil {
+		_ = old.conn.Stop(ctx)
+	}
 }
 
 // settleRecording settles a recording the session's last connection could not
@@ -297,10 +326,9 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	if !ok {
 		return nil, server.ErrSessionNotFound
 	}
-	connected := e.conn != nil && e.conn.IsConnected()
 	out := map[string]any{
 		"session_id":     id,
-		"connected":      connected,
+		"connected":      connectedLocked(e),
 		"connector_type": e.def.ConnectorType,
 		"lifecycle":      e.lifecycle,
 	}
@@ -310,8 +338,7 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	return out, nil
 }
 
-// AnnotateSession records an operator annotation, returning (ts, seq). A session
-// with no live runtime → ErrNoRuntime. While the session's recording is open
+// AnnotateSession records an operator annotation, returning (ts, seq). While the session's recording is open
 // the annotation is written into it, as the reference's annotate_session logs
 // annotation_data through the runtime's logger; a failed write is returned.
 func (r *SessionRegistryImpl) AnnotateSession(_ context.Context, id string, ann server.Annotation) (float64, int, error) {
@@ -320,10 +347,6 @@ func (r *SessionRegistryImpl) AnnotateSession(_ context.Context, id string, ann 
 	if !ok {
 		r.mu.Unlock()
 		return 0, 0, server.ErrSessionNotFound
-	}
-	if e.conn == nil {
-		r.mu.Unlock()
-		return 0, 0, server.ErrNoRuntime
 	}
 	e.annSeq++
 	seq, rec := e.annSeq, e.recorder

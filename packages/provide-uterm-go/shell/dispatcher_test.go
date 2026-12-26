@@ -26,10 +26,11 @@ func TestDispatchRouting(t *testing.T) {
 		{"clear", "clear", "\x1b[2J"},
 		{"unknown", "bogus", "unknown command"},
 		{"help_kv", "help kv", "kv list"},
-		{"help_py", "help py", "py"},
+		{"help_py", "help py", "no help for 'py'"},
 		{"help_bogus", "help bogus", "no help for"},
-		{"py_no_arg", "py", "usage: py"},
-		{"py_expr_stub", "py 2+2", "unavailable"},
+		// The shell evaluates no code.
+		{"py", "py", "unknown command: 'py'"},
+		{"py_expr", "py 2+2", "unknown command: 'py'"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

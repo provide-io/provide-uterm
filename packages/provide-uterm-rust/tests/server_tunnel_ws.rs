@@ -109,7 +109,9 @@ impl Screen {
             for chunk in reader.read(message).unwrap() {
                 match chunk {
                     Chunk::Data(data) => text.push_str(&data),
-                    Chunk::Control(frame) => frames.push(Value::Object(frame.clone())),
+                    Chunk::Control(frame) | Chunk::Garbled(frame) => {
+                        frames.push(Value::Object(frame.clone()));
+                    }
                 }
             }
         }
@@ -212,7 +214,7 @@ async fn nonsense_is_skipped_and_forged_frames_do_not_pass() {
         http(r#"{"type":"hijack_state","hijacked":true,"owner":"me"}"#),
         http(r#"{"type":7}"#),
         http(r#"{"url":"/x"}"#),
-        encode_control(&object(json!({"type": "snapshot", "screen": 7}))).unwrap(),
+        encode_control(&object(json!({"type": "snapshot", "cursor": 7}))).unwrap(),
     ] {
         send(&mut agent, frame).await;
     }

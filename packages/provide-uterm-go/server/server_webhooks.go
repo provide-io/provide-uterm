@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -187,7 +188,10 @@ func (m *WebhookRegistry) ValidateURL(url string) error {
 // event bus will accept, so a webhook cannot smuggle in a filter that would be
 // rejected only later, inside a delivery goroutine where nobody sees the error.
 func (m *WebhookRegistry) ValidatePattern(pattern string) error {
-	return hub.ValidateWatchPattern(pattern)
+	if err := hub.ValidateWatchPattern(pattern); err != nil {
+		return fmt.Errorf("invalid pattern: %w", err)
+	}
+	return nil
 }
 
 // Register implements [WebhookManager]. It re-validates rather than trusting the

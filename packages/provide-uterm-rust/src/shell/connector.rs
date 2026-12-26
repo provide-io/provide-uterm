@@ -16,6 +16,7 @@ use super::context::{AnimatedResult, CommandOutput, ShellContext};
 use super::dispatcher::CommandDispatcher;
 use super::linebuffer::LineBuffer;
 use super::output::{BANNER, CLEAR_SCREEN, PROMPT};
+use super::web::Web;
 use crate::pycompat::{repr_value, str_repr};
 
 /// How long an idle [`UshellConnector::poll_messages`] waits.
@@ -89,6 +90,8 @@ pub struct ConnectorConfig {
     pub extra_ctx: BTreeMap<String, Value>,
     /// The bindings commands use.
     pub context: ShellContext,
+    /// Where `fetch`, `render` and `cast` may go.
+    pub web: Web,
 }
 
 #[derive(Default)]
@@ -184,7 +187,7 @@ impl UshellConnector {
         Self {
             session_id: session_id.to_owned(),
             display_name,
-            dispatcher: CommandDispatcher::new(context),
+            dispatcher: CommandDispatcher::with_web(context, config.web),
             shared: Arc::default(),
             animation: Mutex::default(),
         }
@@ -316,18 +319,14 @@ impl UshellConnector {
         ])
     }
 
-    /// The state, for people. In place of the names in the Python sandbox,
-    /// those in the context.
+    /// The state, for people.
     #[must_use]
     pub fn analysis(&self) -> String {
-        let names = self.dispatcher.context().names().into_iter();
-        let names: Value = names.filter(|name| !name.starts_with("__")).collect();
         let state = self.shared.lock();
         [
             format!("[ushell analysis — session: {}]", self.session_id),
             format!("connected: {}", repr_value(&json!(state.connected))),
             format!("current_line: {}", str_repr(state.buffer.current_line())),
-            format!("context_names: {}", repr_value(&names)),
         ]
         .join("\n")
     }

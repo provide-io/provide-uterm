@@ -147,7 +147,6 @@ func (s *Server) handleSecurityPosture(w http.ResponseWriter, r *http.Request) {
 	if s.postureCallerPrivileged(p) {
 		posture["mode"] = s.cfg.Security.Mode
 		posture["auth_mode"] = s.cfg.Auth.Mode
-		posture["metrics_require_auth"] = s.cfg.Security.MetricsRequireAuth
 		posture["block_private_connector_targets"] = s.cfg.Security.BlockPrivateConnectorTargets
 	}
 	writeJSON(w, http.StatusOK, posture)

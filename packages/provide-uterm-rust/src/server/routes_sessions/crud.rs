@@ -35,7 +35,11 @@ pub(super) async fn create(
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let mut payload = body.object(BodyShape::Dict)?;
-    if !state.authz.can_create_session(&principal).await {
+    let kind = payload.get("connector_type").map(str_value);
+    let kind = kind.unwrap_or_default();
+    if !state.authz.can_create_session(&principal).await
+        || !state.authz.can_use_connector(&principal, &kind).await
+    {
         return Err(ApiError::insufficient());
     }
     if !state.authz.is_admin(&principal).await {

@@ -4,6 +4,7 @@
 //! The parts that need no connection. The routes are tested over sockets, in
 //! `tests/server_ws*.rs` and `tests/server_hijack*.rs`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
@@ -92,7 +93,7 @@ fn snapshots_match_the_reference() {
     for case in golden["snapshot"].as_array().unwrap() {
         let mut message = object(case["kwargs"].clone());
         message.insert("type".to_owned(), "snapshot".into());
-        let Ok(Some(WorkerFrame::Snapshot(frame))) = build(message, 1.0) else {
+        let Ok(Some(WorkerFrame::Snapshot(frame))) = build(message, 1.0, false) else {
             panic!("{}", case["name"]);
         };
         let frame = Value::Object(frame);
@@ -100,7 +101,10 @@ fn snapshots_match_the_reference() {
     }
     let status = object(json!({"type": "status", "state": "idle"}));
     let stamped = object(json!({"type": "status", "state": "idle", "ts": 5.0}));
-    assert_eq!(build(status, 5.0), Ok(Some(WorkerFrame::Status(stamped))));
+    assert_eq!(
+        build(status, 5.0, false),
+        Ok(Some(WorkerFrame::Status(stamped)))
+    );
 }
 
 #[test]
@@ -336,10 +340,49 @@ fn old_recordings_are_deleted() {
     }
     let folder = dir.path().join("folder.jsonl");
     fs::create_dir(&folder).unwrap();
-    sweeps::delete_recordings(dir.path(), 60.0, now);
+    sweeps::delete_recordings(dir.path(), 60.0, now, &HashSet::new());
     let left = files.map(|path| path.exists());
     assert_eq!((left, folder.exists()), ([false, true, true], true));
-    sweeps::delete_recordings(&dir.path().join("absent"), 0.0, now);
+    sweeps::delete_recordings(&dir.path().join("absent"), 0.0, now, &HashSet::new());
+}
+
+/// The reference's corpus of what retention takes, and what it leaves because
+/// somebody still writes it.
+#[tokio::test]
+async fn a_session_that_is_alive_keeps_its_recording() {
+    let corpus = golden("recordingsweep");
+    let retention_s = corpus["retention_s"].as_i64().unwrap();
+    let rows = corpus["sweeps"].as_array().unwrap();
+    assert_eq!(rows.len(), 9);
+    for row in rows {
+        let dir = tempfile::tempdir().unwrap();
+        let recording = |config: &mut UtermServerConfig| {
+            config.recording.retention_s = retention_s;
+            config.recording.directory = dir.path().to_owned();
+        };
+        let fixture = fixture(recording, |_| {}, |builder| builder);
+        for (id, lifecycle) in row["sessions"].as_object().unwrap() {
+            let document = json!({"session_id": id, "connector_type": "shell"});
+            let known = ConnectorTypes::default();
+            let session = SessionDefinition::from_value(&ConfigValue::from(&document), &known);
+            fixture.registry.insert(session.unwrap());
+            let mut all = SessionLifecycle::ALL.into_iter();
+            let lifecycle = all.find(|state| lifecycle == state.as_str()).unwrap();
+            fixture.registry.set_lifecycle(id, lifecycle);
+        }
+        let ages = row["ages_s"].as_object().unwrap();
+        for (name, age) in ages {
+            let file = fs::File::create(dir.path().join(name)).unwrap();
+            let age = Duration::from_secs(age.as_u64().unwrap());
+            file.set_modified(SystemTime::now() - age).unwrap();
+        }
+        sweeps::recordings(fixture.state.clone()).await;
+        let names = ages.keys();
+        let deleted: Vec<_> = names
+            .filter(|name| !dir.path().join(name).exists())
+            .collect();
+        assert_eq!(json!(deleted), row["deleted"], "{}", row["name"]);
+    }
 }
 
 fn anything() -> impl Strategy<Value = Value> {
@@ -367,7 +410,7 @@ proptest! {
     ) {
         let mut message: Map<_, _> = fields.into_iter().collect();
         message.insert("type".to_owned(), "snapshot".into());
-        if let Ok(built) = build(message, 1.0) {
+        if let Ok(built) = build(message, 1.0, false) {
             let Some(WorkerFrame::Snapshot(frame)) = built else {
                 return Err(TestCaseError::fail("not a snapshot"));
             };

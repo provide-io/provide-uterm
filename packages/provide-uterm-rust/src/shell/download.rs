@@ -4,15 +4,14 @@
 //! What the shell asks of the web, and the `fetch` command.
 //!
 //! Every request of `fetch`, `render` and `cast` is made by [`Downloader`], and
-//! [`allowed`] sees every address before it is asked, that of a redirect too:
-//! the one place for a rule on where the shell may go.
+//! [`Web`] sees every address before it is asked, that of a redirect too.
 
 use std::error::Error;
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use percent_encoding::{percent_encode, AsciiSet, CONTROLS};
-use reqwest::header::LOCATION;
+use reqwest::header::{self, LOCATION};
 use reqwest::{redirect, Client, Method, Response, StatusCode};
 use tokio::time::timeout;
 use url::Url;
@@ -20,6 +19,7 @@ use url::Url;
 use super::context::CommandOutput;
 use super::dispatcher::error;
 use super::output::{GREEN, RED, RESET, YELLOW};
+use super::web::Web;
 use crate::pycompat::{split_scheme, split_word};
 
 /// The longest a `fetch` may take, redirects and body included.
@@ -63,6 +63,9 @@ pub(super) enum RequestError {
     Http(#[from] reqwest::Error),
     #[error("TLS is unavailable: {0}")]
     Tls(String),
+    /// By the guard that the server handed in, in its words.
+    #[error("{0}")]
+    Refused(String),
 }
 
 fn phrase(status: StatusCode) -> String {
@@ -124,10 +127,29 @@ fn redirected(from: &Url, response: &Response) -> Result<Option<Url>, RequestErr
 /// The commands' HTTP client, built when first needed.
 #[derive(Default)]
 pub(super) struct Downloader {
+    web: Web,
     client: OnceLock<Client>,
 }
 
 impl Downloader {
+    pub(super) fn new(web: Web) -> Self {
+        Self {
+            web,
+            client: OnceLock::new(),
+        }
+    }
+
+    /// The client for one request.
+    async fn client_for(&self, url: &Url) -> Result<Client, RequestError> {
+        match self.web.guard() {
+            Some(guard) => {
+                let client = guard.client_for(url).await;
+                client.map_err(RequestError::Refused)
+            }
+            None => self.client().cloned(),
+        }
+    }
+
     #[allow(
         clippy::disallowed_methods,
         reason = "what a shell user fetches is their own doing, as in the reference"
@@ -142,7 +164,6 @@ impl Downloader {
             .map_err(|failure| RequestError::Tls(failure.to_string()))?;
         let client = Client::builder()
             .tls_backend_preconfigured((*tls).clone())
-            .user_agent(USER_AGENT)
             .redirect(redirect::Policy::none())
             .build()?;
         Ok(self.client.get_or_init(|| client))
@@ -158,7 +179,9 @@ impl Downloader {
     ) -> Result<(StatusCode, Vec<u8>), RequestError> {
         let mut url = allowed(url)?;
         for _ in 0..=MAX_REDIRECTS {
-            let mut request = self.client()?.request(method.clone(), url.clone());
+            let client = self.client_for(&url).await?;
+            let request = client.request(method.clone(), url.clone());
+            let mut request = request.header(header::USER_AGENT, USER_AGENT);
             if let Some(body) = body {
                 request = request.body(body.to_owned());
             }

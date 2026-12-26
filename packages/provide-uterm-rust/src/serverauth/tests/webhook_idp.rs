@@ -318,6 +318,31 @@ async fn a_name_is_resolved_by_the_given_resolver() {
     assert_eq!(ask(&idp).await, None);
 }
 
+/// The reference's answers, each taken for what it says or not at all.
+#[test]
+fn an_answer_names_somebody_as_in_the_reference() {
+    let golden = document("webhookanswers_golden.json");
+    let rows = golden["idp_principal"].as_array().unwrap();
+    assert_eq!(rows.len(), 50);
+    let mut differ = Vec::new();
+    for row in rows {
+        let read = principal_from_answer(row["answer"].to_string().as_bytes(), "n", false);
+        let got = read.map_or(Value::Null, |one| {
+            let mut roles = names(&one.roles);
+            roles.sort_unstable();
+            json!({
+                "claims": one.claims, "display_name": one.display_name,
+                "roles": roles, "scopes": one.scopes,
+                "subject_id": one.subject_id,
+            })
+        });
+        if got != row["principal"] {
+            differ.push(format!("{}: {got}", row["answer"]));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+}
+
 #[test]
 fn answers_of_the_wrong_form_are_refused() {
     let read = |answer: Value| {
@@ -327,14 +352,6 @@ fn answers_of_the_wrong_form_are_refused() {
     assert_eq!(
         (names(&plain.roles), plain.scopes.len()),
         (vec!["viewer"], 0)
-    );
-    assert_eq!(
-        names(
-            &read(json!({"subject_id": "u", "roles": "admin"}))
-                .unwrap()
-                .roles
-        ),
-        ["viewer"]
     );
     for bad in [
         json!({}),

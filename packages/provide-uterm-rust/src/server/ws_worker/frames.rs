@@ -5,14 +5,14 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::bridge::coerce::safe_int;
+use crate::bridge::coerce::{parse_float, safe_int};
 use crate::hub::Event;
 use crate::pycompat::{str_value, truthy};
 
 /// A frame that is not what its type says. The text is for the log.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{field}: {problem}")]
-pub(super) struct InvalidFrame {
+pub(crate) struct InvalidFrame {
     field: &'static str,
     problem: &'static str,
 }
@@ -23,11 +23,11 @@ fn invalid<T>(field: &'static str, problem: &'static str) -> Result<T, InvalidFr
 
 /// `_safe_float`: a number, a flag or a text that reads as one; never anything
 /// that is not finite.
-fn safe_float(value: Option<&Value>, default: f64) -> f64 {
+pub(super) fn safe_float(value: Option<&Value>, default: f64) -> f64 {
     let read = match value {
         Some(Value::Number(number)) => number.as_f64(),
         Some(Value::Bool(flag)) => Some(f64::from(u8::from(*flag))),
-        Some(Value::String(text)) => text.trim().parse().ok(),
+        Some(Value::String(text)) => parse_float(text),
         _ => None,
     };
     read.filter(|number: &f64| number.is_finite())
@@ -80,7 +80,7 @@ fn cursor(value: Option<&Value>) -> Result<Value, InvalidFrame> {
 }
 
 /// The snapshot for the browsers, with absent parts as explicit nulls.
-fn snapshot(message: &Event, now: f64) -> Result<Event, InvalidFrame> {
+pub(crate) fn snapshot(message: &Event, now: f64) -> Result<Event, InvalidFrame> {
     let flag = |key, default| message.get(key).map_or(default, truthy);
     let prompt = message.get("prompt_detected").cloned().unwrap_or_default();
     if !(prompt.is_null() || prompt.is_object()) {
@@ -139,10 +139,17 @@ pub(super) enum WorkerFrame {
 }
 
 /// Checks and rebuilds a frame. `Ok(None)` is a type workers have no business
-/// sending.
-pub(super) fn build(message: Event, now: f64) -> Result<Option<WorkerFrame>, InvalidFrame> {
+/// sending. One that is `garbled` has half of a character in it.
+pub(super) fn build(
+    message: Event,
+    now: f64,
+    garbled: bool,
+) -> Result<Option<WorkerFrame>, InvalidFrame> {
     let kind = message.get("type").and_then(Value::as_str);
     Ok(Some(match kind {
+        Some("snapshot" | "analysis" | "status") if garbled => {
+            return invalid("frame", "half of a character");
+        }
         Some("snapshot") => WorkerFrame::Snapshot(snapshot(&message, now)?),
         Some("analysis") => WorkerFrame::Analysis(analysis(&message, now)),
         Some("status") => {

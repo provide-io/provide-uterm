@@ -11,7 +11,7 @@ use http_body_util::BodyExt as _;
 use serde_json::{json, Value};
 
 use super::super::body::Fields;
-use super::super::frames::{build, WorkerFrame};
+use super::super::frames::{build, safe_float, WorkerFrame};
 use super::super::hijack::{expiry, limit};
 use super::super::keepalive::Activity;
 use super::super::served::Served;
@@ -115,7 +115,7 @@ fn flags_and_counters_of_a_snapshot_are_read() {
         "type": "snapshot", "ts": true, "cursor": {"x": true, "y": "2"},
         "chunks_read": -1, "bytes_read": u64::MAX,
     });
-    let Ok(Some(WorkerFrame::Snapshot(frame))) = build(object(sent), 9.0) else {
+    let Ok(Some(WorkerFrame::Snapshot(frame))) = build(object(sent), 9.0, false) else {
         panic!("no snapshot");
     };
     assert_eq!(frame["ts"], json!(1.0));
@@ -241,5 +241,40 @@ async fn sessions_that_stopped_long_ago_are_removed() {
             found.push(fixture.registry.definition(id).await.is_some());
         }
         assert_eq!(found, left, "{retention_s}");
+    }
+}
+
+/// The reference's corpus of what is a time.
+#[test]
+fn a_time_is_a_finite_number() {
+    let corpus: Value = serde_json::from_str(include_str!(
+        "../../../../provide-uterm-ts/testdata/safefloat_golden.json"
+    ))
+    .unwrap();
+    let values = corpus["values"].as_array().unwrap();
+    assert_eq!(values.len(), 23);
+    let default = corpus["default"].as_f64().unwrap();
+    for case in values {
+        let read = safe_float(Some(&case["value"]), default);
+        assert_eq!(case["result"], json!(read), "{case}");
+    }
+    for key in ["zero_default", "negative_default"] {
+        let default = corpus[key].as_f64().unwrap();
+        assert_eq!(json!(safe_float(None, default)), corpus[key], "{key}");
+    }
+}
+
+/// Only what would be sent on can be spoilt by half of a character.
+#[test]
+fn half_a_character_spoils_what_viewers_are_sent() {
+    for (kind, spoilt) in [
+        ("snapshot", true),
+        ("analysis", true),
+        ("status", true),
+        ("other", false),
+    ] {
+        let sent = || object(json!({ "type": kind }));
+        assert_eq!(build(sent(), 9.0, true).is_err(), spoilt, "{kind}");
+        assert!(build(sent(), 9.0, false).is_ok(), "{kind}");
     }
 }

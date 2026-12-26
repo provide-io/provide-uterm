@@ -134,7 +134,7 @@ impl UpstreamDecoder {
             .into_iter()
             .filter_map(|chunk| match chunk {
                 Chunk::Data(text) => Some(UpstreamEvent::Data(self.encoding.encode(&text))),
-                Chunk::Control(frame) => control_event(&frame),
+                Chunk::Control(frame) | Chunk::Garbled(frame) => control_event(&frame),
             })
             .collect())
     }

@@ -86,7 +86,7 @@ pub(super) async fn set_mode(
         return Err(ApiError::invalid(&invalid));
     }
     let set_mode = Capability::SessionMode;
-    state.mutable_session(&principal, &id, set_mode).await?;
+    state.drivable_session(&principal, &id, set_mode).await?;
     let mode = body.get("input_mode").and_then(Value::as_str);
     let mode = strip(mode.unwrap_or_default());
     if !matches!(mode, "open" | "hijack") {
@@ -151,7 +151,7 @@ pub(super) async fn analyze(
     principal: AuthPrincipal,
     PathId(id): PathId,
 ) -> Result<Response, ApiError> {
-    state.readable_session(&principal, &id).await?;
+    state.readable_session_without_link(&principal, &id).await?;
     let analysis = state.registry.analyze(&id).await;
     let mut analysis = analysis.map_err(|error| ApiError::from_registry(&id, &error))?;
     // The registry says more; the answer is the connector's text alone.

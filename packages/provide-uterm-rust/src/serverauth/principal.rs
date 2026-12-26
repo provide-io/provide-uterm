@@ -37,6 +37,11 @@ pub struct Principal {
     /// Whether this came from a tunnel share cookie, which has its own
     /// revocation.
     pub tunnel_share: bool,
+    /// The principal of the tunnel link that the caller holds besides, for the
+    /// session that the request is about. It is good for the terminal: reading
+    /// it and, for a control link, driving it. Everything else is judged by who
+    /// the caller is, so whatever does not ask about a link honours none.
+    pub link: Option<Arc<Principal>>,
 }
 
 impl Principal {
@@ -51,7 +56,24 @@ impl Principal {
             display_name: None,
             admin_session_scope: None,
             tunnel_share: false,
+            link: None,
         }
+    }
+
+    /// Whoever signed in as `own`, if anybody, and holds `link`. One who did
+    /// not sign in goes by the link's name.
+    #[must_use]
+    pub fn with_link(own: Option<Self>, link: Self) -> Self {
+        let mut principal = own.unwrap_or_else(|| Self::new(link.subject_id.clone(), []));
+        principal.link = Some(Arc::new(link));
+        principal
+    }
+
+    /// Whether the caller holds a tunnel link and did not sign in.
+    #[must_use]
+    pub fn is_only_a_link(&self) -> bool {
+        let link = self.link.as_ref();
+        link.is_some_and(|link| link.subject_id == self.subject_id)
     }
 
     /// The name to show: the display name, or the subject.
@@ -88,6 +110,7 @@ impl fmt::Debug for Principal {
             .field("display_name", &self.display_name)
             .field("admin_session_scope", &self.admin_session_scope)
             .field("tunnel_share", &self.tunnel_share)
+            .field("link", &self.link)
             .finish()
     }
 }

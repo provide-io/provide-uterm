@@ -47,6 +47,13 @@ const (
 	CurrentProtocolVersion = PreferredProtocolVersion
 )
 
+// How the server closes a worker's connection once a later one of the same id stands.
+// The worker is not to come back: the two would displace each other for ever.
+const (
+	WorkerReplacedCloseCode = 4409
+	WorkerReplacedReason    = "another connection of this worker took over"
+)
+
 // ProtocolMismatchError is returned when a client's advertised protocol range
 // does not overlap the server's [MinProtocolVersion, MaxProtocolVersion]. It
 // carries the four bounds that the Python handler stamps onto the

@@ -75,10 +75,10 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
         sessions = [s for s in sessions if not is_a_shell(str(s.get("session_id") or ""))]
     if principal is not None and "admin" not in principal.roles:
         is_operator = "operator" in principal.roles
-        subject_id = principal.subject_id
+        subject_id, admin_of = principal.subject_id, principal.admin_of
 
         def _can_read(s: dict[str, object]) -> bool:
-            if s.get("owner") == subject_id:
+            if s.get("owner") == subject_id or (admin_of is not None and s.get("session_id") == admin_of):
                 return True
             vis = s.get("visibility")
             if vis == "public":

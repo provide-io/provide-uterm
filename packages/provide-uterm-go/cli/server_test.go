@@ -221,7 +221,9 @@ func TestRunServerLifecycle(t *testing.T) {
 // The dev token signs its holder in as an admin, so the log says where it was
 // written and not what it is.
 func TestRunServerDoesNotLogTheDevToken(t *testing.T) {
-	tokenPath := filepath.Join(t.TempDir(), "dev_token")
+	// A short path: the logging library masks a long one, which could be a secret.
+	t.Chdir(t.TempDir())
+	const tokenPath = "dev_token"
 	t.Setenv("UTERM_DEV_TOKEN_PATH", tokenPath)
 	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
 	if err != nil {

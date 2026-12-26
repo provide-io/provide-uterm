@@ -24,7 +24,7 @@ var sseOpenHook = func(string) {}
 
 // registerSSERoutes wires the SSE event stream. Port of sse.py.
 func (s *Server) registerSSERoutes(mux *routetable.Table) {
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.authenticated(s.handleEventStream))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.shared(s.handleEventStream))
 }
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {

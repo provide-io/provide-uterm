@@ -18,6 +18,7 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.same_secret import same_secret
 
@@ -71,9 +72,10 @@ class _FetchMixin:
         async def _read_entry(self) -> dict[str, Any] | None: ...
         def _learn_credentials(self, entry: dict[str, Any]) -> None: ...
         def _admit(self) -> None: ...
-        async def join(self, ws: Any, role: str, browser_role: str) -> bool: ...
+        async def join(self, ws: Any, role: str, browser_role: str, *, is_tunnel: bool = False) -> bool: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
+        async def may_use_a_shell(self, request: Any) -> bool: ...
         async def may_read_session(self, request: Any, role: str) -> bool: ...
         def _restore_state(self) -> None: ...
 
@@ -81,7 +83,7 @@ class _FetchMixin:
         """Atomically consume an invite from this session's Durable Object."""
         try:
             raw_body = await request.text()
-            invite = json.loads(str(raw_body)).get("invite")
+            invite = loads(str(raw_body)).get("invite")
         except Exception:
             invite = None
         if not isinstance(invite, str) or not invite:
@@ -162,7 +164,7 @@ class _FetchMixin:
         this runtime nor to one that is started later.
         """
         try:
-            credentials_at = float(json.loads(str(await request.text()))["credentials_at"])
+            credentials_at = float(loads(str(await request.text()))["credentials_at"])
         except (KeyError, TypeError, ValueError):
             return Response.json({"error": "not_found"}, status=404)
         async with self._tunnel_invite_lock:
@@ -276,7 +278,7 @@ class _FetchMixin:
             if auth_error is not None:
                 return auth_error
         # Whoever connects as a worker or types raw did not say who he is.
-        if is_a_shell(self.worker_id) and (_is_worker_ws or await self.browser_role_for_request(request) != "admin"):
+        if is_a_shell(self.worker_id) and (_is_worker_ws or not await self.may_use_a_shell(request)):
             return Response.json({"error": "forbidden"}, status=403)
         if upgrade_header == "websocket":
             from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
@@ -319,7 +321,7 @@ class _FetchMixin:
             self._admit()
             client, server = WebSocketPair.new().object_values()
             self.ctx.acceptWebSocket(server)
-            if not await self.join(server, socket_role, browser_role):
+            if not await self.join(server, socket_role, browser_role, is_tunnel=path.startswith("/tunnel/")):
                 return Response(
                     json.dumps({"error": "worker replacement rejected"}),
                     status=409,

@@ -20,10 +20,14 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // A destination that redirects sends the delivery nowhere: only the registered
@@ -187,5 +191,56 @@ func assertAbout(t *testing.T, what string, got time.Duration, wantS float64) {
 	t.Helper()
 	if want := time.Duration(wantS * float64(time.Second)); got > want || got < want-time.Second/2 {
 		t.Errorf("%s: a lookup may take %v, want %v", what, got, want)
+	}
+}
+
+// TestLiveTunnelShare pins §4's expiry rule directly: a share is live only while
+// its record's expiry is in the future. A token record outlives its expiry until
+// the next sweep, so "the record exists" is not the question being asked.
+func TestLiveTunnelShare(t *testing.T) {
+	store := tunnel.NewMemStore()
+	store.PutToken("live", tunnel.TokenRecord{ExpiresAt: 1000})
+	store.PutToken("stale", tunnel.TokenRecord{ExpiresAt: 500})
+
+	cases := []struct {
+		name    string
+		store   tunnel.Store
+		session string
+		now     float64
+		want    bool
+	}{
+		{"live share", store, "live", 900, true},
+		{"expired share", store, "stale", 900, false},
+		{"expiry exactly now is not live", store, "live", 1000, false},
+		{"never created", store, "absent", 900, false},
+		{"no store at all", nil, "live", 900, false},
+	}
+	for _, tc := range cases {
+		if got := LiveTunnelShare(tc.store, tc.session, tc.now); got != tc.want {
+			t.Errorf("%s: LiveTunnelShare = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A webhook's pattern is refused with the words of the reference, and event_types may
+// be null.
+func TestAWebhooksPatternIsRefusedInWords(t *testing.T) {
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Webhooks = NewWebhookRegistry(WebhookOptions{AllowLoopbackDestinations: true, Logger: quietLogger()})
+	})
+	ts.reg.add("s1", "admin1", "public")
+	for more, want := range map[string]string{
+		`"pattern":null,"event_types":null`: "",
+		`"pattern":""`:                      "",
+		`"pattern":5`:                       "invalid pattern: not a string",
+		`"pattern":"("`:                     "invalid pattern: not a valid regex",
+		`"pattern":"(a+)+$"`:                "invalid pattern: may take too long",
+		`"pattern":"` + strings.Repeat("é", 257) + `"`: "invalid pattern: longer than 256 characters",
+	} {
+		rec := ts.do("POST", "/api/sessions/s1/webhooks", `{"url":"http://127.0.0.1/hook",`+more+`}`, adminHeaders())
+		said, _ := decodeBody(t, rec.Body.String()).(map[string]any)["detail"].(string)
+		if said != want || (rec.Code == http.StatusOK) != (want == "") {
+			t.Errorf("%.40s: %d %s", more, rec.Code, rec.Body.String())
+		}
 	}
 }

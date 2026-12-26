@@ -185,7 +185,7 @@ impl Peer {
                     for chunk in self.frames.read(&text).unwrap() {
                         self.ready.push_back(match chunk {
                             Chunk::Data(data) => object(json!({"type": "term", "data": data})),
-                            Chunk::Control(frame) => frame,
+                            Chunk::Control(frame) | Chunk::Garbled(frame) => frame,
                         });
                     }
                 }

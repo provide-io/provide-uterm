@@ -46,10 +46,10 @@ def _env(kv: _FakeKV | None = None) -> SimpleNamespace:
 
 
 def _req(method: str = "GET", body: dict | None = None) -> SimpleNamespace:
-    async def _json() -> dict:
-        return body or {}
+    async def _text() -> str:
+        return json.dumps(body or {})
 
-    return SimpleNamespace(method=method, url="http://localhost/api/profiles", json=_json)
+    return SimpleNamespace(method=method, url="http://localhost/api/profiles", text=_text)
 
 
 async def _call(
@@ -355,10 +355,10 @@ async def test_connect_without_session_kv() -> None:
     # Call _connect with an env that has no SESSION_REGISTRY attr
     env_no_kv = SimpleNamespace()
 
-    async def _json() -> dict:
-        return {}
+    async def _text() -> str:
+        return json.dumps({})
 
-    req = SimpleNamespace(json=_json)
+    req = SimpleNamespace(text=_text)
     resp = await _connect(req, env_no_kv, kv, "p1", "alice", is_admin=True)
     assert resp.status == 500
 
@@ -385,11 +385,11 @@ async def test_create_profile_bad_json() -> None:
     """POST with unparsable body uses defaults."""
     kv = _FakeKV()
 
-    async def _bad_json() -> dict:
+    async def _bad_text() -> str:
         raise ValueError("bad json")
 
     env = _env(kv)
-    req = SimpleNamespace(method="POST", url="http://localhost/api/profiles", json=_bad_json)
+    req = SimpleNamespace(method="POST", url="http://localhost/api/profiles", text=_bad_text)
     resp = await route_profiles(req, env, "/api/profiles", "POST", "alice", is_admin=True)
     status = getattr(resp, "status", 200)
     assert status == 200  # falls back to empty body → defaults
@@ -402,11 +402,11 @@ async def test_update_profile_bad_json() -> None:
     _, created = await _call(kv, "POST", "/api/profiles", {"name": "Original"})
     pid = created["profile_id"]
 
-    async def _bad_json() -> dict:
+    async def _bad_text() -> str:
         raise ValueError("bad json")
 
     env = _env(kv)
-    req = SimpleNamespace(method="PUT", url=f"http://localhost/api/profiles/{pid}", json=_bad_json)
+    req = SimpleNamespace(method="PUT", url=f"http://localhost/api/profiles/{pid}", text=_bad_text)
     resp = await route_profiles(req, env, f"/api/profiles/{pid}", "PUT", "alice", is_admin=True)
     body = json.loads(getattr(resp, "body", b""))
     assert body["name"] == "Original"  # unchanged
@@ -419,11 +419,11 @@ async def test_connect_bad_json() -> None:
     _, created = await _call(kv, "POST", "/api/profiles", {"name": "x", "connector_type": "ssh"})
     pid = created["profile_id"]
 
-    async def _bad_json() -> dict:
+    async def _bad_text() -> str:
         raise ValueError("bad json")
 
     env = _env(kv)
-    req = SimpleNamespace(method="POST", url=f"http://localhost/api/profiles/{pid}/connect", json=_bad_json)
+    req = SimpleNamespace(method="POST", url=f"http://localhost/api/profiles/{pid}/connect", text=_bad_text)
     resp = await route_profiles(req, env, f"/api/profiles/{pid}/connect", "POST", "alice", is_admin=True)
     status = getattr(resp, "status", 200)
     assert status == 200

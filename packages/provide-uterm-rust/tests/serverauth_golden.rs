@@ -14,8 +14,8 @@ use async_trait::async_trait;
 use provide_uterm::hub::ManualClock;
 use provide_uterm::serverauth::{
     assert_connector_target_allowed, assert_ip_allowed, assert_webhook_target_allowed,
-    build_webhook_signature, canonical_tenant_id, extract_bearer_token, resolve_security_headers,
-    roles_from_value, setup_dev_idp, verify_webhook_signature, ApiKeyStore, AuthRequest,
+    build_webhook_signature, canonical_tenant_id, extract_bearer_token, filter_known_roles,
+    resolve_security_headers, setup_dev_idp, verify_webhook_signature, ApiKeyStore, AuthRequest,
     AuthorizationProvider, Capability, DevIdpOptions, Egress, EgressError, JwtError, JwtOptions,
     JwtVerifier, LocalAuthorizationProvider, LocalIdentityProvider, Principal, Resolver, Role,
     SystemResolver, EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S, WEBHOOK_SIGNATURE_MAX_AGE_S,
@@ -69,14 +69,19 @@ fn clock(now: f64) -> Arc<ManualClock> {
 #[test]
 fn roles_and_tenants() {
     let golden = golden("serverauth");
+    let mut replayed = 0;
     for case in cases(&golden, "roles") {
-        let roles = roles_from_value(&case["input"]).unwrap();
-        assert_eq!(json!(names(&roles)), case["resolved"], "{}", case["name"]);
+        // Nothing but a list of names fits the filter here. What an identity
+        // webhook may send instead is refused: `webhookanswers`.
+        let input = case["input"].as_array().map(|input| input.iter());
+        let input = input.map(|input| input.map(Value::as_str).collect::<Option<Vec<_>>>());
+        if let Some(input) = input.flatten() {
+            let roles = filter_known_roles(input);
+            assert_eq!(json!(names(&roles)), case["resolved"], "{}", case["name"]);
+            replayed += 1;
+        }
     }
-    assert_eq!(cases(&golden, "role_failures").len(), 3);
-    for value in [json!(42), Value::Null, json!(true)] {
-        assert!(roles_from_value(&value).is_err());
-    }
+    assert_eq!((replayed, cases(&golden, "roles").len()), (11, 14));
     for case in cases(&golden, "tenants") {
         let tenant = canonical_tenant_id(case["input"].as_str().unwrap_or_default());
         assert_eq!(json!(tenant), case["canonical"], "{}", case["name"]);
