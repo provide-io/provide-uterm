@@ -112,7 +112,7 @@ fn element(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 
 /// Whether `data` is a `SubjectPublicKeyInfo`, a PKCS#1 public key or a
 /// certificate.
-fn is_public_der(data: &[u8]) -> bool {
+pub(super) fn is_public_der(data: &[u8]) -> bool {
     let [(SEQUENCE, outer)] = elements(data)[..] else {
         return false;
     };
