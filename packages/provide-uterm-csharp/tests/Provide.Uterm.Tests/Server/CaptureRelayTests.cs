@@ -56,4 +56,85 @@ public sealed class CaptureRelayTests
         }
         finally { dir.Delete(true); }
     }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(503)]
+    public async Task A_broken_relay_cannot_prevent_a_local_capture_or_see_identity_material(int status)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            await using var peer = new TinyHttpServer(_ => status);
+            await using var local = await C100Server.StartAsync(new() { Configure = cfg =>
+            {
+                cfg.Sessions.Clear();
+                cfg.Pam.Mode = "capture";
+                cfg.Pam.CaptureSocketDir = dir.FullName;
+                cfg.Pam.RelayUrl = peer.Url("");
+                cfg.Pam.RelayToken = Guid.NewGuid().ToString("N");
+            } });
+            var path = Path.Combine(dir.FullName, "uterm-cap-4242.sock");
+            var login = new PamEvent("open", "ada", "pts/3", 4242, "capture", path, 123, ["private-marker"]);
+            Assert.Equal((1, 0), await local.Server.AdoptAsync([(4242, login)], _ => 123));
+            Assert.True(Assert.Single(local.Deps.Registry.ListWithDefinitions()).Status!.Connected);
+            var first = await peer.Requests.Reader.ReadAsync(limit.Token);
+            Assert.StartsWith("POST /api/pam-events ", first, StringComparison.Ordinal);
+            Assert.DoesNotContain(path, first, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-marker", first, StringComparison.Ordinal);
+            Assert.DoesNotContain("start_ticks", first, StringComparison.Ordinal);
+            Assert.StartsWith("POST /api/tunnels ", await peer.Requests.Reader.ReadAsync(limit.Token), StringComparison.Ordinal);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tunnel_starts_with_the_current_screen_and_only_forwards_input_to_a_shell(bool writable)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = limit.Token;
+        const string id = "pam-ada-console";
+        await using var world = await C100Server.StartAsync(new() { Start = false });
+        await using var desk = await Provide.Uterm.Tests.Cli.TunnelDesk.OpenAsync();
+        var worker = new RecordingWorker();
+        Assert.True(await world.Hub.Conn.RegisterWorkerAsync(id, worker));
+        world.Hub.Registry.Get(id)!.LastSnapshot = new() { ["type"] = "snapshot", ["screen"] = "one\ntwo" };
+        var url = desk.Url.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/t-1";
+        await using var tunnel = new Provide.Uterm.TunnelClient.Client(url);
+        using var http = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var bridge = new UtermServer.PamBridge(id, world.Hub, tunnel, writable, ct);
+        try
+        {
+            await bridge.StartAsync(http, ct);
+            var peer = await desk.Opened.WaitAsync(ct);
+            await peer.UntilAsync(far => far.Frames.Any(frame => frame.Channel == 1 &&
+                System.Text.Encoding.UTF8.GetString(frame.Payload).Contains("one\r\ntwo", StringComparison.Ordinal)));
+            await peer.SendAsync(0, "ignored");
+            await peer.SendAsync(1, "typed");
+            if (writable) await worker.Typed.Task.WaitAsync(ct);
+            await peer.SendAsync(1, "", 1);
+            while (bridge.IsActive) await Task.Delay(5, ct);
+            Assert.Equal(writable, worker.Typed.Task.IsCompleted);
+        }
+        finally
+        {
+            await bridge.StopAsync();
+            world.Hub.Conn.DeregisterWorker(id, worker);
+        }
+    }
+
+    private sealed class RecordingWorker : Provide.Uterm.Hub.IWorkerWs
+    {
+        internal TaskCompletionSource Typed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            if (payload == "typed") Typed.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
 }

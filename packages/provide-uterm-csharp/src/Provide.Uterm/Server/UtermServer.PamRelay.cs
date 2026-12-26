@@ -115,7 +115,7 @@ public sealed partial class UtermServer
     }
 
     // One policy-aware browser per relay. The outbox keeps slow relays off the worker's send path.
-    private sealed class PamBridge(string id, TermHub hub, TunnelClient.Client tunnel, bool writable, CancellationToken stopping)
+    internal sealed class PamBridge(string id, TermHub hub, TunnelClient.Client tunnel, bool writable, CancellationToken stopping)
         : IAbortableBrowserWs, IPolicySubject
     {
         private readonly CancellationTokenSource _ended = CancellationTokenSource.CreateLinkedTokenSource(stopping);
