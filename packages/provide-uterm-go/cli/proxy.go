@@ -30,23 +30,22 @@ import (
 
 // proxyOptions carries the resolved `uterm proxy` arguments.
 type proxyOptions struct {
-	Host      string // remote BBS host
-	BBSPort   int    // remote BBS port
-	Bind      string // local listen address
-	Port      int    // local listen port
-	Path      string // WebSocket endpoint path
-	Transport string // "telnet" | "ssh"
+	Host    string // remote BBS host
+	BBSPort int    // remote BBS port
+	Bind    string // local listen address
+	Port    int    // local listen port
+	Path    string // WebSocket endpoint path
 
 	FrontendDir string // built frontend to serve a page from; empty = no page
 }
 
-// newProxyCmd registers the `proxy` subcommand (browser WS → remote telnet/SSH),
+// newProxyCmd registers the `proxy` subcommand (browser WS → remote telnet),
 // mirroring the Python flags/defaults exactly.
 func newProxyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "proxy HOST PORT",
-		Short:        "browser WS → remote telnet/SSH (start a WS server)",
-		Long:         "Accept browser WebSocket connections and proxy them to a remote telnet/SSH host.",
+		Short:        "browser WS → remote telnet (start a WS server)",
+		Long:         "Accept browser WebSocket connections and proxy them to a remote telnet host.",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -61,9 +60,12 @@ func newProxyCmd() *cobra.Command {
 			if transport != "telnet" && transport != "ssh" {
 				return fmt.Errorf("--transport must be telnet or ssh, got %q", transport)
 			}
+			if transport == "ssh" {
+				return fmt.Errorf("SSH proxy is unavailable without authentication and host key verification")
+			}
 			frontendDir, _ := cmd.Flags().GetString("frontend-dir")
 			return runProxy(cmd.Context(), cmd.OutOrStdout(), proxyOptions{
-				Host: args[0], BBSPort: bbsPort, Bind: bind, Port: port, Path: path, Transport: transport,
+				Host: args[0], BBSPort: bbsPort, Bind: bind, Port: port, Path: path,
 				FrontendDir: frontendDir,
 			})
 		},
@@ -73,18 +75,8 @@ func newProxyCmd() *cobra.Command {
 	f.String("bind", defaults.BindAll, fmt.Sprintf("bind address (default: %s)", defaults.BindAll))
 	f.String("path", defaults.ProxyWSPath, fmt.Sprintf("WebSocket endpoint path (default: %s)", defaults.ProxyWSPath))
 	f.String("frontend-dir", "", "serve a page with a terminal from this built frontend directory")
-	f.String("transport", "telnet", "outbound transport protocol: telnet or ssh (default: telnet)")
+	f.String("transport", "telnet", "outbound transport protocol: telnet (default), ssh unavailable")
 	return cmd
-}
-
-// newProxyTransport builds the outbound transport for the proxy. SSH runs with
-// host-key verification disabled because the Python proxy exposes no host-key
-// surface either — the proxy is intended for a trusted/local dev boundary.
-func newProxyTransport(kind string) transports.ConnectionTransport {
-	if kind == "ssh" {
-		return transports.NewSSHTransport()
-	}
-	return transports.NewTelnetTransport()
 }
 
 // proxyPage serves the terminal page, or is nil when no frontend was named.
@@ -128,12 +120,8 @@ func proxyHandler(opts proxyOptions) http.Handler {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 
-		tr := newProxyTransport(opts.Transport)
-		connOpts := transports.ConnectOptions{}
-		if opts.Transport == "ssh" {
-			connOpts.SSH.InsecureSkipHostKeyVerify = true
-		}
-		if err := tr.Connect(ctx, opts.Host, opts.BBSPort, connOpts); err != nil {
+		tr := transports.NewTelnetTransport()
+		if err := tr.Connect(ctx, opts.Host, opts.BBSPort, transports.ConnectOptions{}); err != nil {
 			_ = conn.Close(websocket.StatusInternalError, "upstream connect failed")
 			return
 		}
@@ -213,6 +201,7 @@ func serveProxy(ctx context.Context, ln net.Listener, handler http.Handler) erro
 // parent context) fires, then drains gracefully. It says on out where it
 // listens, once it does.
 func runProxy(ctx context.Context, out io.Writer, opts proxyOptions) error {
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -227,7 +216,7 @@ func runProxy(ctx context.Context, out io.Writer, opts proxyOptions) error {
 		return err
 	}
 	local := net.JoinHostPort(opts.Bind, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
-	_, _ = fmt.Fprintf(out, "uterm proxy  %s://%s:%d  ->  ws://%s%s\n", opts.Transport, opts.Host, opts.BBSPort, local, opts.Path)
+	_, _ = fmt.Fprintf(out, "uterm proxy  telnet://%s:%d  ->  ws://%s%s\n", opts.Host, opts.BBSPort, local, opts.Path)
 	if page != nil {
 		_, _ = fmt.Fprintf(out, "  terminal   http://%s/\n", local)
 	}

@@ -138,7 +138,7 @@ func TestRunProxyLifecycle(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		cancel()
 	}()
-	opts := proxyOptions{Bind: "127.0.0.1", Port: 0, Path: "/ws/terminal", Transport: "telnet"}
+	opts := proxyOptions{Bind: "127.0.0.1", Port: 0, Path: "/ws/terminal"}
 	if err := runProxy(ctx, io.Discard, opts); err != nil {
 		t.Fatalf("runProxy: %v", err)
 	}

@@ -226,7 +226,7 @@ func TestProxyEchoContractGo(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	opts := proxyOptions{Host: up.host, BBSPort: up.port, Path: defaults.ProxyWSPath, Transport: "telnet"}
+	opts := proxyOptions{Host: up.host, BBSPort: up.port, Path: defaults.ProxyWSPath}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- serveProxy(ctx, ln, proxyHandler(opts)) }()
 
