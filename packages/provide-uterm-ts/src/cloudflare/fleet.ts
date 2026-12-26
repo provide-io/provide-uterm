@@ -155,7 +155,7 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   }
   const settings = turnSettings(fields);
   if (typeof settings === "string") return jsonResponse({ error: settings }, 422);
-  const inputMode = fields.input_mode || "open";
+  const inputMode = fields.input_mode ?? "open";
   if (inputMode !== "open" && inputMode !== "hijack") {
     return jsonResponse({ error: "input_mode must be 'hijack' or 'open'" }, 422);
   }

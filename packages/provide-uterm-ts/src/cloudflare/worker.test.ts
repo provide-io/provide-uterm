@@ -460,6 +460,7 @@ describe("a session that is asked for", () => {
     const body = { connector_type: "ushell", display_name: "one", input_mode: "hijack", tags: ["a"] };
     const [, made] = (await connect(edge, body, "admin")) as [number, Record<string, unknown>];
     expect(made).toMatchObject(body);
+    expect(await connect(edge, { input_mode: null })).toMatchObject([200, { input_mode: "open" }]);
     expect(made.session_id).toMatch(/^ushell-/);
     for (const blank of ["", " \n"]) {
       expect(await connect(edge, blank)).toMatchObject([200, { connector_type: "shell" }]);
@@ -475,6 +476,7 @@ describe("a session that is asked for", () => {
     [{ connector_type: 1 }, "connector_type must be a string"],
     [{ display_name: {} }, "display_name must be a string"],
     [{ input_mode: true }, "input_mode must be a string"],
+    [{ input_mode: "" }, "input_mode must be 'hijack' or 'open'"],
     [{ input_mode: "arbitrary" }, "input_mode must be 'hijack' or 'open'"],
     [{ tags: "a" }, "tags must be a list of strings"],
     [{ tags: ["a", 1] }, "tags must be a list of strings"],
