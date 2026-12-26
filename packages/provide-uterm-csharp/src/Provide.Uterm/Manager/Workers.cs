@@ -170,17 +170,19 @@ internal sealed class WorkerProcess
         _output = DrainAsync(_process, log);
     }
 
+    internal static async Task DrainAsync(Stream input, Stream output)
+    {
+        try { await input.CopyToAsync(output).ConfigureAwait(false); }
+        catch (IOException) { await input.CopyToAsync(Stream.Null).ConfigureAwait(false); }
+    }
+
     private static async Task DrainAsync(Process process, Stream log)
     {
         using (log)
         using (var output = Stream.Synchronized(log))
         {
-            async Task Drain(Stream input)
-            {
-                try { await input.CopyToAsync(output).ConfigureAwait(false); }
-                catch (IOException) { await input.CopyToAsync(Stream.Null).ConfigureAwait(false); }
-            }
-            await Task.WhenAll(Drain(process.StandardOutput.BaseStream), Drain(process.StandardError.BaseStream)).ConfigureAwait(false);
+            await Task.WhenAll(DrainAsync(process.StandardOutput.BaseStream, output),
+                DrainAsync(process.StandardError.BaseStream, output)).ConfigureAwait(false);
         }
     }
 
