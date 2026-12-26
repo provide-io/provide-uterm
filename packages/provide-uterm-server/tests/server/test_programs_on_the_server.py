@@ -240,3 +240,14 @@ def test_a_profile_that_is_there_already_is_no_way_in(client: TestClient, monkey
             answer = client.request(method, path, json={"name": "x"}, headers=_signed_in(who))
             assert (answer.status_code, answer.json()) == (403, REFUSED), (who, path)
     changed.assert_not_awaited()
+
+
+def test_a_profile_of_every_other_kind_is_its_owners(client: TestClient) -> None:
+    owner = _signed_in(OWNER)
+    made = client.post("/api/profiles", json={"name": "mine", "connector_type": "ushell"}, headers=owner)
+    path = f"/api/profiles/{made.json()['profile_id']}"
+    assert client.put(path, json={"name": "still mine"}, headers=owner).json()["name"] == "still mine"
+    assert client.post(f"{path}/connect", json={}, headers=owner).status_code == 200
+    for who in ("a viewer", "an operator"):
+        answer = client.post(f"{path}/connect", json={}, headers=_signed_in(EVERYBODY_ELSE[who]))
+        assert (answer.status_code, answer.json()) == (403, UNPRIVILEGED), who
