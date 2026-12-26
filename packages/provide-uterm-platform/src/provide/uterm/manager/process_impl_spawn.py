@@ -57,6 +57,9 @@ _GROUP_POLL_S = 0.02
 # option.
 _AGENT_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 
+# What an agent is noted with when its process ends.
+_TOLD_OF_THE_END = ("stopped_at", "completed_at", "exit_reason", "error_message", "error_type", "error_timestamp")
+
 __all__ = [
     "_build_preexec_rlimit_fn",
     "_spawn_platform_kwargs",
@@ -120,7 +123,9 @@ async def _start(self: AgentProcessManager, config_path: str, agent_id: str) -> 
                 self.manager.agents[agent_id].state = "running"
                 self.manager.agents[agent_id].last_update_time = time.time()
                 self.manager.agents[agent_id].started_at = time.time()
-                self.manager.agents[agent_id].stopped_at = None
+                # How the process before it ended says nothing about this one.
+                for told in _TOLD_OF_THE_END:
+                    setattr(self.manager.agents[agent_id], told, None)
             else:
                 # ``last_update_time`` defaults to 0.0 on the model
                 # (see manager/models.py). Without seeding it here the
