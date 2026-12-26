@@ -290,7 +290,7 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
     with (
         patch.object(session_io, "update_kv_session", fake_update_kv),
         patch.object(lifecycle, "on_browser_connected", fake_on_browser_connected),
-        patch.object(lifecycle.secrets, "token_urlsafe", lambda _n: RESUME_TOKEN),
+        patch.object(lifecycle, "resume_token_for", lambda _visitor: RESUME_TOKEN),
         patch.object(lifecycle.time, "time", lambda: FIXED_TS),
     ):
         if event == "open":
