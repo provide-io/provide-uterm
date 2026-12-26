@@ -501,10 +501,24 @@ class _SessionRuntimeIoMixin:
             except (TimeoutError, Exception) as exc:
                 logger.warning("ushell input failed worker_id=%s: %s", self.worker_id, exc)
                 return False
-            for frame in frames:
-                await self.broadcast_to_browsers(frame)
+            await self.show_shell_output(frames)
             return True
         return await self._send_worker_frame({"type": "input", "data": data, "ts": time.time()})
+
+    async def show_shell_output(self, frames: list[dict[str, Any]]) -> None:
+        """Tell the browsers what the shell says, and keep its screen for whoever comes late."""
+        # A viewer who can follow again gets the screen from before these frames.
+        await self._apply_flow_control()
+        self.last_snapshot = await self._ushell.get_snapshot()
+        for frame in frames:
+            await self.broadcast_to_browsers(frame)
+
+    async def clear_shell(self) -> bool:
+        """Clear the screen of the shell and the line that is typed there. @returns whether one runs."""
+        if self._ushell is None or not self._ushell_started:
+            return False
+        await self.show_shell_output(await self._ushell.clear())
+        return True
 
     def _all_live_sockets(self) -> list[Any]:
         """Enumerate all live WebSockets, resilient to CF hibernation.
@@ -606,12 +620,17 @@ class _SessionRuntimeIoMixin:
     async def request_snapshot(self) -> None:
         """Ask the producer for a fresh full-screen snapshot.
 
-        For an in-DO ushell producer, handle_control returns the snapshot frames
-        directly, which we broadcast (idempotent repaint). An external worker
-        replies asynchronously over its WS → broadcast_worker_frame.
+        The screen of an in-DO ushell is known here, and is broadcast (idempotent
+        repaint): that of the last output that was broadcast, since the shell
+        itself may have more already. An external worker replies asynchronously
+        over its WS → broadcast_worker_frame.
         """
         if self._ushell is not None:
-            for frame in await self._ushell.handle_control("snapshot_request"):
+            for frame in (
+                [self.last_snapshot]
+                if self.last_snapshot is not None
+                else await self._ushell.handle_control("snapshot_request")
+            ):
                 await self.broadcast_to_browsers(frame)
             return
         await self._send_worker_frame({"type": "snapshot_req", "req_id": str(uuid.uuid4()), "ts": time.time()})

@@ -30,7 +30,7 @@ def _make_runtime(
     rt.env = SimpleNamespace(SESSION_REGISTRY=None)
     rt.ctx = ctx
     rt.config = CloudflareConfig()
-    rt.broadcast_to_browsers = AsyncMock()
+    rt.show_shell_output = AsyncMock()
     rt.broadcast_worker_frame = AsyncMock()
     return rt
 
@@ -335,12 +335,12 @@ async def test_on_browser_connected_happy_path_sends_frames():
 
     assert rt._ushell_started is True
     rt.broadcast_worker_frame.assert_called_once()
-    # Only the "term" frame should be broadcast (worker_hello is skipped)
-    rt.broadcast_to_browsers.assert_called_once_with({"type": "term", "data": "banner"})
+    # Only the "term" frame should be shown (worker_hello is skipped)
+    rt.show_shell_output.assert_awaited_once_with([{"type": "term", "data": "banner"}])
 
 
 async def test_on_browser_connected_all_frames_worker_hello():
-    """No broadcast_to_browsers calls when all frames are worker_hello."""
+    """Nothing is shown when all frames are worker_hello."""
     from provide.uterm.cloudflare.do.ushell import on_browser_connected
 
     ushell = MagicMock()
@@ -356,4 +356,4 @@ async def test_on_browser_connected_all_frames_worker_hello():
 
     assert rt._ushell_started is True
     rt.broadcast_worker_frame.assert_called_once()
-    rt.broadcast_to_browsers.assert_not_called()
+    rt.show_shell_output.assert_awaited_once_with([])

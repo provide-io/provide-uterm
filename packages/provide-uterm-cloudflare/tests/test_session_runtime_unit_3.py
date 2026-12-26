@@ -280,7 +280,10 @@ async def test_push_worker_input_via_ushell_broadcasts_frames() -> None:
 
     rt = _make_runtime()
     frame = {"type": "term", "data": "hello", "ts": 0.0}
-    mock_ushell = SimpleNamespace(handle_input=AsyncMock(return_value=[frame]))
+    screen = {"type": "snapshot", "screen": "hello"}
+    mock_ushell = SimpleNamespace(
+        handle_input=AsyncMock(return_value=[frame]), get_snapshot=AsyncMock(return_value=screen)
+    )
     rt._ushell = mock_ushell
 
     broadcast_calls: list[dict] = []
@@ -293,6 +296,7 @@ async def test_push_worker_input_via_ushell_broadcasts_frames() -> None:
 
     assert result is True
     assert broadcast_calls == [frame]
+    assert rt.last_snapshot is screen
 
 
 # ---------------------------------------------------------------------------

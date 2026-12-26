@@ -156,8 +156,9 @@ async def _clear(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    _forget_screen(runtime)
-    await runtime.request_snapshot()
+    if not await runtime.clear_shell():
+        _forget_screen(runtime)
+        await runtime.request_snapshot()
     return json_response(_session_status_item(runtime))
 
 

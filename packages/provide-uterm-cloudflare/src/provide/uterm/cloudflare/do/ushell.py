@@ -192,8 +192,6 @@ async def on_browser_connected(runtime: Any) -> None:
     )
 
     # Send welcome banner + initial prompt.
-    for frame in await runtime._ushell.poll_messages():
-        if frame.get("type") == "worker_hello":
-            # Already handled: input_mode set in init_ushell(); skip the frame.
-            continue
-        await runtime.broadcast_to_browsers(frame)
+    # Not the worker_hello: init_ushell() has set the input_mode.
+    frames = await runtime._ushell.poll_messages()
+    await runtime.show_shell_output([frame for frame in frames if frame.get("type") != "worker_hello"])

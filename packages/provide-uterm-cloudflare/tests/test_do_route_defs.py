@@ -251,7 +251,7 @@ async def test_browser_start_transitions_native_ushell_to_running() -> None:
     runtime._ushell_started = False
     runtime.lifecycle_state = "stopped"
     runtime.broadcast_worker_frame = AsyncMock()
-    runtime.broadcast_to_browsers = AsyncMock()
+    runtime.show_shell_output = AsyncMock()
     runtime.env = SimpleNamespace(SESSION_REGISTRY=_Kv())
 
     await on_browser_connected(runtime)
