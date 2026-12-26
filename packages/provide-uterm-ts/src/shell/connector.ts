@@ -152,15 +152,15 @@ export class UshellConnector implements SessionConnector {
 
   /** Play to the end, or until somebody ends it. */
   async #play({ frames, fps, loop }: AnimatedResult, stopped: AbortSignal): Promise<void> {
+    let wake: () => void = () => undefined;
+    stopped.addEventListener("abort", () => wake());
     const wait = () =>
       new Promise<void>((resolve) => {
-        const done = () => {
+        const timer = setTimeout(resolve, 1000 / fps);
+        wake = () => {
           clearTimeout(timer);
-          stopped.removeEventListener("abort", done);
           resolve();
         };
-        const timer = setTimeout(done, 1000 / fps);
-        stopped.addEventListener("abort", done);
       });
     do {
       for (const frame of frames) {

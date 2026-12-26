@@ -95,7 +95,7 @@ describe("a session of the shell", () => {
     expect(asked.map((signal) => signal.aborted)).toEqual([false]);
     await shell.stop();
     await vi.advanceTimersByTimeAsync(0);
-    expect(asked.map((signal) => signal.aborted)).toEqual([true]);
+    expect(asked.map((signal) => signal.reason)).toEqual([new Error("the session ended")]);
     expect(await shell.pollMessages()).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -245,6 +245,9 @@ describe("what is asked of the session", () => {
     const shell = await started();
     expect(await shell.handleControl("flow_pause")).toEqual([]);
     await shell.handleInput("clear\r");
+    // Nothing else that is asked lets it go.
+    await shell.handleControl("snapshot_request");
+    await shell.handleControl("step");
     expect(await polled(shell)).toEqual([]);
     expect(await shell.handleControl("flow_resume")).toEqual([]);
     expect(await polled(shell)).toEqual([CLEAR_SCREEN + PROMPT]);
