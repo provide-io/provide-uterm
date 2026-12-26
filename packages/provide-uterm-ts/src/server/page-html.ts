@@ -40,6 +40,8 @@ export interface Page {
   sessionId: string | undefined;
   /** What the share link it was reached with makes of its reader. */
   shareRole: string | undefined;
+  /** Whether the server has a page of SSH keys, to which the dashboard leads. */
+  sshKeys: boolean;
 }
 
 /** The entry of the React application in its manifest. */
@@ -137,7 +139,7 @@ export function surfaceOf(kind: PageKind): "user" | "operator" {
 
 /** The whole of a page. */
 export function renderPage(page: Page, ui: UiSettings, build: FrontendBuild): string {
-  const { kind, title, sessionId, shareRole } = page;
+  const { kind, title, sessionId, shareRole, sshKeys } = page;
   const react = reactTags(build.vite, ui.assets_path);
   // The React application defines the elements of the other script itself, and
   // defining them twice would break the page.
@@ -148,6 +150,7 @@ export function renderPage(page: Page, ui: UiSettings, build: FrontendBuild): st
     title,
     app_path: mountPrefix(ui.app_path),
     assets_path: ui.assets_path,
+    ...(kind === "dashboard" && sshKeys && { ssh_keys: true }),
     ...(sessionId !== undefined && {
       session_id: sessionId,
       surface: surfaceOf(kind),

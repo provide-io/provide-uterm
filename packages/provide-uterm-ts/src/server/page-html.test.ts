@@ -11,7 +11,15 @@ import { loadGolden } from "../testing/golden.ts";
 import { bootstrapTag, type PageKind, renderPage, terminalPage, type UiSettings } from "./page-html.ts";
 
 const { pages: PAGES, terminal: TERMINALS } = loadGolden<{
-  pages: { kind: PageKind; title: string; ui: object; vite: unknown; vanilla: unknown; html: string }[];
+  pages: {
+    kind: PageKind;
+    title: string;
+    gateway: boolean;
+    ui: object;
+    vite: unknown;
+    vanilla: unknown;
+    html: string;
+  }[];
   terminal: { title: string; assets: string; path: string; ui: object; vanilla: unknown; html: string | null }[];
 }>("pages_golden.json");
 const { page_bootstrap: ELEMENTS } = loadGolden<{ page_bootstrap: { title: string; element: string }[] }>(
@@ -21,19 +29,21 @@ const { page_bootstrap: ELEMENTS } = loadGolden<{ page_bootstrap: { title: strin
 const DEFAULTS = SERVER_CONFIG_DEFAULTS.ui as UiSettings;
 
 describe("a page", () => {
-  it("replays every row", () => expect([PAGES.length, ELEMENTS.length]).toEqual([90, 5]));
+  it("replays every row", () => expect([PAGES.length, ELEMENTS.length]).toEqual([92, 5]));
 
   it.each(PAGES.map((row, index) => [index, row.kind, row.title, row] as const))(
     "is the reference's: %i, %s of %j",
-    (_index, kind, title, { ui, vite, vanilla, html }) => {
+    (_index, kind, title, { gateway: sshKeys, ui, vite, vanilla, html }) => {
       const settings = coerceServerConfig({ ui: { ...DEFAULTS, ...ui } }).ui as UiSettings;
       const sessionId = ["dashboard", "connect", "ssh-keys"].includes(kind) ? undefined : "s-1";
-      expect(renderPage({ kind, title, sessionId, shareRole: undefined }, settings, { vite, vanilla })).toBe(html);
+      expect(renderPage({ kind, title, sessionId, shareRole: undefined, sshKeys }, settings, { vite, vanilla })).toBe(
+        html,
+      );
     },
   );
 
   it("says as whom somebody is here who followed a share link", () => {
-    const page = { kind: "session", title: "Lab", sessionId: "s-1", shareRole: "viewer" } as const;
+    const page = { kind: "session", title: "Lab", sessionId: "s-1", shareRole: "viewer", sshKeys: true } as const;
     expect(renderPage(page, DEFAULTS, { vite: undefined, vanilla: undefined })).toContain('"share_role": "viewer"}');
   });
 });
