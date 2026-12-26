@@ -1921,6 +1921,16 @@ mutant = "provide.uterm.server.gateway_pass.x__object__mutmut_18"
 reason = "json.dumps(value, ensure_ascii=False->None); json only asks whether ensure_ascii is true, so None and False choose the same encoder and write the same text. Unobservable."
 
 [[equivalent]]
+mutant = "provide.uterm.json_nesting.x_nests_deeper__mutmut_6"
+reason = """`<= levels` -> `< levels` in the shortcut for a text with few brackets. With just as many of
+them the count itself is made, and says as well that it is not deeper: no more can be open than there are."""
+
+[[equivalent]]
+mutant = "provide.uterm.json_nesting.xǁNestingCountǁexceeded_by__mutmut_17"
+reason = """`len(text) - len(text.rstrip(...))` -> `+`. Only whether it is odd is asked, and a sum of two
+numbers is odd when their difference is."""
+
+[[equivalent]]
 mutant = "provide.uterm.server.bridge.browser_outbox.xǁBrowserOutboxǁ_write__mutmut_4"
 reason = """\
 Falsy for falsy: `self._waiting.missed = False` -> `= None`. The attribute is only read \
