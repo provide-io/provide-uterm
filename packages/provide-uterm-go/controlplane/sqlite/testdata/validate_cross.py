@@ -42,7 +42,14 @@ async def _read(plane: SqliteControlPlane, expected: dict) -> dict:
     approvals = plane.approval_store(tx)
     leases = plane.lease_store(tx)
 
-    out: dict = {"sessions": [], "session_tokens": [], "resume_tokens": [], "approvals": [], "leases": []}
+    out: dict = {
+        "sessions": [],
+        "session_tokens": [],
+        "resume_tokens": [],
+        "approvals": [],
+        "leases": [],
+        "ssh_keys": [],
+    }
     for s in expected["sessions"]:
         rec = await sessions.get_session(s["session_id"])
         out["sessions"].append(asdict(rec))
@@ -58,6 +65,9 @@ async def _read(plane: SqliteControlPlane, expected: dict) -> dict:
     for lease in expected["leases"]:
         rec = await leases.get_lease(lease["session_id"])
         out["leases"].append(asdict(rec))
+    for key in expected["ssh_keys"]:
+        rec = await plane.ssh_key_store(tx).get_ssh_key(key["fingerprint"])
+        out["ssh_keys"].append(asdict(rec))
     await tx.rollback()
 
     head = await plane.get_audit_head()
