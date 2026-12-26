@@ -49,7 +49,8 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleCreateProfile(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, Str(body, "connector_type")))
         {
             return DetailError(403, "insufficient privileges");
@@ -115,7 +116,8 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!TryKnownProfile(p, profileId, out var existing)) return DetailError(404, "unknown profile: " + profileId);
         if (!_deps.Authz.CanMutateProfile(p, existing)) return DetailError(403, "insufficient privileges");
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var (port, badPort) = WholeNumber(body, "port");
         if (body.TryGetValue("port", out var given) && given.ValueKind == JsonValueKind.Number && given.GetDouble() % 1 != 0)
@@ -175,7 +177,8 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         // Wire parity with Go handleConnectProfile: fold profile fields into connector_config.
         var connectorConfig = new Dictionary<string, object?>(StringComparer.Ordinal);

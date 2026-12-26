@@ -126,7 +126,8 @@ public sealed partial class UtermServer
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.mode", atTerminal: true).ConfigureAwait(false);
         if (err is not null) return err;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var mode = Str(body, "input_mode").Trim();
         if (mode is not ("open" or "hijack"))
         {

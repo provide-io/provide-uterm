@@ -30,7 +30,8 @@ public sealed partial class UtermServer
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.CanCreateSession(p)) return DetailError(403, "insufficient privileges");
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (!_deps.Authz.CanUseConnector(p, Str(body, "connector_type"))) return DetailError(403, "insufficient privileges");
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var owner = body.TryGetValue("owner", out var named) && named.ValueKind != JsonValueKind.Null ? Str(body, "owner") : null;
@@ -109,7 +110,8 @@ public sealed partial class UtermServer
     {
         var (p, session, refusal) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
         if (refusal is not null) return refusal;
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         if (body.ContainsKey("owner") && !_deps.Authz.IsAdmin(p!))
         {

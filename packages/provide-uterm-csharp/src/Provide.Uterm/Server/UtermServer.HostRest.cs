@@ -84,7 +84,8 @@ public sealed partial class UtermServer
             return DetailError(403, "API key management is disabled");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var name = Str(body, "name").Trim();
         if (string.IsNullOrEmpty(name)) return DetailError(422, "name is required");
         if (!body.TryGetValue("scopes", out var scopesEl) || scopesEl.ValueKind != JsonValueKind.Array)
@@ -293,7 +294,8 @@ public sealed partial class UtermServer
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "insufficient privileges");
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var (filter, refusal) = BulkDeleteFilter(body);
         if (refusal is not null) return refusal;
         var state = filter.TryGetValue("state", out var named) ? named.GetString() : null;
@@ -508,7 +510,8 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleQuickConnect(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, Str(body, "connector_type")))
         {
             return DetailError(403, "insufficient privileges");

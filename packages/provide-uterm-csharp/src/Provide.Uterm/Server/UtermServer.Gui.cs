@@ -40,7 +40,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var targetId = Str(body, "target_id");
         if (string.IsNullOrWhiteSpace(targetId))
         {
@@ -170,7 +170,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var x = Int(body, "x", 0);
         var y = Int(body, "y", 0);
         var button = Str(body, "button", "left");
@@ -195,7 +195,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var text = Str(body, "text");
         foreach (var ch in text)
         {
@@ -210,7 +210,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var keyName = Str(body, "key_name");
         uint sym = keyName switch
         {
@@ -233,7 +233,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var startX = Int(body, "start_x", 0);
         var startY = Int(body, "start_y", 0);
         var endX = Int(body, "end_x", 0);

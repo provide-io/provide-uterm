@@ -68,7 +68,8 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var (requestedTtl, badTtl) = WholeNumber(body, "ttl_s");
         if (badTtl is not null) return badTtl;

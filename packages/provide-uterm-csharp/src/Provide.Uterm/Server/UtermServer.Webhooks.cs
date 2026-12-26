@@ -31,7 +31,8 @@ public sealed partial class UtermServer
         }
 
         var mgr = EnsureWebhooks();
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var url = Str(body, "url");
         if (string.IsNullOrEmpty(url))
         {

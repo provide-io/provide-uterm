@@ -75,7 +75,8 @@ public sealed partial class UtermServer
             return BridgeError(429, "rate_limited");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var owner = Str(body, "owner", "operator");
         if (string.IsNullOrWhiteSpace(owner)) owner = "operator";
         var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
@@ -120,7 +121,8 @@ public sealed partial class UtermServer
         var hs = _deps.Hub.GetRestSession(workerId, hijackId);
         if (hs is null) return BridgeError(404, "Invalid or expired hijack session.");
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         var newExpires = _deps.Hub.ExtendHijackLease(workerId, hijackId, hs.Owner, leaseS, _clock.Monotonic());
         if (newExpires is null) return BridgeError(404, "Invalid or expired hijack session.");
@@ -147,10 +149,9 @@ public sealed partial class UtermServer
         private const int MaxPromptIdLength = 200;
         private const int MaxKeysLength = 10_000;
 
-        /// <summary>The request, or the refusal of a body that is none.</summary>
-        internal static (HijackSendRequest? Request, IResult? Refusal) Read(Dictionary<string, JsonElement>? body)
+        /// <summary>The request, or the refusal of a body that asks for nothing.</summary>
+        internal static (HijackSendRequest? Request, IResult? Refusal) Read(Dictionary<string, JsonElement> body)
         {
-            if (body is null) return (null, NotAnObject());
             if (!body.TryGetValue("keys", out var keys) || keys.ValueKind != JsonValueKind.String)
             {
                 return (null, DetailError(422, "keys must be a string"));
@@ -177,7 +178,9 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
 
-        var (request, unusable) = HijackSendRequest.Read(await ReadJsonObject(ctx).ConfigureAwait(false));
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var (request, unusable) = HijackSendRequest.Read(body);
         if (request is null) return unusable!;
         if (!AllowRestWrite(ctx, workerId, "rest_send", "rest_send_rate_limited_total", out var limited))
         {
@@ -374,8 +377,8 @@ public sealed partial class UtermServer
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.mode").ConfigureAwait(false);
         if (authError is not null) return authError;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        // Asked for by name: a body that cannot be read, or says no mode, is no wish for one.
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var mode = Str(body, "input_mode");
         if (mode is not (InputModes.Open or InputModes.Hijack)) return DetailError(422, "input_mode must be 'open' or 'hijack'");
         var (ok, reason) = await _deps.Hub.Router.SetInputModeAsync(workerId, mode, ctx.RequestAborted).ConfigureAwait(false);
