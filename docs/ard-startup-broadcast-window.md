@@ -136,6 +136,8 @@ considered and not written: the per-port suites pin the same behaviour at the
 hub boundary, where the defect actually lives, without a socket-level harness
 whose own timing would be the thing under test.
 
+*This decision was changed: see the amendment of 2026-12-25 at the end.*
+
 ## Consequences
 
 - A dropped inspect row is invisible: nothing logs it, nothing retries it, and
@@ -282,3 +284,30 @@ changed again.
 only that there is one, and only the last: its owner is `me` for one browser and
 `other` for the rest, so it is made when it is delivered. The rows are in
 `security_output_golden.json`, `startup_states`.
+
+## Amendment (2026-12-25): the initial screen does not cover the window
+
+The decision kept dropping `term`, because `initial_snapshot` covers it. It does
+not. That screen is taken when the browser is registered, so output that is
+broadcast after the registration is on none, and the agent of a tunnel never sends
+one: a viewer of a shared terminal lost what was printed while it connected, for
+good. A session with a screen showed it only when the next one came.
+
+So whatever is broadcast after the registration is held, in order, and sent after
+the hello and the initial screen. Three things are not held as they are:
+
+- **A screen stands for the output before it**, and for the screens before it.
+- **Of the states of a hijack only that there was one.** Its owner is "me" for one
+  browser and "other" for the rest, so it is made when it is delivered.
+- **A `presence_update` is not held.** It says where a cursor is, and the next one
+  says it again.
+
+The output policy is asked when the frames are sent, for the role of that browser,
+and one that fails ends the connection. The bound is that of the browser's outbox,
+1,048,576 characters, in place of 256 frames. Past it the output is dropped, the
+browser is sent the last screen, and the worker is asked for a new one; a browser
+for which too much is held even so is closed with 1013. It used to stay, without
+the newest rows and without a word.
+
+Python: `bridge/hub/startup_backlog.py`. Every port is to replay `connecting` and
+`connecting_policy` of the corpus `slowbrowser`.

@@ -17,9 +17,8 @@ every browser after the first, and with a single browser in the session that is
 indistinguishable from correct. Each is pinned with two browsers in states that
 differ.
 
-*The cap warning.* The only signal that a browser is losing frames outright.
-Its worker id arrives from three call frames up, so a test that never fills the
-cap cannot see it being passed at all.
+*The warning of a backlog that is too long.* The only signal of why a browser was
+closed before it was shown anything.
 
 *Leaving a failed socket pending.* Pending means the broadcast path skips it,
 which is what you want for a socket that just failed a write. Discarding it
@@ -36,12 +35,13 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.control_channel import ControlFrameDecoder
-from provide.uterm.server.bridge.hub import TermHub, router_broadcast, router_impl
+from provide.uterm.server.bridge.browser_outbox import MAX_WAITING_CHARS
+from provide.uterm.server.bridge.hub import TermHub, router_impl, startup_backlog
 
 _WORKER = "w1"
-_CAP = router_broadcast._STARTUP_BUFFER_MAX_FRAMES
 
 
 def _http(index: int) -> dict[str, Any]:
@@ -114,44 +114,31 @@ async def test_a_coalesced_snapshot_is_held_for_every_starting_browser() -> None
     assert _delivered(second) == ["new"]
 
 
-async def test_a_browser_at_its_cap_does_not_starve_one_with_room_left() -> None:
-    """The second browser joins late, so it still has its whole budget.
-
-    Dropping the frame for it because an unrelated browser is full is a row it
-    never gets back -- the inspect store appends without dedupe, so nothing
-    later reconciles it.
-    """
+async def test_a_browser_with_too_much_held_does_not_starve_one_with_room_left() -> None:
     hub = await _hub()
     full = await _pending(hub)
-    for index in range(_CAP):
-        await hub.broadcast(_WORKER, _http(index))
+    for index in range(2):
+        await hub.broadcast(_WORKER, {**_http(index), "body": "x" * MAX_WAITING_CHARS})
 
     fresh = await _pending(hub)
     await hub.broadcast(_WORKER, _http(9000))
     await hub.activate_browser_broadcasts(_WORKER, fresh)
 
     assert _delivered(fresh) == ["/api/9000"]
-    assert len(hub._startup_pending_frames[full]) == _CAP, "the full browser stayed at its cap"
+    assert hub._startup_pending_frames[full].too_much
 
 
-async def test_the_full_buffer_warning_names_the_session_and_the_cap(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The worker id travels three call frames to get here; the cap is the budget.
-
-    Asserted as one exact call so a reworded or sentinel-wrapped event name --
-    which no substring check can distinguish -- does not pass.
-    """
+async def test_the_warning_of_a_backlog_that_is_too_long_names_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     hub = await _hub()
-    await _pending(hub)
-    for index in range(_CAP):
-        await hub.broadcast(_WORKER, _http(index))
+    full = await _pending(hub)
+    await hub.broadcast(_WORKER, {**_http(0), "body": "x" * MAX_WAITING_CHARS})
     recorder = MagicMock()
-    monkeypatch.setattr(router_broadcast, "logger", recorder)
+    monkeypatch.setattr(startup_backlog, "logger", recorder)
 
-    await hub.broadcast(_WORKER, _http(_CAP))
+    with pytest.raises(WebSocketDisconnect):
+        await hub.activate_browser_broadcasts(_WORKER, full)
 
-    recorder.warning.assert_called_once_with("startup_frame_buffer_full", worker_id=_WORKER, cap=_CAP)
+    recorder.warning.assert_called_once_with("startup_backlog_too_long", worker_id=_WORKER)
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +205,7 @@ async def test_a_failed_flush_says_which_session_lost_its_backlog(
     await hub.broadcast(_WORKER, _http(0))
     starting.send_text.side_effect = RuntimeError("socket gone")
     recorder = MagicMock()
-    monkeypatch.setattr(router_broadcast, "logger", recorder)
+    monkeypatch.setattr(startup_backlog, "logger", recorder)
 
     await hub.activate_browser_broadcasts(_WORKER, starting)
 
@@ -247,3 +234,35 @@ async def test_a_backlog_already_cleaned_up_by_a_disconnect_is_not_an_error() ->
     await hub.activate_browser_broadcasts(_WORKER, starting)
 
     assert starting in hub._startup_pending_browsers
+
+
+async def test_what_came_during_a_flush_that_failed_is_dropped_too() -> None:
+    hub = await _hub()
+    starting = await _pending(hub)
+    await hub.broadcast(_WORKER, _http(0))
+
+    async def _said_meanwhile(_payload: str) -> None:
+        await hub.broadcast(_WORKER, _http(1))
+        raise RuntimeError("socket gone")
+
+    starting.send_text.side_effect = _said_meanwhile
+    await hub.activate_browser_broadcasts(_WORKER, starting)
+    assert starting not in hub._startup_pending_frames
+
+
+async def test_the_state_of_a_hijack_is_told_once_and_as_this_browser_sees_it() -> None:
+    hub = await _hub()
+    starting = await _pending(hub, "admin")
+    await hub.broadcast_hijack_state(_WORKER)
+    await hub.broadcast(_WORKER, _http(0))
+    acquired, _reason = await hub.try_acquire_ws_hijack(_WORKER, starting)
+    assert acquired
+    await hub.broadcast_hijack_state(_WORKER)
+    await hub.broadcast(_WORKER, _http(1))
+
+    await hub.activate_browser_broadcasts(_WORKER, starting)
+
+    decoder = ControlFrameDecoder()
+    told = [event.control for call in starting.send_text.call_args_list for event in decoder.feed(call.args[0])]
+    assert [frame["type"] for frame in told] == ["http_req", "hijack_state", "http_req"]
+    assert told[1]["owner"] == "me"

@@ -27,7 +27,7 @@ import asyncio
 import re
 from collections import deque
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
@@ -64,6 +64,47 @@ def _is_output(text: str) -> bool:
     return not text.startswith(DLE + STX) or _SNAPSHOT.search(text) is not None
 
 
+class Held(NamedTuple):
+    """A frame that waits, how long it is as it is sent, and whether it is output."""
+
+    frame: Any
+    chars: int
+    output: bool
+
+
+class Waiting:
+    """The frames that wait for one browser, in order, within ``MAX_WAITING_CHARS``."""
+
+    # Output was dropped, for which the last screen is to be sent.
+    missed = False
+
+    def __init__(self) -> None:
+        self.frames: deque[Held] = deque()
+        self.chars = 0
+
+    def keep(self, frame: Any, chars: int, *, output: bool) -> bool:
+        """Let *frame* wait; false if there is too much even without the output."""
+        if output and self.missed:
+            return True
+        self.frames.append(Held(frame, chars, output))
+        self.chars += chars
+        if self.chars <= MAX_WAITING_CHARS:
+            return True
+        self.forget(lambda held: held.output)
+        self.missed = True
+        return self.chars <= MAX_WAITING_CHARS
+
+    def forget(self, which: Callable[[Held], bool]) -> None:
+        self.frames = deque(held for held in self.frames if not which(held))
+        self.chars = sum(held.chars for held in self.frames)
+
+    def take(self) -> Any:
+        """The frame that has waited longest."""
+        held = self.frames.popleft()
+        self.chars -= held.chars
+        return held.frame
+
+
 class SessionPace:
     """The outboxes of one session, and whether to print more for them."""
 
@@ -89,9 +130,12 @@ class BrowserOutbox:
     and *ask_for_screen* asks the worker for a new one.
     """
 
-    # Output was dropped since the last screen.
-    _missed = False
     _ended = False
+    # The frame that is on its way, if one is.
+    _sending: asyncio.Task[None] | None = None
+    # The one for which a sender waited in vain.
+    _stuck_on: asyncio.Task[None] | None = None
+    _writer: asyncio.Task[None] | None = None
 
     def __init__(
         self,
@@ -107,13 +151,7 @@ class BrowserOutbox:
         self._idle_limit_s = idle_limit_s
         self._last_screen = last_screen
         self._ask_for_screen = ask_for_screen
-        self._waiting: deque[tuple[Any, bool]] = deque()
-        self._waiting_chars = 0
-        # The frame that is on its way, if one is.
-        self._sending: asyncio.Task[None] | None = None
-        # The one for which a sender waited in vain.
-        self._stuck_on: asyncio.Task[None] | None = None
-        self._writer: asyncio.Task[None] | None = None
+        self._waiting = Waiting()
         self._pace = pace
         pace.outboxes.add(self)
         pace.look()
@@ -122,12 +160,12 @@ class BrowserOutbox:
     def reading(self) -> bool:
         """Whether the browser gets all the output, if late."""
         stuck = self._sending is not None and self._sending is self._stuck_on
-        return not (stuck or self._missed or self._ended)
+        return not (stuck or self._waiting.missed or self._ended)
 
     @property
     def far_behind(self) -> bool:
         """Whether so much waits that no more should be printed if nobody else keeps up."""
-        return self._waiting_chars > FAR_BEHIND_CHARS
+        return self._waiting.chars > FAR_BEHIND_CHARS
 
     async def stop(self) -> None:
         """Send nothing more; the connection has ended."""
@@ -141,7 +179,7 @@ class BrowserOutbox:
 
     def _end(self) -> None:
         self._ended = True
-        self._waiting.clear()
+        self._waiting = Waiting()
         self._pace.look()
 
     async def _send(self, message: Any) -> None:
@@ -155,7 +193,9 @@ class BrowserOutbox:
         if self._ended:
             raise WebSocketDisconnect(CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON)
         if self._sending is not None:
-            self._keep(message)
+            text = message["text"]
+            if not self._waiting.keep(message, len(text), output=_is_output(text)):
+                self._end()
             self._pace.look()
             await self._hold_up(self._sending)
             return
@@ -164,7 +204,7 @@ class BrowserOutbox:
         try:
             await asyncio.wait({sending}, timeout=_PATIENCE_S)
         finally:
-            if sending.done() and not self._waiting:
+            if sending.done() and not self._waiting.frames:
                 self._sending = None
             else:
                 self._writer = asyncio.create_task(self._write())
@@ -182,36 +222,20 @@ class BrowserOutbox:
             self._stuck_on = sending
             self._pace.look()
 
-    def _keep(self, message: Any) -> None:
-        output = _is_output(message["text"])
-        if output and self._missed:
-            return
-        self._waiting.append((message, output))
-        self._waiting_chars += len(message["text"])
-        if self._waiting_chars <= MAX_WAITING_CHARS:
-            return
-        self._waiting = deque(waiting for waiting in self._waiting if not waiting[1])
-        self._waiting_chars = sum(len(message["text"]) for message, _output in self._waiting)
-        self._missed = True
-        if self._waiting_chars > MAX_WAITING_CHARS:
-            self._end()
-
     async def _write(self) -> None:
         """Send what waits, one after the other, until nothing does."""
         try:
             await self._taken()
-            while not self._ended and (self._waiting or self._missed):
-                if self._missed:
+            while not self._ended and (self._waiting.frames or self._waiting.missed):
+                if self._waiting.missed:
                     screen = await self._last_screen()
                     # What comes from here on is newer than that screen.
-                    self._missed = False
+                    self._waiting.missed = False
                     if screen is not None:
                         await self._pass_on({"type": "websocket.send", "text": screen})
                     await self._ask_for_screen()
                 else:
-                    message, _output = self._waiting.popleft()
-                    self._waiting_chars -= len(message["text"])
-                    await self._pass_on(message)
+                    await self._pass_on(self._waiting.take())
             if not self._ended:
                 self._sending = self._writer = None
                 self._pace.look()

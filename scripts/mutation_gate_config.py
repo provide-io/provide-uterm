@@ -126,7 +126,7 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
 )
 
 # Which suites judge a file that is covered whole by its own: logging in through
-# an SSH gateway, what a slow browser is still to be sent, and how deep JSON from
+# an SSH gateway, what a browser is still to be sent, and how deep JSON from
 # outside may nest. One mutant then takes a second instead of ten.
 OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/config_schema_gateway.py": (
@@ -162,6 +162,11 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/gateway/ssh_server.py": ("packages/provide-uterm-server/tests/gateway/test_ssh_login.py",),
     "src/provide/uterm/server/bridge/browser_outbox.py": (
         "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/startup_backlog.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_startup_kill.py",
     ),
     "src/provide/uterm/json_nesting.py": ("packages/provide-uterm/tests/test_json_nesting.py",),
     "src/provide/uterm/server/json_bodies.py": (

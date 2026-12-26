@@ -27,18 +27,10 @@ from provide.uterm.server.bridge.browser_outbox import FAR_BEHIND_CHARS, MAX_WAI
 from provide.uterm.server.bridge.hub import TermHub
 
 _GENERATOR = Path(__file__).parents[3] / "provide-uterm-ts/testdata/gen_slowbrowser_golden.py"
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(5)
+
 _WORKER_TOKEN = "worker-token-of-the-outbox-tests"  # pragma: allowlist secret
-
-
-def test_the_rows_of_the_corpus() -> None:
-    spec = importlib.util.spec_from_file_location("gen_slowbrowser_golden", _GENERATOR)
-    assert spec is not None
-    assert spec.loader is not None
-    generator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(generator)
-    with asyncio.Runner(loop_factory=generator._QuickTime) as runner:
-        rows = runner.run(generator.corpus())
-    assert rows == json.loads(generator.OUT.read_text(encoding="utf-8"))
 
 
 class _Connection:
@@ -202,11 +194,11 @@ async def test_nothing_is_sent_once_the_connection_has_ended() -> None:
     await browser.send_text("first")
     await browser.send_text("second")
     await connection.outbox.stop()
+    assert asyncio.all_tasks() == {asyncio.current_task()}
     connection.open.set()
     await asyncio.sleep(0)
     assert connection.sent == []
     assert connection.pace.outboxes == set()
-    assert asyncio.all_tasks() == {asyncio.current_task()}
 
 
 async def test_a_connection_that_ends_during_a_send_leaves_nothing_behind() -> None:
@@ -316,6 +308,18 @@ async def _slept_through(hub: TermHub, worker: Any, reader: Any, sleeper: Any) -
     # Well below the time after which the hub gives up a send.
     assert await reading < 2
     (outbox,) = [outbox for outbox in hub.browser_paces["w1"].outboxes if not outbox.reading]
-    assert outbox._waiting_chars <= MAX_WAITING_CHARS
+    assert outbox._waiting.chars <= MAX_WAITING_CHARS
     # It did not miss the end when it wakes up.
     await asyncio.wait_for(until(sleeper, "the last screen"), 20)
+
+
+@pytest.mark.timeout(60)
+def test_the_rows_of_the_corpus() -> None:
+    spec = importlib.util.spec_from_file_location("gen_slowbrowser_golden", _GENERATOR)
+    assert spec is not None
+    assert spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    with asyncio.Runner(loop_factory=generator._QuickTime) as runner:
+        rows = runner.run(generator.corpus())
+    assert rows == json.loads(generator.OUT.read_text(encoding="utf-8"))
