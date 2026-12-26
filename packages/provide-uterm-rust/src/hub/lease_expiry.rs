@@ -123,7 +123,7 @@ impl TermHub {
                 }
                 let mut owner_died = false;
                 for ws in dead {
-                    st.awaiting_screen.remove(ws);
+                    st.stop_waiting(ws);
                     st.browsers.remove(ws);
                     if st.is_dashboard_owner(ws, now) {
                         st.clear_owner();

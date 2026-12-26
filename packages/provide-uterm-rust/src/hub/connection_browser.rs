@@ -393,7 +393,7 @@ impl TermHub {
                 if let Some(slot) = &st.slot {
                     return Step::Wait(slot.latch.clone());
                 }
-                st.awaiting_screen.remove(ws);
+                st.stop_waiting(ws);
                 let registered = st.browsers.remove(ws).is_some();
                 out.was_owner = st.is_dashboard_owner(ws, now);
                 if out.was_owner {
@@ -422,7 +422,7 @@ impl TermHub {
             Ok(left) => left,
             Err(error) => {
                 self.with_worker(worker_id, |st, now| {
-                    st.awaiting_screen.remove(ws);
+                    st.stop_waiting(ws);
                     st.browsers.remove(ws);
                     if st.is_dashboard_owner(ws, now) {
                         st.clear_owner();
