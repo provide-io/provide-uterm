@@ -13,6 +13,7 @@ import { PROXY } from "./proxy.ts";
 import { SERVER } from "./server.ts";
 import { SHARE } from "./share-command.ts";
 import { TUNNEL } from "./tunnel-command.ts";
+import { WATCH } from "./watch-command.ts";
 
 const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
   ["server", SERVER],
@@ -22,6 +23,7 @@ const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
   ["share", SHARE],
   ["tunnel", TUNNEL],
   ["inspect", INSPECT],
+  ["watch", WATCH],
 ]);
 
 /** Whether `argv` asks how to call something, before the command of somebody else begins in it. */

@@ -68,7 +68,7 @@ function objectOf(text: string): Record<string, unknown> | undefined {
 }
 
 /** Whether `server` can be asked: a credential in a URL would be lost without a word. */
-function isServerUrl(server: string): boolean {
+export function isServerUrl(server: string): boolean {
   const url = URL.canParse(server) ? new URL(server) : undefined;
   return (
     (url?.protocol === "http:" || url?.protocol === "https:") &&

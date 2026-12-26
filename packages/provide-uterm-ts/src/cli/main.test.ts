@@ -17,8 +17,18 @@ import { SERVER_USAGE } from "./server.ts";
 import { SHARE_USAGE } from "./share-command.ts";
 import { shutdownSignal } from "./shutdown.ts";
 import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
+import { WATCH_USAGE } from "./watch-command.ts";
 
-const USAGES = [SERVER_USAGE, AUDIT_USAGE, PROXY_USAGE, LISTEN_USAGE, SHARE_USAGE, TUNNEL_COMMAND_USAGE, INSPECT_USAGE];
+const USAGES = [
+  SERVER_USAGE,
+  AUDIT_USAGE,
+  PROXY_USAGE,
+  LISTEN_USAGE,
+  SHARE_USAGE,
+  TUNNEL_COMMAND_USAGE,
+  INSPECT_USAGE,
+  WATCH_USAGE,
+];
 
 describe("uterm-ts", () => {
   const run = async (...argv: string[]) => {
