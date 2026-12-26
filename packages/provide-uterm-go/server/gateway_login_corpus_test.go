@@ -94,7 +94,7 @@ func auditLines(t *testing.T, log []byte) []map[string]any {
 
 // gatewayServer is a server of the corpus gatewaylogin.
 func gatewayServer(
-	t *testing.T, auth map[string]any, sessions []gatewaySession, opt func(*serverconfig.UtermServerConfig, *Deps),
+	t *testing.T, startedAt float64, auth map[string]any, sessions []gatewaySession, opt func(*serverconfig.UtermServerConfig, *Deps),
 ) (ts *testServer, clock *hub.ManualClock, log *bytes.Buffer) {
 	t.Helper()
 	clock, log = hub.NewManualClock(0), &bytes.Buffer{}
@@ -105,7 +105,7 @@ func gatewayServer(
 			t.Fatal(err)
 		}
 		deps.Clock, deps.Audit = clock, audit.NewTrail(slog.New(slog.NewJSONHandler(log, nil)))
-		clock.SetWall(gatewaysStartedAt)
+		clock.SetWall(startedAt)
 		if opt != nil {
 			opt(cfg, deps)
 		}
@@ -118,8 +118,6 @@ func gatewayServer(
 	return ts, clock, log
 }
 
-const gatewaysStartedAt = 1_800_000_000
-
 func TestGatewayLoginCorpus(t *testing.T) {
 	var scenarios []struct {
 		Name      string
@@ -131,10 +129,7 @@ func TestGatewayLoginCorpus(t *testing.T) {
 	decodeCorpus(t, "gatewaylogin", "scenarios", &scenarios)
 	for _, scenario := range scenarios {
 		t.Run(scenario.Name, func(t *testing.T) {
-			if scenario.StartedAt != gatewaysStartedAt {
-				t.Fatalf("started at %v", scenario.StartedAt)
-			}
-			ts, clock, log := gatewayServer(t, scenario.Auth, scenario.Sessions, nil)
+			ts, clock, log := gatewayServer(t, scenario.StartedAt, scenario.Auth, scenario.Sessions, nil)
 			httpSrv := httptest.NewServer(ts.srv.Handler())
 			defer httpSrv.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

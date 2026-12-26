@@ -189,8 +189,12 @@ func (l *Logins) verified(knock Knock) (*gatewaypass.Pass, error) {
 		refusal = err.(*gatewaypass.RefusedError) // as it always is
 	}
 	l.record("gateway.refused", refusal.Said, nil, knock.Peer, "reason", refusal.Reason)
-	if refusal.Reason == gatewaypass.RateReason {
+	switch refusal.Reason {
+	case gatewaypass.RateReason:
 		return nil, RefusedError{http.StatusTooManyRequests}
+	case gatewaypass.BeforeStartReason:
+		// Whoever is told 401 is not let in, and does not ask again.
+		return nil, RefusedError{http.StatusServiceUnavailable}
 	}
 	return nil, RefusedError{http.StatusUnauthorized}
 }

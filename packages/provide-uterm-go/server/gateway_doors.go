@@ -119,11 +119,11 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request) (login *gatewaylo
 		metric = "auth_failures_ws_total"
 	}
 	s.metrics.Inc(metric, 1)
-	detail := "authentication required"
-	if refused.Status == http.StatusTooManyRequests {
-		detail = "too many requests"
-	}
-	detailError(w, refused.Status, detail)
+	detailError(w, refused.Status, map[int]string{
+		http.StatusUnauthorized:       "authentication required",
+		http.StatusTooManyRequests:    "too many requests",
+		http.StatusServiceUnavailable: "the server has just started: try again in a moment",
+	}[refused.Status])
 	return nil, false
 }
 

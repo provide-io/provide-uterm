@@ -34,7 +34,7 @@ import (
 const (
 	origin    = "https://uterm.example.com"
 	person    = "192.0.2.7"
-	startedAt = 1_800_000_000
+	begins = 1_800_000_000
 )
 
 var errDisk = errors.New("disk")
@@ -130,7 +130,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	public := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	r := &rig{T: t, now: startedAt, private: private, plane: &faulty{Engine: memory.New(cp.Config{Backend: cp.BackendMemory})}}
+	r := &rig{T: t, now: begins - 60, private: private, plane: &faulty{Engine: memory.New(cp.Config{Backend: cp.BackendMemory})}}
 	clock := func() float64 { return r.now }
 	r.Logins, err = New(Config{
 		Gateways: []serverconfig.GatewayConfig{
@@ -150,6 +150,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.now = begins
 	return r
 }
 
@@ -268,6 +269,11 @@ func TestComingIn(t *testing.T) {
 	if _, err := r.knock("office", "a", Door{}); statusOf(err) != 401 || r.wrote() != "gateway.refused no_door" {
 		t.Errorf("away from the doors: %v", err)
 	}
+	r.now = begins - 58
+	if _, err := r.knock("office", "a", Door{Act: "key"}); statusOf(err) != 503 || r.wrote() != "gateway.refused before_start" {
+		t.Errorf("too soon after the start: %v", err)
+	}
+	r.now = begins
 	r.refuses = "office"
 	if _, err := r.knock("office", "a", Door{Act: "key"}); statusOf(err) != 429 || r.wrote() != "gateway.refused rate" {
 		t.Errorf("too often: %v", err)
@@ -297,7 +303,7 @@ func TestAKeyThatIsAdded(t *testing.T) {
 		t.Errorf("twice: %v", err)
 	}
 	given, err := r.Keys.AddFor(ctx, root, keyNamed("b"), "b", Owner{"robot", "admin", 60})
-	if err != nil || given.Role != "operator" || given.ExpiresAt != cp.Float(startedAt+60) || given.CreatedBy != "root" ||
+	if err != nil || given.Role != "operator" || given.ExpiresAt != cp.Float(begins+60) || given.CreatedBy != "root" ||
 		given.SubjectID != "robot" || given.TenantID != cp.Str("acme") {
 		t.Errorf("nobody gives more than they may: %+v %v", given, err)
 	}
@@ -378,21 +384,21 @@ func TestKeysFollowTheirPerson(t *testing.T) {
 		records, _ := r.Keys.lookUpAll(ctx, []string{keyNamed("own").Fingerprint, keyNamed("given").Fingerprint})
 		mine, theirs := records[keyNamed("own").Fingerprint], records[keyNamed("given").Fingerprint]
 		if mine.Role != own || theirs.Role != given || mine.LastSeenAt != seenAt {
-			t.Errorf("%s as %v: %s since %v and %s", p.SubjectID, p.Roles, mine.Role, mine.LastSeenAt-startedAt, theirs.Role)
+			t.Errorf("%s as %v: %s since %v and %s", p.SubjectID, p.Roles, mine.Role, mine.LastSeenAt-begins, theirs.Role)
 		}
 	}
 	link := who("alice", "admin", "acme")
 	link.TunnelShare = true
 	r.now += 10
-	follows(link, "operator", "operator", startedAt)
-	follows(who("alice", "admin", ""), "operator", "operator", startedAt)
-	follows(who("alice", "admin", "acme"), "admin", "operator", startedAt+10)
+	follows(link, "operator", "operator", begins)
+	follows(who("alice", "admin", ""), "operator", "operator", begins)
+	follows(who("alice", "admin", "acme"), "admin", "operator", begins+10)
 	r.now += seenEveryS - 1
-	follows(who("alice", "admin", "acme"), "admin", "operator", startedAt+10)
-	follows(who("alice", "viewer", "acme"), "viewer", "viewer", startedAt+9+seenEveryS)
+	follows(who("alice", "admin", "acme"), "admin", "operator", begins+10)
+	follows(who("alice", "viewer", "acme"), "viewer", "viewer", begins+9+seenEveryS)
 	r.now += seenEveryS
-	follows(who("alice", "viewer", "acme"), "viewer", "viewer", startedAt+9+2*seenEveryS)
-	follows(who("alice", "admin", "acme"), "admin", "viewer", startedAt+9+2*seenEveryS)
+	follows(who("alice", "viewer", "acme"), "viewer", "viewer", begins+9+2*seenEveryS)
+	follows(who("alice", "admin", "acme"), "admin", "viewer", begins+9+2*seenEveryS)
 	for _, at := range []string{"list", "update"} {
 		r.plane.at = at
 		if err := r.Keys.SignedIn(ctx, who("alice", "operator", "acme")); !errors.Is(err, errDisk) {

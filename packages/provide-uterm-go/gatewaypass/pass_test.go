@@ -199,7 +199,7 @@ func TestWhatAGatewayIsCorpus(t *testing.T) {
 	}
 	limits := map[string]any{
 		"scheme": Scheme, "lifetime_s": float64(LifetimeS), "max_lifetime_s": float64(MaxLifetimeS),
-		"max_skew_s": float64(MaxSkewS), "max_used": float64(MaxUsed), "max_chars": float64(MaxChars),
+		"max_skew_s": float64(MaxSkewS), "max_ahead_s": float64(MaxAheadS), "max_used": float64(MaxUsed), "max_chars": float64(MaxChars),
 	}
 	if !maps.Equal(limits, all.Limits) {
 		t.Errorf("the limits are %v, want %v", limits, all.Limits)

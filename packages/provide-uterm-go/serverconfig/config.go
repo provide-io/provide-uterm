@@ -15,6 +15,7 @@
 package serverconfig
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
@@ -319,6 +320,15 @@ func (s *ServerBindConfig) AssumePublicBaseURL(url string) {
 
 // NamesPublicAddress reports whether PublicBaseURL was written out.
 func (s *ServerBindConfig) NamesPublicAddress() bool { return s.PublicBaseURL != s.assumedBaseURL }
+
+// ListensAt is the URL of where the server listens.
+func (s *ServerBindConfig) ListensAt(scheme string) string {
+	host := s.Host
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return scheme + "://" + host + ":" + strconv.Itoa(s.Port)
+}
 
 func defaultServerBindConfig() ServerBindConfig {
 	return ServerBindConfig{

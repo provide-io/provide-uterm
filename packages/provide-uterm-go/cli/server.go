@@ -9,7 +9,6 @@ import (
 	"context"
 	"log/slog"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -98,7 +97,7 @@ func applyServerOverrides(cfg *serverconfig.UtermServerConfig, host string, port
 		if strings.HasPrefix(cfg.Server.PublicBaseURL, "https://") {
 			scheme = "https"
 		}
-		cfg.Server.AssumePublicBaseURL(scheme + "://" + cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port))
+		cfg.Server.AssumePublicBaseURL(cfg.Server.ListensAt(scheme))
 	}
 }
 

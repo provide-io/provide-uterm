@@ -23,6 +23,7 @@ func TestPagesCorpus(t *testing.T) {
 	var rows []struct {
 		Kind, Title, HTML string
 		UI                map[string]any
+		Gateway           bool
 		Vite, Vanilla     json.RawMessage
 	}
 	decodeCorpus(t, "pages", "pages", &rows)
@@ -53,7 +54,7 @@ func TestPagesCorpus(t *testing.T) {
 		var got string
 		switch row.Kind {
 		case "dashboard":
-			got = ui.operatorDashboardHTML(row.Title, app, assets, cdn)
+			got = ui.operatorDashboardHTML(row.Title, app, assets, row.Gateway, cdn)
 		case "connect":
 			got = ui.connectPageHTML(row.Title, assets, app, cdn)
 		case "session", "operator":

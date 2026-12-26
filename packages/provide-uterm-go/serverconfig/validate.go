@@ -90,7 +90,7 @@ func cleanPath(value, fallback string) string {
 // deriveServerURL ports ServerBindConfig._derive_public_base_url.
 func deriveServerURL(s *ServerBindConfig) {
 	if s.PublicBaseURL == "" {
-		s.AssumePublicBaseURL(fmt.Sprintf("http://%s:%d", s.Host, s.Port))
+		s.AssumePublicBaseURL(s.ListensAt("http"))
 	}
 }
 

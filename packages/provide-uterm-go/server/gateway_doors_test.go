@@ -45,6 +45,9 @@ func (b *brokenPlane) Begin(ctx context.Context) (controlplane.Tx, error) {
 	return b.Engine.Begin(ctx)
 }
 
+// officeOpens is a minute after the server of the office has started.
+const officeOpens = 1_800_000_000
+
 // officeServer is a server with one gateway, and the key of that.
 type officeServer struct {
 	*testServer
@@ -80,12 +83,13 @@ func newOfficeServer(t *testing.T, opt func(*serverconfig.UtermServerConfig, *De
 	o.plane = &brokenPlane{Engine: memory.New(controlplane.Config{Backend: controlplane.BackendMemory})}
 	auth := map[string]any{"gateways": []any{map[string]any{"id": "office", "public_key": office.Public, "allow_admin": true}}}
 	sessions := []gatewaySession{{ID: "public", DisplayName: "Public", Visibility: "public"}}
-	o.testServer, o.clock, o.log = gatewayServer(t, auth, sessions, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
+	o.testServer, o.clock, o.log = gatewayServer(t, officeOpens-60, auth, sessions, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
 		deps.ControlPlane, deps.Logger = o.plane, slog.New(slog.NewTextHandler(&o.logged, nil))
 		if opt != nil {
 			opt(cfg, deps)
 		}
 	})
+	o.clock.SetWall(officeOpens)
 	return o
 }
 
@@ -164,6 +168,14 @@ func TestAPassOpensItsDoorAlone(t *testing.T) {
 	if got := o.metrics.Snapshot()["auth_failures_http_total"]; got != 10 {
 		t.Errorf("counted %v refusals", got)
 	}
+
+	o.clock.SetWall(officeOpens - 58)
+	if rec := o.do("POST", "/api/gateway/key", "", o.pass("key", "laptop", "")); rec.Code != http.StatusServiceUnavailable ||
+		decode(t, rec.Body.Bytes())["detail"] != "the server has just started: try again in a moment" {
+		t.Errorf("too soon after the start: %d %s", rec.Code, rec.Body)
+	}
+	o.clock.SetWall(officeOpens)
+	o.log.Reset()
 
 	t.Setenv(testModeEnvVar, "1")
 	upgrade := func(headers map[string]string) map[string]string {
@@ -363,7 +375,7 @@ func TestAServerLooksAtItsKeys(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer func() { cancel(); o.srv.sweepWG.Wait() }()
 	o.srv.StartSweeps(ctx)
-	o.clock.SetWall(gatewaysStartedAt + 31*86400)
+	o.clock.SetWall(officeOpens + 31*86400)
 	select {
 	case <-visit.Ended():
 	case <-time.After(10 * time.Second):

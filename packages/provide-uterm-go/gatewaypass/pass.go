@@ -52,7 +52,10 @@ const (
 	// clock may be off by, and LifetimeS what a gateway gives the passes it makes.
 	MaxLifetimeS = 60
 	MaxSkewS     = 15
-	LifetimeS    = 30
+	// MaxAheadS is the most a gateway's clock may be ahead. For as long after its start a
+	// server takes no pass, so this one is short.
+	MaxAheadS = 3
+	LifetimeS = 30
 	// MaxUsed is how many used passes are remembered at once.
 	MaxUsed = 100_000
 	// MaxChars is the longest token that is read at all.

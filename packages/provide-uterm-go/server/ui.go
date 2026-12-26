@@ -260,12 +260,15 @@ func standardBody(bootstrap map[string]any) string {
 
 // operatorDashboardHTML renders the operator dashboard page. Port of
 // operator_dashboard_html.
-func (m *uiManifests) operatorDashboardHTML(title, appPath, assetsPath string, cdn pageCDN) string {
+func (m *uiManifests) operatorDashboardHTML(title, appPath, assetsPath string, sshKeys bool, cdn pageCDN) string {
 	bootstrap := map[string]any{
 		"page_kind":   "dashboard",
 		"title":       title,
 		"app_path":    appPath,
 		"assets_path": assetsPath,
+	}
+	if sshKeys {
+		bootstrap["ssh_keys"] = true
 	}
 	return m.shell(shellOpts{title: title, assetsPath: assetsPath, body: standardBody(bootstrap), cdn: cdn})
 }

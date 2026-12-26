@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"maps"
-	"math"
 	"math/big"
 	"net/netip"
 	"regexp"
@@ -42,8 +41,13 @@ type RefusedError struct {
 
 func (e *RefusedError) Error() string { return "the pass is refused: " + e.Reason }
 
-// RateReason is that of a good pass from a gateway that has asked too often.
-const RateReason = "rate"
+const (
+	// RateReason is that of a good pass from a gateway that has asked too often.
+	RateReason = "rate"
+	// BeforeStartReason is that of one that may have been used before the server started.
+	// Another one is good in a moment.
+	BeforeStartReason = "before_start"
+)
 
 func refused(reason string) error { return &RefusedError{Reason: reason} }
 
@@ -144,8 +148,9 @@ func (v *Verifier) Verify(request Request) (*Pass, error) {
 		return nil, refused("signature")
 	}
 	skew := float64(min(max(v.SkewS, 0), MaxSkewS))
+	ahead := min(skew, MaxAheadS)
 	until := float64(said.ExpiresAt) + skew
-	reason := v.judge(said, request, skew, until)
+	reason := v.judge(said, request, ahead, until)
 	if reason == "" && !v.Allow(said.Gateway) {
 		reason = RateReason
 	}
@@ -158,20 +163,21 @@ func (v *Verifier) Verify(request Request) (*Pass, error) {
 	return said, nil
 }
 
-func (v *Verifier) judge(said *Pass, request Request, skew, until float64) (reason string) {
+func (v *Verifier) judge(said *Pass, request Request, ahead, until float64) (reason string) {
 	lifetime := said.ExpiresAt - said.IssuedAt
 	switch {
 	case said.Audience != v.Audience:
 		return "audience"
 	case lifetime <= 0 || lifetime > MaxLifetimeS:
 		return "lifetime"
-	case float64(said.IssuedAt) > request.Now+skew:
+	case float64(said.IssuedAt) > request.Now+ahead:
 		return "not_yet"
 	case request.Now >= until:
 		return "expired"
-	case float64(said.IssuedAt) < math.Trunc(v.StartedAt):
-		// It may have been used already, and the table of used ones begins empty.
-		return "before_start"
+	case float64(said.IssuedAt) < v.StartedAt+ahead:
+		// Any pass from before this may have been used already, by the clock that is
+		// furthest ahead, and the table of used ones begins empty.
+		return BeforeStartReason
 	case said.Act != request.Act:
 		return "door"
 	case said.SessionID != request.SessionID:

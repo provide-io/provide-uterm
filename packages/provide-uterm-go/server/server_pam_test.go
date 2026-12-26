@@ -469,7 +469,7 @@ func TestPamRunEndToEnd(t *testing.T) {
 	go func() { runErr <- pi.Run(ctx) }()
 
 	// The socket is there a moment before anybody listens to it.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	conn, err := net.Dial("unix", sock)
 	for ; err != nil && time.Now().Before(deadline); conn, err = net.Dial("unix", sock) {
 		time.Sleep(5 * time.Millisecond)

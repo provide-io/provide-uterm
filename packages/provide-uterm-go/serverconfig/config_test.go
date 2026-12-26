@@ -89,10 +89,8 @@ func TestPartialOverridesPreserveDefaults(t *testing.T) {
 	if !c.FanoutAllowUnknownMembers {
 		t.Error("fanout_allow_unknown_members override was not loaded")
 	}
-	// Parity with Python: the default's already-derived public_base_url is carried
-	// through the merge, so overriding only the port keeps the default URL.
 	c2 := mustConfig(t, map[string]any{"server": map[string]any{"port": int64(9999)}})
-	if c2.Server.Port != 9999 || c2.Server.Host != "127.0.0.1" || c2.Server.PublicBaseURL != "http://127.0.0.1:8780" {
+	if c2.Server.Port != 9999 || c2.Server.Host != "127.0.0.1" || c2.Server.PublicBaseURL != "http://127.0.0.1:9999" {
 		t.Errorf("server partial override wrong: %+v", c2.Server)
 	}
 	c3 := mustConfig(t, map[string]any{"control_plane": map[string]any{"database_url": "sqlite+aiosqlite:///tmp/cp.db"}})
@@ -189,22 +187,31 @@ func TestServerBindDerivesURL(t *testing.T) {
 	}
 }
 
-// What a server is called by others is known only if somebody wrote it out.
-func TestNamesPublicAddress(t *testing.T) {
-	derived := DefaultServerConfig().Server.PublicBaseURL
-	for _, row := range []struct {
-		server map[string]any
-		named  bool
-	}{
-		{nil, false}, {map[string]any{"host": "0.0.0.0"}, false}, {map[string]any{"public_base_url": ""}, false},
-		{map[string]any{"public_base_url": derived}, true}, {map[string]any{"public_base_url": "https://uterm.example.com"}, true},
-	} {
-		cfg := mustConfig(t, map[string]any{"server": row.server})
-		if cfg.Server.NamesPublicAddress() != row.named {
-			t.Errorf("%v: named is not %t", row.server, row.named)
+// TestAddressesCorpus replays configloader_golden.json § addresses: where a server says it
+// is, and whether somebody wrote that out.
+func TestAddressesCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/configloader_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Addresses []struct {
+			Name          string
+			Server        map[string]any
+			PublicBaseURL string `json:"public_base_url"`
+			WrittenOut    bool   `json:"written_out"`
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Addresses) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Addresses), err)
+	}
+	for _, row := range corpus.Addresses {
+		cfg := mustConfig(t, map[string]any{"server": row.Server})
+		if cfg.Server.PublicBaseURL != row.PublicBaseURL || cfg.Server.NamesPublicAddress() != row.WrittenOut {
+			t.Errorf("%s: %q, written out %t", row.Name, cfg.Server.PublicBaseURL, cfg.Server.NamesPublicAddress())
 		}
 		if cfg.Server.AssumePublicBaseURL("http://10.0.0.1:1"); cfg.Server.NamesPublicAddress() {
-			t.Error("a made-up address is a named one")
+			t.Errorf("%s: a made-up address is a named one", row.Name)
 		}
 	}
 }
