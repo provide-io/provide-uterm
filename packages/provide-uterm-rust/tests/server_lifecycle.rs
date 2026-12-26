@@ -14,14 +14,15 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
-use futures_util::FutureExt as _;
+use futures_util::{FutureExt as _, StreamExt as _};
 use provide_uterm::server::{
     AppState, MemoryRegistry, RouteGroup, Server, SessionLifecycle, SessionRegistry as _,
-    StartedHook,
+    StartedHook, WsUpgrade, DRAIN_TIMEOUT,
 };
 use server_support::{builder, config, session, within, TestServer};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
+use tokio::sync::Semaphore;
 use tower::ServiceExt as _;
 
 fn plain() -> Server {
@@ -213,4 +214,44 @@ async fn a_client_that_is_done_sending_is_still_answered() {
     within(client.read_to_string(&mut answer)).await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer:?}");
     server.stop().await;
+}
+
+/// A request and a socket that would go on for ever: both are ended.
+#[tokio::test]
+async fn what_is_open_at_the_end_is_ended() {
+    static ENTERED: Semaphore = Semaphore::const_new(0);
+    let server = TestServer::start_with(config(), |builder| {
+        builder.routes(|state| {
+            let endless = axum::routing::get(|| async {
+                ENTERED.add_permits(1);
+                std::future::pending::<()>().await;
+            });
+            let deaf = axum::routing::get(|upgrade: WsUpgrade| async {
+                upgrade.accept(|_sender, _reader| async {
+                    ENTERED.add_permits(1);
+                    std::future::pending::<()>().await;
+                })
+            });
+            RouteGroup::new(state)
+                .public("/t/endless", endless)
+                .websocket("/t/deaf", deaf)
+        })
+    })
+    .await;
+    let mut client = TcpStream::connect(server.address).await.unwrap();
+    let request = b"GET /t/endless HTTP/1.1\r\nhost: x\r\n\r\n";
+    client.write_all(request).await.unwrap();
+    let admin = server.tokens.admin.clone();
+    let mut socket = server.websocket("/t/deaf", &admin).await.unwrap();
+    let _both = within(ENTERED.acquire_many(2)).await.unwrap();
+
+    tokio::time::pause();
+    let begun = tokio::time::Instant::now();
+    server.stop().await;
+    assert_eq!(begun.elapsed().as_secs(), DRAIN_TIMEOUT.as_secs());
+    let mut answer = Vec::new();
+    let _ = within(client.read_to_end(&mut answer)).await;
+    assert_eq!(answer, b"", "nothing was answered");
+    let ended = within(socket.next()).await;
+    assert!(!matches!(ended, Some(Ok(_))), "{ended:?}");
 }

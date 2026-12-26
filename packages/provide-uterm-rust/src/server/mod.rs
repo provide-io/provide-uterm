@@ -159,6 +159,7 @@ mod metrics;
 mod middleware;
 mod models;
 mod pathvalidate;
+mod places;
 mod posture;
 mod presence;
 mod query;
@@ -198,6 +199,7 @@ pub use pathvalidate::{
     invalid_path_param, is_valid_hijack_id, is_valid_id, is_valid_route_id, HijackPath, PathId,
     PathIds, SessionId, WorkerId, HIJACK_ID_PATTERN, ID_PATTERN, MAX_ID_BYTES, MAX_ROUTE_ID_BYTES,
 };
+pub use places::DRAIN_TIMEOUT;
 pub use posture::security_posture;
 pub use query::QueryParams;
 pub use registry::{
@@ -209,9 +211,7 @@ pub use routes_admin::{ShareCheck, WebhookOptions, WebhookRecordingStore, Webhoo
 pub(crate) use routes_pages::terminal_page;
 pub use routes_platform::{seed_graphical_targets, GraphicalTargetBody, SeedError};
 pub use routes_tunnels::TunnelMessage;
-pub use serve::{
-    Server, DRAIN_TIMEOUT, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STARTED_TIMEOUT,
-};
+pub use serve::{Server, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STARTED_TIMEOUT};
 pub use state::{AppState, RoutesFn, ServerBuilder, ServerState, StartedHook};
 pub use testmode::TEST_MODE_ENV;
 pub use ushell_web::ushell_web;
