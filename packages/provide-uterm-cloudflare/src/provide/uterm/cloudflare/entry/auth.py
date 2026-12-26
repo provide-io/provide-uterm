@@ -2,7 +2,7 @@
 
 Covers JWT enforcement (`_require_jwt`), CF Access service-token detection
 (`_has_cf_service_token`), principal decoding for ownership checks
-(`_decode_jwt_principal`, `_resolve_principal_id`), and a tolerant header
+(`_decode_jwt_principal`), and a tolerant header
 reader (`_read_header`).
 """
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from provide.uterm.cloudflare.auth.access import runs_the_deployment
 from provide.uterm.cloudflare.entry.fallback_stubs import (
     CloudflareConfig,
     JwtValidationError,
@@ -75,11 +76,11 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> ob
         return None
 
 
-def _is_admin(principal: Any, config: CloudflareConfig) -> bool:
-    """Whether the caller is an admin of the deployment, as everybody is where nobody signs in."""
+def _runs_the_deployment(principal: Any, config: CloudflareConfig) -> bool:
+    """Whether the caller is an admin of the whole deployment, as everybody is where nobody signs in."""
     if config.jwt.mode in {"none", "dev"}:  # ty:ignore[unresolved-attribute]
         return True
-    return principal is not None and "admin" in principal.roles
+    return principal is not None and runs_the_deployment(principal)
 
 
 def _read_header(request: object, *names: str) -> str:
@@ -98,30 +99,10 @@ def _read_header(request: object, *names: str) -> str:
     return ""
 
 
-async def _resolve_principal_id(request: object, config: CloudflareConfig) -> str:
-    """Extract principal subject_id on a pre-authenticated request.
-
-    Identity is taken only from a verified app JWT (bearer/cookie). Unsigned
-    CF Access email headers are ignored — same threat model as
-    :func:`_decode_jwt_principal`.
-
-    Returns ``"anonymous"`` when no verified JWT subject is available.
-    """
-    token = extract_bearer_or_cookie(request)
-    if not token:
-        return "anonymous"
-    try:
-        principal = await decode_jwt(token, config.jwt)  # ty:ignore[invalid-await, unresolved-attribute]
-        return str(principal.subject_id or "anonymous")
-    except JwtValidationError:
-        return "anonymous"
-
-
 __all__ = [
     "_decode_jwt_principal",
     "_has_cf_service_token",
-    "_is_admin",
     "_read_header",
     "_require_jwt",
-    "_resolve_principal_id",
+    "_runs_the_deployment",
 ]

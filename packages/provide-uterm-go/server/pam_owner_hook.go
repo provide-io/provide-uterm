@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -166,7 +167,7 @@ func (p *PamIntegration) askOwner(ctx context.Context, ev pty.PamEvent, sessionI
 // readOwnerAnswer validates what the hook said to the request that nonce marks.
 func readOwnerAnswer(body []byte, nonce string) (map[string]any, error) {
 	var decoded any
-	if json.Unmarshal(body, &decoded) != nil {
+	if boundedjson.Unmarshal(body, &decoded) != nil {
 		return nil, errOwnerHook("body_unparseable")
 	}
 	data, isObject := decoded.(map[string]any)

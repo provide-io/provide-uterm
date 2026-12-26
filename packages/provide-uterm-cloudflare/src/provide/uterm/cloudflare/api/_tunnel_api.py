@@ -16,7 +16,8 @@ from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
-from provide.uterm.cloudflare.api._body import read_json_or_default
+from provide.uterm.cloudflare.api._body import NAMES_A_TENANT, read_json_or_default
+from provide.uterm.cloudflare.auth import access
 
 from provide.uterm.json_nesting import loads
 from provide.uterm.tunnel.token_hash import hash_token, verify_token
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
 
     from provide.uterm.cloudflare.cf_types import Response, json_response
     from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
+
+    from provide.uterm.server.bridge.identity import Principal
 else:
     try:
         from provide.uterm.cloudflare.cf_types import Response, json_response
@@ -92,7 +95,7 @@ def _requested_ttl(raw: Any) -> int | None:
         return None
 
 
-async def handle_tunnels(request: object, env: object, principal: object | None = None) -> object:
+async def handle_tunnels(request: object, env: object, principal: Principal | None = None) -> object:
     """Handle POST /api/tunnels — create a tunnel session with share tokens.
 
     When ``principal`` is provided (JWT mode with authenticated caller),
@@ -105,9 +108,13 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
+    if principal is not None and not access.may_make_sessions(principal):
+        return json_response({"error": "forbidden"}, status=403)
     body = await read_json_or_default(request)
     if not isinstance(body, dict):
         return json_response({"error": "request body must be a JSON object"}, status=422)
+    if "tenant_id" in body:
+        return json_response({"error": NAMES_A_TENANT}, status=422)
     tags = body.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         return json_response({"error": "tags must be a list of strings"}, status=422)
@@ -149,6 +156,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
         "recording_enabled": True,
         "recording_available": False,
         "owner": owner,
+        "tenant_id": getattr(principal, "tenant_id", None),
         "visibility": visibility,
         "last_error": None,
         "hijacked": False,
@@ -184,19 +192,16 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     )
 
 
-def _principal_can_manage_tunnel(principal: Any, tunnel_id: str, entry: dict[str, Any]) -> bool:
-    """Return True if ``principal`` is an admin of the tunnel or its owner.
+def _refusal_to_manage(principal: Any, tunnel_id: str, entry: dict[str, Any]) -> object | None:
+    """The answer to whoever may not change the tokens of a tunnel, or ``None`` for its owner and its admins.
 
-    ``principal=None`` (open-access / none/dev mode) is permitted so that
-    local development without JWT config keeps working.  In JWT mode a
-    non-None principal must pass ownership or admin-role check.
+    ``principal=None`` is a deployment where nobody signs in.
     """
-    if principal is None:
-        return True
-    if principal.is_admin_of(tunnel_id):
-        return True
-    owner = entry.get("owner")
-    return owner is not None and principal.subject_id == owner
+    if principal is None or access.may_manage(principal, entry, tunnel_id):
+        return None
+    if not access.is_there_for(principal, entry, tunnel_id):
+        return json_response({"error": "not found"}, status=404)
+    return json_response({"error": "forbidden"}, status=403)
 
 
 async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
@@ -242,8 +247,9 @@ async def handle_tunnel_revoke_tokens(
         entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
-        return json_response({"error": "forbidden"}, status=403)
+    refusal = _refusal_to_manage(principal, tunnel_id, entry)
+    if refusal is not None:
+        return refusal
     entry["worker_token_hash"] = None
     entry["share_token_hash"] = None
     entry["control_token_hash"] = None
@@ -278,8 +284,9 @@ async def handle_tunnel_rotate_tokens(
         entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
-        return json_response({"error": "forbidden"}, status=403)
+    refusal = _refusal_to_manage(principal, tunnel_id, entry)
+    if refusal is not None:
+        return refusal
 
     new_worker = secrets.token_urlsafe(32)
     new_share = secrets.token_urlsafe(32)

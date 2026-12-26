@@ -7,16 +7,19 @@ package serverauth
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -153,6 +156,17 @@ func ExtractBearerToken(req *Request) string {
 	return strings.TrimSpace(parts[1])
 }
 
+var percentPair = regexp.MustCompile("%[0-9A-Fa-f]{2}")
+
+// percentDecoded is text without its percent-encoding; a percent sign that begins none
+// stays. A page encodes the name that it leaves in the principal cookie.
+func percentDecoded(text string) string {
+	return strings.ToValidUTF8(percentPair.ReplaceAllStringFunc(text, func(pair string) string {
+		char, _ := strconv.ParseUint(pair[1:], 16, 8)
+		return string([]byte{byte(char)})
+	}), "\ufffd")
+}
+
 // PrincipalFromHeaderAuth ports _principal_from_header_auth.
 func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal {
 	if req.HasHeader(p.Auth.PrincipalHeader) || req.HasHeader(p.Auth.RoleHeader) || req.HasHeader(p.Auth.TenantHeader) {
@@ -160,7 +174,7 @@ func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal
 		// claim, so what the proxy left out stays absent.
 		req = &Request{Headers: req.Headers}
 	}
-	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), req.Cookie(p.Auth.PrincipalCookie), "anonymous")
+	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), percentDecoded(req.Cookie(p.Auth.PrincipalCookie)), "anonymous")
 	roleRaw := firstNonEmpty(req.Header(p.Auth.RoleHeader), req.Cookie(p.Auth.RoleCookie), "")
 	rawTenant := firstNonEmpty(req.Header(p.Auth.TenantHeader), req.Cookie(p.Auth.TenantCookie))
 	tenant := CanonicalTenantID(rawTenant)
@@ -245,6 +259,13 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 		jwt.WithIssuedAt(),
 		jwt.WithTimeFunc(p.now),
 	)
+	parts := strings.SplitN(token, ".", 3) // the header, the claims, the signature
+	for _, part := range parts[:len(parts)-1] {
+		// What is no base64 is left to the parser to refuse.
+		if text, _ := base64.RawURLEncoding.DecodeString(part); !boundedjson.Within(text, boundedjson.MaxDepth) {
+			return nil, boundedjson.ErrTooDeep
+		}
+	}
 	claims := jwt.MapClaims{}
 	if _, err := parser.ParseWithClaims(token, claims, p.jwtKeyFunc); err != nil {
 		return nil, err

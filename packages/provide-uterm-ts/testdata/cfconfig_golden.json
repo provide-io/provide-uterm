@@ -18,6 +18,7 @@
       "jwt_roles_claim": "roles",
       "jwt_scopes_claim": "scope",
       "jwt_service_token_admin": false,
+      "jwt_tenant_claim": "tenant_id",
       "mode": "jwt",
       "public_key_pem": null
     },
@@ -71,6 +72,7 @@
       "jwt_roles_claim": "roles",
       "jwt_scopes_claim": "scope",
       "jwt_service_token_admin": false,
+      "jwt_tenant_claim": "tenant_id",
       "mode": "jwt",
       "public_key_pem": null
     },
@@ -452,6 +454,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -512,6 +515,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -572,6 +576,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -632,6 +637,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -692,6 +698,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -754,6 +761,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -813,6 +821,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -875,6 +884,7 @@
           "jwt_roles_claim": "groups",
           "jwt_scopes_claim": "scp",
           "jwt_service_token_admin": true,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -973,6 +983,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1046,6 +1057,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1106,6 +1118,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1166,6 +1179,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1226,6 +1240,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1286,6 +1301,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1346,6 +1362,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1406,6 +1423,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1466,6 +1484,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1526,6 +1545,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----"
         },
@@ -1587,6 +1607,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1649,6 +1670,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1709,6 +1731,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1769,6 +1792,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1829,6 +1853,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1892,6 +1917,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1952,6 +1978,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2012,6 +2039,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2072,6 +2100,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2132,6 +2161,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2192,6 +2222,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2252,6 +2283,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2312,6 +2344,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2374,6 +2407,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2434,6 +2468,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2494,6 +2529,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2554,6 +2590,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2614,6 +2651,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2674,6 +2712,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2734,6 +2773,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2794,6 +2834,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2854,6 +2895,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2914,6 +2956,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2974,6 +3017,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -3034,6 +3078,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },

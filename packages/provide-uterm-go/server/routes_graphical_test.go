@@ -160,7 +160,7 @@ func TestGraphicalUpdateAndDelete(t *testing.T) {
 	id := created["target_id"].(string)
 
 	// Update display_name.
-	rec := ts.do("PUT", "/api/graphical-targets/"+id, `{"endpoint":"vm.local:5900","display_name":"Renamed"}`, h)
+	rec := ts.do("PUT", "/api/graphical-targets/"+id, `{"endpoint":"vm.local:5900","display_name":"Renamed","secret":"hunter2"}`, h)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update = %d (%s)", rec.Code, rec.Body.String())
 	}

@@ -179,6 +179,8 @@ type WorkerTermState struct {
 	IsTunnelWorker   bool
 	WorkerArrival    uint64 // of WorkerWS, see TermHub.NextArrival
 	WorkerGeneration uint64
+	// GraphicalSession is read and changed through the registry: see
+	// [WorkerRegistry.Console].
 	GraphicalSession gui.GraphicalSession
 }
 

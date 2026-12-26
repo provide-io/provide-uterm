@@ -26,7 +26,7 @@ import {
   TunnelProtocolError,
 } from "../tunnel/protocol.ts";
 import type { Session } from "./session.ts";
-import { wallNow } from "./workerd.ts";
+import { type RuntimeSocket, wallNow } from "./workerd.ts";
 
 /** How much of what a tunnel showed is kept for whoever arrives next, in characters. */
 export const TUNNEL_SCREEN_CHARS = 32_768;
@@ -41,14 +41,16 @@ const LONE_SURROGATE = /\p{Cs}/u;
 const NOT_IN_A_FRAME = "not what a frame holds";
 
 /** Take one message off a tunnel's socket. */
-export async function handleTunnelMessage(session: Session, message: Uint8Array): Promise<void> {
+export async function handleTunnelMessage(session: Session, socket: RuntimeSocket, message: Uint8Array): Promise<void> {
   const { workerId } = session.state;
   if (message.byteLength > session.config.limits.max_ws_message_bytes) {
     console.warn(`tunnel frame of ${message.byteLength} bytes is too large worker_id=${workerId}`);
     return;
   }
   try {
-    await handleFrame(session, message);
+    const unfinished: Channels = agents.get(socket) ?? new Map();
+    agents.set(socket, unfinished);
+    await handleFrame(session, unfinished, message);
   } catch (error) {
     if (!(error instanceof TunnelProtocolError)) {
       throw error;
@@ -58,16 +60,50 @@ export async function handleTunnelMessage(session: Session, message: Uint8Array)
   }
 }
 
-async function handleFrame(session: Session, message: Uint8Array): Promise<void> {
+async function handleFrame(session: Session, unfinished: Channels, message: Uint8Array): Promise<void> {
   const frame = decodeFrame(message);
   if (isControl(frame)) {
     await obey(session, decodeControl(frame.payload));
-  } else if (isEof(frame) || frame.payload.length === 0) {
-    // A channel that ends says nothing to whoever is watching.
+  } else if (isEof(frame)) {
+    // A channel that ends says nothing else to whoever is watching.
+    finishChannel(session, unfinished, frame.channel);
   } else if (frame.channel === CHANNEL_HTTP) {
-    session.publish(httpMessage(frame.payload));
+    // Nor does one that is silent.
+    if (frame.payload.length > 0) {
+      session.publish(httpMessage(frame.payload));
+    }
   } else {
-    show(session, Buffer.from(frame.payload).toString("utf-8"));
+    let text = unfinished.get(frame.channel);
+    if (text === undefined) {
+      text = new TextDecoder("utf-8", { ignoreBOM: true });
+      unfinished.set(frame.channel, text);
+    }
+    say(session, text.decode(frame.payload, { stream: true }));
+  }
+}
+
+/** The channels of a socket that carry text, and what is there of a character that is not complete. */
+type Channels = Map<number, InstanceType<typeof TextDecoder>>;
+
+/** Of each agent that is connected. Not for longer than the runtime lasts. */
+const agents = new WeakMap<RuntimeSocket, Channels>();
+
+/** Show the part of a character of which there is no more to come. */
+function finishChannel(session: Session, channels: Channels, channel: number): void {
+  say(session, channels.get(channel)?.decode() ?? "");
+}
+
+/** The same for all that a tunnel's agent leaves behind when it goes. */
+export function finishTunnel(session: Session, socket: RuntimeSocket): void {
+  const channels: Channels = agents.get(socket) ?? new Map();
+  for (const channel of channels.keys()) {
+    finishChannel(session, channels, channel);
+  }
+}
+
+function say(session: Session, text: string): void {
+  if (text !== "") {
+    showOutput(session, text);
   }
 }
 
@@ -120,12 +156,12 @@ function httpMessage(payload: Uint8Array): Record<string, unknown> {
   return shown;
 }
 
-/** Show what came out of the tunnel, and keep the last of it. */
-function show(session: Session, data: string): void {
+/** Show what came out of a tunnel, or a shell, and keep the last of it. */
+export function showOutput(session: Session, data: string, kept = TUNNEL_SCREEN_CHARS): void {
   const ts = wallNow();
   session.publish({ type: "term", data, ts });
   const before = String(session.state.snapshot?.screen ?? "");
-  session.state.showing({ type: "snapshot", screen: (before + data).slice(-TUNNEL_SCREEN_CHARS), ts });
+  session.state.showing({ type: "snapshot", screen: (before + data).slice(-kept), ts });
 }
 
 /** How the agent of a tunnel is sent a frame, or nothing for one that it has no use for. */

@@ -96,7 +96,7 @@ async def test_acquire_renewal_skips_pause() -> None:
         def input_delivery_guard(self):
             return nullcontext()
 
-        async def browser_subject_for_request(self, _request: object) -> None:
+        async def identity_for_request(self, _request: object) -> None:
             return None
 
         async def browser_role_for_request(self, req):

@@ -83,9 +83,20 @@ async function changeCredentials(session: Session, { credentials_at: at }: Recor
   return jsonResponse({ ok: true });
 }
 
+/** End the session, if there is one: the registry lists it, or something of it was put away here. */
+async function end(session: Session, { listed }: Record<string, unknown>): Promise<Response> {
+  const { state } = session;
+  const kept = !state.deleted && state.store.loadSession(state.workerId) !== undefined;
+  if (!(listed || kept)) {
+    return refused();
+  }
+  session.delete();
+  return jsonResponse({ ok: true });
+}
+
 const ACTIONS: Readonly<
   Record<InternalAction, (session: Session, said: Record<string, unknown>) => Promise<Response>>
-> = { redeem, credentials: changeCredentials };
+> = { redeem, credentials: changeCredentials, end };
 
 /** Answer the Worker, and nobody else. */
 export async function handleInternalRequest(session: Session, request: Request, path: string): Promise<Response> {

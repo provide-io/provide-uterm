@@ -27,6 +27,8 @@ type Subscription struct {
 	eventTypes map[string]bool // nil = accept all types
 	pattern    *regexp.Regexp  // nil = no text filter
 
+	beyondWorker bool // stays when the worker goes, for the next one
+
 	// Atomic because deliver runs OUTSIDE the bus lock -- Enqueue copies the
 	// target list under b.mu and releases it before delivering, so two
 	// producers for one worker increment this concurrently. A plain int is a
@@ -212,14 +214,24 @@ func extractScreen(event map[string]any) string {
 }
 
 // CloseWorker signals end-of-stream to all subscribers for workerID by pushing
-// a nil sentinel and removing the worker's subscription list. The oldest event
-// makes room for the sentinel if the queue is full. Port of close_worker.
+// a nil sentinel and removing them, but for those of [EventBus.WatchSession]. The
+// oldest event makes room for the sentinel if the queue is full. Port of close_worker.
 func (b *EventBus) CloseWorker(workerID string) {
+	var staying, ending []*Subscription
 	b.mu.Lock()
-	subs := b.subs[workerID]
+	for _, sub := range b.subs[workerID] {
+		if sub.beyondWorker {
+			staying = append(staying, sub)
+		} else {
+			ending = append(ending, sub)
+		}
+	}
 	delete(b.subs, workerID)
+	if len(staying) > 0 {
+		b.subs[workerID] = staying
+	}
 	b.mu.Unlock()
-	for _, sub := range subs {
+	for _, sub := range ending {
 		b.deliver(sub, nil, 0)
 	}
 }
@@ -232,6 +244,16 @@ var ErrTooManyWatchers = errors.New("too many watchers of this session")
 // pattern nil skips text filtering. Without room for one more the error is
 // ErrTooManyWatchers, whatever the pattern. Port of the watch context manager.
 func (b *EventBus) Watch(workerID string, eventTypes []string, pattern *string) (*Subscription, func(), error) {
+	return b.watch(workerID, eventTypes, pattern, false)
+}
+
+// WatchSession is [EventBus.Watch] for whichever workers the session has: the
+// subscription stays when one goes, for the events of the next, until it is removed.
+func (b *EventBus) WatchSession(sessionID string, eventTypes []string, pattern *string) (*Subscription, func(), error) {
+	return b.watch(sessionID, eventTypes, pattern, true)
+}
+
+func (b *EventBus) watch(workerID string, eventTypes []string, pattern *string, beyondWorker bool) (*Subscription, func(), error) {
 	compiled, err := compilePattern2(pattern, b.maxPatternLength)
 	var typeSet map[string]bool
 	if eventTypes != nil {
@@ -247,6 +269,8 @@ func (b *EventBus) Watch(workerID string, eventTypes []string, pattern *string) 
 		eventTypes: typeSet,
 		pattern:    compiled,
 		bus:        b,
+
+		beyondWorker: beyondWorker,
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

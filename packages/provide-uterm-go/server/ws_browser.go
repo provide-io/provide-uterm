@@ -90,19 +90,20 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	if os.Getenv("UTERM_TEST_MODE") == "1" {
 		principal := &serverauth.Principal{SubjectID: "test-admin", Roles: serverauth.NewSet("admin")}
 		bc := &browserConn{wsBase: wsBase{conn: conn}, principal: principal, sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride}
+		defer s.behindAnOutbox(bc, workerID)()
 		role, canHijack := "admin", true
 		state, err := s.deps.Hub.RegisterBrowser(bg, workerID, bc, role, true)
 		if err != nil {
-			_ = conn.Close(websocket.StatusPolicyViolation, "browser registration rejected")
+			_ = bc.Close(bg, int(websocket.StatusPolicyViolation), "browser registration rejected")
 			return
 		}
 		if s.deps.BrowserSetupHook != nil && s.deps.BrowserSetupHook() != nil {
 			s.browserCleanup(bg, workerID, bc, false)
-			_ = conn.Close(websocket.StatusInternalError, "browser setup failed")
+			_ = bc.Close(bg, int(websocket.StatusInternalError), "browser setup failed")
 			return
 		}
 		s.deps.Hub.State.TouchActivity(workerID)
-		if !s.browserHandshake(bg, conn, workerID, bc, role, canHijack, state) {
+		if !s.browserHandshake(bg, workerID, bc, role, canHijack, state) {
 			s.deckOnDisconnect(workerID, bc)
 			s.browserCleanup(bg, workerID, bc, false)
 			return
@@ -117,12 +118,13 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	principal := s.resolvePrincipal(r)
 	role := preRole
 	bc := &browserConn{wsBase: wsBase{conn: conn}, principal: principal, sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride}
+	defer s.behindAnOutbox(bc, workerID)()
 	canHijack := role == "admin"
 
 	browserPreRegisterHook(workerID)
 	state, err := s.deps.Hub.RegisterBrowser(bg, workerID, bc, role, true)
 	if err != nil {
-		_ = conn.Close(websocket.StatusPolicyViolation, "browser registration rejected")
+		_ = bc.Close(bg, int(websocket.StatusPolicyViolation), "browser registration rejected")
 		return
 	}
 	// The role was decided before the upgrade, so a revoke can land between
@@ -131,17 +133,17 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	// saw this socket or this check sees the cutoff.
 	if s.deps.Authz.ShareViewerRevoked(principal, workerID) {
 		s.browserCleanup(bg, workerID, bc, false)
-		_ = conn.Close(websocket.StatusCode(viewerRevokedCloseCode), viewerRevokedReason)
+		_ = bc.Close(bg, viewerRevokedCloseCode, viewerRevokedReason)
 		return
 	}
 	if s.deps.BrowserSetupHook != nil && s.deps.BrowserSetupHook() != nil {
 		s.browserCleanup(bg, workerID, bc, false)
-		_ = conn.Close(websocket.StatusInternalError, "browser setup failed")
+		_ = bc.Close(bg, int(websocket.StatusInternalError), "browser setup failed")
 		return
 	}
 	s.deps.Hub.State.TouchActivity(workerID)
 
-	if !s.browserHandshake(bg, conn, workerID, bc, role, canHijack, state) {
+	if !s.browserHandshake(bg, workerID, bc, role, canHijack, state) {
 		s.browserCleanup(bg, workerID, bc, false)
 		return
 	}
@@ -171,7 +173,7 @@ var handshakeSend = func(ctx context.Context, bc *browserConn, payload string) e
 // browserHandshake sends the hello + hijack-state (+ initial snapshot) frames.
 // Returns false when a write fails (the socket is gone) or when the output policy
 // fails for a screen held meanwhile (the socket is closed).
-func (s *Server) browserHandshake(ctx context.Context, conn *websocket.Conn, workerID string, bc *browserConn, role string, canHijack bool, state map[string]any) bool {
+func (s *Server) browserHandshake(ctx context.Context, workerID string, bc *browserConn, role string, canHijack bool, state map[string]any) bool {
 	hello := s.buildHelloFrame(workerID, role, canHijack, state)
 	payload, err := encodeFrameControl(hello)
 	if err != nil || handshakeSend(ctx, bc, payload) != nil {
@@ -197,7 +199,7 @@ func (s *Server) browserHandshake(ctx context.Context, conn *websocket.Conn, wor
 	if err := s.deps.Hub.ActivateBrowserBroadcasts(ctx, workerID, bc); err != nil {
 		s.logger.Warn("browser_activation_failed", "worker_id", workerID, "error", err)
 		s.deckOnDisconnect(workerID, bc)
-		_ = conn.Close(websocket.StatusInternalError, "output policy unavailable")
+		_ = bc.Close(ctx, int(websocket.StatusInternalError), "output policy unavailable")
 		return false
 	}
 	s.deps.Hub.ShowPendingApprovals(ctx, workerID, bc, role)
@@ -262,7 +264,7 @@ func (s *Server) browserRecvLoop(ctx context.Context, conn *websocket.Conn, work
 		}
 		events, ferr := dec.Feed(chunk)
 		if ferr != nil {
-			_ = conn.Close(websocket.StatusUnsupportedData, ferr.Error())
+			_ = bc.Close(bg, int(websocket.StatusUnsupportedData), ferr.Error())
 			return owned
 		}
 		for _, ev := range events {

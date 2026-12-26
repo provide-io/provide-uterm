@@ -244,7 +244,7 @@ func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 	if e.pattern != "" && e.view == nil {
 		patternPtr = &e.pattern
 	}
-	sub, remove, err := m.bus.Watch(e.sessionID, e.eventTypes, patternPtr)
+	sub, remove, err := m.bus.WatchSession(e.sessionID, e.eventTypes, patternPtr)
 	if err != nil {
 		return err
 	}
@@ -262,8 +262,8 @@ func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 }
 
 // deliveryLoop is the per-webhook background delivery task. Port of
-// _delivery_loop: drain the subscription until the worker-disconnect sentinel
-// (a nil event) or teardown.
+// _delivery_loop: send the events of whichever worker the session has, until
+// teardown.
 func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, done <-chan struct{}) {
 	defer m.wg.Done()
 	for {
@@ -271,11 +271,7 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 		case <-done:
 			return
 		case <-sub.Ready():
-			event := sub.Take()
-			if event == nil {
-				return // worker-disconnected sentinel
-			}
-			if event = m.shown(e, event); event != nil {
+			if event := m.shown(e, sub.Take()); event != nil {
 				m.deliver(e, event)
 			}
 		}

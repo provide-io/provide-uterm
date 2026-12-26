@@ -300,24 +300,24 @@ async def test_browser_role_for_request_network_error_propagates() -> None:
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py — browser_subject_for_request
+# do/session_runtime.py — identity_for_request
 # ---------------------------------------------------------------------------
 
 
-async def test_browser_subject_for_request_returns_none_in_dev_mode() -> None:
-    """In dev/none mode, browser_subject_for_request returns None (no ownership enforcement)."""
+async def test_identity_for_request_returns_none_in_dev_mode() -> None:
+    """In dev/none mode, identity_for_request returns None (no ownership enforcement)."""
     rt = _make_runtime(mode="dev")
 
     class _Req:
         headers = SimpleNamespace(get=lambda name, default=None: None)
         url = "http://localhost/"
 
-    result = await rt.browser_subject_for_request(_Req())
+    result = await rt.identity_for_request(_Req())
     assert result is None
 
 
-async def test_browser_subject_for_request_returns_subject_in_jwt_mode() -> None:
-    """In jwt mode, browser_subject_for_request returns the JWT subject_id."""
+async def test_identity_for_request_returns_subject_in_jwt_mode() -> None:
+    """In jwt mode, identity_for_request returns the JWT subject_id."""
     from provide.uterm.cloudflare.auth.jwt import Principal
 
     rt = _make_runtime(mode="jwt")
@@ -329,14 +329,14 @@ async def test_browser_subject_for_request_returns_subject_in_jwt_mode() -> None
 
     with patch(
         "provide.uterm.cloudflare.do.session_runtime.auth.decode_jwt",
-        new=AsyncMock(return_value=Principal(subject_id="alice", roles=("viewer",))),
+        new=AsyncMock(return_value=Principal(subject_id="alice", roles=frozenset({"viewer"}))),
     ):
-        result = await rt.browser_subject_for_request(_Req())
+        result = await rt.identity_for_request(_Req())
 
-    assert result == "alice"
+    assert result == "/alice"
 
 
-async def test_browser_subject_for_request_returns_none_without_token() -> None:
+async def test_identity_for_request_returns_none_without_token() -> None:
     """Missing token in JWT mode returns None."""
     rt = _make_runtime(mode="jwt")
 
@@ -344,11 +344,11 @@ async def test_browser_subject_for_request_returns_none_without_token() -> None:
         headers = SimpleNamespace(get=lambda name, default=None: None)
         url = "http://localhost/"
 
-    result = await rt.browser_subject_for_request(_Req())
+    result = await rt.identity_for_request(_Req())
     assert result is None
 
 
-async def test_browser_subject_for_request_returns_none_on_jwt_error() -> None:
+async def test_identity_for_request_returns_none_on_jwt_error() -> None:
     """JwtValidationError returns None instead of propagating."""
     from provide.uterm.cloudflare.auth.jwt import JwtValidationError
 
@@ -363,7 +363,7 @@ async def test_browser_subject_for_request_returns_none_on_jwt_error() -> None:
         "provide.uterm.cloudflare.do.session_runtime.auth.decode_jwt",
         new=AsyncMock(side_effect=JwtValidationError("bad")),
     ):
-        result = await rt.browser_subject_for_request(_Req())
+        result = await rt.identity_for_request(_Req())
 
     assert result is None
 

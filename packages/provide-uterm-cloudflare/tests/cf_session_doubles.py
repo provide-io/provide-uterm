@@ -241,8 +241,9 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def signed_in(role: str = "admin", subject: str = "someone") -> dict[str, str]:
-    return bearer(signed({"sub": subject, "roles": [role], "exp": 4_102_444_800}))
+def signed_in(role: str = "admin", subject: str = "someone", tenant: str | None = None) -> dict[str, str]:
+    of = {} if tenant is None else {"tenant_id": tenant}
+    return bearer(signed({"sub": subject, "roles": [role], "exp": 4_102_444_800, **of}))
 
 
 class Text(str):

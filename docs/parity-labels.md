@@ -86,7 +86,7 @@ not be described as a full or served backend anywhere in this repository.
 | C# | `served` | `live-matrix` and `multi-backend-playwright` (`csharp`); `csharp-quality`; `ci/docker_language_smoke.sh` |
 | Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`); `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios; `ci/docker_language_smoke.sh`. Not in `multi-backend-playwright` |
 | Cloudflare, Python (Worker + Durable Object) | `served` | `packages/provide-uterm-cloudflare/tests` in the default pytest testpaths; `.ci/check_cf_vendor_tree.sh`; the `cf` service in `docker/docker-compose.yml` |
-| Cloudflare, TypeScript (`packages/provide-uterm-ts/src/cloudflare`) | `served`, but for the shell of the `ushell` connector, which is `unserved` | `typescript-worker`: scenarios, the session-lifecycle contract and the end-to-end tests of the Python Worker in a local workerd; `npm-quality` and `ts-mutation-gate` |
+| Cloudflare, TypeScript (`packages/provide-uterm-ts/src/cloudflare`) | `served` | `typescript-worker`: scenarios, the session-lifecycle contract and the end-to-end tests of the Python Worker in a local workerd; `npm-quality` and `ts-mutation-gate` |
 | TypeScript (`packages/provide-uterm-ts`) | `partial` — everything but PAM logins and capture, and state kept across a restart; it refuses to start with a setting whose protection it does not implement | `live-matrix` and `multi-backend-playwright` (`typescript`); `npm-quality` and `ts-mutation-gate`; `ci/docker_language_smoke.sh` |
 
 The TypeScript driver is registered in both roles in

@@ -98,21 +98,18 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, "expires_in_s must be >= 60")
 		return
 	}
-	// Tenant is derived from the authenticated principal, never client input: a
-	// tenant-scoped admin mints keys bound to their own tenant (isolated); a
-	// system admin (no tenant) mints tenant-less system keys.
+	// The tenant is the authenticated principal's, never client input. A key without
+	// one would log in nowhere.
 	tenant := principalTenant(r)
-	var rawKey string
-	var record *serverauth.ApiKey
-	if tenant != "" {
-		key, rec, err := s.deps.APIKeys.CreateForTenant(tenant, name, scopeSet, expiresIn)
-		if err != nil {
-			detailError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		rawKey, record = key, rec
-	} else {
-		rawKey, record = s.deps.APIKeys.Create(name, scopeSet, expiresIn)
+	if tenant == "" {
+		detailError(w, http.StatusForbidden,
+			"an API key belongs to the tenant of whoever creates it, and this login has no tenant")
+		return
+	}
+	rawKey, record, err := s.deps.APIKeys.CreateForTenant(tenant, name, scopeSet, expiresIn)
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	s.audit(r, "api_key.create", "", map[string]any{"key_id": record.KeyID, "name": name, "tenant_id": record.TenantID})
 	writeJSON(w, http.StatusOK, map[string]any{

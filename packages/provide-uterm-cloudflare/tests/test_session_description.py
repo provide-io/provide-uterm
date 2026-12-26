@@ -49,8 +49,8 @@ async def test_a_session_nobody_described_is_an_admins_only(registry: Registry) 
     edge = Edge(registry=registry)
 
     for role in ("viewer", "operator"):
-        assert (await edge.ask(SESSION, headers=signed_in(role, "mallory")))[0] == 403
-        assert (await edge.ask("/ws/browser/s1/term", headers={**signed_in(role), "Upgrade": "websocket"}))[0] == 403
+        assert (await edge.ask(SESSION, headers=signed_in(role, "mallory")))[0] == 404
+        assert (await edge.ask("/ws/browser/s1/term", headers={**signed_in(role), "Upgrade": "websocket"}))[0] == 404
     status, session = await edge.ask(SESSION, headers=signed_in("admin"))
     assert (status, session["visibility"], session["owner"]) == (200, "private", None)
 
@@ -160,5 +160,5 @@ async def test_nobody_describes_a_session_while_the_registry_cannot_be_read() ->
 async def test_without_a_registry_a_session_is_an_admins_only() -> None:
     edge = Edge()
     del edge.runtime.env.SESSION_REGISTRY
-    assert (await edge.ask(SESSION, headers=signed_in("viewer")))[0] == 403
+    assert (await edge.ask(SESSION, headers=signed_in("viewer")))[0] == 404
     assert (await edge.ask(SESSION, headers=signed_in("admin")))[0] == 200

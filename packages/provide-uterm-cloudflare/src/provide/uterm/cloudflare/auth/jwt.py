@@ -5,10 +5,11 @@ import base64
 import math
 import re
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.uterm.json_nesting import loads
+from provide.uterm.server.api_keys import canonical_tenant_id
+from provide.uterm.server.bridge.identity import Principal
 
 # Module-level JWKS cache: url → (fetched_at, jwks_dict).
 # Avoids a network round-trip on every authenticated request within the same
@@ -61,17 +62,6 @@ class JwtValidationError(ValueError):
 
 _ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}")
-
-
-@dataclass(slots=True)
-class Principal:
-    subject_id: str
-    # What they are everywhere. Whoever is an admin of one session only is none here.
-    roles: tuple[str, ...]
-    admin_of: str | None = None
-
-    def is_admin_of(self, session_id: str) -> bool:
-        return "admin" in self.roles or self.admin_of == session_id
 
 
 def _b64url_decode(data: str) -> bytes:
@@ -392,9 +382,28 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
     else:
         roles = _extract_roles(claims, config)
     scope = _admin_session_scope(claims)
-    if scope is None or "admin" not in roles:
-        return Principal(subject_id=sub, roles=roles)
-    return Principal(subject_id=sub, roles=tuple(role for role in roles if role != "admin"), admin_of=scope)
+    # What somebody is everywhere. Whoever is an admin of one session only is none there.
+    everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
+    return Principal(
+        subject_id=sub,
+        tenant_id=_tenant(claims, config),
+        roles=everywhere,
+        admin_session_scope=scope if "admin" in roles else None,
+    )
+
+
+def _tenant(claims: dict[str, Any], config: JwtConfig) -> str | None:
+    """The tenant that the token says, ``None`` if it says none.
+
+    As on the hosted server. One that cannot be was meant to confine whoever
+    holds the token, so the token is refused.
+    """
+    raw = claims.get(config.jwt_tenant_claim)
+    said = "" if raw is None else str(raw).strip()
+    tenant = canonical_tenant_id(said)
+    if said and tenant is None:
+        raise JwtValidationError(f"invalid {config.jwt_tenant_claim} claim")
+    return tenant
 
 
 def _admin_session_scope(claims: dict[str, Any]) -> str | None:

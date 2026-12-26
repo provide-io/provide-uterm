@@ -33,7 +33,6 @@ type relayInput struct {
 	dst     io.Writer
 	keys    []uint32 // that are pressed, in that order
 	pointer []byte   // the last pointer event, if a button is pressed in it
-	let     bool     // go of something
 }
 
 // run reads what the viewer src sends until that ends or is in no order.
@@ -185,12 +184,10 @@ func (in *relayInput) pass(message []byte) error {
 func (in *relayInput) letGo() {
 	for _, key := range slices.Backward(in.keys) {
 		_, _ = in.dst.Write(binary.BigEndian.AppendUint32([]byte{ClientKeyEvent, 0, 0, 0}, key))
-		in.let = true
 	}
 	if in.pointer != nil {
 		in.pointer[1] = 0
 		_, _ = in.dst.Write(in.pointer)
-		in.let = true
 	}
 	in.keys, in.pointer = nil, nil
 }

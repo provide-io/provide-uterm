@@ -706,21 +706,3 @@ func TestWebhookDeliveryRejectsAnUnbuildableRequest(t *testing.T) {
 		t.Error("an unbuildable request must not report success")
 	}
 }
-
-// TestWebhookDeliveryLoopStopsOnWorkerDisconnect pins that the nil-map sentinel
-// the bus pushes on worker disconnect ends the delivery loop, so a disconnected
-// session does not leave a goroutine parked forever.
-func TestWebhookDeliveryLoopStopsOnWorkerDisconnect(t *testing.T) {
-	m, bus, _ := deliveryRegistry(t, WebhookOptions{})
-	if _, err := m.Register("s1", "https://hook.example/x", nil, "", "", nil); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
-	bus.CloseWorker("s1")
-	done := make(chan struct{})
-	go func() { m.wg.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the delivery loop did not exit on the worker-disconnect sentinel")
-	}
-}

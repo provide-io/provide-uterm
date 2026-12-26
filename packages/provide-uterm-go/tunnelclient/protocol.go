@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"io"
 	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 // Channel identifiers, matching provide/uterm/tunnel/protocol.py exactly.
@@ -103,6 +105,9 @@ func EncodeControlBytes(payload []byte) []byte {
 // DecodeControl parses a payload of the control or the HTTP channel, a JSON object
 // in UTF-8, with its numbers as they were written.
 func DecodeControl(payload []byte) (map[string]any, error) {
+	if !boundedjson.Within(payload, boundedjson.MaxDepth) {
+		return nil, fmt.Errorf("tunnelclient: invalid control payload: %w", boundedjson.ErrTooDeep)
+	}
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	var obj map[string]any

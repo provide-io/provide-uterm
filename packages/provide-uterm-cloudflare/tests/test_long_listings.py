@@ -15,6 +15,8 @@ from cf_session_doubles import Registry, request
 from provide.uterm.cloudflare.api._profiles import route_profiles
 from provide.uterm.cloudflare.state.registry import list_kv_sessions
 
+from provide.uterm.server.bridge.identity import Principal
+
 NAMES = [f"n{number}" for number in range(5)]
 
 
@@ -33,5 +35,5 @@ async def test_of_sessions(registry: Registry) -> None:
 
 async def test_of_profiles(registry: Registry) -> None:
     env = SimpleNamespace(SESSION_REGISTRY=registry)
-    answer: Any = await route_profiles(request("/api/profiles"), env, "/api/profiles", "GET", "alice", is_admin=True)
+    answer: Any = await route_profiles(request("/api/profiles"), env, "/api/profiles", "GET", Principal("alice"))
     assert [profile["profile_id"] for profile in json.loads(answer.body)] == NAMES
