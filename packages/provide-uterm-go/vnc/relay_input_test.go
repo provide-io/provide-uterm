@@ -109,7 +109,7 @@ func TestARelayDoesNotWaitForeverForItsConsole(t *testing.T) {
 		console.recv = make(chan []byte, 1)
 		opened := make(chan context.Context, 1)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ServeHumanRelay(w, r, nil, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+			serveRelay(w, r, nil, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 		}))
 		defer server.Close()
 		viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
@@ -139,7 +139,7 @@ func TestARelayEndsWithItsSession(t *testing.T) {
 	defer close(console.recv)
 	over, opened := make(chan struct{}), make(chan context.Context, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ServeHumanRelay(w, r, over, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+		serveRelay(w, r, over, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 	}))
 	defer server.Close()
 	viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)

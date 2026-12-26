@@ -270,8 +270,12 @@ async fn token_files() {
         assert_eq!(mode(file.path().parent().unwrap()), 0o700);
         // Saving over a file somebody else can read leaves no trace in it.
         let loose = std::fs::Permissions::from_mode(0o644);
-        std::fs::set_permissions(file.path(), loose).unwrap();
+        std::fs::set_permissions(file.path(), loose.clone()).unwrap();
         file.save(&token).await;
+        assert_eq!(mode(file.path()), 0o600);
+        // Nor does it stay one that they can.
+        std::fs::set_permissions(file.path(), loose).unwrap();
+        assert_eq!(file.load().await, Some(token.clone()));
         assert_eq!(mode(file.path()), 0o600);
     }
     let left = std::fs::read_dir(file.path().parent().unwrap()).unwrap();

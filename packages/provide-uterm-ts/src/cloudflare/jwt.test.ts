@@ -368,6 +368,10 @@ describe("deriving roles from a token", () => {
     expect([...extractRoles({ roles: ["viewer"], scope: "admin" }, config())]).toEqual(["viewer"]);
   });
 
+  it("takes no claim for another with nearly its name", () => {
+    expect([...extractRoles({ role: { roles: ["admin"] } }, config())]).toEqual(["viewer"]);
+  });
+
   it("reads no role between two spaces, nor in a group of an odd name", () => {
     const mapped = config({ jwt_role_map: { ops: "admin" } });
     expect(extractRoles({ scope: " operator  viewer " }, mapped)).toEqual(["operator", "viewer"]);

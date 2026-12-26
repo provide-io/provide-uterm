@@ -178,7 +178,13 @@ impl AgentStatus {
         self.is_running() || self.state == "queued"
     }
 
-    /// Whether the agent has finished for good.
+    /// Whether the agent waits for this manager to start it. A worker may say
+    /// that it is queued as well.
+    pub(super) fn is_queued(&self) -> bool {
+        self.state == "queued" && self.pid == Some(0)
+    }
+
+    /// Whether the agent has finished.
     pub(super) fn is_terminal(&self) -> bool {
         matches!(self.state.as_str(), "error" | "stopped" | "completed")
     }

@@ -18,10 +18,15 @@ import {
   encodeFrame,
   FLAG_EOF,
 } from "../tunnel/protocol.ts";
-import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS } from "./index.ts";
+import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS, UNFINISHED_CHANNELS } from "./index.ts";
 
-/** What the reference passes on of what an agent says about requests. */
-const { tunnel_http: ABOUT_REQUESTS, tunnel_control: ABOUT_THE_TUNNEL } = loadGolden<{
+/** What the reference passes on of what an agent says about requests, and shows of what its terminal does. */
+const {
+  tunnel_http: ABOUT_REQUESTS,
+  tunnel_control: ABOUT_THE_TUNNEL,
+  tunnel_data: OUTPUT,
+} = loadGolden<{
+  tunnel_data: { name: string; frames: { channel: number; flags: number; hex: string }[]; shown: string }[];
   tunnel_control: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
   tunnel_http: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
 }>("workerframes_golden.json");
@@ -104,6 +109,17 @@ describe("the agent of a tunnel", () => {
     expect(app.ctx.db.prepare("SELECT last_snapshot_json FROM session_state").get()?.last_snapshot_json).toBeNull();
   });
 
+  it.each(OUTPUT)("has shown what the reference shows: $name", async ({ frames, shown }) => {
+    const { app, agent, browser } = await running();
+    for (const { channel, flags, hex } of frames) {
+      await send(app, agent, encodeFrame(channel, Buffer.from(hex, "hex"), flags));
+    }
+    // Whether the connection ends says something only of what is not complete, which no row leaves out.
+    await app.hangUp(agent);
+    const said = browser.take().filter(({ type }) => type === "term");
+    expect(said.map(({ data }) => data).join("")).toBe(shown);
+  });
+
   it("may send a character in two frames, wherever it is split", async () => {
     const { app, agent, browser } = await running();
     for (const character of ["\u00e9", "\u20ac", "\u{1f600}", "\ufeff"]) {
@@ -118,6 +134,49 @@ describe("the agent of a tunnel", () => {
         expect(shown.join("").replace("-", "")).toBe(`a${character}b`);
       }
     }
+  });
+
+  it("may send one half of a character before the object sleeps, and the other after it", async () => {
+    const { app } = await running();
+    const bytes = Buffer.from("a\u{1f600}b");
+    const other = Buffer.from("\u20ac");
+    for (let at = 1; at < 5; at += 1) {
+      let [agent, browser] = app.evict() as [FakeSocket, FakeSocket];
+      await send(app, agent, encodeFrame(CHANNEL_DATA, bytes.subarray(0, at)));
+      await send(app, agent, encodeFrame(CHANNEL_TCP, other.subarray(0, 2)));
+      [agent, browser] = app.evict() as [FakeSocket, FakeSocket];
+      await send(app, agent, encodeFrame(CHANNEL_DATA, bytes.subarray(at)));
+      expect(browser.take()).toEqual(["a", "\u{1f600}b"].map((data) => ({ type: "term", data })));
+      await send(app, agent, encodeFrame(CHANNEL_TCP, other.subarray(2)));
+      expect(browser.take()).toEqual([{ type: "term", data: "\u20ac" }]);
+    }
+  });
+
+  it("has nothing noted for text that is whole", async () => {
+    const { app, agent } = await running();
+    const noted = vi.spyOn(agent, "serializeAttachment");
+    await send(app, agent, shows("a\u20ac"));
+    await send(app, agent, shows("b"));
+    expect(noted).not.toHaveBeenCalled();
+    await send(app, agent, encodeFrame(CHANNEL_DATA, Uint8Array.of(0xe2)));
+    await send(app, agent, shows(""));
+    expect(noted).toHaveBeenCalledTimes(1);
+  });
+
+  it("has halves kept for so many channels, and one more shown as it is", async () => {
+    const { app, agent, browser } = await running();
+    const half = (channel: number) => encodeFrame(channel, Buffer.from("\u20ac").subarray(0, 2));
+    for (let channel = 0; channel < UNFINISHED_CHANNELS; channel += 1) {
+      await send(app, agent, half(CHANNEL_HTTP + 1 + channel));
+    }
+    expect(browser.take()).toEqual([]);
+    await send(app, agent, half(CHANNEL_HTTP + 1 + UNFINISHED_CHANNELS));
+    expect(browser.take()).toEqual([{ type: "term", data: "\ufffd" }]);
+    // There is room again once one is complete.
+    await send(app, agent, encodeFrame(CHANNEL_HTTP + 1, Buffer.from("\u20ac").subarray(2)));
+    expect(browser.take()).toEqual([{ type: "term", data: "\u20ac" }]);
+    await send(app, agent, half(CHANNEL_HTTP + 1));
+    expect(browser.take()).toEqual([]);
   });
 
   it("may begin with a mark that says how bytes are ordered, which is a character like others", async () => {

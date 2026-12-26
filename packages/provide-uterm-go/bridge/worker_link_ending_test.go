@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -134,6 +135,25 @@ func TestABridgeSaysThatItWasRefused(t *testing.T) {
 		t.Error(why)
 	}
 	b.Stop()
+}
+
+// A hub that has another worker under the id by now is not asked again either.
+func TestABridgeSaysThatItWasReplaced(t *testing.T) {
+	asked := new(atomic.Int32)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if conn, err := websocket.Accept(w, r, nil); err == nil {
+			_ = conn.Close(WorkerReplacedCloseCode, WorkerReplacedReason)
+		}
+	}))
+	defer hub.Close()
+	gaveUp := make(chan error, 1)
+	b := New(Config{Worker: &mockWorker{}, WorkerID: "w", ManagerURL: hub.URL, GaveUp: func(why error) { gaveUp <- why }})
+	b.Start(t.Context())
+	defer b.Stop()
+	if why := soon(t, gaveUp, "reason"); !errors.Is(why, ErrReplaced) || asked.Load() != 1 {
+		t.Errorf("%v after %d attempts", why, asked.Load())
+	}
 }
 
 // The end of a session does not wait behind a connection that takes nothing.

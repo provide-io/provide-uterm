@@ -163,7 +163,7 @@ async def handle_tunnels(
         "worker_token_hash": hash_token(worker_token),
         "share_token_hash": hash_token(share_token),
         "control_token_hash": hash_token(control_token),
-        "issued_ip": str(getattr(request, "headers", {}).get("CF-Connecting-IP") or ""),
+        "issued_ip": _address_of(request),
         "share_page": "inspect" if tunnel_type == "http" else "session",
     }
     share_invite, control_invite = _issue_tunnel_invites(
@@ -201,6 +201,11 @@ def _refusal_to_manage(principal: Any, tunnel_id: str, entry: dict[str, Any]) ->
     if not access.is_there_for(principal, entry, tunnel_id):
         return json_response({"error": "not found"}, status=404)
     return json_response({"error": "forbidden"}, status=403)
+
+
+def _address_of(request: object) -> str:
+    """Whom new tokens are for, where ``TUNNEL_IP_BINDING`` is on."""
+    return str(getattr(request, "headers", {}).get("CF-Connecting-IP") or "")
 
 
 async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
@@ -296,6 +301,7 @@ async def handle_tunnel_rotate_tokens(
     entry["share_token_hash"] = hash_token(new_share)
     entry["control_token_hash"] = hash_token(new_control)
     entry["expires_at"] = expires_at
+    entry["issued_ip"] = _address_of(request)
     entry.pop("revoked", None)  # rotation re-enables a revoked tunnel
     tunnel_type = str(entry.get("tunnel_type") or "terminal")
     # Mirrored in server/routes/api.py — keep both in sync.

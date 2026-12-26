@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::http::Request;
+use axum::http::{header::HOST, Request};
 use provide_uterm::manager::{
     create_manager_app, derive_agent_token, extract_request_token, extract_self_report_agent_id,
     parse_agent_index, setup_auth, trim_to_latest_epoch, AgentManager, AuthPolicy, Environment,
@@ -335,6 +335,7 @@ async fn worker_reports() {
             };
             let app = create_manager_app(config_in(&dir), options).unwrap();
             let request = Request::post(format!("/agent/agent_001/{route}"))
+                .header(HOST, "localhost")
                 .body(Body::from(case["body"].to_string()));
             let response = app.router.oneshot(request.unwrap()).await.unwrap();
             assert_eq!(response.status().as_u16(), case["status"], "{route} {case}");

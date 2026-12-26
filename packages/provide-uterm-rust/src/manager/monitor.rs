@@ -220,8 +220,7 @@ impl AgentManager {
         {
             let mut fleet = lock(&self.fleet);
             let mut queued_since = lock(&self.supervisor.queued_since);
-            let is_waiting =
-                |a: &AgentStatus| a.state == "queued" && a.pid == Some(0) && a.started_at.is_none();
+            let is_waiting = |a: &AgentStatus| a.is_queued() && a.started_at.is_none();
             queued_since.retain(|id, _| fleet.agents.get(id).is_some_and(is_waiting));
             let desired = fleet.desired_agents;
             for (id, agent) in &mut fleet.agents {
@@ -336,7 +335,7 @@ impl AgentManager {
             let ids: Vec<String> = fleet
                 .agents
                 .iter()
-                .filter(|(_, a)| a.is_terminal())
+                .filter(|(_, a)| fleet.has_finished(a))
                 .map(|(id, _)| id.clone())
                 .collect();
             let mut dead = Vec::new();
@@ -350,7 +349,7 @@ impl AgentManager {
             let active: Vec<AgentStatus> = fleet
                 .agents
                 .values()
-                .filter(|a| a.is_active())
+                .filter(|a| a.is_active() || fleet.is_coming(&a.agent_id))
                 .cloned()
                 .collect();
             (desired, dead, stops, active)
@@ -390,6 +389,9 @@ impl AgentManager {
             let id = self.allocate_agent_id();
             {
                 let mut fleet = lock(&self.fleet);
+                if fleet.desired_agents == 0 {
+                    return; // the fleet was ended meanwhile
+                }
                 if fleet.agents.len() >= self.config.max_agents {
                     log::warn(
                         "desired_state_at_max_agents",

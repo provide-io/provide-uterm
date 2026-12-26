@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import { imageToAnsiFrames, MAX_FRAMES, pauses, readGif } from "./index.ts";
+import { readPng } from "./png.ts";
 
 interface Row {
   name: string;
@@ -149,9 +150,20 @@ describe("what is not drawn", () => {
   it("more than may be written", async () => {
     const { frames } = await imageToAnsiFrames(APNG, SMALL);
     const all = frames.join("").length;
-    const drawn = (most: number) => imageToAnsiFrames(APNG, SMALL, () => undefined, most);
-    expect((await drawn(all)).frames).toEqual(frames);
-    await expect(drawn(all - 1)).rejects.toThrow("image is too large");
+    const limits = { framePixels: 1e6, pixels: 1e6, outputChars: all, tooLarge: "too much" };
+    const drawn = (less: object) => imageToAnsiFrames(APNG, { ...SMALL, limits: { ...limits, ...less } });
+    expect((await drawn({})).frames).toEqual(frames);
+    await expect(drawn({ outputChars: all - 1 })).rejects.toThrow("too much");
+  });
+
+  it("more pixels than its host has room for", async () => {
+    const { width, height, pictures } = readPng(APNG);
+    const framePixels = width * height;
+    const limits = { framePixels, pixels: framePixels * pictures.length, outputChars: 1e6, tooLarge: "too much" };
+    const drawn = (less: object) => imageToAnsiFrames(APNG, { ...SMALL, limits: { ...limits, ...less } });
+    expect((await drawn({})).frames).toHaveLength(pictures.length);
+    await expect(drawn({ framePixels: framePixels - 1 })).rejects.toThrow("too much");
+    await expect(drawn({ pixels: limits.pixels - 1 })).rejects.toThrow("too much");
   });
 });
 
