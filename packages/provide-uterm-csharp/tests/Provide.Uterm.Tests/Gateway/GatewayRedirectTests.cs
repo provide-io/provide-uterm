@@ -17,14 +17,47 @@ public sealed class GatewayRedirectTests
 {
     private const string Start = "ws://scripted/start?a=1";
 
-    [Fact]
-    public async Task Redirect_paths_match_the_shared_corpus()
+    private static async Task<JsonDocument> PathsAsync()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(directory.FullName, "spec", "gateway_redirects.json")))
             directory = directory.Parent ?? throw new FileNotFoundException("Missing redirect corpus");
         var file = Path.Combine(directory.FullName, "spec", "gateway_redirects.json");
-        using var corpus = JsonDocument.Parse(await File.ReadAllTextAsync(file));
+        return JsonDocument.Parse(await File.ReadAllTextAsync(file));
+    }
+
+    [Theory]
+    [InlineData("rejected", "gateway_redirect_rejected", 1)]
+    [InlineData("accepted", "gateway_redirect_cap_exceeded", 6)]
+    public async Task Redirect_warnings_omit_the_destination(string group, string expected, int attempts)
+    {
+        using var corpus = await PathsAsync();
+        var path = corpus.RootElement.GetProperty(group).EnumerateArray()
+            .Select(value => value.GetString()!).First(value => value.Contains('?'));
+        var sockets = Enumerable.Range(0, attempts).Select(_ => new ScriptedWebSocket()).ToArray();
+        foreach (var socket in sockets) socket.EnqueueText(Frame("redirect", "path", path));
+
+        using var messages = new StringWriter();
+        var previous = Console.Error;
+        try
+        {
+            Console.SetError(messages);
+            var urls = await RunAsync(() => GatewayDrive.RunAsync(new ScriptedDuplexStream(), Start, GatewaySessionTests.Once), sockets);
+            Assert.Equal(attempts, urls.Count);
+        }
+        finally
+        {
+            Console.SetError(previous);
+        }
+
+        Assert.Contains(expected, messages.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(path, messages.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Redirect_paths_match_the_shared_corpus()
+    {
+        using var corpus = await PathsAsync();
         var paths = corpus.RootElement;
         var limit = paths.GetProperty("max_bytes").GetInt32();
         foreach (var value in paths.GetProperty("accepted").EnumerateArray())

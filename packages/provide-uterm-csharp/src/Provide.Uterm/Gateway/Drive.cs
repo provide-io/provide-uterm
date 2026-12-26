@@ -113,7 +113,7 @@ public static class GatewayDrive
                 {
                     Log.Warn(
                         next is null ? "gateway_redirect_rejected" : "gateway_redirect_cap_exceeded",
-                        new Dictionary<string, object?> { ["target"] = state.Redirect });
+                        new Dictionary<string, object?> { ["count"] = redirects });
                     return;
                 }
 

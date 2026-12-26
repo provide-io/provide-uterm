@@ -103,6 +103,7 @@ GO_CASES = (
 )
 CSHARP_CASES = (
     "Redirect_paths_match_the_shared_corpus",
+    "Redirect_warnings_omit_the_destination",
     "Answers_have_byte_depth_and_field_type_limits",
     "Only_known_action_objects_change_inspection_state_or_release_a_request",
     "Invalid_text_in_an_action_leaves_the_gate_alone",
@@ -153,6 +154,7 @@ SUITES = {
         r" PASSED\b",
         (
             "test_shared_paths",
+            "test_redirect_diagnostics_omit_paths_and_connection_errors",
             "test_registration_limits",
             "test_inspect_action_messages",
             "test_ws_receiver_handles_invalid_json",
@@ -216,6 +218,7 @@ def verify(suite: Suite, output: str) -> None:
     # Vitest reports a separate result for each row of its parameterized cases.
     required_counts = {
         "test_registration_limits": 27,
+        "Redirect_warnings_omit_the_destination": 2,
         "checks the reply": 9,
         "is an action or nothing": 15,
         "checks --max-message-bytes": 5,

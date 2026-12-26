@@ -347,7 +347,8 @@ async def _run_gateway_session(
         try:
             close_code = await pump(current)
         except Exception as exc:
-            logger.debug("gateway_pump_error attempt=%d: %s", attempt, exc)
+            # Connection errors can include the entire redirect URL.
+            logger.debug("gateway_pump_error", attempt=attempt, error_type=type(exc).__name__)
 
         if not client_connected():
             break
@@ -356,13 +357,13 @@ async def _run_gateway_session(
         if redirect_holder[0]:  # ty:ignore[redundant-condition]
             new = _apply_redirect(current, redirect_holder[0])
             if new is None:
-                logger.warning("gateway_redirect_rejected", target=redirect_holder[0])
+                logger.warning("gateway_redirect_rejected", count=redirects)
                 break
             redirects += 1
             if redirects > max_redirects:
                 logger.warning("gateway_redirect_cap_exceeded", count=redirects)
                 break
-            logger.debug("gateway_redirect_follow", target=new)
+            logger.debug("gateway_redirect_follow", count=redirects)
             current = new
             attempt = 0
             continue  # immediate reconnect, NO delay

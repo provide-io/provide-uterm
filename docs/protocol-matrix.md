@@ -275,7 +275,7 @@ the outer object as level one.
 
 | Input | Accepted | On rejection | Shared cases |
 |---|---|---|---|
-| Gateway redirect | Same authority, absolute path up to 8,192 bytes, optional query. Preserve existing percent escapes. | Never follow a target containing a second authority, a scheme, a fragment, a space or control characters. | [Redirects](../spec/gateway_redirects.json) |
+| Gateway redirect | Same authority, absolute path up to 8,192 bytes, optional query. Preserve existing percent escapes. Omit destinations from diagnostics. | Never follow a target containing a second authority, a scheme, a fragment, a space or control characters. | [Redirects](../spec/gateway_redirects.json) |
 | Tunnel registration reply | JSON object up to 65,536 bytes and 64 levels deep. Known string fields can also be null. | Fail registration before opening the tunnel. Bound and sanitize error text. | [Registration](../spec/tunnel_registration.json) |
 | Inspection command | UTF-8 JSON object up to 64 levels deep with a recognized action type, in text or a binary HTTP frame. | Ignore malformed messages and keep reading subsequent commands. | [Actions](../spec/inspect_actions.json) |
 | Watch and control | Integer byte limit in the range above. | Reject an invalid setting before connecting. End the connection on an oversized message. | [Message limits](../packages/provide-uterm-ts/testdata/tunnelclient_golden.json) |

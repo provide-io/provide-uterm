@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from provide.uterm.gateway._gateway import (
     _apply_redirect,
@@ -124,6 +124,39 @@ class TestHandleWsControlFrameRedirect:
 
 
 class TestRunGatewaySession:
+    async def test_redirect_diagnostics_omit_paths_and_connection_errors(self) -> None:
+        corpus = Path(__file__).resolve().parents[4] / "spec/gateway_redirects.json"
+        paths = json.loads(corpus.read_text(encoding="utf-8"))
+        accepted = next(path for path in paths["accepted"] if "?" in path)
+        rejected = next(path for path in paths["rejected"] if "?" in path)
+        redirects: list[str | None] = [None]
+        calls: list[str] = []
+
+        async def pump(url: str) -> int | None:
+            calls.append(url)
+            if len(calls) == 2:
+                raise OSError(url)
+            redirects[0] = accepted if len(calls) == 1 else rejected
+            return None
+
+        with patch("provide.uterm.gateway._gateway.logger") as log:
+            await _run_gateway_session(
+                ws_url="ws://host/start",
+                redirect_holder=redirects,
+                pump=pump,
+                client_connected=lambda: len(calls) < 4,
+                show_reconnecting=AsyncMock(),
+                max_reconnects=1,
+                reconnect_delay=0,
+            )
+
+        assert calls == ["ws://host/start", "ws://host" + accepted, "ws://host" + accepted]
+        events = str(log.mock_calls)
+        for name in ("gateway_redirect_follow", "gateway_pump_error", "gateway_redirect_rejected"):
+            assert name in events
+        assert accepted not in events
+        assert rejected not in events
+
     async def test_redirect_follows_immediately_no_sleep(self) -> None:
         """Redirect → pump called again with swapped URL, no sleep."""
         redirect_holder: list[str | None] = [None]
