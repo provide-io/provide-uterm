@@ -22,7 +22,7 @@ async def _ask(entry: str, path: str, method: str = "GET") -> tuple[int, Any]:
     registry.data["profile:good"] = json.dumps({"profile_id": "good", "owner": "alice"})
     registry.data["profile:bad"] = entry
     env = SimpleNamespace(SESSION_REGISTRY=registry)
-    answer: Any = await route_profiles(request(path, method=method, body={}), env, path, method, "alice")
+    answer: Any = await route_profiles(request(path, method=method, body={}), env, path, method, "alice", is_admin=True)
     return answer.status, json.loads(answer.body)
 
 

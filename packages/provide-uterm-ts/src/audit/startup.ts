@@ -13,7 +13,7 @@
  */
 
 import { pyJsonLoads } from "../pycompat/index.ts";
-import { GENESIS_HASH, type HeadOptions, type VerifyLogResult, verifyAuditLog } from "./chain.ts";
+import { endOfText, GENESIS_HASH, type HeadOptions, type VerifyLogResult, verifyAuditLog } from "./chain.ts";
 
 /** The sequence number and hash of a log's last record. */
 export type AuditHead = readonly [seq: number, hash: string];
@@ -41,8 +41,20 @@ export interface ResumedLog {
 
 const LINE_END = 0x0a;
 
-/** A text of JSON, or one of the words `json.loads` takes for a number. */
-const TEXT_OR_NUMBER_WORD = /"(?:[^"\\]|\\.)*"|-?Infinity|NaN/g;
+/** `json` with a number for each of the words that `json.loads` takes for one. */
+function withoutNumberWords(json: string): string {
+  const next = /"|-?Infinity|NaN/g;
+  let [read, written] = [0, ""];
+  for (let found = next.exec(json); found !== null; found = next.exec(json)) {
+    if (found[0] === '"') {
+      next.lastIndex = endOfText(json, found.index);
+    } else {
+      written += `${json.slice(read, found.index)}0`;
+      read = next.lastIndex;
+    }
+  }
+  return written + json.slice(read);
+}
 
 /**
  * Whether `bytes` may be a part of an object that was written to here: no whole
@@ -61,7 +73,7 @@ function mayGoOn(bytes: Uint8Array): boolean {
     return true;
   }
   try {
-    pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found[0] === '"' ? found : "0")));
+    pyJsonLoads(withoutNumberWords(text));
     return false;
   } catch (error) {
     // Anything else is a parser giving up on the depth: no record of ours nests

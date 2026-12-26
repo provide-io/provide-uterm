@@ -205,6 +205,18 @@ export function decoded(segment: string): string {
 }
 
 /**
+ * A path with each of its segments as it was meant.
+ *
+ * One that holds a slash stays as it is written: it is one segment, and no id.
+ */
+export function decodedPath(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => (decoded(segment).includes("/") ? segment : decoded(segment)))
+    .join("/");
+}
+
+/**
  * What a session is called in the paths that are not of the shared contract.
  *
  * The reference's `^[\w\-]+$` as its framework reads it, whose `\w` is any

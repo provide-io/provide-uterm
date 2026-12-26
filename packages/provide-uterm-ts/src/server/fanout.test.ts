@@ -112,7 +112,8 @@ describe("a group over HTTP", () => {
     );
     expect(gone.status).toBe(204);
     expect((await ask(server, "GET", GROUPS)).body).toEqual([]);
-    expect(audited.map(({ action, principal, detail }) => [action, principal, detail])).toEqual([
+    const done = audited.filter(({ action }) => action !== "auth.success");
+    expect(done.map(({ action, principal, detail }) => [action, principal, detail])).toEqual([
       ["fanout.create_group", "root", { group_id: id, name: "fleet" }],
       ["fanout.grant_access", "root", { group_id: id, grantee: "otto" }],
       ["fanout.delete_group", "root", { group_id: id }],

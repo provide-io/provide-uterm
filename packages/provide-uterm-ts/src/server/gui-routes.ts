@@ -26,7 +26,6 @@ import {
   type RouteResponse,
 } from "../gui/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
-import { canMutateSession, hasCapability } from "./authorization.ts";
 import {
   type AppServices,
   type FeatureRoute,
@@ -62,7 +61,8 @@ const depsOf = perApp(
     },
     consoles: consolesOf(app),
     authz: {
-      hasCapability: async (principal, capability) => hasCapability(principal as ServerPrincipal, capability),
+      hasCapability: (principal, capability) =>
+        app.hub.authorization.hasCapability(principal as ServerPrincipal, capability),
     },
     targets: graphicalTargetsOf(app),
     clock: () => ({ wall: app.hub.wallNow(), monotonic: app.hub.monotonic() }),
@@ -77,7 +77,7 @@ export function blocksPrivate(app: AppServices): boolean {
 }
 
 /** The refusal for who may not do this to the session, or nothing. */
-function kept(app: AppServices, { params, principal }: RouteCall, reads: boolean): Response | undefined {
+async function kept(app: AppServices, { params, principal }: RouteCall, reads: boolean): Promise<Response | undefined> {
   const { worker_id: sessionId, hijack_id: hijackId = "0" } = params as { worker_id: string; hijack_id?: string };
   if (!SESSION_IN_PATH.test(sessionId) || !HIJACK_IN_PATH.test(hijackId)) {
     return refusal(422, "invalid route path parameters");
@@ -86,8 +86,11 @@ function kept(app: AppServices, { params, principal }: RouteCall, reads: boolean
   if (session === undefined) {
     return refusal(404, `unknown session: ${sessionId}`);
   }
-  const may = reads ? mayRead(app, principal, session) : canMutateSession(principal, session, "session.control.hijack");
-  return may ? undefined : refusal(403, INSUFFICIENT_PRIVILEGES);
+  // A console is part of the terminal, which a control link drives.
+  const may = reads
+    ? mayRead(app, principal, session)
+    : app.hub.authorization.canDriveSession(principal, session, "session.control.hijack");
+  return (await may) ? undefined : refusal(403, INSUFFICIENT_PRIVILEGES);
 }
 
 type Answer = (deps: GuiDeps, request: GuiRequest, workerId: string, hijackId: string) => Promise<RouteResponse>;
@@ -98,7 +101,7 @@ function route(method: FeatureRoute["method"], path: string, answer: Answer): Fe
     method,
     template: `/worker/{worker_id}/${path}`,
     async handle(app, call) {
-      const refused = kept(app, call, method === "GET");
+      const refused = await kept(app, call, method === "GET");
       if (refused !== undefined) {
         return refused;
       }

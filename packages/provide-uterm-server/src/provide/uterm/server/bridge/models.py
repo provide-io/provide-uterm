@@ -190,12 +190,10 @@ class WorkerTermState:
     # :func:`provide.uterm.bridge.contracts.negotiate_protocol_version`.
     protocol_version: int | None = None
     # ``True`` for workers connected via the binary-framed tunnel WS
-    # (``/tunnel/{id}``). The send path uses ``ws.send_bytes`` with raw
-    # PTY-bound bytes for ``input`` messages instead of the default
-    # ``ws.send_text`` with a DLE-framed JSON envelope. HTTP inspect
-    # controls use the tunnel ``CHANNEL_HTTP`` side-channel; other
-    # non-input messages are dropped because the existing ``uterm share``
-    # bridge loop writes PTY data directly. See ``hub.send_worker``.
+    # (``/tunnel/{id}``). What is typed goes to them on ``CHANNEL_DATA`` and
+    # HTTP inspect controls on ``CHANNEL_HTTP``, instead of the default
+    # ``ws.send_text`` with a DLE-framed JSON envelope; other messages are
+    # dropped. See ``hub.send_worker``.
     is_tunnel_worker: bool = False
     # Attached graphical console session (set by ``POST /worker/{id}/gui/attach``).
     # ``None`` until a graphical target is attached; thereafter the live

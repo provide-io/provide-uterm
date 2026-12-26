@@ -24,6 +24,7 @@ this matrix from Node, over HTTP and WebSockets:
 | Hijack lease | `acquire`, `heartbeat`, `snapshot`, `events`, `send`, `step`, `release` under `/worker/{id}/hijack` |
 | Worker control | `/worker/{id}/input_mode`, `/worker/{id}/disconnect_worker` |
 | Viewers and approvals | `viewers/revoke`, `/api/approvals` with `approve` and `reject` |
+| API keys | create, list and revoke under `/api/keys` |
 | Fan-out | the five routes under `/api/fanout/groups`, `fanout_send` on the browser socket |
 | DeckMux presence | `presence_sync`, `presence_update`, `presence_leave`, `queued_input`, `control_request`, `control_transfer` on the browser socket |
 | Session webhooks | `POST`, `GET` and `DELETE` under `/api/sessions/{id}/webhooks`; signed deliveries under [the egress rules](../conformance/EGRESS_GUARD.md) |
@@ -32,12 +33,13 @@ this matrix from Node, over HTTP and WebSockets:
 | Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB only |
 | Web interface | the six pages below `ui.app_path`; with `--frontend-dir`, the frontend's files below `ui.assets_path` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
+| Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; not yet `WS /tunnel/{id}` |
+| Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve tunnels and share links, litevirt consoles,
-metrics, the security posture, sessions kept across
-a restart, or PAM capture, and it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
-with a setting whose protection it does not implement; the
+It does not serve the socket a tunnel is shared over, litevirt consoles, sessions
+kept across a restart, or PAM capture. It authenticates in every mode of the
+reference, webhook included. It refuses to start with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 It is a server of the live matrix (`conformance/live`), and

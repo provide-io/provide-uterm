@@ -144,11 +144,11 @@ class TestUshellE2E:
             output = await _drain_term_until(ws, "ushell commands", timeout=5.0)
         assert "ushell commands" in output
 
-    async def test_ushell_py_command_evaluates_expression(self, ushell_server: str) -> None:
+    async def test_ushell_evaluates_no_code(self, ushell_server: str) -> None:
         await self._create_ushell(ushell_server, "ushell-py")
         await self._wait_connected(ushell_server, "ushell-py")
         async with websockets.connect(_ws_url(ushell_server, "/ws/browser/ushell-py/term")) as ws:
             assert await _drain_until(ws, "hello", timeout=5.0) is not None
             await ws.send(encode_terminal_data("py 1 + 1\n"))
-            output = await _drain_term_until(ws, "2", timeout=5.0)
-        assert "2" in output
+            output = await _drain_term_until(ws, "unknown command", timeout=5.0)
+        assert "unknown command: 'py'" in output

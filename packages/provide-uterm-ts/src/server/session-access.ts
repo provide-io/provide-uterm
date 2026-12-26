@@ -11,7 +11,7 @@
  */
 
 import type { ServerPrincipal } from "../serverauth/index.ts";
-import { type AuthorizableSession, canMutateSession, canReadSession } from "./authorization.ts";
+import type { AuthorizableSession } from "./authorization.ts";
 import { type AppServices, type RouteCall, refusal } from "./feature.ts";
 import { SessionValidationError } from "./session-body.ts";
 import { SessionConflictError, UnknownSessionError } from "./session-lifecycle.ts";
@@ -20,33 +20,43 @@ import type { SessionDefinition } from "./session-status.ts";
 /** What a caller is told who may not. */
 export const INSUFFICIENT_PRIVILEGES = "insufficient privileges";
 
-/** The read decision, which refuses a share viewer whose access was taken back. */
-export function mayRead(app: AppServices, principal: ServerPrincipal, session: AuthorizableSession): boolean {
-  return canReadSession(principal, session) && !app.revocations.revoked(principal, session.session_id);
+/** The read decision, in which a tunnel link counts. */
+export function mayRead(
+  { hub }: AppServices,
+  principal: ServerPrincipal,
+  session: AuthorizableSession,
+): Promise<boolean> {
+  return hub.authorization.canReadSession(principal, session);
 }
 
 /** The session a request names, if `may` lets the caller at it, or the refusal. */
-function sessionFor(
-  app: AppServices,
-  call: RouteCall,
-  may: (session: SessionDefinition) => boolean,
-): SessionDefinition | Response {
-  const sessionId = call.params.session_id as string;
-  const session = app.registry.definition(sessionId);
+export async function sessionFor(
+  { registry }: AppServices,
+  { params }: RouteCall,
+  may: (session: SessionDefinition) => Promise<boolean>,
+): Promise<SessionDefinition | Response> {
+  const sessionId = params.session_id as string;
+  const session = registry.definition(sessionId);
   if (session === undefined) {
     return refusal(404, `unknown session: ${sessionId}`);
   }
-  return may(session) ? session : refusal(403, INSUFFICIENT_PRIVILEGES);
+  return (await may(session)) ? session : refusal(403, INSUFFICIENT_PRIVILEGES);
 }
 
 /** The session a request reads. */
-export function readableSession(app: AppServices, call: RouteCall): SessionDefinition | Response {
+export function readableSession(app: AppServices, call: RouteCall): Promise<SessionDefinition | Response> {
   return sessionFor(app, call, (session) => mayRead(app, call.principal, session));
 }
 
 /** The session a request changes, which takes `capability`. */
-export function changeableSession(app: AppServices, call: RouteCall, capability: string): SessionDefinition | Response {
-  return sessionFor(app, call, (session) => canMutateSession(call.principal, session, capability));
+export function changeableSession(
+  app: AppServices,
+  call: RouteCall,
+  capability: string,
+): Promise<SessionDefinition | Response> {
+  return sessionFor(app, call, (session) =>
+    app.hub.authorization.canMutateSession(call.principal, session, capability),
+  );
 }
 
 /** What `work` comes to as an answer, with what is wrong with the request as a refusal. */

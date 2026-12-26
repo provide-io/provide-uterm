@@ -15,13 +15,12 @@
  * run, and one that never matches hangs until the timeout.
  */
 
-import { validatePatternSafety } from "./pattern-safety.ts";
+import { type BoundedPattern, compileBounded, IGNORECASE, MULTILINE, type PatternError } from "../patterns/index.ts";
 
 /**
  * Longest guard pattern a caller may supply.
  *
- * The bound is about work, not storage: this is searched against a whole
- * screen on every poll.
+ * The bound is about work, not storage: this is searched for on every poll.
  */
 export const MAX_EXPECT_REGEX_LEN = 200;
 
@@ -47,6 +46,8 @@ export class PromptRegexError extends Error {
 export interface CompileExpectRegexOptions {
   /** Overrides {@link MAX_EXPECT_REGEX_LEN}. */
   maxLength?: number;
+  /** What `re` would be told besides. A guard is for a line of the screen, in any case. */
+  flags?: number;
 }
 
 /** Options for {@link snapshotMatches}. */
@@ -54,7 +55,7 @@ export interface SnapshotGuards {
   /** Require the detected prompt to have this id. */
   expectPromptId?: string | undefined;
   /** Require the screen to match this pattern. */
-  expectRegex?: RegExp | undefined;
+  expectRegex?: BoundedPattern | undefined;
 }
 
 /**
@@ -82,36 +83,31 @@ export function extractPromptId(snapshot?: Record<string, unknown>): string | un
 /**
  * Compile a prompt guard pattern.
  *
- * Refuses in three ways, each with its own kind. The length check runs
- * *first*: an over-long pattern must never reach the safety validator, or a
- * caller could spend the validator's time on a megabyte of input.
+ * It is searched for in the poll loop, so one that may take long is refused.
+ * Prompt text varies in case, and a guard describes one line of a screen rather
+ * than the whole buffer.
  *
- * Compiled case-insensitive and multiline, matching the poll loop's flags —
- * prompt text varies in case, and a guard describes one line of a screen
- * rather than the whole buffer. The `g` flag is deliberately *absent*: a
- * global pattern carries `lastIndex` between calls and would report a miss on
- * the next poll of an unchanged screen.
- *
- * @throws {PromptRegexError} When the pattern is too long, unsafe, or will
- *   not compile.
+ * @throws {PromptRegexError} When the pattern is too long, unsafe, or none.
  */
-export function compileExpectRegex(pattern?: string, options: CompileExpectRegexOptions = {}): RegExp | undefined {
+export function compileExpectRegex(
+  pattern?: string,
+  { maxLength = MAX_EXPECT_REGEX_LEN, flags = IGNORECASE | MULTILINE }: CompileExpectRegexOptions = {},
+): BoundedPattern | undefined {
   if (pattern === undefined || pattern === "") {
     return undefined;
   }
-  const maxLength = options.maxLength ?? MAX_EXPECT_REGEX_LEN;
-  if (pattern.length > maxLength) {
+  if (Array.from(pattern).length > maxLength) {
     throw new PromptRegexError("expect_regex too long", "too_long", maxLength);
   }
   try {
-    validatePatternSafety(pattern);
+    return compileBounded(pattern, maxLength, flags);
   } catch (error) {
-    throw new PromptRegexError(`unsafe expect_regex: ${(error as Error).message}`, "unsafe", maxLength);
-  }
-  try {
-    return new RegExp(pattern, "im");
-  } catch (error) {
-    throw new PromptRegexError(`invalid expect_regex: ${(error as Error).message}`, "invalid", maxLength);
+    const { message, isCostly, cause } = error as PatternError;
+    if (isCostly) {
+      throw new PromptRegexError(`unsafe expect_regex: ${message}`, "unsafe", maxLength);
+    }
+    // What is wrong with it, and where.
+    throw new PromptRegexError(`invalid expect_regex: ${(cause as Error).message}`, "invalid", maxLength);
   }
 }
 
@@ -133,8 +129,5 @@ export function snapshotMatches(snapshot: Record<string, unknown> | undefined, g
   if (expectPromptId !== undefined && expectPromptId !== "" && extractPromptId(snapshot) !== expectPromptId) {
     return false;
   }
-  if (expectRegex === undefined) {
-    return true;
-  }
-  return expectRegex.test(String(snapshot.screen ?? ""));
+  return expectRegex === undefined || expectRegex.isAtTheEndOf(String(snapshot.screen ?? ""));
 }

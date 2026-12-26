@@ -15,10 +15,15 @@
 
 import type { AcquireResult } from "../bridge/coordinator.ts";
 import type { HijackSession } from "../hub/index.ts";
-import { extractPromptId, type PromptRegexError, type SnapshotGuards, snapshotMatches } from "../hub/rest-helpers.ts";
+import {
+  compileExpectRegex,
+  extractPromptId,
+  type PromptRegexError,
+  type SnapshotGuards,
+  snapshotMatches,
+} from "../hub/rest-helpers.ts";
 import { pyInt } from "../pycompat/index.ts";
 import { eventPage } from "./event-routes.ts";
-import { compileGuard } from "./guards.ts";
 import { jsonResponse, notFound } from "./http.ts";
 import type { Session } from "./session.ts";
 import {
@@ -194,7 +199,7 @@ const step: HijackHandler = async (asked) => {
 function guardsOf(payload: Payload): SnapshotGuards | undefined {
   const expectPromptId = textField(payload, "expect_prompt_id");
   try {
-    const expectRegex = compileGuard(textField(payload, "expect_regex"));
+    const expectRegex = compileExpectRegex(textField(payload, "expect_regex"));
     return expectPromptId === "" && expectRegex === undefined ? undefined : { expectPromptId, expectRegex };
   } catch (error) {
     const { message, kind, maxLength } = error as PromptRegexError;

@@ -14,10 +14,8 @@
 import { randomUUID } from "node:crypto";
 import { pyTruthy } from "../connectors/index.ts";
 import { pyInt, pyStr, pyStrip } from "../pycompat/index.ts";
-import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ConnectionProfile, visibleProfiles } from "../serverconfig/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { canCreateSession, isAdmin } from "./authorization.ts";
 import {
   type AppServices,
   perApp,
@@ -35,23 +33,23 @@ const storeOf = perApp(
   (app) => new ProfileStore(settingsOf<{ directory: string }>(app, "profiles").directory, app.clock),
 );
 
-/** Whether `principal` may use `profile`: their own, a shared one, and an admin any. */
-function mayRead(principal: ServerPrincipal, profile: ConnectionProfile): boolean {
-  return profile.visibility === "shared" || mayChange(principal, profile);
-}
-
-function mayChange(principal: ServerPrincipal, profile: ConnectionProfile): boolean {
-  return profile.owner === principal.subject_id || isAdmin(principal);
-}
-
-/** The profile a request names, if `may` lets the caller at it, or the refusal. */
-function profileOf(app: AppServices, call: RouteCall, may: typeof mayRead): ConnectionProfile | Response {
+/** The profile a request names, if its caller may use it or, to change it, that too. Or the refusal. */
+async function profileOf(app: AppServices, call: RouteCall, toChange = false): Promise<ConnectionProfile | Response> {
+  const { authorization } = app.hub;
   const profileId = call.params.profile_id as string;
+  const unknown = refusal(404, `unknown profile: ${profileId}`);
   const profile = storeOf(app).get(profileId);
   if (profile === undefined) {
-    return refusal(404, `unknown profile: ${profileId}`);
+    return unknown;
   }
-  return may(call.principal, profile) ? profile : refusal(403, INSUFFICIENT_PRIVILEGES);
+  const may = toChange
+    ? authorization.canMutateProfile(call.principal, profile)
+    : authorization.canReadProfile(call.principal, profile);
+  if (!(await may)) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
+  // As it is by now: whoever decided may have taken their time.
+  return storeOf(app).get(profileId) ?? unknown;
 }
 
 /** `make` as an answer, or what is wrong with the profile it makes. */
@@ -73,12 +71,13 @@ const stripped = (value: unknown): string => pyStrip(pyStr(value));
 
 /** `GET /api/profiles`: one's own and the shared ones, and all of them for an admin. */
 async function list(app: AppServices, { principal }: RouteCall): Promise<Response> {
-  return Response.json(visibleProfiles(storeOf(app).all(), isAdmin(principal) ? undefined : principal.subject_id));
+  const reader = (await app.hub.authorization.isAdmin(principal)) ? undefined : principal.subject_id;
+  return Response.json(visibleProfiles(storeOf(app).all(), reader));
 }
 
 /** `POST /api/profiles`. */
 async function create(app: AppServices, { principal, request }: RouteCall): Promise<Response> {
-  if (!canCreateSession(principal)) {
+  if (!(await app.hub.authorization.canCreateSession(principal))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
   const body = await jsonObject(request);
@@ -117,7 +116,7 @@ async function create(app: AppServices, { principal, request }: RouteCall): Prom
 
 /** `GET /api/profiles/{profile_id}`. */
 async function read(app: AppServices, call: RouteCall): Promise<Response> {
-  const profile = profileOf(app, call, mayRead);
+  const profile = await profileOf(app, call);
   return profile instanceof Response ? profile : Response.json(profile);
 }
 
@@ -125,7 +124,7 @@ async function read(app: AppServices, call: RouteCall): Promise<Response> {
 async function update(app: AppServices, call: RouteCall): Promise<Response> {
   // Read first: between finding the profile and changing it nothing may happen.
   const body = await jsonObject(call.request);
-  const profile = profileOf(app, call, mayChange);
+  const profile = await profileOf(app, call, true);
   if (profile instanceof Response) {
     return profile;
   }
@@ -134,7 +133,7 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
 
 /** `DELETE /api/profiles/{profile_id}`. */
 async function remove(app: AppServices, call: RouteCall): Promise<Response> {
-  const profile = profileOf(app, call, mayChange);
+  const profile = await profileOf(app, call, true);
   if (profile instanceof Response) {
     return profile;
   }
@@ -145,11 +144,11 @@ async function remove(app: AppServices, call: RouteCall): Promise<Response> {
 /** `POST /api/profiles/{profile_id}/connect`: a session to where the profile points, for its caller. */
 async function connect(app: AppServices, call: RouteCall): Promise<Response> {
   const { principal, request } = call;
-  const profile = profileOf(app, call, mayRead);
+  const profile = await profileOf(app, call);
   if (profile instanceof Response) {
     return profile;
   }
-  if (!canCreateSession(principal)) {
+  if (!(await app.hub.authorization.canCreateSession(principal))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
   const body = await jsonObject(request);

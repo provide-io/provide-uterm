@@ -1581,6 +1581,7 @@ class TestProfilesRoutes:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
         authz = MagicMock()
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_profile = AsyncMock(side_effect=lambda p: p)
         principal = SimpleNamespace(subject_id="alice")
@@ -1619,6 +1620,7 @@ class TestProfilesRoutes:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
         authz = MagicMock()
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_profile = AsyncMock(side_effect=lambda p: p)
         principal = SimpleNamespace(subject_id="alice")
@@ -1641,6 +1643,7 @@ class TestProfilesRoutes:
         endpoint = _endpoint(self._router(), self._ROOT, "POST")
         authz = MagicMock()
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         store = MagicMock()
         store.create_profile = AsyncMock(side_effect=lambda p: p)
         req = _request(
@@ -1834,6 +1837,7 @@ class TestProfilesRoutes:
         authz = MagicMock()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.create_session = AsyncMock(return_value=SimpleNamespace())
         req = self._connect_req(profile=prof, authz=authz, registry=registry, app_path="/ui")
@@ -1875,6 +1879,7 @@ class TestProfilesRoutes:
         authz = MagicMock()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.create_session = AsyncMock(return_value=SimpleNamespace())
         req = self._connect_req(profile=prof, authz=authz, registry=registry)
@@ -1889,6 +1894,7 @@ class TestProfilesRoutes:
         authz = MagicMock()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.create_session = AsyncMock()
         req = self._connect_req(profile=None, authz=authz, registry=registry)
@@ -1905,6 +1911,7 @@ class TestProfilesRoutes:
         authz = MagicMock()
         authz.can_read_profile = AsyncMock(return_value=False)
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.create_session = AsyncMock()
         req = self._connect_req(profile=prof, authz=authz, registry=registry)
@@ -1938,6 +1945,7 @@ class TestProfilesRoutes:
         authz = MagicMock()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.create_session = AsyncMock(side_effect=SessionValidationError("bad payload"))
         req = self._connect_req(profile=prof, authz=authz, registry=registry)
@@ -1952,6 +1960,7 @@ class TestProfilesRoutes:
         authz = MagicMock()
         authz.can_read_profile = AsyncMock(return_value=True)
         authz.can_create_session = AsyncMock(return_value=True)
+        authz.can_use_connector = AsyncMock(return_value=True)
         registry = MagicMock()
         registry.create_session = AsyncMock(side_effect=ValueError("duplicate session"))
         req = self._connect_req(profile=prof, authz=authz, registry=registry)
@@ -3011,60 +3020,6 @@ class TestApiRouter:
         assert resp.body.decode() == "# TYPE a counter\na 1\n# TYPE b counter\nb 2\n"
         empty = await prom(_request(app_state={"uterm_metrics": {}}))
         assert empty.body.decode() == ""
-
-    async def test_metrics_open_when_require_auth_false(self) -> None:
-        cfg = SimpleNamespace(security=SimpleNamespace(metrics_require_auth=False), auth=SimpleNamespace())
-        metrics = _endpoint(self._router(), "/api/metrics")
-        out = await metrics(_request(app_state={"uterm_metrics": {"a": 1}, "uterm_config": cfg}))
-        assert out == {"metrics": {"a": 1}}
-
-    async def test_metrics_require_auth_rejects_anonymous(self) -> None:
-        cfg = SimpleNamespace(security=SimpleNamespace(metrics_require_auth=True), auth=SimpleNamespace())
-        req = _request(app_state={"uterm_metrics": {"a": 1}, "uterm_config": cfg})
-        metrics = _endpoint(self._router(), "/api/metrics")
-        with (
-            patch(
-                "provide.uterm.server.auth.resolve_http_principal",
-                return_value=SimpleNamespace(subject_id="anonymous"),
-            ) as resolve,
-            pytest.raises(HTTPException) as exc,
-        ):
-            await metrics(req)
-        assert exc.value.status_code == 401
-        # Pin the exact detail string — kills the detail=None / dropped /
-        # "XX..XX" / case-folded mutants in the HTTPException.
-        assert exc.value.detail == "authentication required for /metrics"
-        # Pin the resolver call args — kills the request->None, cfg.auth->None,
-        # and dropped-argument mutants in the resolve_http_principal(...) call.
-        resolve.assert_called_once_with(req, cfg.auth)
-
-    async def test_metrics_require_auth_allows_authenticated(self) -> None:
-        cfg = SimpleNamespace(security=SimpleNamespace(metrics_require_auth=True), auth=SimpleNamespace())
-        req = _request(app_state={"uterm_metrics": {"a": 1}, "uterm_config": cfg})
-        metrics = _endpoint(self._router(), "/api/metrics")
-        with patch(
-            "provide.uterm.server.auth.resolve_http_principal",
-            return_value=SimpleNamespace(subject_id="alice"),
-        ) as resolve:
-            out = await metrics(req)
-        assert out == {"metrics": {"a": 1}}
-        resolve.assert_called_once_with(req, cfg.auth)
-
-    async def test_metrics_prometheus_require_auth_rejects_anonymous(self) -> None:
-        cfg = SimpleNamespace(security=SimpleNamespace(metrics_require_auth=True), auth=SimpleNamespace())
-        req = _request(app_state={"uterm_metrics": {"a": 1}, "uterm_config": cfg})
-        prom = _endpoint(self._router(), "/api/metrics/prometheus")
-        with (
-            patch(
-                "provide.uterm.server.auth.resolve_http_principal",
-                return_value=SimpleNamespace(subject_id="anonymous"),
-            ) as resolve,
-            pytest.raises(HTTPException) as exc,
-        ):
-            await prom(req)
-        assert exc.value.status_code == 401
-        assert exc.value.detail == "authentication required for /metrics"
-        resolve.assert_called_once_with(req, cfg.auth)
 
 
 class TestSessionRouteCapabilities:

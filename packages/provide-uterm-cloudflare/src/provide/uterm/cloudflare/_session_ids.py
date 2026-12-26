@@ -17,6 +17,19 @@ SESSION_ID = r"[\w\-]{1,200}"
 _MAX_SESSION_ID_BYTES = 200
 
 
+# The sessions that are a shell in the object itself, whatever else is known of them.
+_SHELL_PREFIX = "ushell-"
+
+
+def is_a_shell(session_id: str) -> bool:
+    """Whether the object of this name runs commands, which only an admin may have it do.
+
+    The commands reach every session and the registry, and ask nobody. So it
+    does not matter whose the session is, who may see it, or who has a link.
+    """
+    return session_id.startswith(_SHELL_PREFIX)
+
+
 def path_of(request: object) -> str:
     """The path that was asked for, as the caller wrote it before it was encoded.
 

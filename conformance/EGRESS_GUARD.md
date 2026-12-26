@@ -272,3 +272,17 @@ connection.
 
 Recorded in `security_connectors_golden.json` § `egress_proxy`, and the setting
 itself in `configschema_golden.json`.
+
+## 8. The commands of `ushell`
+
+`fetch`, `render` and `cast` ask the web from the server itself. Only admins use
+`ushell`, so by default they reach whatever the server reaches.
+
+With `security.ushell_block_private_addresses` on, each request passes the rules
+of a webhook with loopback refused (§2; neither §3 nor §4 applies): every address
+of a name must be allowed, the request goes to one of those addresses, and
+`security.egress_proxy_url` works as in §7. The shell follows redirects itself,
+one request at a time, so each target is checked like the first address. A
+refusal is an error line on the terminal, and the session goes on.
+
+The rows are in `packages/provide-uterm-ts/testdata/ushellegress_golden.json`.

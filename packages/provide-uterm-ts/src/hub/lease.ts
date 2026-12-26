@@ -68,6 +68,8 @@ export interface LeaseHubCallbacks {
   appendEvent(workerId: string, eventType: string): Promise<Record<string, unknown>>;
   /** Drop worker state that no longer has connections or leases. */
   pruneIfIdle(workerId: string): Promise<void>;
+  /** A lease of `kind` ran out. Told last, when everybody else has been. */
+  leaseExpired?(workerId: string, kind: "rest" | "dashboard"): void;
   /** Re-check for a concurrent acquire, then resume the worker if still free. */
   recheckAndResume(workerId: string, now: number): Promise<void>;
   /** What each reader's output policy redacts; absent when there is none. */
@@ -434,6 +436,12 @@ export class HijackLeaseManager {
     }
     await this.#hub.broadcastHijackState(workerId);
     await this.#hub.pruneIfIdle(workerId);
+    if (restExpired) {
+      this.#hub.leaseExpired?.(workerId, "rest");
+    }
+    if (dashExpired) {
+      this.#hub.leaseExpired?.(workerId, "dashboard");
+    }
     return true;
   }
 

@@ -16,13 +16,13 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from provide.uterm.cloudflare._session_ids import path_of
+from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
 from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
-from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
+from provide.uterm.cloudflare.entry.auth import _is_admin, _require_jwt, _resolve_principal_id
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
 from provide.uterm.cloudflare.entry.share_tokens import _attach_share_token_cookie, _share_token_cookie_header
 from provide.uterm.cloudflare.entry.spa import _resolve_spa_route, _spa_response
@@ -71,6 +71,8 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
     principal = await _decode_jwt_principal(request, config)
     kv_configured = getattr(env, "SESSION_REGISTRY", None) is not None
     sessions = await _entry_attr("list_kv_sessions")(env)
+    if not _is_admin(principal, config):
+        sessions = [s for s in sessions if not is_a_shell(str(s.get("session_id") or ""))]
     if principal is not None and "admin" not in principal.roles:
         is_operator = "operator" in principal.roles
         subject_id = principal.subject_id
@@ -103,13 +105,15 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     if problem is not None:
         return json_response({"error": problem}, status=422)
     connector_type = body.get("connector_type") or "shell"
+    principal = await _decode_jwt_principal(request, config)
+    if connector_type == "ushell" and not _is_admin(principal, config):
+        return json_response({"error": "forbidden"}, status=403)
     prefix = "ushell" if connector_type == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
     display_name = body.get("display_name") or session_id
     input_mode = body.get("input_mode") or "open"
     tags = body.get("tags") or []
     created_at = time.time()
-    principal = await _decode_jwt_principal(request, config)
     owner = principal.subject_id if principal is not None else None
     visibility = "private" if principal is not None else "public"
     entry = {
@@ -321,7 +325,8 @@ async def _api_profiles(request: object, env: object, config: CloudflareConfig) 
     method = str(getattr(request, "method", "GET")).upper()
     # In dev mode, use a fixed principal. In JWT mode, resolve from token.
     principal_id = "dev-user" if config.jwt.mode == "dev" else await _resolve_principal_id(request, config)  # ty:ignore[unresolved-attribute]
-    return await route_profiles(request, env, path, method, principal_id)
+    is_admin = _is_admin(await _decode_jwt_principal(request, config), config)
+    return await route_profiles(request, env, path, method, principal_id, is_admin=is_admin)
 
 
 __all__ = [

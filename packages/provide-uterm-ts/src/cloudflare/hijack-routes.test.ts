@@ -408,7 +408,7 @@ describe("send", () => {
     [{}, { error: "keys must be non-empty" }],
     [{ keys: "" }, { error: "keys must be non-empty" }],
     [{ keys: "x".repeat(10_001) }, { error: "keys too long", max: 10_000 }],
-    [{ keys: "x", expect_regex: "a|b" }, { error: "unsafe expect_regex: alternation is not allowed" }],
+    [{ keys: "x", expect_regex: "(a+)+b" }, { error: "unsafe expect_regex: may take too long" }],
     [
       { keys: "x", expect_regex: "a".repeat(201) },
       { error: "expect_regex too long", max: 200 },

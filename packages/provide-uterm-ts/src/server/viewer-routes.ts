@@ -13,7 +13,6 @@
 
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { isAdmin } from "./authorization.ts";
 import { type AppServices, malformedId, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { changeableSession } from "./session-access.ts";
 import {
@@ -140,7 +139,7 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
   if (malformed !== undefined) {
     return malformed;
   }
-  const session = changeableSession(app, call, "session.control.update");
+  const session = await changeableSession(app, call, "session.control.update");
   if (session instanceof Response) {
     return session;
   }
@@ -164,10 +163,10 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
     }
     return revoked(app, call, revokedAt, subject);
   }
+  // The embedder's service token is a global admin and revokes for
+  // everyone, so only other callers are held to a per-principal share.
+  const revoker = (await app.hub.authorization.isAdmin(principal)) ? undefined : principal.subject_id;
   try {
-    // The embedder's service token is a global admin and revokes for
-    // everyone, so only other callers are held to a per-principal share.
-    const revoker = isAdmin(principal) ? undefined : principal.subject_id;
     revokedAt = revocations.revoke(sessionId, now, revoker, (evicted) => {
       // The cap made room by dropping this principal's oldest cutoff, so
       // that session's earlier share tokens are admitted again: say so.

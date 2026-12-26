@@ -68,12 +68,14 @@ export class ApprovalFlow {
       return;
     }
     const redacted = pendingFrame(request, withoutSecrets(request.command));
-    await this.#hub.router.sendEach(request.workerId, (ws, role) => (decides(ws, role) ? whole : redacted));
+    await this.#hub.router.sendEach(request.workerId, async (ws, role) =>
+      (await this.#decides(ws, role)) ? whole : redacted,
+    );
   }
 
   /** Show a browser that has just connected what waits there, if it can decide. */
   async show(workerId: string, peer: BrowserPeer, role: BrowserRole): Promise<void> {
-    if (!peer.decides(role)) {
+    if (!(await this.#decides(peer, role))) {
       return;
     }
     for (const listed of this.#hub.approvals.pending()) {
@@ -165,8 +167,7 @@ export class ApprovalFlow {
     generation: number,
   ): Promise<ApprovalOutcome> {
     const hub = this.#hub;
-    const message = { type: "input", data: command, ts: hub.wallNow() };
-    const refused = await hub.lease.sendOwned(workerId, message, peer, generation);
+    const refused = await hub.sendTyped(workerId, command, peer, generation);
     if (refused !== undefined) {
       hub.heldInput.free(peer);
       return { delivered: false, detail: refused };
@@ -231,9 +232,21 @@ export class ApprovalFlow {
     }
   }
 
+  /**
+   * Whether a browser may decide about held commands, in the role it has in its session.
+   *
+   * As the approval routes have it: an admin of the one session, by a share
+   * link say, is not one of them.
+   */
+  async #decides(ws: Connection, role: BrowserRole): Promise<boolean> {
+    return role === "admin" && (await this.#hub.authorization.isAdmin((ws as BrowserPeer).principal));
+  }
+
   async #tellDeciders(request: StoredApprovalRequest, frame: string): Promise<void> {
     for (const workerId of sessionsOf(request)) {
-      await this.#hub.router.sendEach(workerId, (ws, role) => (decides(ws, role) ? frame : undefined));
+      await this.#hub.router.sendEach(workerId, async (ws, role) =>
+        (await this.#decides(ws, role)) ? frame : undefined,
+      );
     }
   }
 }
@@ -241,10 +254,6 @@ export class ApprovalFlow {
 /** The sessions of a fan-out command, which always names them. */
 function sessionsOf({ workerIds }: StoredApprovalRequest): readonly string[] {
   return workerIds as readonly string[];
-}
-
-function decides(ws: Connection, role: BrowserRole): boolean {
-  return (ws as BrowserPeer).decides(role);
 }
 
 function pendingFrame({ id, expiresAt }: StoredApprovalRequest, command: string): string {

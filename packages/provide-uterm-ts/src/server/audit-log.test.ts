@@ -163,7 +163,8 @@ describe("a server with a chain", () => {
     await ask(server, "POST", "/api/sessions", { session_id: "one" });
     await stop();
     expect(records()).toMatchObject([
-      { seq: 1, ts: NOW, action: "session.create", principal: "root", session_id: "one", source_ip: "unknown" },
+      { seq: 1, ts: NOW, action: "auth.success", principal: "root" },
+      { seq: 2, ts: NOW, action: "session.create", principal: "root", session_id: "one", source_ip: "unknown" },
     ]);
   });
 
@@ -178,10 +179,10 @@ describe("a server with a chain", () => {
     await vi.advanceTimersByTimeAsync(4999);
     expect(heads()).toEqual([0]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(heads()).toEqual([0, 1]);
+    expect(heads()).toEqual([0, 2]);
     await ask(server, "DELETE", "/api/sessions/one");
     await stop();
-    expect(heads()).toEqual([0, 1, 2]);
+    expect(heads()).toEqual([0, 2, 4]);
     kept.mockRestore();
   });
 

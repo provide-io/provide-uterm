@@ -49,6 +49,18 @@ These are layered: (1) protects the RCE path structurally, (2) is the general
 guard for all mutating routes, and (3) is belt-and-suspenders that also forces a
 preflight. None requires CORS handlers or anti-CSRF tokens to be added.
 
+## The shell of the edge is for admins
+
+A session with the connector type `ushell` runs its commands in the Durable
+Object itself, and its id begins with `ushell-`. The commands reach every
+session and the registry (`sessions kill`, `kv set`, `kv delete`) without asking
+who types them. So only the admin role, by the caller's own sign-in, makes such a
+session, connects to it, or gets anything of it: its terminal, its status, its
+events, its recording. That holds whoever owns it, whatever its visibility, for
+sessions from before this rule, and for ids that the registry does not know.
+Share and control links and invitations never open one, no worker or raw socket
+connects to one, and nobody but an admin finds one in the listing.
+
 ## Operator action — sessions stored as public by mistake
 
 Until the fix "keep a session private until somebody said what it is", one miss

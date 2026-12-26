@@ -69,6 +69,13 @@ export interface AuthorizablePrincipal {
    * check, or the grant would reach every other session on the server.
    */
   admin_session_scope?: string | null | undefined;
+  /** Whether this is who a tunnel's share link stands for, which ends with the tunnel's tokens. */
+  tunnel_share?: boolean | undefined;
+  /**
+   * Who the tunnel link stands for that the caller holds besides, for the
+   * session the request is about. Only `Authorization` honours it.
+   */
+  link?: AuthorizablePrincipal | undefined;
 }
 
 /** As much of a session as an authorization decision reads. */
@@ -188,11 +195,14 @@ export function highestRole({ roles }: Pick<AuthorizablePrincipal, "roles">): "v
   return (["admin", "operator"] as const).find((role) => roles.has(role)) ?? "viewer";
 }
 
-/** What a browser is in a session its principal may read: who may take it over is an admin there. */
+/** What a browser is in a session: an admin if its caller may take it over, and a viewer if they may not even read it. */
 export function browserRoleFor(
   principal: AuthorizablePrincipal,
   session: AuthorizableSession,
 ): "viewer" | "operator" | "admin" {
+  if (!canReadSession(principal, session)) {
+    return "viewer";
+  }
   if (canMutateSession(principal, session, "session.control.hijack")) {
     return "admin";
   }

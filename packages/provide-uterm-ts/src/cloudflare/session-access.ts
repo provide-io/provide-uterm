@@ -10,10 +10,10 @@
  * and `_can_mutate_session` in `provide.uterm.cloudflare.api.http_routes`.
  */
 
+import { type BoundedPattern, compileBounded, type PatternError } from "../patterns/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
-import { compileFilter, type FilterError } from "./guards.ts";
 import { jsonResponse } from "./http.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { SessionMeta } from "./registry.ts";
@@ -123,11 +123,11 @@ export function requireChange({ session, caller }: SessionRequest, error = "owne
 }
 
 /** The pattern that a caller wants events chosen by. */
-export function requireFilter(pattern: string, maxLength: number): RegExp {
+export function requireFilter(pattern: string, maxLength: number): BoundedPattern {
   try {
-    return compileFilter(pattern, maxLength);
+    return compileBounded(pattern, maxLength);
   } catch (error) {
-    throw new Refusal(422, `invalid pattern: ${(error as FilterError).message}`);
+    throw new Refusal(422, `invalid pattern: ${(error as PatternError).message}`);
   }
 }
 

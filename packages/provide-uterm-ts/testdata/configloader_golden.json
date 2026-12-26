@@ -756,6 +756,139 @@
     {
       "accepted": true,
       "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": true,
       "field": "enabled_by_default",
       "section": "recording",
       "value": true

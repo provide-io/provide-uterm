@@ -1,0 +1,1481 @@
+{
+  "session_id": "ushell-1",
+  "people": {
+    "the owner": {
+      "subject": "alice",
+      "role": "operator"
+    },
+    "an operator": {
+      "subject": "bob",
+      "role": "operator"
+    },
+    "a viewer": {
+      "subject": "dave",
+      "role": "viewer"
+    },
+    "an admin": {
+      "subject": "carol",
+      "role": "admin"
+    }
+  },
+  "object": [
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "PATCH",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "DELETE",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/connect",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/disconnect",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/restart",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/mode",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/clear",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/annotate",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/analyze",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/snapshot",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events/watch",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events/stream",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording/entries",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording/download",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/webhooks",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/webhooks",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "DELETE",
+      "path": "/api/sessions/ushell-1/webhooks/w1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/input_mode",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/disconnect_worker",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/acquire",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/heartbeat",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/send",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/step",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/release",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/worker/ushell-1/hijack/h1/snapshot",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/worker/ushell-1/hijack/h1/events",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "PATCH",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "DELETE",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/connect",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/disconnect",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/restart",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/mode",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/clear",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/annotate",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/analyze",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/snapshot",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events/watch",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events/stream",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording/entries",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording/download",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/webhooks",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/webhooks",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "DELETE",
+      "path": "/api/sessions/ushell-1/webhooks/w1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/input_mode",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/disconnect_worker",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/acquire",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/heartbeat",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/send",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/step",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/release",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/worker/ushell-1/hijack/h1/snapshot",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/worker/ushell-1/hijack/h1/events",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "PATCH",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "DELETE",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/connect",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/disconnect",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/restart",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/mode",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/clear",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/annotate",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/analyze",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/snapshot",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events/watch",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/events/stream",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording/entries",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/recording/download",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/api/sessions/ushell-1/webhooks",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1/webhooks",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "DELETE",
+      "path": "/api/sessions/ushell-1/webhooks/w1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/input_mode",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/disconnect_worker",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/acquire",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/heartbeat",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/send",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/step",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "POST",
+      "path": "/worker/ushell-1/hijack/h1/release",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/worker/ushell-1/hijack/h1/snapshot",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/worker/ushell-1/hijack/h1/events",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "the owner",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "operator",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "the owner",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "the owner",
+      "visibility": null,
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "visibility": null,
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an operator",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "operator",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an operator",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an operator",
+      "visibility": null,
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "visibility": null,
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "a viewer",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "a viewer",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "operator",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "a viewer",
+      "visibility": null,
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "visibility": null,
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin",
+      "visibility": "private",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 101
+    },
+    {
+      "who": "an admin",
+      "visibility": "operator",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "visibility": "operator",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 101
+    },
+    {
+      "who": "an admin",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 101
+    },
+    {
+      "who": "an admin",
+      "visibility": null,
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "visibility": null,
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 101
+    },
+    {
+      "who": null,
+      "link": "share",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": "share",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 401
+    },
+    {
+      "who": null,
+      "link": "control",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": "control",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 401
+    },
+    {
+      "who": "the owner",
+      "link": "share",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "link": "share",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "the owner",
+      "link": "control",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "link": "control",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an operator",
+      "link": "share",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "link": "share",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an operator",
+      "link": "control",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "link": "control",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "a viewer",
+      "link": "share",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "link": "share",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "a viewer",
+      "link": "control",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "link": "control",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": "an admin",
+      "link": "share",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "link": "share",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 101
+    },
+    {
+      "who": "an admin",
+      "link": "control",
+      "visibility": "public",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "link": "control",
+      "visibility": "public",
+      "method": "WS",
+      "path": "/ws/browser/ushell-1/term",
+      "status": 101
+    },
+    {
+      "who": null,
+      "bearer": "deployment",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/worker/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "agent",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/worker/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "made-up",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/worker/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "deployment",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/raw/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "agent",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/raw/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "made-up",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/ws/raw/ushell-1/term",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "deployment",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/tunnel/ushell-1",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "agent",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/tunnel/ushell-1",
+      "status": 403
+    },
+    {
+      "who": null,
+      "bearer": "made-up",
+      "visibility": "private",
+      "method": "WS",
+      "path": "/tunnel/ushell-1",
+      "status": 403
+    }
+  ],
+  "worker": [
+    {
+      "who": "the owner",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "the owner",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "shell"
+      },
+      "status": 200
+    },
+    {
+      "who": "the owner",
+      "method": "POST",
+      "path": "/api/profiles",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "the owner",
+      "method": "POST",
+      "path": "/api/profiles/profile-1/connect",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "the owner",
+      "method": "POST",
+      "path": "/api/tunnels/ushell-1/tokens/rotate",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "the owner",
+      "method": "DELETE",
+      "path": "/api/tunnels/ushell-1/tokens",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "an operator",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "an operator",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "shell"
+      },
+      "status": 200
+    },
+    {
+      "who": "an operator",
+      "method": "POST",
+      "path": "/api/profiles",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an operator",
+      "method": "POST",
+      "path": "/api/profiles/profile-1/connect",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "an operator",
+      "method": "POST",
+      "path": "/api/tunnels/ushell-1/tokens/rotate",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "an operator",
+      "method": "DELETE",
+      "path": "/api/tunnels/ushell-1/tokens",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "a viewer",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "who": "a viewer",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "shell"
+      },
+      "status": 200
+    },
+    {
+      "who": "a viewer",
+      "method": "POST",
+      "path": "/api/profiles",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "a viewer",
+      "method": "POST",
+      "path": "/api/profiles/profile-1/connect",
+      "status": 403,
+      "detail": "insufficient privileges"
+    },
+    {
+      "who": "a viewer",
+      "method": "POST",
+      "path": "/api/tunnels/ushell-1/tokens/rotate",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "a viewer",
+      "method": "DELETE",
+      "path": "/api/tunnels/ushell-1/tokens",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "an admin",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "method": "POST",
+      "path": "/api/connect",
+      "body": {
+        "connector_type": "shell"
+      },
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "method": "POST",
+      "path": "/api/profiles",
+      "body": {
+        "connector_type": "ushell"
+      },
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "method": "POST",
+      "path": "/api/profiles/profile-1/connect",
+      "status": 200
+    },
+    {
+      "who": "an admin",
+      "method": "POST",
+      "path": "/api/tunnels/ushell-1/tokens/rotate",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": "an admin",
+      "method": "DELETE",
+      "path": "/api/tunnels/ushell-1/tokens",
+      "status": 404,
+      "error": "not found"
+    },
+    {
+      "who": null,
+      "link": null,
+      "method": "GET",
+      "path": "/s/ushell-1?invite=invite",
+      "status": 404,
+      "error": "not_found"
+    },
+    {
+      "who": null,
+      "link": null,
+      "method": "GET",
+      "path": "/app/session/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": null,
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": "share",
+      "method": "GET",
+      "path": "/s/ushell-1?invite=invite",
+      "status": 404,
+      "error": "not_found"
+    },
+    {
+      "who": null,
+      "link": "share",
+      "method": "GET",
+      "path": "/app/session/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": "share",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": "control",
+      "method": "GET",
+      "path": "/s/ushell-1?invite=invite",
+      "status": 404,
+      "error": "not_found"
+    },
+    {
+      "who": null,
+      "link": "control",
+      "method": "GET",
+      "path": "/app/session/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    },
+    {
+      "who": null,
+      "link": "control",
+      "method": "GET",
+      "path": "/api/sessions/ushell-1",
+      "status": 401,
+      "error": "authentication required"
+    }
+  ],
+  "listed": {
+    "the owner": [
+      "s1"
+    ],
+    "an operator": [
+      "s1"
+    ],
+    "a viewer": [
+      "s1"
+    ],
+    "an admin": [
+      "s1",
+      "ushell-1"
+    ]
+  }
+}
