@@ -56,9 +56,9 @@ internal static class BuiltinDetectionRules
         // connections
         Rule("conn.ssh", "outbound_connection", @"\bssh\s+[\w.\-]+@", "info",
             "SSH connection detected: {match}", "connections"),
-        Rule("conn.curl", "outbound_connection", @"\bcurl\b.*https?://", "info",
+        Rule("conn.curl", "outbound_connection", @"(?<found>\bcurl\b.*https?://)|\bcurl\b.*", "info",
             "curl HTTP request detected: {match}", "connections"),
-        Rule("conn.wget", "outbound_connection", @"\bwget\b.*https?://", "info",
+        Rule("conn.wget", "outbound_connection", @"(?<found>\bwget\b.*https?://)|\bwget\b.*", "info",
             "wget HTTP request detected: {match}", "connections"),
         Rule("conn.scp", "outbound_connection", @"\bscp\b", "info",
             "scp file transfer detected: {match}", "connections"),

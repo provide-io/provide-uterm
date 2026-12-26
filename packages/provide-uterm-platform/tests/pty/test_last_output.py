@@ -52,6 +52,56 @@ async def test_all_of_a_long_output_is_read() -> None:
     assert screen.replace("\r", "") == "".join(f"{i}\n" for i in range(3000))
 
 
+async def test_typing_after_a_program_has_ended_still_shows_what_it_said() -> None:
+    connector = make_connector("/bin/sh", ["-c", "echo last words"])
+    await connector.start()
+    try:
+        await asyncio.sleep(0.5)
+        for _ in range(3):
+            await connector.handle_input("x")
+        assert await _read_to_the_end(connector) == "last words\r\n"
+    finally:
+        await connector.stop()
+
+
+@pytest.mark.parametrize("paused", [False, True])
+@pytest.mark.parametrize("by_poll", [False, True])
+async def test_a_failed_write_reads_to_the_end_first(
+    monkeypatch: pytest.MonkeyPatch, by_poll: bool, paused: bool
+) -> None:
+    """Nobody polls a terminal that has ended, so what it holds is taken with the write that finds it gone."""
+    connector = make_connector("/bin/true")
+    connector._master_fd, connector._connected = MASTER, True
+    reads = [b"last ", "w\u00f6".encode()[:2], "w\u00f6".encode()[2:] + b"rds"]
+
+    def read(_fd: int, _size: int) -> bytes:
+        if not reads:
+            raise OSError(5, "gone")
+        return reads.pop(0)
+
+    monkeypatch.setattr(os, "read", read)
+    monkeypatch.setattr(os, "write", lambda _fd, _data: (_ for _ in ()).throw(OSError(5, "gone")))
+    if paused:
+        await connector.handle_control("flow_pause")
+    if by_poll:
+        connector._input += b"x"
+        messages = await connector.poll_messages()
+    else:
+        messages = await connector.handle_input("x")
+    assert not connector.is_connected()
+    assert [(message["type"], message["screen"]) for message in messages] == [("snapshot", "last w\u00f6rds")]
+
+
+async def test_a_write_that_fails_with_nothing_left_ends_it_without_a_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    connector = make_connector("/bin/true")
+    connector._master_fd, connector._connected = MASTER, True
+    connector._input += b"x"
+    monkeypatch.setattr(os, "read", lambda _fd, _size: (_ for _ in ()).throw(BlockingIOError()))
+    monkeypatch.setattr(os, "write", lambda _fd, _data: (_ for _ in ()).throw(OSError(5, "gone")))
+    assert await connector.poll_messages() == []
+    assert not connector.is_connected()
+
+
 @pytest.mark.parametrize("wait", [0.0, 0.3])
 async def test_a_program_whose_output_nobody_reads_is_stopped_at_once(wait: float) -> None:
     connector = make_connector("/bin/echo", ["hi"])

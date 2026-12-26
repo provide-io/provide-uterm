@@ -1705,6 +1705,108 @@
       "connected": true
     }
   ],
+  "failed_writes": [
+    {
+      "name": "nothing left",
+      "flow_paused": false,
+      "left": [],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    },
+    {
+      "name": "the last words left",
+      "flow_paused": false,
+      "left": [
+        "last words\r\n"
+      ],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "last words\r\n",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "d2b70c46358b6b2c6cefd40c36b7fcf2",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    },
+    {
+      "name": "more than one read left",
+      "flow_paused": false,
+      "left": [
+        "one ",
+        "hÃ",
+        "© two\r\n"
+      ],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "one hé two\r\n",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "4334877193449272a3bb3d4c35691448",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    },
+    {
+      "name": "the last words left while the flow is paused",
+      "flow_paused": true,
+      "left": [
+        "last words\r\n"
+      ],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "last words\r\n",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "d2b70c46358b6b2c6cefd40c36b7fcf2",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    }
+  ],
   "environments": [
     {
       "name": "the server's own user",

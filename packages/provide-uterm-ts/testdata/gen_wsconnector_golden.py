@@ -191,6 +191,36 @@ DRIVE_CASES: list[tuple[str, dict[str, Any], list[Any], list[tuple[str, Any]]]] 
 ]
 
 
+FAILED_WRITES: list[tuple[str, list[str]]] = [
+    ("nothing left", []),
+    ("the last words left", ["last words\r\n"]),
+    ("more than one read left", ["one\r\n", "two\r\n", "three ☃\r\n"]),
+]
+
+
+class GoneSocket(ScriptedSocket):
+    """A WebSocket that the other end has closed."""
+
+    async def send(self, data: str) -> None:
+        raise ConnectionError("socket closed")
+
+
+async def _failed_write(name: str, left: list[str]) -> dict[str, Any]:
+    """What a write that finds the peer gone hands out: all that still waits, then the end."""
+    connector = await _started({}, [])
+    connector._ws = GoneSocket([*left, None])
+    messages = [_fix(message) for message in await connector.handle_input("x")]
+    return {
+        "name": name,
+        "left": left,
+        "messages": messages,
+        "analysis": await connector.get_analysis(),
+        "connected": connector.is_connected(),
+        "typed_after": [_fix(message) for message in await connector.handle_input("y")],
+        "polled_after": await connector.poll_messages(),
+    }
+
+
 async def _mode_refusal() -> dict[str, Any]:
     connector = _connector({})
     try:
@@ -275,6 +305,7 @@ async def main_async() -> None:
             }
             for name, config, frames, steps in DRIVE_CASES
         ],
+        "failed_writes": [await _failed_write(name, left) for name, left in FAILED_WRITES],
         "mode_refusal": await _mode_refusal(),
         "blocked_peer": await _peer_case(("169.254.169.254", 443)),
         "unknown_peer": await _peer_case(None),

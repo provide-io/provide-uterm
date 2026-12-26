@@ -229,6 +229,7 @@ describe("nobody is let in", () => {
 
   it.each<[string, Buffer]>([
     ["a refusal", answer(429, { detail: "too many requests" })],
+    ["a server that has just started", answer(503, { detail: "the server has just started: try again in a moment" })],
     ["another status", answer(500, { known: true, ...PERSON })],
     ["nearly the right one", answer(201, { known: true, ...PERSON })],
     ["nothing said", answer(200, {})],
