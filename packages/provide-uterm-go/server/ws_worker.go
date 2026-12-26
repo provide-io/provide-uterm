@@ -59,10 +59,11 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	arrival := s.deps.Hub.NextArrival()
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, handled, err := s.sockets.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
+	defer handled()
 	conn.SetReadLimit(int64(s.deps.Hub.MaxWSMessageBytes()))
 	wc := &workerConn{wsBase{conn: conn}}
 
