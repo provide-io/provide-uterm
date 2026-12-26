@@ -247,6 +247,15 @@ public sealed class WorkerLeaseGoldenTests
             row["first_ended"] = how == "gone" ? null : await before.EndedAsync();
             before.Dispose();
             watched.AddRange(await HelloAsync(stands, Text(recorded, "says"), browser));
+            if (how == Between)
+            {
+                // Hello's marker fences the replacement worker. The browser's
+                // hijack_request can still be broadcasting its own state, so
+                // fence that receive loop too before measuring the next input.
+                await browser.SayAsync(new() { ["type"] = "ping" });
+                watched.AddRange(await browser.UntilAsync("pong"));
+            }
+
             row["then_got_after_hello"] = List(await stands.GotAsync());
             row["watcher_got"] = List(watched.Where(item => item[0].GetString() == "hijack_state" || Told.Contains(item[1].GetString())));
         }
