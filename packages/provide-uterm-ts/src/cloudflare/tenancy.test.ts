@@ -290,7 +290,7 @@ describe("a login's session", () => {
     }
   });
 
-  it("is known before the registry says so, and stays gone once it was deleted", async () => {
+  it("is known before the registry says so", async () => {
     const app = deploy(ID);
     app.kv.broken = true;
     // Its worker was sooner, and stays.
@@ -300,9 +300,52 @@ describe("a login's session", () => {
     // Nobody has asked for it yet, and it is known for good.
     app.evict();
     expect(await seenBy(app, "alice of globex")).toBe("globex");
-    app.kv.broken = false;
-    await app.ask(`/api/sessions/${ID}`, { method: "DELETE", token: await tokenOf("root") });
-    expect(await tell(app, login("acme"))).toBe(200);
+  });
+
+  it.each([
+    ["acme", "globex", "no"],
+    ["globex", "acme", "no"],
+    ["acme", "globex", "before the login"],
+    ["globex", "acme", "after the login"],
+  ])("is a new one if the last was deleted: %s's and not %s's, the object slept: %s", async (tenant, other, slept) => {
+    const app = deploy(ID);
+    const link = { headers: { Cookie: `uterm_tunnel_${ID}=the-link` } };
+    app.register({ ...login("acme"), share_token_hash: hashToken("the-link") }, ID);
+    const before = await app.connect(`/ws/worker/${ID}/term`, { token: WORKER_TOKEN });
+    await app.say(before, { type: "worker_hello", input_mode: "open" });
+    await app.say(before, { type: "snapshot", screen: "of the last login" });
+    const remove = async () =>
+      (await app.ask(`/api/sessions/${ID}`, { method: "DELETE", token: await tokenOf("root") })).status;
+    expect(await remove()).toBe(200);
+    app.kv.entries.clear();
+
+    // Nothing but a login ends that.
+    app.register(login(tenant), ID);
+    expect(await seenBy(app, "root")).toBe(404);
+    expect((await app.upgrade(`/ws/worker/${ID}/term`, { token: WORKER_TOKEN })).status).toBe(404);
+    if (slept === "before the login") {
+      app.evict();
+    }
+    expect(await tell(app, login(tenant))).toBe(200);
+    if (slept === "after the login") {
+      app.evict();
+    }
+
+    const mine = { token: await tokenOf(`alice of ${tenant}`) };
+    expect(await (await app.ask(`/api/sessions/${ID}`, mine)).json()).toMatchObject({
+      ...{ owner: "alice", tenant_id: tenant, lifecycle_state: "stopped", input_mode: "hijack", connected: false },
+    });
+    expect(await (await app.ask(`/api/sessions/${ID}/events`, mine)).json()).toMatchObject({ events: [] });
+    expect(await seenBy(app, `alice of ${other}`)).toBe(404);
+    expect((await app.ask(`/api/sessions/${ID}`, link)).status).toBe(401);
+    // What it says is put away again.
+    const worker = await app.connect(`/ws/worker/${ID}/term`, { token: WORKER_TOKEN });
+    await app.say(worker, { type: "snapshot", screen: "of this login" });
+    app.evict();
+    expect(await (await app.ask(`/api/sessions/${ID}`, mine)).json()).toMatchObject({ connected: true });
+    const browser = await app.connect(`/ws/browser/${ID}/term`, mine);
+    expect(browser.take()).toContainEqual(expect.objectContaining({ type: "snapshot", screen: "of this login" }));
+    expect(await remove()).toBe(200);
     expect(await seenBy(app, "root")).toBe(404);
   });
 
