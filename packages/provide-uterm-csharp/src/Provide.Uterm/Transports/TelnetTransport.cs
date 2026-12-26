@@ -14,6 +14,9 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
 {
     private TcpClient? _client;
     private NetworkStream? _stream;
+
+    // Set when a send found the peer gone. What came in before is still handed out.
+    private bool _isLost;
     private readonly object _lock = new();
 
     public async Task ConnectAsync(string host, int port, ConnectOptions? options = null, CancellationToken cancellationToken = default)
@@ -48,6 +51,7 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         ttype.Add(InputFilters.Se);
         await stream.WriteAsync(ttype.ToArray(), cts.Token);
 
+        await DisconnectAsync(CancellationToken.None);
         lock (_lock)
         {
             _client = client;
@@ -63,17 +67,19 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
             _client?.Dispose();
             _stream = null;
             _client = null;
+            _isLost = false;
         }
 
         return Task.CompletedTask;
     }
 
+    /// <summary>Send <paramref name="data"/>. If that fails, the connection is over once <see cref="ReceiveAsync"/> has handed out what came before.</summary>
     public async Task SendAsync(byte[] data, CancellationToken cancellationToken = default)
     {
         NetworkStream stream;
         lock (_lock)
         {
-            stream = _stream ?? throw TransportErrors.NotConnected;
+            stream = !_isLost && _stream is { } open ? open : throw TransportErrors.NotConnected;
         }
 
         // Escape IAC
@@ -93,7 +99,7 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         }
         catch (IOException ex)
         {
-            await DisconnectAsync(CancellationToken.None);
+            lock (_lock) _isLost = true;
             throw new TransportClosedException("send failed", TransportClose.FromSocketError(ex), ex);
         }
     }
@@ -109,36 +115,39 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout);
         var buf = new byte[Math.Max(1, maxBytes)];
-        int n;
-        try
+        while (true)
         {
-            n = await stream.ReadAsync(buf.AsMemory(0, buf.Length), cts.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return Array.Empty<byte>();
-        }
-        catch (IOException ex)
-        {
-            await DisconnectAsync(CancellationToken.None);
-            throw new TransportClosedException("connection lost", TransportClose.FromSocketError(ex), ex);
-        }
+            int n;
+            try
+            {
+                n = await stream.ReadAsync(buf.AsMemory(0, buf.Length), cts.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return Array.Empty<byte>();
+            }
+            catch (IOException ex)
+            {
+                await DisconnectAsync(CancellationToken.None);
+                throw new TransportClosedException("connection lost", TransportClose.FromSocketError(ex), ex);
+            }
 
-        if (n == 0)
-        {
-            await DisconnectAsync(CancellationToken.None);
-            throw new TransportClosedException("connection closed by remote", new TransportClose(CloseInitiator.Remote));
-        }
+            if (n == 0)
+            {
+                await DisconnectAsync(CancellationToken.None);
+                throw new TransportClosedException("connection closed by remote", new TransportClose(CloseInitiator.Remote));
+            }
 
-        // Strip IAC sequences into a clean payload
-        return StripIac(buf.AsSpan(0, n));
+            // What was only negotiation is no output, and no silence either.
+            if (StripIac(buf.AsSpan(0, n)) is { Length: > 0 } clean) return clean;
+        }
     }
 
     public bool IsConnected()
     {
         lock (_lock)
         {
-            return _client is { Connected: true };
+            return !_isLost && _client is { Connected: true };
         }
     }
 
