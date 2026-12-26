@@ -313,6 +313,9 @@ describe("the sessions there are", () => {
     expect(edge.asked.map(({ name }) => name)).toEqual(["off"]);
     expect(await remove(edge, { filter: { state: " " } })).toEqual([200, { ok: true, deleted: 3 }]);
     edge.kv.entries.set("session:on", "{}");
+    // One that goes while the others are looked at is in no state.
+    vi.spyOn(edge.kv, "get").mockResolvedValueOnce(null);
+    expect(await remove(edge, { filter: { state: "stopped" } })).toEqual([200, { ok: true, deleted: 0 }]);
     vi.spyOn(edge.kv, "get").mockRejectedValue(new Error("the registry is away"));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect((await remove(edge, { filter: { state: "stopped" } })) as unknown[]).toEqual([

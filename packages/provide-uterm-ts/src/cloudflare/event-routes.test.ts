@@ -128,6 +128,12 @@ describe("a watch", () => {
     expect(await seqs()).toEqual([3]);
     app.store.appendEvent("s1", "term", { data: `${big}${big}` });
     expect(await seqs()).toEqual([4]);
+    const wrapped = JSON.stringify({ data: "" }).length;
+    app.store.appendEvent("s1", "term", { data: "x" });
+    app.store.appendEvent("s1", "term", { data: "x".repeat(MAX_EVENT_PAGE_CHARS - 2 * wrapped - 1) });
+    expect(await seqs()).toEqual([5, 6]);
+    app.store.appendEvent("s1", "term", { data: "xx" });
+    expect(await seqs()).toEqual([7]);
   });
 
   it.each([
