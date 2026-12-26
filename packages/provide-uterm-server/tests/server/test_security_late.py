@@ -107,7 +107,6 @@ async def test_ssh_connector_handle_input_uses_utf8() -> None:
     connector._conn = MagicMock()
     connector._stdout = MagicMock()
     connector._stdin = mock_stdin
-    connector._stdout = connector._conn = MagicMock()
     connector._connected = True
 
     await connector.handle_input("€test")
