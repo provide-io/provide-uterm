@@ -312,6 +312,7 @@ public sealed class WebSocketFragmentationIntegrationTests
         {
             SessionId = workerId,
             DisplayName = workerId,
+            Presence = true,
             Visibility = "public",
             Owner = "admin",
             InputMode = "open",
