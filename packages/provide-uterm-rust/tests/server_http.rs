@@ -12,6 +12,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
+use provide_uterm::hub::PolicyGateError;
 use provide_uterm::server::{
     json_response, AdminPrincipal, ApiError, AppState, AuthPrincipal, BodyShape, HijackPath,
     JsonBody, PathId, QueryParams, RegistryError, RouteGroup, SessionId, WorkerAccess, WorkerId,
@@ -438,9 +439,14 @@ async fn failures_do_not_show_their_cause() {
         ),
         (RegistryError::NotFound, 404, "unknown session: s"),
         (
-            RegistryError::NoRuntime,
-            404,
-            "no active runtime for session: s",
+            RegistryError::TooManyWatchers,
+            429,
+            "too many watchers of this session",
+        ),
+        (
+            RegistryError::PolicyUnavailable(PolicyGateError("no answer".to_owned())),
+            503,
+            "output policy unavailable",
         ),
     ];
     for (error, status, detail) in cases {

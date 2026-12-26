@@ -308,6 +308,64 @@ impl OutputPolicyGate for Broken {
     }
 }
 
+/// Who may not be shown a screen now is told so, and why.
+#[tokio::test]
+async fn what_cannot_be_answered_is_said_as_in_the_reference() {
+    let corpus = golden("security_requests");
+    let rows = corpus["unanswerable"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    for row in rows {
+        let state = row["state"].as_str().unwrap();
+        let gate: Option<Arc<dyn OutputPolicyGate>> = match state {
+            "policy fails" => Some(Arc::new(Broken)),
+            _ => None,
+        };
+        let server = serve_with(gate).await;
+        let mut worker = worker(&server, "s").await;
+        worker
+            .send(json!({"type": "snapshot", "screen": "$ ", "ts": 1.0}))
+            .await;
+        let hub = hub(&server);
+        assert!(hub.wait_for_snapshot("s", 10_000, Some(0)).await.is_some());
+        let request = RestHijackRequest {
+            owner: "o".to_owned(),
+            lease_s: 60,
+            hijack_id: "abc123".to_owned(),
+            acquired_by: Some("alice".to_owned()),
+        };
+        hub.try_acquire_rest_hijack("s", request).await.unwrap();
+        let bus = hub.event_bus().unwrap();
+        let mut watchers = Vec::new();
+        if state == "watched by all" {
+            while let Ok(watcher) = bus.watch("s", None, None) {
+                watchers.push(watcher);
+            }
+        }
+        let watched = bus.subscriber_count("s");
+        let admin = token("alice", "admin", json!({}));
+        let path = row["path"].as_str().unwrap();
+        let path = path.replace("/s1/", "/s/").replace("{lease}", "abc123");
+        let body = row["body"].as_str();
+        let body = body.map(|body| serde_json::from_str(body).unwrap());
+        let method = row["method"].as_str().unwrap();
+        let reply = server.send(method, &path, &admin, body.as_ref()).await;
+        assert_eq!(
+            reply.status, row["status"],
+            "{state} {path}: {}",
+            reply.body
+        );
+        if row["status"] != 200 {
+            assert_eq!(reply.json(), json!({"detail": row["detail"]}), "{path}");
+        }
+        // No webhook was left behind, and nobody watches in vain.
+        let hooks = server.get("/api/sessions/s/webhooks", &admin).await;
+        assert_eq!(hooks.json(), json!({"webhooks": []}), "{path}");
+        assert_eq!(bus.subscriber_count("s"), watched, "{path}");
+        drop(worker);
+        server.stop().await;
+    }
+}
+
 /// An event nobody has judged is shown to nobody.
 #[tokio::test]
 async fn events_are_not_shown_without_the_policy() {

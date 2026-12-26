@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::http::{HeaderName, StatusCode};
+use axum::http::HeaderName;
 use axum::response::{IntoResponse as _, Response};
 use bytes::Bytes;
 use futures_util::stream;
@@ -21,7 +21,7 @@ use tokio::time::{timeout, Instant};
 use super::streams::{admit, Slot, Watched};
 use crate::hub::{BrowserConn, Event, EventBusError, EventReader, Until, WatchError};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
-use crate::server::routes_sessions::{policy_unavailable, watch_filter};
+use crate::server::routes_sessions::watch_filter;
 use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
 use crate::serverauth::Principal;
 
@@ -120,7 +120,8 @@ impl Relay {
                         }
                         Ok(None) => continue,
                         Err(error) => {
-                            policy_unavailable(&error);
+                            // Said in the log: the answer has begun.
+                            let _ = ApiError::policy_unavailable(&error);
                             return;
                         }
                     }
@@ -149,14 +150,11 @@ fn respond(body: Body) -> Response {
 
 fn not_watched(error: &WatchError) -> ApiError {
     match error {
-        WatchError::Policy(error) => policy_unavailable(error),
+        WatchError::Policy(error) => ApiError::policy_unavailable(error),
         WatchError::Bus(EventBusError::Pattern(error)) => {
             ApiError::unprocessable(error.to_string())
         }
-        WatchError::Bus(EventBusError::TooManySubscribers { .. }) => ApiError::detail(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many watchers of this session",
-        ),
+        WatchError::Bus(EventBusError::TooManySubscribers { .. }) => ApiError::too_many_watchers(),
     }
 }
 

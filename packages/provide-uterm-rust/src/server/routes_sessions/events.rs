@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use crate::hub::{validate_watch_pattern, BrowserConn, PolicyGateError};
+use crate::hub::{validate_watch_pattern, BrowserConn};
 use crate::server::routes_pages::streams;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, PathId, QueryParams, WatchParams,
@@ -28,13 +28,6 @@ pub(in crate::server) const MAX_PATTERN_CHARS: usize = 200;
 pub(in crate::server) const MAX_EVENT_TYPES_CHARS: usize = 500;
 /// How much longer than it was asked to wait the registry may take.
 const WATCH_GRACE: Duration = Duration::from_secs(5);
-
-/// Told when a screen cannot be shown because nobody can say what must be
-/// hidden in it.
-pub(in crate::server) fn policy_unavailable(error: &PolicyGateError) -> ApiError {
-    crate::server::log_error(&format!("output_policy_failed error={error}"));
-    ApiError::detail(StatusCode::SERVICE_UNAVAILABLE, "output policy unavailable")
-}
 
 /// `event_types` and `pattern`, with an unsafe or malformed pattern refused.
 pub(in crate::server) fn watch_filter(
@@ -84,7 +77,7 @@ pub(super) async fn snapshot(
     // may see it.
     let recipient = BrowserConn::recipient(Some(state.hub_principal(&principal)));
     let known = state.hub.get_last_snapshot(&id, Some(&recipient)).await;
-    let mut snapshot = known.map_err(|error| policy_unavailable(&error))?;
+    let mut snapshot = known.map_err(|error| ApiError::policy_unavailable(&error))?;
     if snapshot.is_none() {
         // No worker has shown the hub a screen; the connector may have one.
         let last = state.registry.last_snapshot(&id).await;
@@ -92,7 +85,11 @@ pub(super) async fn snapshot(
         if let Some(last) = last {
             let hub = &state.hub;
             let redacted = hub.redact_snapshot_for_recipient(&id, &last, &recipient);
-            snapshot = Some(redacted.await.map_err(|error| policy_unavailable(&error))?);
+            snapshot = Some(
+                redacted
+                    .await
+                    .map_err(|error| ApiError::policy_unavailable(&error))?,
+            );
         }
     }
     let Some(mut snapshot) = snapshot else {
@@ -120,7 +117,9 @@ pub(super) async fn recent(
     let events = events.map_err(|error| ApiError::from_registry(&id, &error))?;
     let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
     let shown = state.hub.redact_events_for_recipient(&id, events, &reader);
-    let events = shown.await.map_err(|error| policy_unavailable(&error))?;
+    let events = shown
+        .await
+        .map_err(|error| ApiError::policy_unavailable(&error))?;
     json_of(StatusCode::OK, &events)
 }
 

@@ -545,7 +545,7 @@ async fn a_watch_ends_when_it_has_enough_or_time_is_up() {
 }
 
 #[tokio::test]
-async fn only_a_session_that_runs_takes_notes() {
+async fn a_session_takes_notes_whether_it_runs_or_not() {
     let behaviour = Arc::new(Behaviour::default());
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
@@ -553,9 +553,15 @@ async fn only_a_session_that_runs_takes_notes() {
         label: "here".to_owned(),
         ..SessionAnnotation::default()
     };
-    let refused = rig.sessions.annotate("a", note.clone()).await;
-    assert_eq!(refused, Err(RegistryError::NoRuntime));
-    rig.sessions.start("a").await.expect("started");
-    let (ts, _) = rig.sessions.annotate("a", note).await.expect("taken");
-    assert!((ts - rig.clock.wall()).abs() < 1.0);
+    for _ in 0..2 {
+        let (ts, _) = rig
+            .sessions
+            .annotate("a", note.clone())
+            .await
+            .expect("taken");
+        assert!((ts - rig.clock.wall()).abs() < 1.0);
+        rig.sessions.start("a").await.expect("started");
+    }
+    let refused = rig.sessions.annotate("b", note).await;
+    assert_eq!(refused, Err(RegistryError::NotFound));
 }

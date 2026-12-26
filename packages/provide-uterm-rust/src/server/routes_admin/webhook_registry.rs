@@ -197,11 +197,13 @@ impl WebhookRegistry {
             Until::Removed,
         );
         events.await.map(Some).map_err(|error| match error {
-            WatchError::Bus(error) => WebhookRejected(error.to_string()),
-            WatchError::Policy(error) => {
-                log().error(&format!("webhook_output_policy_failed error={error}"));
-                WebhookRejected("output policy unavailable".to_owned())
+            WatchError::Bus(EventBusError::TooManySubscribers { .. }) => {
+                WebhookRejected::TooManyWatchers
             }
+            WatchError::Bus(error @ EventBusError::Pattern(_)) => {
+                WebhookRejected::Invalid(error.to_string())
+            }
+            WatchError::Policy(error) => error.into(),
         })
     }
 }
@@ -237,13 +239,15 @@ impl WebhookManager for WebhookRegistry {
     async fn validate_url(&self, url: &str) -> Result<(), WebhookRejected> {
         let guard = &self.courier.guard;
         let checked = guard.check(url, REGISTER_RESOLVE_TIMEOUT).await;
-        checked.map_err(|refused| WebhookRejected(refused.to_string()))
+        checked.map_err(|refused| WebhookRejected::Invalid(refused.to_string()))
     }
 
     fn validate_pattern(&self, pattern: &str) -> Result<(), WebhookRejected> {
         crate::hub::validate_watch_pattern(pattern)
             .map(drop)
-            .map_err(|_| WebhookRejected("webhook pattern is not a valid regex".to_owned()))
+            .map_err(|_| {
+                WebhookRejected::Invalid("webhook pattern is not a valid regex".to_owned())
+            })
     }
 
     async fn register(
@@ -266,7 +270,9 @@ impl WebhookManager for WebhookRegistry {
             "pattern": request.pattern,
         });
         let Value::Object(document) = document else {
-            return Err(WebhookRejected("webhook could not be stored".to_owned()));
+            return Err(WebhookRejected::Invalid(
+                "webhook could not be stored".to_owned(),
+            ));
         };
         let (running, unregistered) = oneshot::channel();
         let (alive, ended) = oneshot::channel::<()>();
@@ -276,7 +282,7 @@ impl WebhookManager for WebhookRegistry {
                 .values()
                 .filter(|entry| entry.session_id == request.session_id);
             if held.count() >= MAX_WEBHOOKS_PER_SESSION {
-                return Err(WebhookRejected(format!(
+                return Err(WebhookRejected::Invalid(format!(
                     "a session may have at most {MAX_WEBHOOKS_PER_SESSION} webhooks"
                 )));
             }

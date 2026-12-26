@@ -367,11 +367,6 @@ async fn a_session_is_changed_and_controlled() {
     }
     let reply = send("POST", "s1/mode", &admin, mode(json!(1))).await;
     assert_eq!(reply.json()["detail"][0]["type"], "string_type");
-    server.registry.fail_next(RegistryError::NoRuntime);
-    let reply = server
-        .send("POST", "/api/sessions/s1/clear", &admin, None)
-        .await;
-    refused(&reply, 404, "no active runtime for session: s1");
     let reply = server
         .send("DELETE", "/api/sessions/s1", &admin, None)
         .await;
@@ -527,9 +522,6 @@ async fn an_annotation_is_recorded_then_published() {
     }
     let reply = annotate(json!({"label": "x", "severity": "nope"})).await;
     refused(&reply, 400, "invalid severity: nope");
-    server.registry.fail_next(RegistryError::NoRuntime);
-    let reply = annotate(json!({"label": "x"})).await;
-    refused(&reply, 404, "no active runtime for session: s1");
     server.stop().await;
 }
 

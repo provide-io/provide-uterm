@@ -54,7 +54,11 @@ fn manager(state: &AppState) -> Result<&Arc<dyn WebhookManager>, ApiError> {
 }
 
 fn rejected(error: WebhookRejected) -> ApiError {
-    ApiError::unprocessable(error.0)
+    match error {
+        WebhookRejected::Invalid(message) => ApiError::unprocessable(message),
+        WebhookRejected::TooManyWatchers => ApiError::too_many_watchers(),
+        WebhookRejected::PolicyUnavailable(cause) => ApiError::policy_unavailable(&cause),
+    }
 }
 
 /// The event types wanted, each once; none for all of them. A list that no

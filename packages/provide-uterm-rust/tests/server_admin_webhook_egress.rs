@@ -13,7 +13,8 @@ mod server_support;
 use std::sync::Arc;
 
 use provide_uterm::server::{
-    ServerCore, WebhookManager as _, WebhookOptions, WebhookRegistry, WebhookRequest,
+    ServerCore, WebhookManager as _, WebhookOptions, WebhookRegistry, WebhookRejected,
+    WebhookRequest,
 };
 use provide_uterm::serverauth::Egress;
 use provide_uterm::serverconfig::Secret;
@@ -105,7 +106,7 @@ async fn the_egress_contract() {
             ("https://93.184.216.34/hook", None),
         ] {
             let verdict = webhooks.validate_url(url).await.err();
-            let verdict = verdict.as_ref().map(|error| error.0.as_str());
+            let expected = expected.map(|text| WebhookRejected::Invalid(text.to_owned()));
             assert_eq!(verdict, expected, "{url} on {host}, {allow}");
         }
         // Registering checks again: it is not only the routes that call it.

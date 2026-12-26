@@ -239,11 +239,12 @@ async fn what_a_webhook_needs() {
         );
     }
     assert!(rig.webhooks.list("demo").is_empty());
-    // A session has at most a hundred.
+    // As many as may watch a session.
     for _ in 0..100 {
         rig.hook(json!({"url": url})).await;
     }
-    assert_eq!(rig.register(&json!({"url": url})).await.status, 422);
+    let reply = rig.register(&json!({"url": url})).await;
+    assert_eq!(reply.status, 429, "{}", reply.body);
     rig.server.stop().await;
 }
 

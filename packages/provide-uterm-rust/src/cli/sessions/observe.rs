@@ -30,10 +30,6 @@ fn or_default<T: Default + PartialEq>(value: T, default: T) -> T {
     }
 }
 
-fn policy_failed(error: &PolicyGateError) -> RegistryError {
-    RegistryError::Internal(format!("output policy: {error}"))
-}
-
 /// What the connector says about itself.
 pub(super) fn analyze(entry: &Entry) -> Object {
     let analysis = entry.connector().map_or_else(
@@ -94,7 +90,7 @@ impl Inner {
             let mut recent: Vec<_> = recent.into_iter().map(Arc::unwrap_or_clone).collect();
             if let Some(reader) = &params.reader {
                 let shown = hub.redact_events_for_recipient(session_id, recent, reader);
-                recent = shown.await.map_err(|error| policy_failed(&error))?;
+                recent = shown.await?;
             }
             let recent = recent.into_iter().map(Value::Object);
             return Ok(answer(session_id, recent.collect(), 0, false));
@@ -113,8 +109,13 @@ impl Inner {
             )
             .await
             .map_err(|error| match error {
-                WatchError::Bus(error) => RegistryError::Invalid(error.to_string()),
-                WatchError::Policy(error) => policy_failed(&error),
+                WatchError::Bus(EventBusError::TooManySubscribers { .. }) => {
+                    RegistryError::TooManyWatchers
+                }
+                WatchError::Bus(error @ EventBusError::Pattern(_)) => {
+                    RegistryError::Invalid(error.to_string())
+                }
+                WatchError::Policy(error) => error.into(),
             })?;
         let mut collected = Vec::new();
         let collect = async {
@@ -130,9 +131,7 @@ impl Inner {
         };
         let ended = tokio::time::timeout(Duration::from_millis(timeout), collect).await;
         let timed_out = ended.is_err();
-        ended
-            .unwrap_or(Ok(()))
-            .map_err(|error| policy_failed(&error))?;
+        ended.unwrap_or(Ok::<_, PolicyGateError>(()))?;
         Ok(answer(session_id, collected, events.dropped(), timed_out))
     }
 
@@ -142,10 +141,9 @@ impl Inner {
         entry: &Entry,
         annotation: &SessionAnnotation,
     ) -> RegistryResult<(f64, u64)> {
-        if entry.connector().is_none() {
-            return Err(RegistryError::NoRuntime);
-        }
-        if let Some(recorder) = &entry.recorder {
+        // What is not running records nothing.
+        let running = entry.connector().is_some();
+        if let Some(recorder) = entry.recorder.as_ref().filter(|_| running) {
             recorder
                 .record_annotation(annotation.data())
                 .map_err(|error| RegistryError::Internal(error.to_string()))?;
