@@ -216,6 +216,11 @@ export function isLoopbackBind(host: string): boolean {
   return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
 }
 
+/** Whether `value`, that of {@link ALLOW_UNAUTHENTICATED_ENV}, says that nobody has to show a token. */
+export function isOptedOut(value: string): boolean {
+  return ["1", "true", "yes"].includes(value.trim().toLowerCase());
+}
+
 /**
  * Refuse to serve at `host` when anybody could then start and end processes.
  *
@@ -223,8 +228,7 @@ export function isLoopbackBind(host: string): boolean {
  * @throws {Error} When there is no `token`, others reach `host`, and nobody said that this is meant.
  */
 export function assertMayServe(host: string, token: string, optOut: string, variable: string): void {
-  const optedOut = ["1", "true", "yes"].includes(optOut.trim().toLowerCase());
-  if (token.trim() === "" && !optedOut && !isLoopbackBind(host)) {
+  if (token.trim() === "" && !isOptedOut(optOut) && !isLoopbackBind(host)) {
     throw new Error(
       `Manager API token is required when binding to a non-loopback host (${pyRepr(host)}). ` +
         `Set the ${variable} environment variable, bind to 127.0.0.1/localhost/::1, ` +
