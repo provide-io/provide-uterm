@@ -142,6 +142,13 @@ public sealed partial class UtermServer
             if (await TargetRefusalAsync(ctx, session!.ConnectorType, config).ConfigureAwait(false) is { } elsewhere) return elsewhere;
         }
 
+        var capture = body.ContainsKey("connector_config") && _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Capture : null;
+        if (capture is not null)
+        {
+            try { capture.ValidateChange(ConfigOf(body["connector_config"])); }
+            catch (ArgumentException invalid) { return DetailError(422, invalid.Message); }
+        }
+
         var st = body.TryGetValue("input_mode", out var mode)
             ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
             : Change();
@@ -156,6 +163,14 @@ public sealed partial class UtermServer
                 changes.ForEach(change => change(def));
                 newOwner = def.Owner;
             });
+            if (capture is not null && changed is not null)
+            {
+                changed = _deps.Registry.Report(sessionId, status =>
+                {
+                    if (status.Connected && capture.Reconfigure(session!.ConnectorConfig)) status.ConfigPendingRestart = false;
+                });
+            }
+
             _visits.SessionChanged(sessionId);
             // At once, for whatever fails after this does not bring the old owner back.
             if (newOwner != owner)

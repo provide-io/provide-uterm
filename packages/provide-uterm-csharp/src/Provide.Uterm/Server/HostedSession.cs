@@ -94,6 +94,8 @@ internal sealed class HostedSession(
     /// <summary>What the connector makes of the session, or null if it has none.</summary>
     internal string? Analysis() => _connector?.GetAnalysis();
 
+    internal Pty.CaptureConnector? Capture => _connector as Pty.CaptureConnector;
+
     /// <summary>Have the connector do something, and show what it says to that.</summary>
     internal async Task TellAsync(Func<IHostedConnector, IReadOnlyList<Dictionary<string, object?>>> ask)
     {

@@ -9,9 +9,7 @@ using Provide.Uterm.ServerConfig;
 namespace Provide.Uterm.Tests;
 
 /// <summary>
-/// <c>[pam]</c> loads as the reference loads it: this port binds no capture
-/// socket and asks no owner hook, but it refuses a config the reference refuses,
-/// with the reference's own text.
+/// The server rejects invalid PAM settings with the same errors as the reference.
 /// </summary>
 public sealed class ServerConfigPamTests
 {

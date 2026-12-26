@@ -303,7 +303,7 @@ public sealed class SessionDefinition
     internal static bool ConnectsElsewhere(string connectorType) => connectorType is "ssh" or "telnet" or "websocket";
 
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
-    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
+    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "pty_capture", "shell", "ssh", "telnet", "ushell", "websocket"];
 
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";
@@ -367,6 +367,7 @@ public sealed class UtermServerConfig
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
     public AuditConfig Audit { get; set; } = new();
+    public PamConfig Pam { get; set; } = new();
     public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
@@ -527,4 +528,13 @@ public sealed class UtermServerConfig
         Visibility = "public",
         Owner = null,
     };
+}
+
+public sealed class PamConfig
+{
+    public string Mode { get; set; } = "notify";
+    public string? CaptureSocketDir { get; set; }
+    public int CaptureSocketMode { get; set; } = 384;
+    public string CaptureOwner { get; set; } = "pam_user";
+    public string? TenantId { get; set; }
 }
