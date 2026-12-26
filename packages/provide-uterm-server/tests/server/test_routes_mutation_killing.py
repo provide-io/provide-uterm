@@ -2081,11 +2081,11 @@ class TestApiKeysRoutes:
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        record = self._record(key_id="kid-9", name="deploy", scopes=frozenset({"admin", "viewer"}))
-        store.create = MagicMock(return_value=("raw-secret", record))
+        record = self._record(key_id="kid-9", name="deploy", tenant_id="acme", scopes=frozenset({"admin", "viewer"}))
+        store.create_for_tenant = MagicMock(return_value=("raw-secret", record))
         req = self._state(
             authz=authz,
-            principal=SimpleNamespace(subject_id="alice", tenant_id=None),
+            principal=SimpleNamespace(subject_id="alice", tenant_id="acme"),
             store=store,
             client_host="5.6.7.8",
         )
@@ -2095,58 +2095,47 @@ class TestApiKeysRoutes:
             "key": "raw-secret",
             "key_id": "kid-9",
             "name": "deploy",
-            "tenant_id": "",
+            "tenant_id": "acme",
             "scopes": ["admin", "viewer"],
             "created_at": 100.0,
             "expires_at": 200.0,
         }
         authz.is_admin.assert_awaited_once_with(req.state.uterm_principal)
-        store.create.assert_called_once_with("deploy", scopes=frozenset({"admin", "viewer"}), expires_in_s=3600)
-        store.create_for_tenant.assert_not_called()
+        store.create_for_tenant.assert_called_once_with(
+            "acme", "deploy", scopes=frozenset({"admin", "viewer"}), expires_in_s=3600
+        )
         audit.assert_called_once_with(
             "api_key.create",
             principal="alice",
             source_ip="5.6.7.8",
-            detail={"key_id": "kid-9", "name": "deploy", "tenant_id": ""},
+            detail={"key_id": "kid-9", "name": "deploy", "tenant_id": "acme"},
         )
 
-    async def test_create_tenant_scoped_binds_to_principal_tenant(self) -> None:
-        # A tenant-scoped admin mints keys via create_for_tenant, bound to their
-        # own tenant — never the untenanted create().
+    async def test_create_without_a_tenant_403(self) -> None:
+        """Such a key was handed out and logged in nowhere."""
         create = _endpoint(self._router(), self._KEYS, "POST")
-        authz = MagicMock()
-        authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        record = self._record(key_id="kid-t", name="deploy", tenant_id="acme")
-        store.create_for_tenant = MagicMock(return_value=("raw-t", record))
-        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="alice", tenant_id="acme"), store=store)
-        with patch("provide.uterm.server.routes.api_keys.audit_event") as audit:
-            out = await create(req, {"name": "deploy", "scopes": ["admin"], "expires_in_s": 3600})
-        assert out["tenant_id"] == "acme"
-        store.create_for_tenant.assert_called_once_with(
-            "acme", "deploy", scopes=frozenset({"admin"}), expires_in_s=3600
+        authz = MagicMock(is_admin=AsyncMock(return_value=True))
+        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="a", tenant_id=None), store=store)
+        with pytest.raises(HTTPException) as exc:
+            await create(req, {"name": "k", "scopes": ["admin"]})
+        assert exc.value.status_code == 403
+        assert exc.value.detail == (
+            "an API key belongs to the tenant of whoever creates it, and this login has no tenant"
         )
-        store.create.assert_not_called()
-        audit.assert_called_once_with(
-            "api_key.create",
-            principal="alice",
-            source_ip="1.2.3.4",
-            detail={"key_id": "kid-t", "name": "deploy", "tenant_id": "acme"},
-        )
+        assert store.mock_calls == []
 
     async def test_create_rejects_client_supplied_tenant_id_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
         store.create_for_tenant = MagicMock()
-        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="a", tenant_id=None), store=store)
+        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="a", tenant_id="acme"), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": ["admin"], "tenant_id": "acme"})
         assert exc.value.status_code == 422
         assert exc.value.detail == "tenant_id is server-assigned and cannot be supplied"
-        store.create.assert_not_called()
         store.create_for_tenant.assert_not_called()
 
     async def test_create_expires_none_passes_through(self) -> None:
@@ -2155,11 +2144,11 @@ class TestApiKeysRoutes:
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         record = self._record(expires_at=None)
-        store.create = MagicMock(return_value=("raw", record))
-        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="bob", tenant_id=None), store=store)
+        store.create_for_tenant = MagicMock(return_value=("raw", record))
+        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="bob", tenant_id="acme"), store=store)
         with patch("provide.uterm.server.routes.api_keys.audit_event"):
             out = await create(req, {"name": "k", "scopes": ["admin"]})
-        store.create.assert_called_once_with("k", scopes=frozenset({"admin"}), expires_in_s=None)
+        store.create_for_tenant.assert_called_once_with("acme", "k", scopes=frozenset({"admin"}), expires_in_s=None)
         assert out["expires_at"] is None
 
     async def test_create_not_admin_403_short_circuits(self) -> None:
@@ -2167,115 +2156,115 @@ class TestApiKeysRoutes:
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=False)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": ["admin"]})
         assert exc.value.status_code == 403
         assert exc.value.detail == "admin role required"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_disabled_403_short_circuits(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store, api_keys_enabled=False)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": ["admin"]})
         assert exc.value.status_code == 403
         assert exc.value.detail == "API key management is disabled"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_missing_name_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "   ", "scopes": ["admin"]})
         assert exc.value.status_code == 422
         assert exc.value.detail == "name is required"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_scopes_key_absent_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k"})
         assert exc.value.status_code == 422
         assert exc.value.detail == "scopes is required"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_scopes_not_list_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": "admin"})
         assert exc.value.status_code == 422
         assert exc.value.detail == "scopes must be a list of role scopes"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_scopes_empty_after_strip_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": ["", "   "]})
         assert exc.value.status_code == 422
         assert exc.value.detail == "scopes must include at least one role scope"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_invalid_scopes_422_sorted_detail(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": ["zeta", "admin", "alpha"]})
         assert exc.value.status_code == 422
         assert exc.value.detail == "invalid role scopes: alpha, zeta (allowed: admin, operator, viewer)"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_expires_too_small_422(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock()
+        store.create_for_tenant = MagicMock()
         req = self._state(authz=authz, principal=object(), store=store)
         with pytest.raises(HTTPException) as exc:
             await create(req, {"name": "k", "scopes": ["admin"], "expires_in_s": 59})
         assert exc.value.status_code == 422
         assert exc.value.detail == "expires_in_s must be >= 60"
-        store.create.assert_not_called()
+        store.create_for_tenant.assert_not_called()
 
     async def test_create_expires_boundary_60_ok(self) -> None:
         create = _endpoint(self._router(), self._KEYS, "POST")
         authz = MagicMock()
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
-        store.create = MagicMock(return_value=("raw", self._record()))
-        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="x", tenant_id=None), store=store)
+        store.create_for_tenant = MagicMock(return_value=("raw", self._record()))
+        req = self._state(authz=authz, principal=SimpleNamespace(subject_id="x", tenant_id="acme"), store=store)
         with patch("provide.uterm.server.routes.api_keys.audit_event"):
             await create(req, {"name": "k", "scopes": ["admin"], "expires_in_s": 60})
-        store.create.assert_called_once_with("k", scopes=frozenset({"admin"}), expires_in_s=60)
+        store.create_for_tenant.assert_called_once_with("acme", "k", scopes=frozenset({"admin"}), expires_in_s=60)
 
     # ---- list_api_keys ------------------------------------------------------
 

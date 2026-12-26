@@ -11,6 +11,11 @@
   and for ``%`` itself, and then quoted the way Python quotes a cookie. ``read``
   is who a server in ``header`` mode takes the bearer of just that cookie for. A
   surrogate that stands alone is no character, and comes back as a question mark.
+* ``api_key``: the answer to ``POST /api/keys`` with ``body``, by an admin whose
+  token has ``tenant`` as its ``tenant_id`` claim (null: no such claim). A key
+  belongs to its creator's tenant, and one of nobody's would log in nowhere, so
+  there is none. ``logs_in`` is the status of ``GET /api/sessions`` with the key
+  that was made, null if none was.
 
 # uv-package: provide-uterm-server
 
@@ -93,6 +98,29 @@ def _principal_cookies() -> list[dict[str, Any]]:
     return rows
 
 
+KEYS: list[tuple[str | None, dict[str, Any]]] = [
+    *((tenant, {"name": "k", "scopes": ["viewer"]}) for tenant in ("acme", " acme ", None, "", "  ")),
+    ("acme", {"name": "k", "scopes": ["admin"], "expires_in_s": 60}),
+    (None, {"name": "k", "scopes": ["admin"], "expires_in_s": 60}),
+    (None, {"name": "k", "scopes": ["admin"], "tenant_id": "acme"}),
+    (None, {"name": "k", "scopes": []}),
+    (None, {"scopes": ["viewer"]}),
+]
+
+
+def _api_keys() -> list[dict[str, Any]]:
+    client = _client(worker_bearer_token="w" * 40, api_keys_enabled=True)
+    rows = []
+    for tenant, body in KEYS:
+        claims = {} if tenant is None else {"tenant_id": tenant}
+        answer = client.post("/api/keys", json=body, headers=_token("alice", **claims))
+        told = answer.json()
+        logs_in = client.get("/api/sessions", headers={"X-API-Key": told["key"]}).status_code if "key" in told else None
+        shown = {"detail": told.get("detail"), "tenant_id": told.get("tenant_id"), "logs_in": logs_in}
+        rows.append({"tenant": tenant, "body": body, "status": answer.status_code, **shown})
+    return rows
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as home:
         # The server writes under these; it must never find the operator's own.
@@ -103,7 +131,7 @@ def main() -> None:
             "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
         }
         with mock.patch.dict(os.environ, isolated):
-            corpus = {"principal_cookie": _principal_cookies()}
+            corpus = {"principal_cookie": _principal_cookies(), "api_key": _api_keys()}
     OUT.write_text(json.dumps(corpus, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
 
