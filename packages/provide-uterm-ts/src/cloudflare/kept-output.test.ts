@@ -203,6 +203,7 @@ describe("what is kept of a session's output", () => {
     const start = long.repeat(100);
     const fill = (length: number, end: string) => start + "-".repeat(length - start.length - end.length) + end;
     // All of it is there, so its last word is a whole one.
+    expect(await keptOfPrinted(fill(most, " complete"))).toMatch(/- complete$/);
     expect(await keptOfPrinted(fill(most, ` ${secret}`))).toMatch(/- \[PASSWORD_REDACTED\]$/);
     // One more, and the last word may be half of one.
     expect(await keptOfPrinted(`${fill(most, " token=half")}s`)).toMatch(/- $/);

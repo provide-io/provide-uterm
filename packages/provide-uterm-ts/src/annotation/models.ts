@@ -75,7 +75,9 @@ export function firstMatch(pattern: RegExp, text: string): RegExpExecArray | nul
     return first;
   }
   for (const match of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
-    if (match.groups?.found !== undefined) {
+    // Every match of this pattern has the same named groups as the first.
+    const groups = match.groups as typeof first.groups;
+    if (groups.found !== undefined) {
       return match;
     }
   }

@@ -256,6 +256,17 @@ describe("masking credentials out of a description", () => {
 });
 
 describe("a rule that passes over text", () => {
+  it("skips an empty read even when a custom pattern can match it", () => {
+    const detector = new PatternDetector([rule("empty", /^$/)]);
+    expect(detector.scan("read", "", 0)).toEqual({ annotations: [], matchEnd: 0 });
+  });
+
+  it("honours the position of a sticky pattern whose first match has the requested group", () => {
+    const pattern = /(?<found>b)/y;
+    pattern.lastIndex = 1;
+    expect(firstMatch(pattern, "ab")?.index).toBe(1);
+  });
+
   const passing = (pattern: RegExp) => new PatternDetector([rule("{match}", pattern)]);
 
   it.each(["curl", "wget"])("says of a line of %s without an address nothing of the next", (program) => {
@@ -303,6 +314,15 @@ describe("a rule that passes over text", () => {
 });
 
 describe("streaming across chunks", () => {
+  it("never scans a truncated tail alone when the next read is empty", () => {
+    const detector = new PatternDetector([rule("line", /^x$/)]);
+    const streaming = new StreamingDetector(detector, { maxCarry: 1 });
+    expect(streaming.detect("read", "ax", 1)).toEqual([]);
+    expect(streaming.detect("read", "", 2)).toEqual([]);
+    streaming.reset();
+    expect(streaming.detect("read", "x", 3)).toHaveLength(1);
+  });
+
   it.each(golden.streams)("$name", (record) => {
     // A detector that scans one chunk at a time misses a secret split across
     // two reads, which is exactly how a terminal delivers them.

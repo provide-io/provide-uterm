@@ -47,7 +47,7 @@ function formatDescription(template: string, match: string, eventType: string): 
       return eventType;
     }
     failed = true;
-    return "";
+    return _whole;
   });
   return failed ? undefined : description;
 }
@@ -73,9 +73,7 @@ export class PatternDetector {
    * secret starting right after it can still bridge the next boundary.
    */
   scan(eventType: string, text: string, seq: number): ScanResult {
-    // The hot path. Not load-bearing on its own — a loop over no matches
-    // returns the same thing — but this is called on every chunk of every
-    // stream, and the empty case is common.
+    // Empty reads produce no annotations, even for a rule that matches empty text.
     if (text === "") {
       return { annotations: [], matchEnd: 0 };
     }
