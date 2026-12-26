@@ -16,7 +16,7 @@ import { intOr } from "./numbers.ts";
 import type { Session } from "./session.ts";
 import { requireFilter, type SessionHandler } from "./session-access.ts";
 import { routeSse } from "./sse.ts";
-import type { SessionEvent } from "./store.ts";
+import type { SessionEvent } from "./store-records.ts";
 
 /** How many events one answer holds: how many if nobody says, and how many at most. */
 const PAGE = { fallback: 100, max: 500 } as const;

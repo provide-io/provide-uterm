@@ -48,6 +48,7 @@ export * from "./session-stub.ts";
 export * from "./socket-registry.ts";
 export * from "./sse.ts";
 export * from "./store.ts";
+export * from "./store-records.ts";
 export * from "./store-schema.ts";
 export * from "./tunnel-routes.ts";
 export * from "./tunnel-socket.ts";

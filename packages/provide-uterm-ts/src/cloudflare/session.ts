@@ -45,7 +45,7 @@ import {
 } from "./session-lifecycle.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
-import type { SessionEvent } from "./store.ts";
+import type { SessionEvent } from "./store-records.ts";
 import { frameForTunnel } from "./tunnel-socket.ts";
 import { WebhookDeliveries } from "./webhook-delivery.ts";
 import {
