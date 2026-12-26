@@ -94,3 +94,37 @@ func TestPrincipalCookieCorpus(t *testing.T) {
 		return nil
 	}}.answer(t, byHeader)
 }
+
+// TestAPIKeyTenantCorpus replays serverlogins_golden § api_key: a key belongs to the
+// tenant of whoever creates it, and without one there is no key.
+func TestAPIKeyTenantCorpus(t *testing.T) {
+	var rows []struct {
+		Tenant   *string
+		Body     document
+		Status   int
+		Detail   any
+		TenantID any `json:"tenant_id"`
+		LogsIn   any `json:"logs_in"`
+	}
+	loginsCorpus(t, "api_key", &rows)
+	if len(rows) == 0 {
+		t.Fatal("there are no rows")
+	}
+	proof{ask: func(s *provenServer) any {
+		for _, row := range rows {
+			claims := document{"roles": "admin"}
+			if row.Tenant != nil {
+				claims["tenant_id"] = *row.Tenant
+			}
+			made := s.do(ask{path: "/api/keys", claims: claims, body: row.Body})
+			var logsIn any
+			if key, is := made.object["key"].(string); is {
+				logsIn = float64(s.do(proxied(sessionsPath, "X-API-Key", key)).status)
+			}
+			if made.status != row.Status || made.object["detail"] != row.Detail || made.object["tenant_id"] != row.TenantID || logsIn != row.LogsIn {
+				t.Errorf("%v: %d %s, logs in: %v", row, made.status, made.body, logsIn)
+			}
+		}
+		return nil
+	}}.answer(t, document{"auth": document{"api_keys_enabled": true}})
+}

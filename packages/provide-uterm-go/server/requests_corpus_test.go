@@ -155,7 +155,7 @@ func TestUnusableRequestsCorpus(t *testing.T) {
 		}
 		stopped := 1.0
 		ts.reg.statuses["s1"].StoppedAt = &stopped
-		rec := ts.do(row.Method, row.Path, row.Body, adminHeaders())
+		rec := ts.do(row.Method, row.Path, row.Body, adminTenantHeaders("acme"))
 		if rec.Code != row.Status || row.Detail != nil && decode(t, rec.Body.Bytes())["detail"] != *row.Detail {
 			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
 		}
