@@ -142,6 +142,25 @@ public sealed class WebhookNextWorkerTests
         }
     }
 
+    /// <summary>What happens right after the answer is heard: the hook listens before it is said to.</summary>
+    [Fact]
+    public async Task It_hears_what_happens_from_the_answer_on()
+    {
+        var (server, admin, receiver) = await StartAsync();
+        await using var _s = server;
+        using var _a = admin;
+        Assert.True(server.Hub.Conn.RegisterWorker(C100Server.Session, new Silent()));
+        for (var i = 0; i < 30; i++)
+        {
+            using var answer = await RegisterAsync(admin, JsonElement.Parse("""["snapshot"]"""));
+            server.Hub.AppendEventData(C100Server.Session, "snapshot", new() { ["screen"] = $"{i}" });
+            Assert.Equal(System.Net.HttpStatusCode.OK, answer.StatusCode);
+            Assert.Equal($"{i}", await receiver.NextAsync());
+            var hook = (await C100Server.ReadJsonAsync(answer)).GetProperty("webhook_id").GetString();
+            (await admin.DeleteAsync(new Uri($"{Hooks}/{hook}", UriKind.Relative))).EnsureSuccessStatusCode();
+        }
+    }
+
     /// <summary>A poll and a stream end with the worker, however it goes.</summary>
     [Theory]
     [InlineData(false)]
