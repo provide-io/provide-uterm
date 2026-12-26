@@ -534,8 +534,9 @@ def test_removing_a_key_ends_its_connections_at_once(server: Server) -> None:
         server.audited.clear()
         remove(server)
         assert close_of(ended) == (4403, "this SSH key was removed")
-        kept.send_text(encode_control_frame({"type": "ping"}))
-        assert frames(kept, "presence_leave")
+        # An operator does not get a lease, but they do get an answer.
+        kept.send_text(encode_control_frame({"type": "hijack_request"}))
+        assert frames(kept, "error")
         assert {login.record.name for login in server.logins._open} == {"other"}
     assert [(event["action"], event["principal"]) for event in server.audited] == [
         ("ssh_key.remove", "root"),
