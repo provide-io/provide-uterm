@@ -287,7 +287,7 @@ async def test_service_token_admin_requires_opt_in_and_common_name() -> None:
     )
     principal = await decode_jwt(token, cfg)
     assert principal.subject_id == "acme-client-id"
-    assert principal.roles == ("admin",)
+    assert principal.roles == {"admin"}
 
 
 async def test_service_token_admin_opt_in_rejects_human_email_token() -> None:

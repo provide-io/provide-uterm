@@ -362,7 +362,7 @@ async def test_decode_jwt_service_token_common_name_fallback() -> None:
     )
     principal = await decode_jwt(token, config)
     assert principal.subject_id == "my-service-client-id"
-    assert principal.roles == ("admin",)
+    assert principal.roles == {"admin"}
 
 
 async def test_decode_jwt_empty_sub_no_common_name_raises() -> None:

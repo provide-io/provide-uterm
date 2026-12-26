@@ -62,6 +62,9 @@ async def route_http(runtime: RuntimeProtocol, request: object) -> object:
         guard = await _check_session_visibility(runtime, request)
         if guard is not None:
             return guard
+        # Whoever only watches a public session has no part in its past.
+        if match.route.capability.startswith("sessions.recording") and not await runtime.is_of_the_tenant(request):
+            return json_response({"error": "forbidden"}, status=403)
         # A webhook sends what the terminal shows elsewhere, and where to is
         # nobody's business who only watches it.
         if match.route.capability.startswith("sessions.webhooks.") and not await runtime.may_manage_session(request):

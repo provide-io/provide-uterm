@@ -18,6 +18,8 @@ from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
+from provide.uterm.server.bridge.identity import Principal
+
 NOT_AN_OBJECT = "request body must be a JSON object"
 WRONG_BODIES = [None, 5, True, "text", [], [{"name": "x"}]]
 WRONG_STRINGS = [5, True, ["x"], {"x": "y"}]
@@ -43,7 +45,7 @@ async def _answer(route: str, body: Any, kv: Any) -> Any:
     if route == "tunnels":
         return await handle_tunnels(request, env)
     path, method = {"create": ("/api/profiles", "POST"), "update": ("/api/profiles/p1", "PUT")}[route]
-    return await route_profiles(request, env, path, method, "alice", is_admin=True)
+    return await route_profiles(request, env, path, method, Principal("alice"))
 
 
 async def _refused(route: str, body: Any, problem: str) -> None:

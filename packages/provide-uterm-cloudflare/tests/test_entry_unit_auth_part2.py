@@ -10,10 +10,9 @@ import json
 from types import SimpleNamespace
 
 from cf_js_values import JsNull
-from cf_tokens import JWKS_URL, signed
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry import Default
-from provide.uterm.cloudflare.entry.auth import _resolve_principal_id
 
 
 def _make_default(env_attrs: dict | None = None) -> Default:
@@ -103,48 +102,3 @@ async def test_default_fetch_profiles_jwt_mode_no_token() -> None:
     resp = await entry.fetch(SimpleNamespace(url="https://x/api/profiles", method="GET", headers={}))
 
     assert resp.status == 401
-
-
-async def test_resolve_principal_id_no_token() -> None:
-    """_resolve_principal_id with no token returns 'anonymous'."""
-    result = await _resolve_principal_id(
-        SimpleNamespace(headers=SimpleNamespace(get=lambda _k, d=None: d)), _jwt_config()
-    )
-
-    assert result == "anonymous"
-
-
-async def test_resolve_principal_id_invalid_token() -> None:
-    """_resolve_principal_id with invalid JWT returns 'anonymous'."""
-    req = SimpleNamespace(
-        headers=SimpleNamespace(get=lambda k, d=None: "Bearer invalid-token" if k.lower() == "authorization" else d)
-    )
-
-    result = await _resolve_principal_id(req, _jwt_config())
-
-    assert result == "anonymous"
-
-
-async def test_resolve_principal_id_valid_token() -> None:
-    """_resolve_principal_id with valid JWT returns subject."""
-    token = signed({"sub": "alice", "exp": 9999999999})
-    req = SimpleNamespace(
-        headers=SimpleNamespace(get=lambda k, d=None: f"Bearer {token}" if k.lower() == "authorization" else d)
-    )
-
-    result = await _resolve_principal_id(req, _jwt_config())
-
-    assert result == "alice"
-
-
-async def test_resolve_principal_id_cf_access_email_header_ignored() -> None:
-    """Unsigned CF Access email header must not set principal id (no JWT)."""
-    req = SimpleNamespace(
-        headers=SimpleNamespace(
-            get=lambda k, d=None: "alice@example.com" if k.lower() == "cf-access-authenticated-user-email" else d
-        )
-    )
-
-    result = await _resolve_principal_id(req, _jwt_config())
-
-    assert result == "anonymous"

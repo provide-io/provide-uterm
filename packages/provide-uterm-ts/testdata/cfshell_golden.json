@@ -1618,15 +1618,13 @@
       "method": "PUT",
       "path": "/api/profiles/profile-1",
       "body": {},
-      "status": 403,
-      "detail": "insufficient privileges"
+      "status": 200
     },
     {
       "who": "an admin",
       "method": "DELETE",
       "path": "/api/profiles/profile-1",
-      "status": 403,
-      "detail": "insufficient privileges"
+      "status": 200
     },
     {
       "who": "an admin",

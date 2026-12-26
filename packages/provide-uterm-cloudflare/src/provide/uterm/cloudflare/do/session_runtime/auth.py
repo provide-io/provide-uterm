@@ -18,14 +18,17 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from provide.uterm.cloudflare._session_ids import is_a_shell
+from provide.uterm.cloudflare.auth import access
+from provide.uterm.identity import identity_of
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from provide.uterm.cloudflare.auth.jwt import (
         JwtValidationError,
         decode_jwt,
         extract_bearer_or_cookie,
     )
-    from provide.uterm.cloudflare.auth.jwt import resolve_role as _resolve_jwt_role
     from provide.uterm.cloudflare.cf_types import Response
 else:
     try:
@@ -34,7 +37,6 @@ else:
             decode_jwt,
             extract_bearer_or_cookie,
         )
-        from provide.uterm.cloudflare.auth.jwt import resolve_role as _resolve_jwt_role
         from provide.uterm.cloudflare.cf_types import Response
     except Exception:  # pragma: no cover
         from auth.jwt import (  # type: ignore[import-not-found,no-redef]
@@ -42,7 +44,6 @@ else:
             decode_jwt,
             extract_bearer_or_cookie,
         )
-        from auth.jwt import resolve_role as _resolve_jwt_role  # type: ignore[no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
 
 logger = logging.getLogger(__name__)
@@ -160,7 +161,7 @@ class _AuthMixin:
         Falls back to ``"viewer"`` if the token is missing or invalid (the token
         was already validated in ``fetch()``; this is only for role extraction).
         Who holds a tunnel's link besides has the higher role of the two, as on the
-        hosted server.
+        hosted server. Whoever is not of the session's tenant is a viewer.
         """
         if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return "admin"
@@ -182,12 +183,25 @@ class _AuthMixin:
         """The role on this session of whoever signed in, or of nobody."""
         if principal is None:
             return "viewer"
-        if principal.is_admin_of(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            return "admin"
-        owner = self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        if owner is not None and principal.subject_id == owner:
-            return "operator"
-        return _resolve_jwt_role(principal)
+        return access.role_on(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+
+    async def is_there_for(self, request: object) -> bool:
+        """Whether to answer the caller as somebody whom the session is there for.
+
+        Everybody else gets the answer for an id that there is not: people of
+        another tenant, and whoever asks for one that nobody described.
+        """
+        return await self._may_by_link_or(access.is_there_for, request)
+
+    async def is_of_the_tenant(self, request: object) -> bool:
+        """Whether the caller is of the session's tenant or holds a link to it, and does not only watch a public one."""
+        return await self._may_by_link_or(access.belongs, request)
+
+    async def _may_by_link_or(self, may: Callable[[Any, access.Thing, str], bool], request: object) -> bool:
+        if self.config.jwt.mode in {"none", "dev"} or self._share_role_for_request(request) is not None:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return True
+        principal = await self._who_signed_in(request)
+        return principal is not None and may(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
     async def may_read_session(self, request: object, role: str) -> bool:
         """Whether somebody with this role on the session may watch it.
@@ -202,8 +216,8 @@ class _AuthMixin:
             return True
         if self._share_role_for_request(request) is not None:
             return True
-        subject = await self.browser_subject_for_request(request)
-        return subject is not None and subject == self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        principal = await self._who_signed_in(request)
+        return principal is not None and access.owns(principal, self.meta)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
     async def may_manage_session(self, request: object) -> bool:
         """Whether the caller may say what becomes of the session and its output.
@@ -213,17 +227,14 @@ class _AuthMixin:
         against him: a control link is for the terminal.
         """
         principal = await self._who_signed_in(request)
-        if principal is None:
-            return False
-        owner = self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        return bool(principal.is_admin_of(self.worker_id) or principal.subject_id == owner)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return principal is not None and access.may_manage(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
     async def may_use_a_shell(self, request: object) -> bool:
         """Whether the caller is an admin of the whole deployment, which is what a shell reaches."""
         if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return True
         principal = await self._who_signed_in(request)
-        return principal is not None and "admin" in principal.roles
+        return principal is not None and access.runs_the_deployment(principal)
 
     async def _who_signed_in(self, request: object) -> Any:
         """The principal of the caller's own token, or ``None``.
@@ -239,12 +250,11 @@ class _AuthMixin:
         except JwtValidationError:
             return None
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
-        """Return the JWT subject_id for the caller, or ``None`` in open-access modes.
+    async def identity_for_request(self, request: object) -> str | None:
+        """Who the caller is among the people of every tenant, or ``None`` in open-access modes.
 
-        Used by session route handlers to check per-session ownership.
+        It is whom a hijack is held by.
         """
         if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return None
-        principal = await self._who_signed_in(request)
-        return principal.subject_id if principal is not None else None
+        return identity_of(await self._who_signed_in(request))
