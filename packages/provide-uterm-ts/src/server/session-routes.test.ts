@@ -16,6 +16,9 @@ import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/ser
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { matchesShape } from "./route-binding.ts";
 
+const { owner_changes: OWNER_CHANGES } = loadGolden<{
+  owner_changes: { body: Record<string, unknown>; status: number; records: Record<string, unknown>[] }[];
+}>("reports_golden.json");
 const { unusable: UNUSABLE, mode_changes: MODE_CHANGES } = loadGolden<{
   unusable: {
     name: string;
@@ -396,19 +399,25 @@ describe("a note about a session", () => {
   });
 });
 
+/** A log that keeps what was done, and by whom. */
+function auditLog(): { said: Record<string, unknown>[]; logger: Logger } {
+  const said: Record<string, unknown>[] = [];
+  const quiet = () => undefined;
+  const logger: Logger = {
+    trace: quiet,
+    debug: quiet,
+    warn: quiet,
+    error: quiet,
+    info: (fields, message) =>
+      void (message === "audit_event" && fields.action !== "auth.success" && said.push(fields)),
+    child: () => logger,
+  };
+  return { said, logger };
+}
+
 describe("what is written down of who did what", () => {
   it("names each change", async () => {
-    const said: Record<string, unknown>[] = [];
-    const quiet = () => undefined;
-    const logger: Logger = {
-      trace: quiet,
-      debug: quiet,
-      warn: quiet,
-      error: quiet,
-      info: (fields, message) =>
-        void (message === "audit_event" && fields.action !== "auth.success" && said.push(fields)),
-      child: () => logger,
-    };
+    const { said, logger } = auditLog();
     const server = serve([], {}, { logger });
     await ask(server, "POST", "/api/sessions", { session_id: "s1" }, bearer("root", ["admin"]));
     await ask(server, "PATCH", S1, { owner: "eve" });
@@ -426,5 +435,14 @@ describe("what is written down of who did what", () => {
       ["session.create", "s3", {}],
       ["session.bulk_delete", "s2,s3", { count: 2, filter: { state: "stopped" } }],
     ]);
+  });
+
+  it.each(OWNER_CHANGES)("tells who took a session from whom: $body", async ({ body, status, records }) => {
+    const { said, logger } = auditLog();
+    const server = serve([{ session_id: "s1", owner: "ada" }], {}, { logger });
+    expect((await ask(server, "PATCH", S1, body, bearer("root", ["admin"]))).status).toBe(status);
+    expect(
+      said.map(({ action, detail, principal, session_id }) => ({ action, detail, principal, session_id })),
+    ).toEqual(records);
   });
 });
