@@ -231,7 +231,7 @@ async function promptOf(session: Session, guard: SnapshotGuards, payload: Payloa
   let screen: typeof state.snapshot;
   const isThere = (): boolean => {
     if (state.snapshot === screen) {
-      session.requestSnapshot();
+      session.questions.screen();
     }
     screen = state.snapshot;
     return snapshotMatches(screen, guard);

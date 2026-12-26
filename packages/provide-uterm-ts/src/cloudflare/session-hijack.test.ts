@@ -200,7 +200,6 @@ describe("coming back", () => {
       { type: "hijack_state", owner: "me" },
       { type: "hello", resumed: true, can_hijack: true },
       { type: "hijack_state", owner: "me" },
-      { type: "snapshot", screen: "$ " },
     ]);
     await app.say(after, "ls\r");
     expect(worker.take()).toEqual([typed("ls\r")]);

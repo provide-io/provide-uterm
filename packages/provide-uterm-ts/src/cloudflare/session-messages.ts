@@ -77,9 +77,13 @@ function refuse(session: Session, socket: RuntimeSocket, message: string): void 
 /** @returns Whether the worker is still one to listen to. */
 function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: SessionFrame): boolean {
   switch (frame.type) {
-    case "snapshot":
-      session.state.snapshot = frame;
-      break;
+    case "snapshot": {
+      const screen = session.questions.take(frame);
+      if (screen !== undefined) {
+        session.publish(screen);
+      }
+      return true;
+    }
     case "analysis":
       session.state.analysis = String(frame.formatted) || session.state.analysis;
       break;
@@ -147,18 +151,18 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       // During a hijack only the one who drives: a screen in between would
       // answer the prompt they are waiting for.
       if (session.state.hijack.session === undefined || session.holdsHijack(socket)) {
-        session.requestSnapshot();
+        session.questions.screen();
       }
       break;
     case "analyze_req":
       if (session.holdsHijack(socket)) {
-        session.requestAnalysis();
+        session.questions.analysis();
       }
       break;
     case "presence_update":
     case "queued_input":
       if (session.meets(socket)) {
-        session.broadcast(frame, socket);
+        session.broadcast(frame, (other) => other !== socket);
       }
       break;
     case "control_request":
@@ -387,9 +391,6 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
   }
   session.send(socket, helloAgain(session, resumed.role, resumed.token, session.meets(socket)));
   session.send(socket, { ...session.hijackState(socket) });
-  if (session.state.snapshot !== undefined) {
-    session.send(socket, session.state.snapshot);
-  }
 }
 
 /** What a browser is told that came back. */

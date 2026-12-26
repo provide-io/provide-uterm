@@ -328,6 +328,7 @@ describe("a worker", () => {
     expect(second.take()).toEqual([
       { type: "control", action: "pause", owner: "browser", lease_s: 40, ts: START + 20 },
       { type: "control", action: "flow_resume", ts: START + 20 },
+      { type: "snapshot_req", req_id: expect.any(String), ts: START + 20 },
     ]);
   });
 

@@ -25,6 +25,7 @@ interface RecordedCase {
   browser_role?: string;
   input_mode?: string;
   already_initialized?: boolean;
+  is_tunnel?: boolean;
   resume_on?: boolean;
   has_snapshot?: boolean;
   held_hijack?: boolean;
@@ -68,6 +69,7 @@ function openState(record: RecordedCase): SocketOpenState {
     presence: record.presence ?? false,
     // The recorded runtime had no worker socket and no ushell attached.
     workerOnline: false,
+    isTunnel: record.is_tunnel,
     alreadyInitialized: record.already_initialized ?? false,
     resumeEnabled: record.resume_on ?? true,
     resumeToken: golden.resume_token,
@@ -226,6 +228,7 @@ describe("a socket arriving", () => {
         kind: "broadcast_worker_frame",
         frame: { type: "worker_connected", worker_id: golden.worker_id, ts: golden.fixed_ts },
       },
+      { kind: "request_snapshot" },
       { kind: "update_kv", connected: true },
     ]);
   });
