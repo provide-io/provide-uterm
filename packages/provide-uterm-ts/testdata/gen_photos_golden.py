@@ -6,8 +6,8 @@
 """Generate the differential golden corpus for reading JPEG and WebP pictures.
 
 A row is a file (`data`, in base64), the size asked for, and what the reference draws
-of it, or null when it refuses the file. The size is the file's own, so that no colour
-is changed by scaling. The reference decodes with Pillow. This port has the same two
+of it and how fast (`fps`, 0 for one without a speed), or null when it refuses the
+file. The size is the file's own, so that no colour is changed by scaling. The reference decodes with Pillow. This port has the same two
 libraries as WebAssembly, and reads by itself what a file says of its size, its scans
 and its frames, and how the frames of a WebP lie over each other:
 
@@ -67,9 +67,9 @@ def _saved(image: Image.Image, kind: str, **options: Any) -> bytes:
 
 
 def _row(name: str, data: bytes) -> dict[str, Any]:
-    row: dict[str, Any] = {"name": name, "data": base64.b64encode(data).decode(), "drawn": None}
+    row: dict[str, Any] = {"name": name, "data": base64.b64encode(data).decode(), "drawn": None, "fps": None}
     try:
-        row["drawn"] = image_to_ansi_frames(data, WIDTH, HEIGHT // 2)[0]
+        row["drawn"], row["fps"] = image_to_ansi_frames(data, WIDTH, HEIGHT // 2)
     except Exception:
         return row
     return row
