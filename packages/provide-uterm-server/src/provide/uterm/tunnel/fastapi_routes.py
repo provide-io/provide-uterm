@@ -177,7 +177,9 @@ def _http_message(payload: bytes) -> dict[str, Any]:
     for the hub's own word, such as who holds the terminal.
     """
     message = json.loads(payload)
-    kind = message.get("type", "http") if isinstance(message, dict) else None
+    if not isinstance(message, dict):
+        raise ValueError("not a message")
+    kind = message.get("type", "http")
     if not isinstance(kind, str) or not kind.startswith("http"):
         raise ValueError("not a message about HTTP")
     message["_channel"] = "http"
