@@ -87,19 +87,29 @@ impl std::fmt::Debug for RestoredScreen {
     }
 }
 
-/// Whom a previous session counts against. An owner is never the PAM user of
-/// the same name.
+/// Whom a previous session counts against, in which tenant. An owner is never
+/// the PAM user of the same name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Bucket {
+struct Bucket {
+    tenant: Option<String>,
+    who: Counted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Counted {
     Owner(String),
     PamUser(Option<String>),
 }
 
 impl Bucket {
     fn of(record: &CaptureRecord) -> Self {
-        match &record.definition.owner {
-            Some(owner) => Self::Owner(owner.clone()),
-            None => Self::PamUser(pam_user(record.session_id()).map(str::to_owned)),
+        let who = match &record.definition.owner {
+            Some(owner) => Counted::Owner(owner.clone()),
+            None => Counted::PamUser(pam_user(record.session_id()).map(str::to_owned)),
+        };
+        Self {
+            tenant: record.definition.tenant_id.clone(),
+            who,
         }
     }
 }

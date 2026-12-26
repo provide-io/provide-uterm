@@ -103,12 +103,12 @@ async def test_handle_connect_no_kv_returns_500() -> None:
     assert resp.status == 500
 
 
-async def test_handle_connect_bad_json_uses_defaults() -> None:
+async def test_handle_connect_refuses_bad_json() -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
     async def _text() -> str:
-        raise ValueError("bad json")
+        return '{"connector_type": '
 
     kv = AsyncMock()
     resp = await _handle_connect(
@@ -116,7 +116,8 @@ async def test_handle_connect_bad_json_uses_defaults() -> None:
         SimpleNamespace(SESSION_REGISTRY=kv),
         CloudflareConfig(jwt=JwtConfig(mode="dev")),
     )
-    assert json.loads(resp.body)["connector_type"] == "shell"
+    assert (resp.status, json.loads(resp.body)) == (422, {"error": "request body must be a JSON object"})
+    kv.put.assert_not_awaited()
 
 
 async def test_handle_connect_dev_mode_sets_public_no_owner() -> None:

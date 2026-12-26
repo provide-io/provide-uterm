@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use axum::http::Extensions;
 use serde_json::{json, Value};
 
 use super::auth::Peer;
@@ -21,20 +22,28 @@ use super::routes::RouteGroup;
 use super::state::AppState;
 use crate::audit::{announce, log, AuditChain, AuditChainError, AuditEvent};
 use crate::redaction::redact_credentials;
+use crate::serverauth::Principal;
 
 /// The caller's address as audit records name it.
 #[derive(Debug, Clone)]
 pub(super) struct SourceIp(pub(super) String);
 
+impl SourceIp {
+    /// The address of a request with these extensions.
+    pub(super) fn of(extensions: &Extensions) -> Self {
+        let peer = extensions.get::<Peer>();
+        Self(peer.map_or_else(
+            || "unknown".to_owned(),
+            |Peer(address)| address.ip().to_canonical().to_string(),
+        ))
+    }
+}
+
 impl<S: Send + Sync> FromRequestParts<S> for SourceIp {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
-        let peer = parts.extensions.get::<Peer>();
-        Ok(Self(peer.map_or_else(
-            || "unknown".to_owned(),
-            |Peer(address)| address.ip().to_canonical().to_string(),
-        )))
+        Ok(Self::of(&parts.extensions))
     }
 }
 
@@ -44,7 +53,9 @@ impl<S: Send + Sync> FromRequestParts<S> for SourceIp {
 pub(super) struct Audit<'a> {
     pub(super) action: &'static str,
     pub(super) principal: &'a str,
+    pub(super) tenant_id: Option<&'a str>,
     pub(super) session_id: &'a str,
+    pub(super) session_tenant_id: Option<&'a str>,
     pub(super) source: &'a SourceIp,
     pub(super) detail: Value,
 }
@@ -56,7 +67,9 @@ impl Audit<'_> {
         let event = AuditEvent {
             action: self.action.to_owned(),
             principal: self.principal.to_owned(),
+            tenant_id: self.tenant_id.map(str::to_owned),
             session_id: self.session_id.to_owned(),
+            session_tenant_id: self.session_tenant_id.map(str::to_owned),
             source_ip: self.source.0.clone(),
             detail: self.detail,
         };
@@ -86,7 +99,7 @@ const AUDITED_COMMAND_CHARS: usize = 120;
 /// way it came. `send_id` is `None` when the server stopped in the middle.
 pub(super) async fn record_fanout(
     state: &AppState,
-    principal: &str,
+    principal: &Principal,
     source: &SourceIp,
     group_id: &str,
     send_id: Option<&str>,
@@ -97,8 +110,10 @@ pub(super) async fn record_fanout(
     let command: String = command.chars().take(AUDITED_COMMAND_CHARS).collect();
     Audit {
         action: "fanout.send",
-        principal,
+        principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source,
         detail: json!({"group_id": group_id, "send_id": send_id, "command": command}),
     }

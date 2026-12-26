@@ -195,6 +195,7 @@ async fn an_event_is_what_its_reader_may_see_wherever_it_is_read() {
             subject_id: "alice".to_owned(),
             roles: [case["role"].as_str().unwrap().to_owned()].into(),
             claims: serde_json::Map::new(),
+            tenant_id: None,
         };
         let request = WebhookRequest {
             session_id: "s".to_owned(),

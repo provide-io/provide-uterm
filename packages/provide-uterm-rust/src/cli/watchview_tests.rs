@@ -48,6 +48,28 @@ Response Headers
 }
 
 #[test]
+fn the_vertical_layout_has_the_details_beside_the_requests() {
+    let mut model = model(Layout::Vertical, &traffic());
+    model.resize(120, 10);
+    let want = "\
+uterm watch — tunXYZ
+  Method  URL                       Status Dur      Size     │ GET /api/health
+> GET     /api/health               200    12ms     2.0KB    │ 200 OK — 12ms
+  POST    /api/data                 ...    -        -        │
+                                                             │ Request Headers
+                                                             │   Host: x
+                                                             │
+                                                             │ Response Headers
+                                                             │   Content-Type: text/plain
+ tunXYZ  Connected  2 requests  layout=vertical  filter=ALL  [l]ayout [f]ilter [q]uit";
+    assert_eq!(render(&model).join("\n"), want);
+    model.resize(120, 5);
+    let small = render(&model);
+    assert_eq!(small.len(), 5);
+    assert!(small[1].contains("│ GET /api/health"), "{small:?}");
+}
+
+#[test]
 fn an_empty_view_says_so() {
     let model = WatchModel::new("t", Layout::Horizontal);
     let view = render(&model).join("\n");
@@ -93,7 +115,7 @@ fn the_selected_request_is_in_sight() {
     let frames: Vec<Value> = (0..100)
         .map(|n| json!({"type": "http_req", "id": n, "method": "GET", "url": format!("/{n}")}))
         .collect();
-    for layout in [Layout::Horizontal, Layout::Modal] {
+    for layout in [Layout::Horizontal, Layout::Vertical, Layout::Modal] {
         let mut model = model(layout, &frames);
         for size in [5, 10, 24, 200] {
             model.resize(80, size);

@@ -82,7 +82,7 @@ async fn revoke(
     body: Body,
 ) -> Result<Response, ApiError> {
     // Who may not do this is told so before the body is looked at.
-    state
+    let session = state
         .mutable_session(&principal, &session_id, Capability::SessionUpdate)
         .await?;
     let body = read_body(body, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES)
@@ -105,7 +105,9 @@ async fn revoke(
     Audit {
         action: "session.viewers.revoke",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &session_id,
+        session_tenant_id: session.tenant_id.as_deref(),
         source: &source,
         detail,
     }
@@ -159,19 +161,23 @@ async fn revoke_everyone(
     session_id: &str,
 ) -> Result<f64, ApiError> {
     // An embedder's service token is a global admin and revokes for everyone,
-    // so only others are held to a share of the table.
-    let global = state.authz.is_admin(principal).await;
-    let revoker = (!global).then_some(principal.subject_id.as_str());
+    // so only others are held to a share of the table. An admin of a tenant is
+    // one of them: the table is the whole server's.
+    let global = principal.tenant_id.is_none() && state.authz.is_admin(principal).await;
+    let revoker = (!global).then(|| principal.person());
     let revoked = state
         .authz
-        .revoke_share_viewers(session_id, state.clock.wall(), revoker)
+        .revoke_share_viewers(session_id, state.clock.wall(), revoker.as_deref())
         .map_err(|_| too_many("too many sessions with revoked viewers; try again later"))?;
     // That session's earlier links work again.
     if let Some(evicted) = &revoked.evicted {
+        let evicted_tenant = state.hub.session_tenant(evicted).await;
         Audit {
             action: "session.viewers.cutoff_evicted",
             principal: &principal.subject_id,
+            tenant_id: principal.tenant_id.as_deref(),
             session_id: evicted,
+            session_tenant_id: evicted_tenant.as_deref(),
             source,
             detail: json!({"revoked_session_id": session_id}),
         }
@@ -188,7 +194,10 @@ async fn close_revoked(state: &AppState, session_id: &str) -> usize {
         .roles
         .admitted()
         .iter()
-        .filter(|(_, principal)| state.authz.share_viewer_revoked(principal, session_id))
+        .filter(|(_, caller)| {
+            let authz = &state.authz;
+            authz.share_viewer_revoked(&caller.principal, session_id)
+        })
         .map(|(conn, _)| conn.clone())
         .collect();
     let hub = &state.hub;

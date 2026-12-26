@@ -280,7 +280,7 @@ async fn a_fanout_command_is_decided_by_its_controller() {
     let fanout = &desk.server.server.state().fanout;
     let members = vec!["w".to_owned()];
     fanout
-        .create_group(FanOutGroup::new("g1", "fleet", members, 1.0), "root")
+        .create_group(FanOutGroup::new("g1", "fleet", members, 1.0), "/root")
         .unwrap();
     let root = Principal::new("root", [provide_uterm::serverauth::Role::Admin]);
     // The fan-out waits for the worker's quiet, not for this long.

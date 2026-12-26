@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from cf_tokens import JWKS_URL
+from provide.uterm.cloudflare._invitations import seal
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.tunnel.token_hash import hash_token
@@ -53,7 +54,7 @@ def _entry() -> dict[str, object]:
     return {
         "share_token_hash": hash_token("share-token"),
         "share_invite_hash": hash_token("one-time-invite"),
-        "share_invite_token": "share-token",
+        "share_invite_token": seal("share-token", "one-time-invite"),
         "share_invite_expires_at": time.time() + 300,
         "expires_at": time.time() + 3600,
         "share_page": "session",
@@ -155,3 +156,12 @@ async def test_redemption_does_not_restore_kv_after_concurrent_rotation() -> Non
     assert current["control_token_hash"] == hash_token("rotated-control-token")
     assert current["share_invite_hash"] == hash_token("rotated-invite")
     assert kv.put.await_count == 0
+
+
+async def test_an_invitation_to_tokens_that_have_changed_since_leads_nowhere() -> None:
+    runtime, _ = _runtime({**_entry(), "share_token_hash": hash_token("another-share-token")})
+
+    response = await runtime.fetch(_Request("one-time-invite"))
+
+    assert response.status == 404
+    assert runtime.store.load_tunnel_invite_state("tunnel-serial") is None

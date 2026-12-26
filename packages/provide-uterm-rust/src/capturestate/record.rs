@@ -20,6 +20,7 @@ use serde_json::{json, Map, Number, Value};
 use thiserror::Error;
 
 use super::files::MAX_RECORD_BYTES;
+use crate::people::canonical_tenant_id;
 use crate::pycompat::loads_strict;
 use crate::serverconfig::{ConfigError, ConfigValue, ConnectorTypes, Loc, SessionDefinition};
 
@@ -30,11 +31,12 @@ pub const FORMAT_VERSION: i64 = 1;
 
 /// The keys of the definition a file must have: a default would change what
 /// the session connects to or who may read it.
-pub const REQUIRED_KEYS: [&str; 5] = [
+pub const REQUIRED_KEYS: [&str; 6] = [
     "session_id",
     "connector_type",
     "connector_config",
     "owner",
+    "tenant_id",
     "visibility",
 ];
 
@@ -171,6 +173,8 @@ pub struct Summary {
     pub display_name: String,
     /// Whose it was.
     pub owner: Option<String>,
+    /// The tenant it was of.
+    pub tenant_id: Option<String>,
     /// When it ended, in Unix seconds.
     pub ended_at: Option<f64>,
     /// How wide its last screen is.
@@ -209,6 +213,7 @@ impl CaptureRecord {
             id: self.definition.session_id.clone(),
             display_name: self.definition.display_name.clone(),
             owner: self.definition.owner.clone(),
+            tenant_id: self.definition.tenant_id.clone(),
             ended_at: self.ended_at,
             cols: self.cols,
             rows: self.rows,
@@ -429,6 +434,12 @@ fn well_typed(name: &str, value: &Value) -> Option<bool> {
             .as_str()
             .is_some_and(|text| RFC3339.as_ref().is_some_and(|regex| regex.is_match(text))),
         "owner" => value.is_null() || value.is_string(),
+        "tenant_id" => {
+            value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|id| canonical_tenant_id(id) == Some(id))
+        }
         "visibility" => one_of(&["public", "operator", "private"]),
         "auto_transfer_idle_s" => value.as_i64().is_some(),
         "keystroke_queue" => one_of(&["display", "replay"]),

@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::hub::SharedClock;
-use crate::pycompat::strip;
+use crate::people::canonical_tenant_id;
 use crate::serverconfig::Secret;
 
 /// What a refused tenant id is answered with.
@@ -24,22 +24,6 @@ const KEY_ID_CHARS: usize = 16;
 
 /// How many random bytes a key holds.
 const KEY_BYTES: usize = 32;
-
-/// The longest tenant id, in bytes.
-const MAX_TENANT_BYTES: usize = 128;
-
-/// The trimmed tenant id, or `None` when it is blank or not a tenant id: an
-/// ASCII letter or digit, then up to 127 letters, digits, `_`, `.` and `-`.
-#[must_use]
-pub fn canonical_tenant_id(tenant_id: &str) -> Option<&str> {
-    let text = strip(tenant_id);
-    let valid = text.len() <= MAX_TENANT_BYTES
-        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
-    valid.then_some(text)
-}
 
 /// Why a key could not be created.
 #[derive(Debug, thiserror::Error)]
@@ -213,6 +197,12 @@ impl ApiKeyStore {
             key.revoked = true;
             true
         })
+    }
+
+    /// Whose a key is, withdrawn or not; `None` if there is none.
+    #[must_use]
+    pub fn tenant_of(&self, key_id: &str) -> Option<String> {
+        Some(self.lock().get(key_id)?.tenant_id.clone())
     }
 
     /// Every key, withdrawn ones included.

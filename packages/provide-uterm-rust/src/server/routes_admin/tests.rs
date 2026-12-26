@@ -46,6 +46,7 @@ async fn the_sweep_expires_overdue_requests_and_stops_when_told() {
             id: id.to_owned(),
             worker_id: "w".to_owned(),
             submitter_id: "alice".to_owned(),
+            submitter_tenant_id: None,
             command: "ls".to_owned(),
             status: ApprovalStatus::Pending,
             created_at: clock.wall(),

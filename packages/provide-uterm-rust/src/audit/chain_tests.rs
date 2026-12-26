@@ -84,7 +84,9 @@ fn event(detail: Value) -> AuditEvent {
     AuditEvent {
         action: "test.event".to_owned(),
         principal: "al\u{ef}ce\n\u{2028}".to_owned(),
+        tenant_id: None,
         session_id: "s1".to_owned(),
+        session_tenant_id: Some("acme".to_owned()),
         source_ip: "127.0.0.1".to_owned(),
         detail,
     }
@@ -247,7 +249,7 @@ fn as_deep_as_it_is(text: &str) -> Value {
 fn a_record_is_written_as_in_the_reference() {
     let golden = golden();
     let cases = golden["written"].as_array().unwrap();
-    assert_eq!(cases.len(), 7);
+    assert_eq!(cases.len(), 10);
     for case in cases {
         let log = Log::new();
         let clock = Arc::new(ManualClock::new(case["ts"].as_f64().unwrap()));
@@ -259,7 +261,9 @@ fn a_record_is_written_as_in_the_reference() {
                 .as_str()
                 .unwrap()
                 .to_owned(),
+            tenant_id: case["tenant_id"].as_str().map(str::to_owned),
             session_id: String::new(),
+            session_tenant_id: case["session_tenant_id"].as_str().map(str::to_owned),
             source_ip: String::new(),
             detail: as_deep_as_it_is(text("detail_json")),
         };

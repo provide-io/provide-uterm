@@ -81,6 +81,22 @@ impl QueryParams {
         default
     }
 
+    /// Whether something is wanted, or `default` when it is absent.
+    pub fn bool(&mut self, name: &str, default: bool) -> bool {
+        let Some(raw) = self.raw(name).map(str::to_owned) else {
+            return default;
+        };
+        match raw.to_ascii_lowercase().as_str() {
+            "1" | "on" | "t" | "true" | "y" | "yes" => true,
+            "0" | "off" | "f" | "false" | "n" | "no" => false,
+            _ => {
+                let msg = "Input should be a valid boolean, unable to interpret input";
+                self.refuse(name, "bool_parsing", msg.to_owned(), &raw, None);
+                default
+            }
+        }
+    }
+
     /// A text of at most `max` characters, if there is one.
     pub fn text(&mut self, name: &str, max: usize) -> Option<String> {
         let raw = self.raw(name)?.to_owned();

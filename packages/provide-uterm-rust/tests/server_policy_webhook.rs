@@ -130,6 +130,8 @@ async fn an_engine_that_says_yes_is_asked_first() {
         let as_the_reference = [
             "worker_id",
             "client_id",
+            "tenant_id",
+            "session_tenant_id",
             "role",
             "command",
             "group_id",

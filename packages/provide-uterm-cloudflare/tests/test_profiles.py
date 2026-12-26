@@ -388,51 +388,51 @@ async def test_profiles_unknown_sub_path() -> None:
 
 @pytest.mark.asyncio
 async def test_create_profile_bad_json() -> None:
-    """POST with unparsable body uses defaults."""
+    """A body that is not JSON was to say something, so it is refused."""
     kv = _FakeKV()
 
     async def _bad_text() -> str:
-        raise ValueError("bad json")
+        return '{"name": '
 
     env = _env(kv)
     req = SimpleNamespace(method="POST", url="http://localhost/api/profiles", text=_bad_text)
     resp = await route_profiles(req, env, "/api/profiles", "POST", _somebody("alice"))
-    status = getattr(resp, "status", 200)
-    assert status == 200  # falls back to empty body → defaults
+    assert resp.status == 422
+    assert not kv._data
 
 
 @pytest.mark.asyncio
 async def test_update_profile_bad_json() -> None:
-    """PUT with unparsable body keeps existing values."""
+    """A body that is not JSON changes nothing."""
     kv = _FakeKV()
     _, created = await _call(kv, "POST", "/api/profiles", {"name": "Original"})
     pid = created["profile_id"]
 
     async def _bad_text() -> str:
-        raise ValueError("bad json")
+        return '{"name": '
 
     env = _env(kv)
     req = SimpleNamespace(method="PUT", url=f"http://localhost/api/profiles/{pid}", text=_bad_text)
     resp = await route_profiles(req, env, f"/api/profiles/{pid}", "PUT", _somebody("alice"))
-    body = json.loads(getattr(resp, "body", b""))
-    assert body["name"] == "Original"  # unchanged
+    assert resp.status == 422
+    assert json.loads(kv._data[f"profile:{pid}"]) == created
 
 
 @pytest.mark.asyncio
 async def test_connect_bad_json() -> None:
-    """POST connect with unparsable body still works (no password)."""
+    """A body that is not JSON makes no session."""
     kv = _FakeKV()
     _, created = await _call(kv, "POST", "/api/profiles", {"name": "x", "connector_type": "ssh"})
     pid = created["profile_id"]
 
     async def _bad_text() -> str:
-        raise ValueError("bad json")
+        return '{"name": '
 
     env = _env(kv)
     req = SimpleNamespace(method="POST", url=f"http://localhost/api/profiles/{pid}/connect", text=_bad_text)
     resp = await route_profiles(req, env, f"/api/profiles/{pid}/connect", "POST", _somebody("alice"))
-    status = getattr(resp, "status", 200)
-    assert status == 200
+    assert resp.status == 422
+    assert list(kv._data) == [f"profile:{pid}"]
 
 
 @pytest.mark.asyncio

@@ -19,13 +19,13 @@ fn a_record_of_any_length_is_read() {
     let text = "x".repeat(17 << 20);
     // The keys sorted, without the hash.
     let hashed = format!(
-        r#"{{"action":"a","detail":{{"text":"{text}"}},"mono_ns":1,"prev_hash":"{GENESIS_HASH}","principal":"p","seq":1,"session_id":"s","source_ip":"","ts":1.5}}"#
+        r#"{{"action":"a","detail":{{"text":"{text}"}},"mono_ns":1,"prev_hash":"{GENESIS_HASH}","principal":"p","seq":1,"session_id":"s","session_tenant_id":null,"source_ip":"","tenant_id":null,"ts":1.5}}"#
     );
     let hash = compute_record_hash(hashed.as_bytes());
     let mut log = tempfile::NamedTempFile::new().unwrap();
     writeln!(
         log,
-        r#"{{"seq":1,"ts":1.5,"mono_ns":1,"action":"a","principal":"p","session_id":"s","source_ip":"","detail":{{"text":"{text}"}},"prev_hash":"{GENESIS_HASH}","record_hash":"{hash}"}}"#
+        r#"{{"seq":1,"ts":1.5,"mono_ns":1,"action":"a","principal":"p","tenant_id":null,"session_id":"s","session_tenant_id":null,"source_ip":"","detail":{{"text":"{text}"}},"prev_hash":"{GENESIS_HASH}","record_hash":"{hash}"}}"#
     )
     .unwrap();
     let result = verify_audit_log(log.path(), None).unwrap();

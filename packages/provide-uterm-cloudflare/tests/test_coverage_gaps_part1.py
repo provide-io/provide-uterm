@@ -51,15 +51,14 @@ def _req(
 class TestTunnelApiGaps:
     """Cover _tunnel_api.py missing lines."""
 
-    async def test_json_parse_error_defaults_to_empty(self) -> None:
-        """Lines 29-30: body defaults to {} on JSON parse error."""
+    async def test_a_body_that_cannot_be_read_is_refused(self) -> None:
         from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
 
         req = _req("/api/tunnels", method="POST")
-        # json() raises → body should default to {}
         env = SimpleNamespace(SESSION_REGISTRY=None)
         resp = await handle_tunnels(req, env)
-        assert resp.status in {200, 400, 405}
+        assert resp.status == 422
+        assert (await handle_tunnels(_req("/api/tunnels", method="POST", body={}), env)).status == 200
 
     async def test_resolve_session_corrupt_json(self) -> None:
         """Lines 154-155: corrupt KV entry returns None via resolve_share_context."""

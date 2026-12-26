@@ -39,6 +39,7 @@ mod route;
 mod security_headers;
 mod signing;
 pub mod ssh_key_text;
+pub(crate) use local::API_KEY_HEADER;
 mod trace;
 mod validate;
 mod webhook_authz;
@@ -50,7 +51,8 @@ mod webhook_telemetry;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use apikeys::{canonical_tenant_id, ApiKey, ApiKeyError, ApiKeyStore, INVALID_TENANT_MESSAGE};
+pub use crate::people::canonical_tenant_id;
+pub use apikeys::{ApiKey, ApiKeyError, ApiKeyStore, INVALID_TENANT_MESSAGE};
 pub use authorization::{
     AuthorizationProvider, AuthorizationService, Capability, LocalAuthorizationProvider,
 };

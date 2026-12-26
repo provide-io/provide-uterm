@@ -27,7 +27,8 @@ fn chain(details: &[Value]) -> Vec<Value> {
     for (index, detail) in details.iter().enumerate() {
         let mut record = json!({
             "seq": index + 1, "ts": 1_700_000_000.5, "mono_ns": 5, "action": "a",
-            "principal": "p", "session_id": "s", "source_ip": "", "detail": detail,
+            "principal": "p", "tenant_id": null, "session_id": "s", "session_tenant_id": null,
+            "source_ip": "", "detail": detail,
             "prev_hash": prev,
         });
         prev = compute_record_hash(&canonical_payload(record.as_object().unwrap()));
@@ -103,7 +104,7 @@ fn the_reference_corpus_verifies_as_the_reference_says() {
     let good = golden["chain"].as_array().unwrap();
     assert!(verify_records(good, None).ok);
     let cases = golden["verified"].as_array().unwrap();
-    assert_eq!(cases.len(), 21);
+    assert_eq!(cases.len(), 25);
     for case in cases {
         let records = case["records"].as_array().unwrap();
         let head = expected(&case["expected_head"]);
@@ -204,6 +205,7 @@ fn the_canonical_form_is_the_reference_form() {
     let first = &golden["chain"][0];
     let mut record = first.as_object().unwrap().clone();
     record.insert("detail".to_owned(), json!({"z": 1, "a": {"nested": true}}));
+    record.insert("session_tenant_id".to_owned(), Value::Null);
     let canonical = String::from_utf8(canonical_payload(&record)).unwrap();
     assert_eq!(golden["canonical"], canonical);
 }

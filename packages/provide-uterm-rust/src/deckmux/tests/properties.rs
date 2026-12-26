@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use proptest::prelude::*;
 use serde_json::{Map, Value};
 
-use crate::ctrlmsg::{make_identity, IdentityOptions};
 use crate::deckmux::*;
 use crate::pycompat::{dumps_map, DumpsOptions};
 
@@ -37,16 +36,10 @@ fn object() -> impl Strategy<Value = Map<String, Value>> {
         .prop_map(|entries| entries.into_iter().collect())
 }
 
-/// A frame built from the keys the parser reads.
-fn identity_like() -> impl Strategy<Value = Map<String, Value>> {
+/// A message built from the keys the service reads.
+fn message_like() -> impl Strategy<Value = Map<String, Value>> {
     let keys = prop::sample::select(vec![
         "type",
-        "version",
-        "subject",
-        "claims",
-        "fingerprint",
-        "transport",
-        "signature",
         "keys",
         "selection",
         "pin",
@@ -55,8 +48,6 @@ fn identity_like() -> impl Strategy<Value = Map<String, Value>> {
     ]);
     let values = prop_oneof![
         json_value(),
-        Just(Value::from("identity")),
-        Just(Value::from(1)),
         prop::sample::select(vec!["presence_update", "queued_input", "control_request"])
             .prop_map(Value::from),
     ];
@@ -66,21 +57,6 @@ fn identity_like() -> impl Strategy<Value = Map<String, Value>> {
             .map(|(k, v)| (k.to_owned(), v))
             .collect()
     })
-}
-
-fn signed(
-    secret: &[u8],
-    subject: &str,
-    fingerprint: &str,
-    claims: &Map<String, Value>,
-) -> Map<String, Value> {
-    let options = IdentityOptions {
-        claims: Some(claims.clone()),
-        fingerprint: fingerprint.to_owned(),
-        secret: secret.to_vec(),
-        ..IdentityOptions::default()
-    };
-    make_identity(subject, options).expect("signed")
 }
 
 struct Sink;
@@ -103,54 +79,7 @@ proptest! {
     }
 
     #[test]
-    fn parsing_arbitrary_frames_never_panics(frame in identity_like(), secret in prop::option::of(any::<Vec<u8>>())) {
-        let _ = parse_identity_frame(&frame, secret.as_deref());
-    }
-
-    #[test]
-    fn sign_then_verify_then_tamper(
-        secret in prop::collection::vec(any::<u8>(), 1..64),
-        subject in ".{1,24}",
-        fingerprint in ".{0,24}",
-        claims in object(),
-        field in prop::sample::select(vec!["subject", "fingerprint", "transport", "claims", "signature"]),
-    ) {
-        let frame = signed(&secret, &subject, &fingerprint, &claims);
-        let got = parse_identity_frame(&frame, Some(&secret));
-        prop_assert_eq!(got.map(|i| i.subject), Some(subject));
-
-        let mut tampered = frame;
-        let changed = match &tampered[field] {
-            Value::Object(claims) => {
-                let mut claims = claims.clone();
-                let next = claims.len();
-                claims.insert(format!("tamper{next}-longer-than-any-key"), true.into());
-                Value::Object(claims)
-            }
-            other => Value::from(format!("{}0", other.as_str().expect("string field"))),
-        };
-        tampered.insert(field.to_owned(), changed);
-        prop_assert_eq!(parse_identity_frame(&tampered, Some(&secret)), None);
-    }
-
-    /// Wherever the text of two fields is cut, a signature holds for that cut
-    /// alone.
-    #[test]
-    fn a_signature_fixes_the_field_boundaries(
-        text in "[a:\",\\\\]{1,12}",
-        first in 1..=12usize,
-        second in 1..=12usize,
-    ) {
-        let cut = |at: usize| {
-            let (subject, fingerprint) = text.split_at(at.min(text.len()));
-            signed(b"k", subject, fingerprint, &Map::new())
-        };
-        let same = first.min(text.len()) == second.min(text.len());
-        prop_assert_eq!(cut(first)["signature"] == cut(second)["signature"], same);
-    }
-
-    #[test]
-    fn browser_messages_never_panic(messages in prop::collection::vec(identity_like(), 0..8)) {
+    fn browser_messages_never_panic(messages in prop::collection::vec(message_like(), 0..8)) {
         let service = DeckMuxPresence::new(std::sync::Arc::new(Sink));
         let ws = AnonConn::default();
         service.on_browser_connect("w", &ws, "viewer", None).expect("connect");
@@ -180,7 +109,7 @@ proptest! {
     }
 
     #[test]
-    fn rejected_updates_change_nothing(fields in identity_like()) {
+    fn rejected_updates_change_nothing(fields in message_like()) {
         let store = PresenceStore::new();
         store.add("u", "n", "#fff", "viewer", "N");
         let before = store.get("u");

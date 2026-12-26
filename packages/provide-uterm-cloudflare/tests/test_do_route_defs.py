@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from contextlib import nullcontext
@@ -39,6 +40,7 @@ class _Runtime(Reader):
         self.last_analysis = None
         self.browser_hijack_owner: dict[str, str] = {}
         self._deleted_at = None
+        self._entry_lock = asyncio.Lock()
         self._credentials_at = 0.0
         self.env = SimpleNamespace()
         self.actions: list[str] = []

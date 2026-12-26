@@ -23,6 +23,7 @@ mod ui;
 
 use std::sync::Arc;
 
+use axum::response::Redirect;
 use axum::routing::{delete, get, post, MethodRouter};
 
 use self::pages::{page, Page};
@@ -30,6 +31,7 @@ pub(crate) use self::terminal::terminal_page;
 use self::ui::Ui;
 use super::routes::RouteGroup;
 use super::state::AppState;
+use crate::serverauth::gateway_pass::KEYS_PAGE;
 use crate::serverconfig::mount_prefix;
 
 /// A configured path as a literal part of a route.
@@ -66,6 +68,18 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
             &format!("{app}/inspect/{{session_id}}"),
             show(Page::Inspect),
         );
+    if state.gateways.is_some() {
+        let keys = format!("{app}/ssh-keys");
+        if keys != KEYS_PAGE {
+            // Relative, so that it holds behind a proxy that serves this below a
+            // path.
+            let there = mount_prefix(&state.config.ui.app_path);
+            let there = format!("..{there}/ssh-keys");
+            let moved = move || async move { Redirect::temporary(&there) };
+            group = group.route(KEYS_PAGE, get(moved));
+        }
+        group = group.route(&keys, show(Page::SshKeys));
+    }
     if state.frontend_dir.is_some() {
         let assets = literal(mount_prefix(&state.config.ui.assets_path));
         group = group.public(&format!("{assets}/{{*path}}"), get(assets::serve));

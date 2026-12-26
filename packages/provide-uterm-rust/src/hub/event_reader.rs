@@ -14,7 +14,7 @@ use super::eventbus::{
     Delivery, Event, EventBus, EventBusError, ScreenPattern, Subscription, Until,
 };
 use super::ext::{OutputPolicyGate, PolicyContext};
-use super::router_redaction::{is_content_event, redact_event};
+use super::router_redaction::{is_content_event, redact_event, without_people};
 use super::socket::BrowserConn;
 use super::termhub::TermHub;
 
@@ -45,8 +45,9 @@ pub struct EventReader {
 /// with every event, as they are for every frame that is broadcast.
 struct View {
     hub: TermHub,
-    gate: Arc<dyn OutputPolicyGate>,
-    context: PolicyContext,
+    policy: Option<(Arc<dyn OutputPolicyGate>, PolicyContext)>,
+    /// Whether the reader is not told of the people in the session.
+    only_watches: bool,
     pattern: Option<ScreenPattern>,
 }
 
@@ -66,8 +67,8 @@ impl EventReader {
         }
     }
 
-    /// The event as the reader may see it; `None` if its pattern does not match
-    /// that.
+    /// The event as the reader may see it; `None` if it is not for them, or their
+    /// pattern does not match what they may see.
     ///
     /// # Errors
     /// When the gate fails: the reader must not be shown the event then.
@@ -76,8 +77,14 @@ impl EventReader {
         let Some(view) = &self.view else {
             return Ok(Some(event));
         };
-        if is_content_event(&event) {
-            let rules = view.gate.get_redaction_rules(&view.context).await?;
+        if view.only_watches {
+            let Some(seen) = without_people(event) else {
+                return Ok(None);
+            };
+            event = seen;
+        }
+        if let Some((gate, context)) = view.policy.as_ref().filter(|_| is_content_event(&event)) {
+            let rules = gate.get_redaction_rules(context).await?;
             if !rules.is_empty() {
                 event = redact_event(&event, &*view.hub.redactor(&rules)?);
             }
@@ -113,8 +120,9 @@ impl TermHub {
         reader: Option<&BrowserConn>,
         until: Until,
     ) -> Result<EventReader, WatchError> {
-        let policy = self.config().output_policy_gate.as_ref().zip(reader);
-        let Some((gate, reader)) = policy else {
+        let gate = self.config().output_policy_gate.as_ref();
+        let only_watches = reader.is_some_and(|reader| reader.socket().only_watches());
+        let Some(reader) = reader.filter(|_| gate.is_some() || only_watches) else {
             let events = bus.watch_until(worker_id, event_types, pattern, until)?;
             return Ok(EventReader { events, view: None });
         };
@@ -122,13 +130,18 @@ impl TermHub {
             .map(|pattern| bus.compile(pattern))
             .transpose()
             .map_err(EventBusError::from)?;
-        let context = self.prepare_policy_context(reader, worker_id, Some("output"));
-        let context = context.await?;
+        let policy = match gate {
+            Some(gate) => {
+                let context = self.prepare_policy_context(reader, worker_id, Some("output"));
+                Some((Arc::clone(gate), context.await?))
+            }
+            None => None,
+        };
         let events = bus.watch_until(worker_id, event_types, None, until)?;
         let view = View {
             hub: self.clone(),
-            gate: Arc::clone(gate),
-            context,
+            policy,
+            only_watches,
             pattern,
         };
         Ok(EventReader {
@@ -137,17 +150,20 @@ impl TermHub {
         })
     }
 
-    /// Events of the ring as `reader` may see them. The rules are asked for
-    /// once for all of them.
+    /// Events of the ring as `reader` may see them: by the output policy, and by
+    /// whether they only watch. The rules are asked for once for all of them.
     ///
     /// # Errors
     /// When the gate or identity provider fails: do not send the events then.
     pub async fn redact_events_for_recipient(
         &self,
         worker_id: &str,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         reader: &BrowserConn,
     ) -> Result<Vec<Event>, PolicyGateError> {
+        if reader.socket().only_watches() {
+            events = events.into_iter().filter_map(without_people).collect();
+        }
         let Some(redactor) = self.redactor_for(worker_id, reader).await? else {
             return Ok(events);
         };

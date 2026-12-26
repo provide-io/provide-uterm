@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,6 +48,23 @@ _PLACEHOLDER_SECRET_MARKERS = (
 
 _YES = frozenset({"1", "true", "yes", "y", "on"})
 _NO = frozenset({"0", "false", "no", "n", "off"})
+
+
+# One whole address in lower case, and nothing that could stand for others.
+_ADDRESS = re.compile(r"[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*")
+
+
+def _addresses(name: str, value: str) -> tuple[str, ...]:
+    """The e-mail addresses in a comma-separated setting. One that is none stops the Worker.
+
+    What it says of it is where it stands, for the log is no place for addresses.
+    """
+    entries = [entry.strip() for entry in value.split(",")]
+    for number, entry in enumerate(entries, start=1):
+        # Not every letter that another script has in lower case is the same address.
+        if entry and not (entry.isascii() and _ADDRESS.fullmatch(entry.lower())):
+            raise ValueError(f"{name} must be e-mail addresses with commas between them: number {number} is none")
+    return tuple(entry.lower() for entry in entries if entry)
 
 
 def _reject_weak_worker_token(value: str) -> None:
@@ -97,6 +115,8 @@ class JwtConfig:
     clock_skew_seconds: int = 30
     # Parity with provide-uterm AuthConfig: configurable claim keys so that
     # IdP-specific tokens (Auth0, Okta, Azure AD) work without token transforms.
+    # Each may be a path: Cloudflare Access puts them below ``custom``, so that
+    # ``roles`` becomes ``custom.roles`` there.
     jwt_roles_claim: str = "roles"
     jwt_scopes_claim: str = "scope"
     # Which tenant somebody is of. Whoever's token does not say is of none, and
@@ -115,6 +135,9 @@ class JwtConfig:
     # so a service-token-shaped JWT is never silently elevated to admin; set
     # JWT_SERVICE_TOKEN_ADMIN=1 only when service tokens are trusted automation.
     jwt_service_token_admin: bool = False
+    # Who is an admin by their address, in lower case. Cloudflare Access says who
+    # somebody is, and nothing of a role unless an identity provider does.
+    jwt_admin_emails: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -261,6 +284,7 @@ class CloudflareConfig:
             jwt_default_role=_get("JWT_DEFAULT_ROLE", "viewer") or "viewer",
             jwt_role_map=jwt_role_map,
             jwt_service_token_admin=_get_bool("JWT_SERVICE_TOKEN_ADMIN", default=False),
+            jwt_admin_emails=_addresses("JWT_ADMIN_EMAILS", _get("JWT_ADMIN_EMAILS")),
         )
         _reject_unverifiable_jwt_settings(jwt)
         worker_bearer_token = _get("WORKER_BEARER_TOKEN") or None
