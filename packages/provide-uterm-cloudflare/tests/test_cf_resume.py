@@ -15,6 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
+from provide.uterm.cloudflare.auth.resume_token import mark_of
+from provide.uterm.cloudflare.auth.visitor import NOBODY
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.contracts import frame_json
 from provide.uterm.cloudflare.do.session_runtime.ws_helpers import _WsHelperMixin
@@ -166,12 +168,20 @@ class _MockRuntime(_WsHelperMixin):
     def _socket_browser_role(self, ws: object) -> str:
         return self.current_role
 
+    def _visitor_on(self, ws: object) -> None:
+        return None
+
 
 def _attachment(ws: _MockWs) -> dict[str, str]:
     assert ws._attachment is not None and ws._attachment.startswith("uterm-v2:")
     value = json.loads(ws._attachment.removeprefix("uterm-v2:"))
     assert isinstance(value, dict)
     return value
+
+
+def _token(random: str) -> str:
+    """A token as a browser gets it that shows nothing."""
+    return f"{random}.{mark_of(random, NOBODY)}"
 
 
 class TestWsRoutesResume:
@@ -181,9 +191,9 @@ class TestWsRoutesResume:
 
     async def test_resume_valid_token(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Valid resume token → updated hello with resumed=True."""
-        store.create_resume_token("tok-abc", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-abc"), "w1", "admin", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-abc")
+        raw = frame_json("resume", token=_token("tok-abc"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         # Should have sent: hello + hijack_state
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
@@ -192,38 +202,38 @@ class TestWsRoutesResume:
         assert hellos[0]["resume_token"] is not None
         assert hellos[0]["role"] == "admin"
         # Old token should be revoked
-        assert store.get_resume_token("tok-abc") is None
+        assert store.get_resume_token(_token("tok-abc")) is None
 
     async def test_resume_expired_token_ignored(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Expired token → silently ignored, no hello sent."""
-        store.create_resume_token("tok-exp", "w1", "admin", 0.001)
+        store.create_resume_token(_token("tok-exp"), "w1", "admin", 0.001)
         time.sleep(0.02)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-exp")
+        raw = frame_json("resume", token=_token("tok-exp"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert len(hellos) == 0
 
     async def test_resume_wrong_worker_ignored(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Token from different worker → silently ignored."""
-        store.create_resume_token("tok-wrong", "other-worker", "admin", 300)
+        store.create_resume_token(_token("tok-wrong"), "other-worker", "admin", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-wrong")
+        raw = frame_json("resume", token=_token("tok-wrong"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert len(hellos) == 0
 
     async def test_resume_disabled_kill_switch(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """resume_enabled=False → early return; no hello even with a valid token."""
-        store.create_resume_token("tok-off", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-off"), "w1", "admin", 300)
         runtime.config.resume_enabled = False  # type: ignore[attr-defined]
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-off")
+        raw = frame_json("resume", token=_token("tok-off"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert hellos == []
         # Token left intact (handler never consumed it)
-        assert store.get_resume_token("tok-off") is not None
+        assert store.get_resume_token(_token("tok-off")) is not None
 
     async def test_resume_empty_token_ignored(self, runtime: _MockRuntime) -> None:
         """Empty token → silently ignored."""
@@ -241,9 +251,9 @@ class TestWsRoutesResume:
 
     async def test_resume_updates_attachment(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Valid resume should update ws attachment with restored role."""
-        store.create_resume_token("tok-attach", "w1", "operator", 300)
+        store.create_resume_token(_token("tok-attach"), "w1", "operator", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-attach")
+        raw = frame_json("resume", token=_token("tok-attach"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         attachment = _attachment(ws)
@@ -255,9 +265,9 @@ class TestWsRoutesResume:
     async def test_resume_sends_snapshot_if_available(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Valid resume with existing snapshot → snapshot sent after hello."""
         runtime.last_snapshot = {"type": "snapshot", "screen": "test"}
-        store.create_resume_token("tok-snap", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-snap"), "w1", "admin", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-snap")
+        raw = frame_json("resume", token=_token("tok-snap"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         # Should have: hello, hijack_state, snapshot
         types = [m.get("type") for m in runtime._sent]
@@ -267,14 +277,14 @@ class TestWsRoutesResume:
 
     async def test_resume_serialize_attachment_failure(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """serializeAttachment failure should not break resume flow."""
-        store.create_resume_token("tok-fail", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-fail"), "w1", "admin", 300)
 
         class _BrokenWs:
             def serializeAttachment(self, val: str) -> None:  # noqa: N802
                 raise RuntimeError("attachment failed")
 
         ws = _BrokenWs()
-        raw = frame_json("resume", token="tok-fail")
+        raw = frame_json("resume", token=_token("tok-fail"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert len(hellos) == 1
@@ -282,13 +292,13 @@ class TestWsRoutesResume:
 
     async def test_resume_issues_new_token(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Valid resume → new token created in store."""
-        store.create_resume_token("tok-new", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-new"), "w1", "admin", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-new")
+        raw = frame_json("resume", token=_token("tok-new"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         new_token = hellos[0]["resume_token"]
-        assert new_token != "tok-new"
+        assert new_token != _token("tok-new")
         # New token should be valid in the store
         record = store.get_resume_token(new_token)
         assert record is not None
@@ -299,9 +309,9 @@ class TestWsRoutesResume:
     ) -> None:
         """Stored roles must not elevate beyond the current socket role."""
         runtime.current_role = "viewer"
-        store.create_resume_token("tok-elev", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-elev"), "w1", "admin", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-elev")
+        raw = frame_json("resume", token=_token("tok-elev"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert len(hellos) == 1
@@ -317,9 +327,9 @@ class TestWsRoutesResume:
     async def test_resume_preserves_lower_stored_role(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """A lower stored role should survive resume when current auth is broader."""
         runtime.current_role = "admin"
-        store.create_resume_token("tok-op", "w1", "operator", 300)
+        store.create_resume_token(_token("tok-op"), "w1", "operator", 300)
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-op")
+        raw = frame_json("resume", token=_token("tok-op"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert len(hellos) == 1
@@ -331,8 +341,8 @@ class TestWsRoutesResume:
 
     async def test_resume_reclaims_hijack_when_was_owner(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """Lines 128-137: hijack ownership is reclaimed when stored token marks was_hijack_owner=True."""
-        store.create_resume_token("tok-hijack", "w1", "admin", 300)
-        store.mark_resume_hijack_owner("tok-hijack", True)
+        store.create_resume_token(_token("tok-hijack"), "w1", "admin", 300)
+        store.mark_resume_hijack_owner(_token("tok-hijack"), True)
         runtime.current_role = "admin"
         runtime.input_mode = "hijack"
 
@@ -356,7 +366,7 @@ class TestWsRoutesResume:
         runtime.push_worker_control = _push_worker_control  # type: ignore[assignment]
 
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-hijack")
+        raw = frame_json("resume", token=_token("tok-hijack"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
 
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
@@ -375,8 +385,8 @@ class TestWsRoutesResume:
         """A former owner cannot report resume after a competitor acquired."""
         from provide.uterm.cloudflare.bridge.hijack import HijackSession
 
-        store.create_resume_token("tok-fail-acq", "w1", "admin", 300)
-        store.mark_resume_hijack_owner("tok-fail-acq", True)
+        store.create_resume_token(_token("tok-fail-acq"), "w1", "admin", 300)
+        store.mark_resume_hijack_owner(_token("tok-fail-acq"), True)
         runtime.current_role = "admin"
         runtime.input_mode = "hijack"
 
@@ -398,13 +408,14 @@ class TestWsRoutesResume:
         runtime.push_worker_control = _push_worker_control  # type: ignore[assignment]
 
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-fail-acq")
+        raw = frame_json("resume", token=_token("tok-fail-acq"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
 
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]
         assert hellos == []
         assert not broadcast_calls
         assert runtime.hijack.session is other_session
+        assert store.get_resume_token(_token("tok-fail-acq")) is not None
 
     async def test_resume_hijack_reclaim_renewal_skips_pause(
         self, runtime: _MockRuntime, store: SqliteStateStore
@@ -414,7 +425,7 @@ class TestWsRoutesResume:
 
         from provide.uterm.cloudflare.bridge.hijack import HijackSession
 
-        store.create_resume_token("tok-renew", "w1", "admin", 300)
+        store.create_resume_token(_token("tok-renew"), "w1", "admin", 300)
         runtime.current_role = "admin"
         runtime.input_mode = "hijack"
 
@@ -422,7 +433,7 @@ class TestWsRoutesResume:
         # hibernated socket never emitted a close event to mark the token.
         existing = HijackSession(
             hijack_id="existing-id",
-            owner="browser:tok-renew",
+            owner=f"browser:{_token('tok-renew')}",
             lease_expires_at=_time.monotonic() + 60,
         )
         runtime.hijack._session = existing
@@ -444,7 +455,7 @@ class TestWsRoutesResume:
         runtime.push_worker_control = _push_worker_control  # type: ignore[assignment]
 
         ws = _MockWs()
-        raw = frame_json("resume", token="tok-renew")
+        raw = frame_json("resume", token=_token("tok-renew"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
 
         hellos = [m for m in runtime._sent if m.get("type") == "hello"]

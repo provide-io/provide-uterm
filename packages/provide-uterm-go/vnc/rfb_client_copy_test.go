@@ -26,7 +26,7 @@ func playRFB(t *testing.T, script []byte) *image.RGBA {
 		_, _ = conn.server.Write(script)
 		_ = conn.server.Close()
 	}()
-	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+	client, err := NewRFBClient(context.Background(), conn)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

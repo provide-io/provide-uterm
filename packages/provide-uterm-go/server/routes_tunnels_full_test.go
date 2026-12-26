@@ -411,7 +411,7 @@ func TestSweepTunnelInvites(t *testing.T) {
 	// Issue an invite that expires at 1010, then advance the clock past it.
 	share, _ := ts.srv.deps.TunnelStore.IssueInvites("swp", "s", "c", 1010, 1000, nil)
 	ts.srv.clock.(*hub.ManualClock).SetWall(2000)
-	ts.srv.sweepTunnelInvites(t.Context())
+	ts.srv.sweepTunnels(t.Context())
 	if inv := ts.srv.deps.TunnelStore.ConsumeInvite(share, "swp", 2000); inv != nil {
 		t.Fatal("sweep should have dropped the expired invite")
 	}

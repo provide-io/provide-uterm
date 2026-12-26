@@ -14,6 +14,7 @@ import (
 
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -388,7 +389,7 @@ func getIntField(body map[string]any, key string, fallback int) (int, error) {
 	case int:
 		return v, nil
 	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+		if n, err := pynumber.Int(v); err == nil {
 			return n, nil
 		}
 	}
@@ -501,6 +502,16 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		targetID = generateGraphicalTargetID()
 	}
 
+	config := seedConfig(target)
+	if protocol == graphical.ProtocolRfb {
+		// rfbs:// is no part of the endpoint, but asks for TLS where the config says nothing.
+		plain, secured := graphical.CutTLSScheme(endpoint)
+		if _, said := config["tls"]; secured && !said {
+			config["tls"] = true
+		}
+		endpoint = plain
+	}
+
 	// AddStatic validates and normalizes it.
 	var endpointPtr *string
 	if protocol != graphical.ProtocolMemory {
@@ -520,7 +531,7 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		Endpoint:    endpointPtr,
 		Width:       clampDimension(target.Width, 640),
 		Height:      clampDimension(target.Height, 480),
-		Config:      seedConfig(target),
+		Config:      config,
 		IsSystem:    true,
 		IsStatic:    true,
 	}

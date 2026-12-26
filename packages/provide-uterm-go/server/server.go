@@ -37,6 +37,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // WebhookManager is the optional session-webhook surface. When nil, the webhook
@@ -149,9 +150,8 @@ type Server struct {
 	// Vite + vanilla manifests. Built in registerPageRoutes from deps.FrontendDir.
 	ui *uiManifests
 
-	// viewerStreams are the open event streams of share viewers, which a
-	// viewer revoke ends (routes_sse.go, routes_viewers.go).
-	viewerStreams shareViewerStreams
+	// visits is what is open with a right, and ends with it (open_doors.go).
+	visits *withdrawal.Visits
 
 	// browserPaces are how far the browsers of each session are behind
 	// (browser_outbox.go).
@@ -174,6 +174,9 @@ type Server struct {
 	originWildcard bool
 
 	httpSrv *http.Server
+	sockets webserver.Sockets
+	// shutdownLimit is how long Shutdown waits for what is open; a test makes it shorter.
+	shutdownLimit time.Duration
 
 	sweepWG   sync.WaitGroup
 	sweepOnce sync.Once
@@ -274,6 +277,8 @@ func New(deps Deps) (*Server, error) {
 		logger:    deps.Logger,
 		startTime: deps.Clock.Wall(),
 
+		shutdownLimit: webserver.ShutdownLimit,
+
 		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 		configuredAt:  make(map[string]time.Time, len(deps.Config.Sessions)),
 	}
@@ -282,6 +287,7 @@ func New(deps Deps) (*Server, error) {
 	}
 	deps.Hub.MayDecide = s.mayDecide
 	deps.Hub.State.TenantOf = s.sessionTenant
+	s.watchOver()
 	s.computeAllowedOrigins()
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
@@ -429,13 +435,22 @@ func (s *Server) runOnStarted(ctx context.Context, timeout time.Duration) {
 	}
 }
 
-// Shutdown lets the open HTTP requests finish or ends them, stops sweeps, and shuts the hub
-// down. It mirrors the Python lifespan shutdown sequence (ready=false first).
+// Shutdown lets the open HTTP requests finish or ends them, ends the open sockets, stops
+// sweeps, and shuts the hub down: who calls it may close the stores afterwards. It
+// mirrors the Python lifespan shutdown sequence (ready=false first).
 func (s *Server) Shutdown() {
 	s.ready.Store(false)
+	left := make(chan bool, 1)
+	go func() { left <- s.sockets.End(s.shutdownLimit) }()
 	if s.httpSrv != nil {
-		webserver.Shutdown(s.httpSrv, webserver.ShutdownLimit)
+		webserver.Shutdown(s.httpSrv, s.shutdownLimit)
+	}
+	if !<-left {
+		s.logger.Warn("uterm_server_sockets_do_not_end")
 	}
 	s.sweepWG.Wait()
+	for _, visit := range s.visits.All() {
+		visit.Close()
+	}
 	s.deps.Hub.Shutdown()
 }

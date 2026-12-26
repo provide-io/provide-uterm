@@ -5,7 +5,11 @@
 
 package screen
 
-import "regexp"
+import (
+	"regexp"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+)
 
 // MenuOption is a (key, description) pair extracted from a menu screen.
 type MenuOption struct {
@@ -92,7 +96,7 @@ func extractMenuOptionsDefault(screen string) []MenuOption {
 		}
 		wsStart := i + 3
 		wsEnd := wsStart
-		for wsEnd < n && isPySpace(rs[wsEnd]) {
+		for wsEnd < n && pynumber.IsSpace(rs[wsEnd]) {
 			wsEnd++
 		}
 		next := i + 1
@@ -133,7 +137,7 @@ func newMenuScan(rs []rune) menuScan {
 		if isMenuOpener(r) || r == '\n' {
 			scan.descLimit[p] = p
 		}
-		if !isPySpace(r) {
+		if !pynumber.IsSpace(r) {
 			openerFollows = isMenuOpener(r)
 		}
 		scan.lookahead[p] = scan.lookahead[p+1]
@@ -215,7 +219,7 @@ func matchNumberedLine(line string) (number string, rawDesc string, ok bool) {
 	rs := []rune(line)
 	n := len(rs)
 	i := 0
-	for i < n && isPySpace(rs[i]) {
+	for i < n && pynumber.IsSpace(rs[i]) {
 		i++
 	}
 	digStart := i
@@ -228,7 +232,7 @@ func matchNumberedLine(line string) (number string, rawDesc string, ok bool) {
 	number = string(rs[digStart:i])
 	restStart := i + 1
 	w := restStart
-	for w < n && isPySpace(rs[w]) {
+	for w < n && pynumber.IsSpace(rs[w]) {
 		w++
 	}
 	if w == restStart {

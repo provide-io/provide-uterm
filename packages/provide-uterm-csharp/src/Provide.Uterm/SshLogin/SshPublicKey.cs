@@ -145,7 +145,7 @@ internal sealed partial record SshPublicKey(string Type, string Text, string Fin
     }
 
     /// <summary>The strings that <paramref name="blob"/> is made of; each has its length before it.</summary>
-    private static List<byte[]> Strings(ReadOnlySpan<byte> blob)
+    internal static List<byte[]> Strings(ReadOnlySpan<byte> blob)
     {
         var parts = new List<byte[]>();
         while (!blob.IsEmpty)

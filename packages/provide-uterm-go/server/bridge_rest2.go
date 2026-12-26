@@ -79,6 +79,7 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		writeOwnedInputRefusal(w, result)
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_send", map[string]any{
 		"hijack_id":        hijackID,
 		"keys":             hub.EventKeys(keys),
@@ -177,6 +178,7 @@ func (s *Server) handleHijackStep(w http.ResponseWriter, r *http.Request) {
 		writeOwnedInputRefusal(w, result)
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_step", map[string]any{"hijack_id": hijackID})
 	s.deps.Hub.Metric("hijack_steps_total", 1)
 	freshExpires := hs.LeaseExpiresAt
@@ -209,8 +211,8 @@ func (s *Server) handleHijackRelease(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusForbidden, "Not the lease owner.")
 		return
 	}
-	released, _, releaseErr := s.deps.Hub.ReleaseRestHijackAndResume(ctx, workerID, hijackID)
-	if releaseErr != nil {
+	released, err := s.endLease(ctx, workerID, hs)
+	if err != nil {
 		bridgeError(w, http.StatusConflict, "Unable to finalize hijack release.")
 		return
 	}
@@ -218,12 +220,6 @@ func (s *Server) handleHijackRelease(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	s.deps.Hub.NotifyHijackChanged(workerID, false, nil)
-	s.deps.Hub.Metric("hijack_releases_total", 1)
-	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_released",
-		map[string]any{"hijack_id": hijackID, "owner": hs.Owner})
-	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
-	_ = s.deps.Hub.PruneIfIdle(ctx, workerID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "worker_id": workerID, "hijack_id": hijackID})
 }
 

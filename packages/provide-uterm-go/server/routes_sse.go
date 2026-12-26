@@ -11,20 +11,15 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // sseHeartbeatInterval matches the Python _HEARTBEAT_S. A var so tests can
 // observe a heartbeat without waiting 15 s.
 var sseHeartbeatInterval = 15 * time.Second
 
-// sseOpenHook runs after a share viewer's stream registers and before its
-// cutoff is checked: a test seam for the revoke-in-between race.
-var sseOpenHook = func(string) {}
-
 // registerSSERoutes wires the SSE event stream. Port of sse.py.
 func (s *Server) registerSSERoutes(mux *routetable.Table) {
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.shared(s.handleEventStream))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.atReaderDoor("session_id", s.shared(s.handleEventStream)))
 }
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
@@ -48,21 +43,6 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	// A share viewer's stream is registered so a revoke can end it, then checked
-	// once registered: a revoke between the read check and here would otherwise
-	// miss it.
-	var revoked chan struct{}
-	if p := principalOf(r); serverauth.IsShareViewer(p, id) {
-		var release func()
-		revoked, release = s.viewerStreams.register(id, p)
-		defer release()
-		sseOpenHook(id)
-		if s.deps.Authz.ShareViewerRevoked(p, id) {
-			w.WriteHeader(http.StatusOK)
-			sseWrite(w, flusher, canFlush, []byte(viewerRevokedEvent))
-			return
-		}
-	}
 	source, ok := s.openEvents(w, r, bus, id, pattern)
 	if !ok {
 		return
@@ -80,9 +60,6 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
-			return
-		case <-revoked:
-			sseWrite(w, flusher, canFlush, []byte(viewerRevokedEvent))
 			return
 		case <-ticker.C:
 			if !sseWrite(w, flusher, canFlush, []byte(`{"type":"heartbeat"}`)) {
@@ -114,13 +91,8 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 // sseWrite writes one `data: <payload>\n\n` SSE frame, flushing when possible.
 // Returns false when the write fails (client gone).
 func sseWrite(w http.ResponseWriter, flusher http.Flusher, canFlush bool, payload []byte) bool {
-	if _, err := w.Write([]byte("data: ")); err != nil {
-		return false
-	}
-	if _, err := w.Write(payload); err != nil {
-		return false
-	}
-	if _, err := w.Write([]byte("\n\n")); err != nil {
+	// In one piece: what ends the stream goes out between two of them.
+	if _, err := w.Write(append(append([]byte("data: "), payload...), "\n\n"...)); err != nil {
 		return false
 	}
 	if canFlush {

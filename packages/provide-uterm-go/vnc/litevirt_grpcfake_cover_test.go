@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // fakeClientStream implements grpc.ClientStream over channels so ProxyVNC can be
@@ -105,7 +106,7 @@ func TestServeHumanRelayEndToEnd(t *testing.T) {
 	cc := &fakeClientConn{stream: fcs}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, &withdrawal.Visit{}, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 
@@ -173,7 +174,7 @@ func TestServeHumanRelayVideoWriteError(t *testing.T) {
 	handlerDone := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer close(handlerDone)
-		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, &withdrawal.Visit{}, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 
@@ -221,7 +222,7 @@ func TestServeHumanRelayVideoWriteError(t *testing.T) {
 func TestServeHumanRelayProxyVNCDialError(t *testing.T) {
 	cc := &fakeClientConn{newErr: errors.New("upstream down")}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, &withdrawal.Visit{}, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 
@@ -246,7 +247,7 @@ func TestServeHumanRelayNonEOFError(t *testing.T) {
 	cc := &fakeClientConn{stream: fcs}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, &withdrawal.Visit{}, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 

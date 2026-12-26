@@ -210,6 +210,10 @@ func (r *SessionRegistryImpl) seed(def serverconfig.SessionDefinition) {
 		inputMode: def.InputMode,
 		createdAt: created.UTC().Format(time.RFC3339),
 	}
+	if r.hub != nil {
+		// In the same step: what is open is of another session, that had this id before.
+		r.hub.Registry.SessionCreated(def.SessionID)
+	}
 }
 
 // recordingEnabled resolves the per-session recording flag against the default.

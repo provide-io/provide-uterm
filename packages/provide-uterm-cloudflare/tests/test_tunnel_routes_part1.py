@@ -29,6 +29,7 @@ class _MockRuntime:
         self.lifecycle_state = "stopped"
         self.last_snapshot: dict[str, Any] | None = None
         self.broadcast_worker_frame = AsyncMock()
+        self._attachment_data = lambda _ws: {}
 
 
 class TestIsTunnelMessage:

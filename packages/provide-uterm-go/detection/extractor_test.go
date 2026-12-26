@@ -412,3 +412,11 @@ func containsSubstr(errs []string, sub string) bool {
 	}
 	return false
 }
+
+// A boolean is a whole number to the reference, and written as the boolean it is.
+func TestABooleanOutOfRange(t *testing.T) {
+	res := validateExtracted(map[string]any{"flag": true}, []map[string]any{{"field": "flag", "type": "int", "validate": map[string]any{"min": 2.0}}})
+	if errs := res["errors"].([]string); len(errs) != 1 || errs[0] != "flag: value True below min 2" {
+		t.Errorf("%q", errs)
+	}
+}

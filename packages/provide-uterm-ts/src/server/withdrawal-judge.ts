@@ -15,11 +15,12 @@
  */
 
 import type { BrowserRole } from "../hub/index.ts";
-import type { ServerPrincipal } from "../serverauth/index.ts";
+import { anonymousPrincipal, type ServerPrincipal } from "../serverauth/index.ts";
 import { type Authorization, isOnlyALink } from "./authorization-service.ts";
 import { API_KEY_SUBJECT } from "./identity.ts";
 import { mayAttachConsole, terminalStanding, UNAUTHENTICATED } from "./session-access.ts";
 import type { SessionDefinition } from "./session-status.ts";
+import { holding } from "./share-link.ts";
 import type { TokenHolder } from "./tunnels.ts";
 import { NoAnswerError } from "./webhook-question.ts";
 import {
@@ -135,7 +136,7 @@ export class SessionJudge implements Judge {
     const still = linkGone || link === undefined ? {} : { link };
     let principal: ServerPrincipal | undefined;
     if (keyGone) {
-      principal = still.link && { ...still.link, ...still };
+      principal = still.link && holding(anonymousPrincipal(), still.link);
     } else if (!linkGone || !isOnlyALink(visit.visitor.principal)) {
       principal = { ...own, ...still };
     }

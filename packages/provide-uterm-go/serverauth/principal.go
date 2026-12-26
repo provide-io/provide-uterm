@@ -101,6 +101,16 @@ type Principal struct {
 	// LinkHash is what the token of a link hashes to, "" for whoever is none: it tells the
 	// link from another one, and from the one that took its place.
 	LinkHash string
+	// SignedInUntil is when the sign-in runs out that this came with, in seconds since
+	// 1970, and opens nothing more; nil where the server does not know of an end.
+	SignedInUntil *float64
+}
+
+// Outlasts reports whether this is a sign-in of the same person that ends later than
+// other. One whose end is not known is not compared: it is of another kind.
+func (p *Principal) Outlasts(other *Principal) bool {
+	return p.SignedInUntil != nil && other.SignedInUntil != nil &&
+		*p.SignedInUntil > *other.SignedInUntil && p.Holder() == other.Holder()
 }
 
 // Holder names whom something is given to that they alone may use: the person, whichever
@@ -122,11 +132,17 @@ func (p *Principal) IsOnlyALink() bool {
 	return p != nil && p.Link != nil && p.Link.SubjectID == p.SubjectID
 }
 
+// WithOnly is whoever holds link and did not sign in: they go by its name, and have no
+// role of their own.
+func WithOnly(link *Principal) *Principal {
+	return &Principal{SubjectID: link.SubjectID, Roles: NewSet(), Scopes: NewSet(), Claims: map[string]any{}, Link: link}
+}
+
 // WithLink is whoever signed in as p and holds link; an anonymous caller goes by
 // the link's name and has no role.
 func (p *Principal) WithLink(link *Principal) *Principal {
 	if p.SubjectID == "anonymous" {
-		return &Principal{SubjectID: link.SubjectID, Roles: NewSet(), Scopes: NewSet(), Claims: map[string]any{}, Link: link}
+		return WithOnly(link)
 	}
 	both := *p
 	both.Link = link
