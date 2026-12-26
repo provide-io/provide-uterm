@@ -266,6 +266,8 @@ public sealed class DeckMuxPresence
         "scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "cols", "rows",
     };
 
+    internal Func<string, Dictionary<string, object?>>? Options { get; init; }
+
     public DeckMuxPresence(IDeckMuxBroadcaster hub)
         : this(hub, () => Guid.NewGuid().ToString("N"))
     {
@@ -311,6 +313,7 @@ public sealed class DeckMuxPresence
             }
 
             sync = store.GetSyncPayload();
+            if (Options != null) sync["config"] = Options(workerId);
             company = store.Count > 1;
         }
 

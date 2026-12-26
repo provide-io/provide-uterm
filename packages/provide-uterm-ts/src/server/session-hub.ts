@@ -255,6 +255,8 @@ export class SessionHub {
   /** How fast each session may print for the browsers it has. */
   readonly browserPaces = new Map<string, SessionPace>();
   /** What the first hello says besides to the people of a session: what the parts of the server have to offer them. */
+  presenceEnabled?: (workerId: string) => boolean;
+  resetTurn?: (workerId: string) => void;
   readonly offers: Record<string, unknown> = {};
   /** Told of a browser once it was greeted and before it is shown the screen. */
   readonly browserJoinHooks: BrowserJoinHook[] = [];
@@ -724,6 +726,7 @@ export class SessionHub {
   /** Attach `socket` as the worker for `workerId`, and say whether a lease has run out with that. */
   joinWorker(workerId: string, socket: WorkerSocket, arrival?: number): boolean {
     const leaseEnded = this.connections.registerWorker(workerId, socket, arrival);
+    this.resetTurn?.(workerId);
     this.report("session.registered", workerId, { metadata: { session_type: "worker" } });
     return leaseEnded;
   }

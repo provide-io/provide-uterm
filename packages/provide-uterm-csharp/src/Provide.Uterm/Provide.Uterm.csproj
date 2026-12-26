@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="Google.Protobuf" Version="3.29.3" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.67.0" />
     <!-- Pinned above the transitive 10.0.2, which carries GHSA-jhxf-6qff-p2jg. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
@@ -22,6 +24,8 @@
     <!-- Pinned above the transitive 2.1.x: those carry GHSA-2m69-gcr7-jv3q. -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <PackageReference Include="StreamJsonRpc" Version="2.26.150" />
     <PackageReference Include="System.CommandLine" Version="2.0.13" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />

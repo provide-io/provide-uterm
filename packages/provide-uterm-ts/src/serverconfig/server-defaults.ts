@@ -182,6 +182,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
       ephemeral: false,
       input_mode: "open",
       keystroke_queue: "display",
+      keystroke_replay_confirm: true,
       owner: null,
       presence: false,
       recording_enabled: null,

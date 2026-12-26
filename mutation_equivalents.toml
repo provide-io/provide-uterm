@@ -597,6 +597,10 @@ mutant = "provide.uterm.server.capture_adopt.x__read_record__mutmut_26"
 reason = "os.fdopen(fd, 'rb', closefd=False->None): io.FileIO takes closefd as a C int-converted truth value ('p'), so None is False. The descriptor stays open for the os.close in the finally either way. Unobservable."
 
 [[equivalent]]
+mutant = "provide.uterm.server.capture_adopt.x_scan_login_records__mutmut_197"
+reason = "On an exception opening a session, replacing made = False with made = None leaves the only use, if made, false. Both values count one skipped login and retain the record for retry."
+
+[[equivalent]]
 mutant = "provide.uterm.ws_bytes.x_channel_str_to_bytes__mutmut_6"
 reason = """\
 Codec-name case flip: data.encode(\"latin-1\") -> encode(\"LATIN-1\"). \

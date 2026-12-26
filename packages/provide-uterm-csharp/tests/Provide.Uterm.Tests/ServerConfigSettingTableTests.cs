@@ -369,11 +369,11 @@ public sealed class ServerConfigSettingTableTests
     {
         var told = new List<string>();
         SettingSupport.Require(
-            Load("[pam]\nmode = \"capture\"\n[[sessions]]\nsession_id = \"s1\"\npresence = true").Unserved,
+            Load("[pam]\nmode = \"capture\"\n[[sessions]]\nsession_id = \"s1\"\ncreated_at = 2024-01-01T00:00:00Z").Unserved,
             (message, fields) => told.Add($"{message} {string.Join(' ', fields.Select(one => $"{one.Key}={one.Value}"))}"));
         Assert.Equal(
             [
-                "setting_without_effect name=sessions.presence reason=presence is shown on every session session_id=s1",
+                "setting_without_effect name=sessions.created_at reason=a session is as old as the server's run session_id=s1",
             ],
             told.Order(StringComparer.Ordinal));
     }

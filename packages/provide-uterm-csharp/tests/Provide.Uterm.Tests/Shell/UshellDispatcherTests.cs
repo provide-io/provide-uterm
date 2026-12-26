@@ -197,6 +197,16 @@ public class UshellDispatcherTests
     }
 
     [Fact]
+    public async Task Render_draws_a_picture_without_a_custom_renderer()
+    {
+        var row = PictureCorpusTests.Read("pictures_golden.json").GetProperty("rows")[0];
+        using var web = Web(row.GetProperty("data").GetBytesFromBase64());
+        var line = $"render --cols {row.GetProperty("cols")} --rows {row.GetProperty("rows")} --mode truecolor http://example.test/i.png";
+        var result = await new CommandDispatcher(client: web).DispatchAsync(line);
+        Assert.StartsWith(row.GetProperty("frames")[0].GetString(), Join(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Render_Flag_Parse_Errors_And_EmptyImage()
     {
         var d = new CommandDispatcher(renderImage: (_, _, _, _) => (Array.Empty<string>(), 10));
@@ -207,7 +217,7 @@ public class UshellDispatcherTests
 
         using var web = Web([1]);
         const string line = "render http://example.test/i.png";
-        Assert.Contains("no renderer configured", Join(await new CommandDispatcher(client: web).DispatchAsync(line)), StringComparison.Ordinal);
+        Assert.Contains("unknown image format", Join(await new CommandDispatcher(client: web).DispatchAsync(line)), StringComparison.Ordinal);
         var empty = new CommandDispatcher(client: web, renderImage: (_, _, _, _) => ([], 10));
         Assert.Contains("empty image", Join(await empty.DispatchAsync(line)), StringComparison.Ordinal);
         var broken = new CommandDispatcher(client: web, renderImage: (_, _, _, _) => throw new InvalidOperationException("boom"));

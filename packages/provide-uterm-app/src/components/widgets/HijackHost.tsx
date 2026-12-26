@@ -117,6 +117,13 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
           deckMux?.handleMessage({ ...msg, type: "dm_presence" });
         } else if (type === "presence_leave") {
           deckMux?.handleMessage({ ...msg, type: "dm_leave" });
+        } else if (type === "auto_transfer_warning") {
+          const toId = String(msg.to_user_id ?? "");
+          deckMux?.handleMessage({
+            type: "dm_auto_transfer_warning",
+            to_name: presenceUsers.get(toId)?.name ?? toId,
+            seconds_remaining: msg.seconds_remaining,
+          });
         } else if (type === "control_transfer") {
           const toId = msg.to_user_id as string | undefined;
           const fromId = msg.from_user_id as string | undefined;

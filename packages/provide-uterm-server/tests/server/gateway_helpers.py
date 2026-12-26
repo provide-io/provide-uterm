@@ -69,7 +69,7 @@ def session(session_id: str, visibility: str = "operator", **settings: Any) -> d
 SESSIONS = [
     session("public", "public"),
     session("operators"),
-    session("alices", "private", owner="alice"),
+    session("alices", "private", presence=True, owner="alice"),
     session("nobodys", "private"),
 ]
 

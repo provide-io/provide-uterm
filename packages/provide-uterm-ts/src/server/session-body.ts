@@ -53,6 +53,13 @@ function unusableField(payload: Readonly<Record<string, unknown>>): string | und
   if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string")) {
     return "tags must be a list of strings";
   }
+  for (const key of ["presence", "keystroke_replay_confirm"]) {
+    if (key in payload && typeof payload[key] !== "boolean") return `${key} must be a boolean`;
+  }
+  const { auto_transfer_idle_s: idle = 30, keystroke_queue: queue = "display" } = payload;
+  if (typeof idle !== "number" || !Number.isInteger(idle) || idle < 0)
+    return "auto_transfer_idle_s must be a non-negative integer";
+  if (queue !== "display" && queue !== "replay") return "keystroke_queue must be 'display' or 'replay'";
   if (typeof input_mode !== "string") {
     return INPUT_MODE_COMPLAINT;
   }
@@ -118,6 +125,10 @@ export function sessionFromBody(
       tenant_id,
       visibility,
       ephemeral: pyTruthy(payload.ephemeral ?? null),
+      presence: payload.presence,
+      auto_transfer_idle_s: payload.auto_transfer_idle_s,
+      keystroke_queue: payload.keystroke_queue,
+      keystroke_replay_confirm: payload.keystroke_replay_confirm,
     },
     createdAt,
   );

@@ -9,6 +9,15 @@ C# port of the provide-uterm terminal session platform, wire-compatible with
 the Python reference and aligned with the Go port's package map. Target
 framework: **.NET 10**.
 
+## Terminal images
+
+`ushell render` accepts PNG, APNG, GIF, JPEG and WebP, including animated
+WebP. The .NET package uses SkiaSharp for JPEG and WebP. Blending overlapping
+WebP frames can differ from the Python reference by two levels per channel.
+BMP and TIFF return format-specific errors. Decoding is bounded to 16 MiB of
+input, 16,777,216 pixels per frame, 2,000 frames and 64 Mi characters of ANSI
+output. The total source and scaled pixel budgets are each 268,435,456.
+
 ## Compatibility contract
 
 Python remains the behavioral oracle. Wire formats and observable text
@@ -100,12 +109,38 @@ defaults to 0600 and also accepts 0660. Input requires a `stdin_socket_path`
 or, on Linux, an announcement from the capture login or its descendants.
 Producer disconnects leave the terminal available for reconnection.
 
-On Linux, `[pam]` with `mode = "capture"` and an absolute `capture_socket_dir`
-adopts root-owned login records on startup. The server checks each process
-start time and retires the session when the process disappears or its PID
-is reused. `capture_owner` accepts `pam_user` or `none`. Live notifications,
-relay forwarding, account switching, owner hooks, and persistent capture
-restore still need implementation.
+The `[pam]` section accepts an absolute `notify_socket` on Unix. Its mode is
+0600. Set `require_peer_uids` to restrict callers by kernel credentials.
+An empty list rejects all peers. With `mode = "capture"`, a login can open a
+capture socket directly under `capture_socket_dir` or, by default, beside
+the notification socket. Use a directory owned by root or the service
+account, without world write access. Logout removes that login's session.
+
+On Linux, the server also adopts root-owned login records on startup and
+checks process start times to retire sessions after exit or PID reuse.
+`capture_owner` accepts `pam_user`, `none` or `hook`. For `hook`, set
+`capture_owner_hook_url` and `capture_owner_hook_secret`. The signed request
+includes SSH key fingerprints. Only a signed reply with the same nonce can
+set the owner or restrict visibility to private. A failed request leaves
+the capture ownerless with operator visibility.
+
+For restart recovery set `session_persistence.persist_capture` and supply
+an absolute, private `session_persistence.state_dir`. Linux restores the
+screen when the login still has the recorded process start time and the
+socket is still confined. With `previous_keep_days` above zero, the last
+screen and up to `previous_scrollback_lines` are available as a previous
+session after logout. Treat these files as sensitive terminal recordings.
+
+The server accepts inbound relay events on `POST /api/pam-events`.
+Outbound forwarding and account switching remain unimplemented.
+
+### LiteVirt consoles
+
+Both GUI attach and the browser VNC relay support `protocol = "litevirt"`.
+Set the target address to the gRPC host and port and `vm_name` to the
+machine. The client uses system TLS trust and dials only addresses approved
+by the connector egress guard. Plaintext requires `config.insecure_no_tls = true`
+and every resolved address must be loopback.
 
 ## Settings
 
@@ -124,8 +159,8 @@ says of each setting in it what this server does:
   the server does not start when it is set to anything but its default. Those are
   `auth.delegate_roles` off,
   the recording store `webhook`,
-  `recording.screen_interval_s`, the persistence of PAM capture sessions,
-  `pam.notify_socket`, `pam.capture_owner = "hook"`, the registry, behavioral audit and telemetry webhooks and
+  `recording.screen_interval_s`,
+  `pam.auto_session`, `pam.relay_url`, the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

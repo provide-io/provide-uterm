@@ -137,6 +137,14 @@ def unusable_session_field(payload: dict[str, Any]) -> str | None:
     tags = payload.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         return "tags must be a list of strings"
+    for flag in ("presence", "keystroke_replay_confirm"):
+        if not isinstance(payload.get(flag, False), bool):
+            return f"{flag} must be a boolean"
+    idle = payload.get("auto_transfer_idle_s", 30)
+    if isinstance(idle, bool) or not isinstance(idle, int) or idle < 0:
+        return "auto_transfer_idle_s must be a non-negative integer"
+    if payload.get("keystroke_queue", "display") not in ("display", "replay"):
+        return "keystroke_queue must be 'display' or 'replay'"
     for field, values in _FIELD_VALUES.items():
         if not isinstance(payload.get(field, ""), str):
             return f"{field} must be {values}"

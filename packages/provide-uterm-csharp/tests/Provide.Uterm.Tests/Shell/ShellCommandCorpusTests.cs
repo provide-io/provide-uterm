@@ -19,9 +19,6 @@ public class ShellCommandCorpusTests
     private const string Corpus = "shellcommands_golden.json";
     private const string Lines = "dispatcher_golden.json";
 
-    /// <summary>The one without a picture: this port has no decoder of images, but takes one from its host.</summary>
-    private const string Missing = "a picture that is missing";
-
     /// <summary>A server that answers with the pages of one row and notes what it is asked.</summary>
     private sealed class Pages : IAsyncDisposable
     {
@@ -91,7 +88,6 @@ public class ShellCommandCorpusTests
         foreach (var row in SecurityCorpus.Rows(Corpus, section, count))
         {
             var name = SecurityCorpus.Text(row, "name")!;
-            if (section == "render" && name != Missing) continue;
             web.Show(row.GetProperty("pages"));
             var line = SecurityCorpus.Text(row, "line")!.Replace("{base}", web.Base, StringComparison.Ordinal);
 
@@ -137,16 +133,21 @@ public class ShellCommandCorpusTests
         var dispatcher = new CommandDispatcher();
         async Task<string> Said(string line) => string.Concat((await dispatcher.DispatchAsync(line)).Text);
 
+        static string ForThisPort(string text) =>
+            text.Replace("Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.",
+                    "Supports PNG, JPEG, GIF, APNG and WebP.", StringComparison.Ordinal)
+                .Replace("  Requires: pip install 'provide-uterm[emulator]'\r\n", "", StringComparison.Ordinal);
+
         Assert.Equal(SecurityCorpus.Golden(Lines, "help").GetString()! + ShellOutput.Prompt, await Said("help"));
         foreach (var help in SecurityCorpus.Golden(Lines, "command_help").EnumerateObject())
         {
-            Assert.Equal(help.Value.GetString() + ShellOutput.Prompt, await Said("help " + help.Name));
+            Assert.Equal(ForThisPort(help.Value.GetString()!) + ShellOutput.Prompt, await Said("help " + help.Name));
         }
 
         foreach (var row in SecurityCorpus.Rows(Lines, "lines", 20))
         {
             Assert.Equal(
-                string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString())),
+                ForThisPort(string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString()))),
                 await Said(SecurityCorpus.Text(row, "line")!));
         }
     }

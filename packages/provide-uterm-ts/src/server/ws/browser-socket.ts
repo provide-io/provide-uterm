@@ -99,6 +99,7 @@ async function visit(session: BrowserSession, connection: BrowserConnection, rol
     await peer.tell({
       ...hello,
       ...(peer.onlyWatches ? {} : hub.offers),
+      ...(!peer.onlyWatches && hub.presenceEnabled?.(workerId) ? { presence_enabled: true } : {}),
       protocol_version: PREFERRED_PROTOCOL_VERSION,
       protocol: {
         selected: PREFERRED_PROTOCOL_VERSION,

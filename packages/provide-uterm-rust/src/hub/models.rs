@@ -184,6 +184,7 @@ pub struct WorkerTermState {
     pub(super) awaiting_screen: HashSet<BrowserConn>,
     pub(super) screen_asked_at: Option<f64>,
     pub(super) screen_timer: Option<tokio_util::sync::CancellationToken>,
+    pub(super) turns: super::turns::Turns,
     /// The newest screen, unredacted.
     pub last_snapshot: Option<Arc<Event>>,
     /// Recent events, redacted, oldest first.
@@ -234,6 +235,7 @@ impl WorkerTermState {
             input_mode: InputMode::Hijack,
             input_mode_set_by_operator: false,
             hello_applied: false,
+            turns: super::turns::Turns::default(),
             awaiting_screen: HashSet::new(),
             screen_asked_at: None,
             screen_timer: None,
@@ -326,6 +328,7 @@ impl WorkerTermState {
     }
 
     pub(super) fn stop_waiting(&mut self, ws: &BrowserConn) {
+        self.turns.leave(ws);
         if self.awaiting_screen.remove(ws)
             && self.awaiting_screen.is_empty()
             && self.screen_timer.is_some()
@@ -342,6 +345,7 @@ impl WorkerTermState {
                 self.last_snapshot = None;
             }
             self.cancel_screen_timer();
+            self.turns.clear();
             self.worker_ws = None;
             self.bump_generation();
         }
@@ -359,6 +363,7 @@ impl WorkerTermState {
         self.screen_asked_at = None;
         let before = self.worker_ws.replace(ws.clone());
         if before.as_ref() != Some(ws) {
+            self.turns.clear();
             if self.is_tunnel_worker || is_tunnel {
                 self.last_snapshot = None;
             }

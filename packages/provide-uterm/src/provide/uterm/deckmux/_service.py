@@ -131,6 +131,10 @@ class DeckMuxPresence:
             )
         return self.transfer_managers[worker_id]
 
+    def sync_config(self, worker_id: str) -> dict[str, Any]:
+        """The presence options shared by each browser of a session."""
+        return {"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
+
     async def on_browser_connect(
         self,
         worker_id: str,
@@ -161,7 +165,7 @@ class DeckMuxPresence:
             present.role = role
 
         # Build sync payload for the joining browser
-        config = {"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
+        config = self.sync_config(worker_id)
         result: dict[str, Any] = store.get_sync_payload(config)
 
         # Broadcast updated sync to all existing browsers so they see the new user.

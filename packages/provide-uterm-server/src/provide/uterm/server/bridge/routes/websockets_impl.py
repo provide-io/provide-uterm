@@ -362,6 +362,9 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
             },
         }
         _dm_connect: Any = None if only_watches(websocket) else getattr(hub, "deckmux_on_browser_connect", None)
+        enabled = getattr(hub, "presence_enabled", None)
+        if enabled and not enabled(worker_id):
+            _dm_connect = None
         if _dm_connect is not None:
             _hello_kwargs["presence_enabled"] = True
         await websocket.send_text(encode_control_frame(make_hello_frame(**_hello_kwargs)))

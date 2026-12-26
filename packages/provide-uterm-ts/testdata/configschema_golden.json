@@ -907,6 +907,11 @@
         ],
         "optional": false,
         "required": false
+      },
+      "keystroke_replay_confirm": {
+        "kind": "bool",
+        "optional": false,
+        "required": false
       }
     }
   },
@@ -5038,7 +5043,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5251,7 +5257,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5479,7 +5486,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5677,7 +5685,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5875,7 +5884,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6073,7 +6083,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6271,7 +6282,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6469,7 +6481,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6667,7 +6680,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6865,7 +6879,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -7270,7 +7285,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -7507,7 +7523,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],

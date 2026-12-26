@@ -32,7 +32,7 @@ impl Browser {
     /// Whether it is there with the others of the session, and not for watching
     /// it from another tenant only.
     pub(super) fn is_present(&self) -> bool {
-        !self.conn().socket().only_watches()
+        self.collaboration.is_some() && !self.conn().socket().only_watches()
     }
 
     /// Joins the others, returning who is there.
@@ -40,11 +40,30 @@ impl Browser {
         if !self.is_present() {
             return None;
         }
-        let roster = self.state.deckmux.on_browser_connect(
+        let settings = self.collaboration.as_ref()?;
+        let mut config = Event::from_iter([
+            (
+                "auto_transfer_idle_s".to_owned(),
+                settings.auto_transfer_idle_s.into(),
+            ),
+            (
+                "keystroke_queue".to_owned(),
+                settings.keystroke_queue.as_str().into(),
+            ),
+            (
+                "keystroke_replay_confirm".to_owned(),
+                settings.keystroke_replay_confirm.into(),
+            ),
+        ]);
+        if settings.keystroke_replay_confirm.is_none() {
+            config.shift_remove("keystroke_replay_confirm");
+        }
+        let roster = self.state.deckmux.connect_with_config(
             &self.worker_id,
             self.anonymous(),
             self.role.as_str(),
             self.present_as(),
+            config,
         );
         match roster {
             Ok(roster) => Some(roster),
@@ -55,11 +74,24 @@ impl Browser {
         }
     }
 
-    pub(super) fn presence(&self, frame: &Event) {
+    pub(super) async fn presence(&self, frame: &Event) {
         if !self.is_present() {
             return;
         }
         let deckmux = &self.state.deckmux;
+        if frame["type"] != "presence_update" {
+            if let (Some(settings), Some(user)) = (&self.collaboration, &self.participant) {
+                let store = deckmux.get_presence_store(&self.worker_id);
+                self.state
+                    .hub
+                    .collaborate(&self.worker_id, self.conn(), user, *settings, store, frame)
+                    .await;
+            }
+            return;
+        }
+        if frame.get("typing") == Some(&Value::Bool(true)) {
+            self.state.hub.turn_activity(&self.worker_id, self.conn());
+        }
         let anonymous = self.anonymous();
         self.check(deckmux.handle_message(&self.worker_id, anonymous, frame, self.present_as()));
     }

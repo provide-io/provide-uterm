@@ -215,7 +215,8 @@ func TestBrowserWSEndsWhenThePolicyFailsForAHeldScreen(t *testing.T) {
 func TestDeckFailuresAreLoggedAndUnencodableSyncIsNotSent(t *testing.T) {
 	sink := newMsgSink()
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.Logger = slog.New(sink) })
-	ts.setupWorker(t, "w1") // broadcasts need a registered worker to reach encoding
+	ts.setupWorker(t, "w1")
+	ts.reg.defs["w1"].Presence = true // broadcasts need a registered worker to reach encoding
 	ctx := context.Background()
 	a, aClient := wsPair(t, &serverauth.Principal{SubjectID: "ua"})
 	ts.srv.deckOnConnect(ctx, a, "w1", "admin")

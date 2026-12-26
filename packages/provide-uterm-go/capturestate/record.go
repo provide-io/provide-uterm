@@ -285,6 +285,7 @@ var sessionFields = []struct {
 	{"ephemeral", isBool},
 	{"presence", isBool},
 	{"auto_transfer_idle_s", func(raw json.RawMessage) bool { _, ok := asInt(raw); return ok }},
+	{"keystroke_replay_confirm", isBool},
 	{"keystroke_queue", oneOf("display", "replay")},
 }
 
@@ -341,7 +342,7 @@ func parseSession(raw json.RawMessage, sessionID string) (serverconfig.SessionDe
 	// The reference model's defaults, which the keys present then replace.
 	def := serverconfig.SessionDefinition{
 		DisplayName: sessionID, InputMode: "open", AutoStart: true, Tags: []string{},
-		CreatedAt: time.Now().UTC(), AutoTransferIdleS: 30, KeystrokeQueue: "display",
+		CreatedAt: time.Now().UTC(), AutoTransferIdleS: 30, KeystrokeQueue: "display", KeystrokeReplayConfirm: true,
 	}
 	// Every value has been checked for its type, so neither can fail.
 	exact, _ := json.Marshal(known)

@@ -194,6 +194,8 @@ public sealed class ControlPlaneConfig
 /// <summary>What stays of the sessions of captured logins, and where; see docs/operations/recording-data-handling.md.</summary>
 public sealed class SessionPersistenceConfig
 {
+    public bool PersistCapture { get; set; }
+
     /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
     public int PreviousKeepDays { get; set; }
 
@@ -339,6 +341,10 @@ public sealed class SessionDefinition
 
     /// <summary>Whether the session is discarded once nobody holds it.</summary>
     public bool Ephemeral { get; set; }
+    public bool Presence { get; set; }
+    public long AutoTransferIdleS { get; set; } = 30;
+    public string KeystrokeQueue { get; set; } = "display";
+    public bool KeystrokeReplayConfirm { get; set; } = true;
 }
 
 public sealed class GraphicalTargetDefinition
@@ -534,8 +540,13 @@ public sealed class UtermServerConfig
 public sealed class PamConfig
 {
     public string Mode { get; set; } = "notify";
+    public string? NotifySocket { get; set; }
+    public List<long>? RequirePeerUids { get; set; }
     public string? CaptureSocketDir { get; set; }
     public int CaptureSocketMode { get; set; } = 384;
+    public string? CaptureOwnerHookUrl { get; set; }
+    public string? CaptureOwnerHookSecret { get; set; }
+    public double CaptureOwnerHookTimeoutS { get; set; } = 1;
     public string CaptureOwner { get; set; } = "pam_user";
     public string? TenantId { get; set; }
 }

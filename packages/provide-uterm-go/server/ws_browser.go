@@ -182,7 +182,7 @@ var handshakeSend = func(ctx context.Context, bc *browserConn, payload string) e
 // fails for a screen held meanwhile (the socket is closed).
 func (s *Server) browserHandshake(ctx context.Context, workerID string, bc *browserConn, role string, canHijack bool, state map[string]any) bool {
 	hello := s.buildHelloFrame(workerID, role, canHijack, state)
-	if !bc.onlyWatches { // whoever only watches is not shown who is there
+	if !bc.onlyWatches && s.deckOptions(workerID).Presence {
 		hello.PresenceEnabled = frames.Ptr(true)
 	}
 	payload, err := encodeFrameControl(hello)

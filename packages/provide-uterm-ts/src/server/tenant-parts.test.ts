@@ -17,7 +17,10 @@ const [PRIVATE, , PUBLIC, NOBODYS] = SESSIONS.map(({ session_id }) => session_id
 const LEASE = "00000000-0000-0000-0000-000000000000";
 
 function served(document: Record<string, unknown> = {}, sessions: readonly Record<string, unknown>[] = SESSIONS) {
-  return serve(sessions, { ...HEADER_AUTH, ...document });
+  return serve(
+    sessions.map((entry) => ({ ...entry, presence: true })),
+    { ...HEADER_AUTH, ...document },
+  );
 }
 
 type Served = ReturnType<typeof served>;

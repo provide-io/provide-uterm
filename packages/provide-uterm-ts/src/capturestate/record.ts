@@ -35,7 +35,8 @@ const INT64_MAX = 2n ** 63n - 1n;
 export interface KeptDefinition extends SessionDefinition {
   presence: boolean;
   auto_transfer_idle_s: number;
-  keystroke_queue: string;
+  keystroke_queue: "display" | "replay";
+  keystroke_replay_confirm: boolean;
 }
 
 /** The process that a session was made for. */
@@ -78,7 +79,13 @@ export function pamUserOf(sessionId: string): string | undefined {
 
 /** What of a definition is not yet that of a file. */
 export function keptDefinition(definition: SessionDefinition): KeptDefinition {
-  return { presence: false, auto_transfer_idle_s: 30, keystroke_queue: "display", ...definition };
+  return {
+    presence: false,
+    auto_transfer_idle_s: 30,
+    keystroke_queue: "display",
+    keystroke_replay_confirm: true,
+    ...definition,
+  };
 }
 
 type Json = Readonly<Record<string, unknown>>;
@@ -141,6 +148,7 @@ const DEFINITION_KEYS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["presence", isFlag],
   ["auto_transfer_idle_s", isInteger],
   ["keystroke_queue", oneOf("display", "replay")],
+  ["keystroke_replay_confirm", isFlag],
 ]);
 
 function need(isSo: boolean, what: string): void {

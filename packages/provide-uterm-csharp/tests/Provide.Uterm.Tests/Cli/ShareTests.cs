@@ -208,6 +208,26 @@ public sealed class CliShareTests : IDisposable
         await AssertGoneAsync(int.Parse(await File.ReadAllTextAsync(pid)));
     }
 
+    [Fact]
+    public async Task Losing_a_tunnel_while_output_is_blocked_stops_the_writer()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        await using var desk = await TunnelDesk.OpenAsync();
+        desk.Reads = false;
+        var pid = Path.Combine(_directory, "pid");
+        await using var command = Share(desk, "--", "sh", "-c", $"echo $$ > '{pid}'; while :; do echo {new string('x', 1000)}; done");
+        var far = await desk.Opened;
+        using var limit = new CancellationTokenSource(RunningCommand.Soon);
+        while (!File.Exists(pid) || new FileInfo(pid).Length == 0) await Task.Delay(5, limit.Token);
+        await Task.Delay(300, limit.Token);
+        Assert.False(command.IsOver);
+        var clock = Stopwatch.StartNew();
+        far.Cut();
+        Assert.Equal(1, (await command.EndAsync()).Status);
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        await AssertGoneAsync(int.Parse(await File.ReadAllTextAsync(pid, limit.Token)));
+    }
+
     private static async Task AssertGoneAsync(int pid)
     {
         for (var i = 0; i < 200; i++)

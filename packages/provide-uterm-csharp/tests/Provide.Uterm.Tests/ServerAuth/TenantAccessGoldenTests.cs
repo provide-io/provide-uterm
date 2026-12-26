@@ -46,7 +46,7 @@ public sealed class TenantAccessGoldenTests
                 [
                     .. Golden(Corpus, "sessions").EnumerateArray().Select(one => new SessionDefinition
                     {
-                        SessionId = Text(one, "session_id")!, ConnectorType = "shell", AutoStart = false,
+                        SessionId = Text(one, "session_id")!, ConnectorType = "shell", AutoStart = false, Presence = true,
                         Owner = Text(one, "owner"), TenantId = Text(one, "tenant_id"), Visibility = Text(one, "visibility")!,
                     }),
                 ];

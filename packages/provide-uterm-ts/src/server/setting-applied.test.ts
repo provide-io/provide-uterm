@@ -501,6 +501,32 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: asking({ roles: ["operator"] }),
     answers: [200, 404],
   }),
+  "sessions.presence": () => ({
+    given: session({ auto_start: false }),
+    set: session({ auto_start: false, presence: true }),
+    ask: async (server) => (await connect(server, "browser", bearer(server))).socket?.of("presence_sync").length,
+    answers: [0, 1],
+  }),
+  ...Object.fromEntries(
+    [
+      ["auto_transfer_idle_s", 30, 19],
+      ["keystroke_queue", "display", "replay"],
+      ["keystroke_replay_confirm", true, false],
+    ].map(([key, before, after]) => [
+      `sessions.${key}`,
+      () => ({
+        given: session({ auto_start: false, presence: true }),
+        set: session({ auto_start: false, presence: true, [String(key)]: after }),
+        ask: async (server: BootstrappedServer) =>
+          (
+            (await connect(server, "browser", bearer(server))).socket?.of("presence_sync")[0]?.config as
+              | Document
+              | undefined
+          )?.[String(key)],
+        answers: [before, after],
+      }),
+    ]),
+  ),
   "sessions.ephemeral": () => ({
     given: session({ auto_start: false }),
     set: session({ auto_start: false, ephemeral: true }),

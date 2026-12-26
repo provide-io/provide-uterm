@@ -205,7 +205,7 @@ def test_a_namesake_from_elsewhere_is_somebody_else_in_a_session(tmp_path: Path)
     root = person("alice", "admin", None)
     with (
         shared_server(tmp_path) as client,
-        client.websocket_connect("/ws/browser/acmes/term", headers=ALICE) as alice,
+        client.websocket_connect("/ws/browser/acmes/term", headers=person("alice", "admin")) as alice,
         client.websocket_connect("/ws/browser/acmes/term", headers=root) as admin,
     ):
         users = heard(admin, is_type("presence_sync"))[-1]["users"]

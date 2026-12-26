@@ -60,13 +60,17 @@ public sealed class OperatorWebhook : IDisposable
     /// The body of a 200 answer that verifies, or null for any other outcome, which
     /// the caller must not take for an answer.
     /// </summary>
-    public async Task<byte[]?> PostAsync(byte[] body, CancellationToken cancellationToken = default)
+    public async Task<byte[]?> PostAsync(byte[] body, CancellationToken cancellationToken = default) =>
+        await PostAsync(body, cancellationToken, null).ConfigureAwait(false);
+
+    internal async Task<byte[]?> PostAsync(byte[] body, CancellationToken cancellationToken, string? nonce)
     {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, Url) { Content = new ByteArrayContent(body) };
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             PinnedHttp.Pin(request, await EgressGuard.AssertWebhookTargetAllowedAsync(Url, _egressProxy).ConfigureAwait(false));
+            if (nonce is not null) request.Headers.Add("X-Uterm-Nonce", nonce);
             if (RequireSignedResponse)
             {
                 var timestamp = WebhookSigning.FormatTimestamp(Now());

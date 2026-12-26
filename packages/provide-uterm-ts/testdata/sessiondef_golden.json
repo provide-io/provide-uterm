@@ -27,7 +27,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -93,7 +94,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -161,7 +163,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -184,7 +187,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -207,7 +211,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -260,7 +265,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -283,7 +289,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -306,7 +313,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -329,7 +337,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -412,7 +421,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -526,7 +536,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -549,7 +560,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -573,7 +585,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -597,7 +610,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -637,7 +651,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -661,7 +676,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -685,7 +701,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -709,7 +726,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -733,7 +751,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -859,7 +878,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -895,6 +915,47 @@
       ]
     },
     {
+      "name": "replay without confirmation",
+      "kwargs": {
+        "session_id": "s",
+        "keystroke_replay_confirm": false
+      },
+      "accepted": {
+        "session_id": "s",
+        "display_name": "s",
+        "connector_type": "shell",
+        "connector_config": {},
+        "input_mode": "open",
+        "auto_start": true,
+        "tags": [],
+        "recording_enabled": null,
+        "owner": null,
+        "tenant_id": null,
+        "visibility": "public",
+        "ephemeral": false,
+        "presence": false,
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": false
+      }
+    },
+    {
+      "name": "a malformed replay switch",
+      "kwargs": {
+        "session_id": "s",
+        "keystroke_replay_confirm": "maybe"
+      },
+      "errors": [
+        {
+          "type": "bool_parsing",
+          "loc": [
+            "keystroke_replay_confirm"
+          ],
+          "msg": "Input should be a valid boolean, unable to interpret input"
+        }
+      ]
+    },
+    {
       "name": "the replay keystroke queue",
       "kwargs": {
         "session_id": "s",
@@ -915,7 +976,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "replay"
+        "keystroke_queue": "replay",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -938,7 +1000,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -962,7 +1025,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -986,7 +1050,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1016,7 +1081,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1042,7 +1108,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1068,7 +1135,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1098,7 +1166,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1127,7 +1196,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1173,7 +1243,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1197,7 +1268,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1223,7 +1295,8 @@
         "ephemeral": true,
         "presence": true,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     }
   ],
@@ -1249,7 +1322,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1273,7 +1347,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1335,7 +1410,8 @@
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     }
   ]
