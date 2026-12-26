@@ -217,8 +217,8 @@ describe("what the next runtime finds", () => {
   it("is no lease that is nobody's", () => {
     const ctx = new FakeContext("s1");
     const before = state(ctx);
-    before.activate();
-    ctx.db.exec("UPDATE session_state SET hijack_id = 'h', owner = NULL, lease_expires_at = 9e9");
+    before.persistLease(before.hijack.acquire("alice", 60).session as never);
+    ctx.db.exec("UPDATE session_state SET owner = NULL");
     expect(state(ctx.evict()).hijack.session).toBeUndefined();
   });
 
