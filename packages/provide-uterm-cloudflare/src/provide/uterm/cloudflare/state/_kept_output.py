@@ -12,6 +12,7 @@ Whoever watches gets the frame itself.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from provide.uterm.cloudflare.api._redaction_rules import redact
@@ -28,6 +29,8 @@ _CONTENT = {
 }
 # The rest is for a secret that begins in what is kept and ends after it.
 _LOOKED_THROUGH = 2 * TerminalDefaults.MAX_EVENT_DATA_CHARS
+# Up to where a secret can have ended in what is redacted already.
+_UP_TO_AN_END = re.compile(r".*(?:[ \n,;&]|REDACTED\])", re.DOTALL)
 
 
 def kept_of(kind: str, frame: dict[str, Any]) -> dict[str, Any]:
@@ -40,15 +43,11 @@ def kept_of(kind: str, frame: dict[str, Any]) -> dict[str, Any]:
 
 
 def _printed(text: str) -> str:
-    longest = TerminalDefaults.MAX_EVENT_DATA_CHARS
     seen = text[:_LOOKED_THROUGH]
-    if len(seen) < len(text):
-        # It may end within a secret, which goes on to the end of its word, or
-        # within a key, which goes on for many lines.
-        word = max(seen.rfind(" "), seen.rfind("\n")) + 1
-        seen = seen[:word] if word > longest else seen
-        key = seen.rfind("-----BEGIN ")
-        if seen[key:].count("PRIVATE KEY-----") == 1:
-            # Its first line is there, and its last is not.
-            seen = seen[:key]
-    return redact(seen)[:longest]
+    kept = redact(seen)
+    if len(seen) < len(text) and len(kept) < len(seen):
+        # It may end within a secret, of which no rule knows the piece. That has
+        # moved forward with what became shorter before it.
+        ended = _UP_TO_AN_END.match(kept)
+        kept = ended[0] if ended else ""
+    return kept[: TerminalDefaults.MAX_EVENT_DATA_CHARS]

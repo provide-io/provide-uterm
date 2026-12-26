@@ -148,7 +148,9 @@ The events of a session are its recording, and what webhooks are told. As on the
 hosted server, what a worker or a tunnel's agent printed, a screen and an
 analysis are kept without the secrets that the default rules know by their looks
 (`api/_redaction_rules.py`), and an event has at most 8192 characters of what was
-printed. There is no setting for either. Whoever is watching gets the terminal as
+printed. Of a longer piece no more than the first 16384 are looked through, and
+what may be a part of a secret at their end is not kept. There is no setting for
+any of it. Whoever is watching gets the terminal as
 it is, and so does whoever reads the last screen.
 
 ## The shell of the edge is for admins

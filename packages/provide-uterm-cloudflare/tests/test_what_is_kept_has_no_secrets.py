@@ -5,12 +5,14 @@
 """What is kept of a session's output, and told to webhooks, has no secrets in it.
 
 It is redacted and cut as the hosted server does it: replays ``default`` of the
-corpus ``stream_redaction`` and ``tunnel_data`` of the corpus ``workerframes``.
+corpus ``stream_redaction``, ``tunnel_data`` of the corpus ``workerframes``, and the
+corpus ``cfkept`` of what a Worker keeps of a long text.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -28,6 +30,8 @@ from provide.uterm.server.bridge.models import WorkerTermState
 _CORPORA = Path(__file__).parents[2] / "provide-uterm-ts" / "testdata"
 REDACTION = json.loads((_CORPORA / "stream_redaction_golden.json").read_text(encoding="utf-8"))
 FRAMES = json.loads((_CORPORA / "workerframes_golden.json").read_text(encoding="utf-8"))
+
+LONG = json.loads((_CORPORA / "cfkept_golden.json").read_text(encoding="utf-8"))
 
 KEY = "AKIA" + "ABCDEFGH" * 2
 HIDDEN = "[AWS_ACCESS_KEY_REDACTED]"
@@ -120,6 +124,34 @@ async def test_what_is_no_text_is_kept_as_it_is_but_for_the_text_in_it(edge: Edg
         {"type": "term", "data": {"deep": [HIDDEN]}},
         {"type": "term"},
     ]
+
+
+@pytest.mark.parametrize("row", LONG["rows"], ids=lambda row: row["name"])
+def test_what_is_kept_of_a_long_text(row: dict[str, Any]) -> None:
+    kept = kept_of("term", {"data": "".join(text * times for text, times in row["input"])})["data"]
+    assert (len(kept), kept[-40:]) == (row["chars"], row["end"])
+    assert hashlib.sha256(kept.encode()).hexdigest() == row["sha256"]
+
+
+# A secret is in two pieces there.
+_SECRETS = ["".join(text for text, _ in row["input"][2:4]) for row in LONG["rows"] if "cut off" in row["name"]]
+
+
+@pytest.mark.parametrize("between", [",", "|", " ", "\n", ";"])
+@pytest.mark.parametrize("secret", sorted({text[1:-1] for text in _SECRETS}), ids=lambda secret: secret[:12])
+def test_no_piece_of_a_secret_is_kept_wherever_it_is_cut_off(secret: str, between: str) -> None:
+    short = f"eyJ{'p' * 32}.eyJ{'q' * 32}.{'r' * 36}{between}"
+    # What says that a secret comes may stay: its name, or the first line of a key.
+    value = secret.partition("\n")[2] or secret.partition("=")[2] or secret
+    for there in range(1, len(secret) + 2):
+        left = LONG["looked_through"] - there - 1
+        lead = short * (left // len(short) - 1)
+        text = lead + "-" * (left - len(lead)) + between + secret + between + "and so on" * 99
+        kept = kept_of("term", {"data": text})["data"]
+        # The marker is of what was before it, so all of this is within what may be kept.
+        assert "[JWT_REDACTED]" in kept
+        assert len(kept) < LONG["kept"]
+        assert value[:6] not in kept, there
 
 
 async def test_what_is_cut_off_is_not_looked_through(edge: Edge) -> None:
