@@ -49,7 +49,7 @@ func newInspectCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, err := strconv.Atoi(args[0])
 			if err != nil {
-				return fmt.Errorf("PORT must be an integer: %q", args[0])
+				return usageErrorf("PORT must be an integer: %q", args[0])
 			}
 			f := cmd.Flags()
 			opts := inspectOptions{Port: port}
@@ -61,6 +61,9 @@ func newInspectCmd() *cobra.Command {
 			opts.Intercept, _ = f.GetBool("intercept")
 			opts.InterceptTimeout, _ = f.GetFloat64("intercept-timeout")
 			opts.InterceptTimeoutAction, _ = f.GetString("intercept-timeout-action")
+			if opts.InterceptTimeoutAction != "forward" && opts.InterceptTimeoutAction != "drop" {
+				return usageErrorf("--intercept-timeout-action must be forward or drop, got %q", opts.InterceptTimeoutAction)
+			}
 			return runInspect(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}

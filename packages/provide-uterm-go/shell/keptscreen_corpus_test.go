@@ -19,6 +19,10 @@ import (
 // TestShellScreenCorpus replays ushellscreen_golden: what somebody sees who comes late.
 func TestShellScreenCorpus(t *testing.T) {
 	var corpus struct {
+		Modes []struct {
+			Configured, Welcome string
+			SetBefore           *string `json:"set_before"`
+		}
 		Lines, Chars int
 		Clear, Home  string
 		Before       map[string]any
@@ -59,6 +63,17 @@ func TestShellScreenCorpus(t *testing.T) {
 		}
 	}
 
+	sharedcorpus.Same(t, "startup modes", len(corpus.Modes), 4)
+	for _, row := range corpus.Modes {
+		c := NewUshellConnector("s1", ConnectorConfig{InputMode: row.Configured})
+		c.Start()
+		if row.SetBefore != nil {
+			c.SetMode(*row.SetBefore)
+		}
+		welcome := c.PollMessages()
+		c.Stop()
+		sharedcorpus.Same(t, row.Configured+" at welcome", welcome[0]["input_mode"], row.Welcome)
+	}
 	before := NewUshellConnector("s1", ConnectorConfig{}).GetSnapshot()
 	sharedcorpus.Same(t, "before", map[string]any{"screen": before["screen"], "cursor": before["cursor"]}, corpus.Before)
 	for _, row := range corpus.Sessions {

@@ -76,7 +76,7 @@ func TestUshellConnector(t *testing.T) {
 	if err := c.SetMode("hijack"); err != nil {
 		t.Error(err)
 	}
-	welcome := "worker_hello hijack<nil>\nsnapshot <nil><nil>\nworker_hello open<nil>\nterm <nil>" + shell.Banner + shell.Prompt
+	welcome := "worker_hello hijack<nil>\nsnapshot <nil><nil>\nworker_hello hijack<nil>\nterm <nil>" + shell.Banner + shell.Prompt
 	eventually(t, "the welcome", func() bool { return strings.HasPrefix(heard.all(), welcome) })
 
 	for _, action := range []string{"pause", "resume", "step"} {

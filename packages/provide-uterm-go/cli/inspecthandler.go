@@ -83,11 +83,11 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 		urlForEvent = path + "?" + qs
 	}
 
-	if s.gate.InspectEnabled() {
+	decision := s.gate.InspectRequest(ctx, rid, func(intercepted bool) {
 		event := map[string]any{
 			"type": "http_req", "id": rid, "ts": nowUnix(),
 			"method": method, "url": urlForEvent, "headers": reqHeaders,
-			"intercepted": s.gate.Enabled(),
+			"intercepted": intercepted,
 		}
 		for k, v := range tunnelclient.EncodeBody(reqBody, reqCT) {
 			event[k] = v
@@ -96,24 +96,21 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 		logLine := tunnelclient.FormatLogLine(method, path, -1, -1, len(reqBody))
 		_, _ = fmt.Fprintln(s.errw, logLine)
 		s.send(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
-	}
+	})
 
 	fwdHeaders := filterHeaders(reqHeaders, connectionRequestHeaders)
 	fwdBody := reqBody
 
-	if s.gate.Enabled() && s.gate.InspectEnabled() {
-		decision := s.gate.AwaitDecision(ctx, rid)
-		switch decision.Action {
-		case "drop":
-			s.writeDrop(ctx, w, rid)
-			return
-		case "modify":
-			if decision.Headers != nil {
-				fwdHeaders = decision.Headers
-			}
-			if decision.Body != nil {
-				fwdBody = decision.Body
-			}
+	switch decision.Action {
+	case "drop":
+		s.writeDrop(ctx, w, rid)
+		return
+	case "modify":
+		if decision.Headers != nil {
+			fwdHeaders = decision.Headers
+		}
+		if decision.Body != nil {
+			fwdBody = decision.Body
 		}
 	}
 

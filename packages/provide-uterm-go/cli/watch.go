@@ -44,6 +44,9 @@ func newWatchCmd() *cobra.Command {
 			layout, _ := f.GetString("layout")
 			token, _ := f.GetString("token")
 			tokenFile, _ := f.GetString("token-file")
+			if layout != "horizontal" && layout != "vertical" && layout != "modal" {
+				return usageErrorf("--layout must be horizontal, vertical, or modal, got %q", layout)
+			}
 			return runWatch(cmd.Context(), args[0], server, layout, token, tokenFile)
 		},
 	}
@@ -76,7 +79,7 @@ func resolveWatchServer(tunnelArg, server string) (string, error) {
 		}
 	}
 	if server == "" {
-		return "", fmt.Errorf("--server is required when passing a bare tunnel ID")
+		return "", usageErrorf("--server is required when passing a bare tunnel ID")
 	}
 	return server, nil
 }
