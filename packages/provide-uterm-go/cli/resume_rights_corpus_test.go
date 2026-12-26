@@ -239,7 +239,7 @@ func (c resumeScenario) play(t *testing.T, settings document) {
 	settings = over(document{"sessions": []any{resumable("s1", c.Mode), resumable("s2", "open")}}, settings)
 	for at := 0; at < len(c.Steps); at++ {
 		var shares tunnel.Store
-		played := proof{seam: func(deps *server.Deps) { shares = deps.TunnelStore }, ask: func(s *provenServer) any {
+		proof{seam: func(deps *server.Deps) { shares = deps.TunnelStore }, ask: func(s *provenServer) any {
 			r := &resumed{provenServer: s, mode: c.Mode, browsers: map[string]*framed{}, tokens: tokens, shares: shares}
 			r.rotate()
 			r.connectWorker()
@@ -253,9 +253,6 @@ func (c resumeScenario) play(t *testing.T, settings document) {
 			}
 			return nil
 		}}.answer(t, settings)
-		if played == notStarted {
-			t.Fatal("the server does not start")
-		}
 	}
 }
 

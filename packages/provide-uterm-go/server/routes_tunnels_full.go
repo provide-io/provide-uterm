@@ -99,7 +99,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	tunnelType := strDefault(strings.TrimSpace(stringField(body, "tunnel_type")), "terminal")
+	tunnelType := givenText(body, "tunnel_type", "terminal")
 	displayName := strDefault(strings.TrimSpace(stringField(body, "display_name")), "tunnel")
 	tunnelID := "tunnel-" + randHex(12)
 

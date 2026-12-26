@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -255,6 +256,15 @@ func stringField(m map[string]any, k string) string {
 		return v
 	}
 	return ""
+}
+
+// givenText is the text of a field as it was given, or fallback without the field.
+func givenText(m map[string]any, k, fallback string) string {
+	value, given := m[k]
+	if !given {
+		return fallback
+	}
+	return screen.PyStr(value)
 }
 
 // splitCSV splits a comma list, trimming and dropping empties.
