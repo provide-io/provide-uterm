@@ -501,17 +501,18 @@ func (s *TransportSession) take(data []byte) {
 	s.updateCh = make(chan struct{})
 }
 
-// splitControlFrames runs data through the control-frame decoder. Control
-// chunks are dispatched to control-frame watchers; data chunks are re-joined
-// and returned re-encoded with the receive encoding, matching the raw wire
-// encoding the emulator/watchers already expect. As in the reference each
-// read is decoded on its own here, so with control frames on a character split
-// between two reads is replaced with U+FFFD before the emulator sees it. ok is
-// false when the read contained
-// only control frames — there is nothing left for the caller to feed onward
-// this round.
+// splitControlFrames separates terminal bytes and inline control frames. The
+// frame decoder counts UTF-8 bytes, so it can buffer a split frame unchanged.
+// A terminal character may also span reads. Leave its bytes for the streaming
+// decoders of the screen and text watchers, keeping the raw tap byte-exact.
 func (s *TransportSession) splitControlFrames(data []byte) (out []byte, ok bool) {
-	chunks, err := s.controlDecoder.Feed(s.receiveEncoding.Decode(data))
+	var wire string
+	if s.receiveEncoding == emulator.UTF8 {
+		wire = string(data)
+	} else {
+		wire = s.receiveEncoding.Decode(data)
+	}
+	chunks, err := s.controlDecoder.Feed(wire)
 	if err != nil {
 		// A malformed control-frame stream is treated like any other
 		// unusable read: skip this round rather than kill the reader.
