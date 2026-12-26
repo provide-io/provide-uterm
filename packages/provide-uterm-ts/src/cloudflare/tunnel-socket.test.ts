@@ -118,6 +118,13 @@ describe("the agent of a tunnel", () => {
     expect(browser.take()).toEqual([{ ...seen, _channel: "http" }]);
   });
 
+  it("passes on what has names that objects have a use for", async () => {
+    const { app, agent, browser } = await running();
+    const seen = { type: "http_req", headers: { toString: 1, valueOf: 2 } };
+    await send(app, agent, about(seen));
+    expect(browser.take()).toEqual([{ ...seen, _channel: "http" }]);
+  });
+
   it.each(ABOUT_REQUESTS)("passes on of what comes on the channel of the requests: $name", async (row) => {
     const { app, agent, browser } = await running();
     const before = app.ctx.rows("session_events");
@@ -139,6 +146,9 @@ describe("the agent of a tunnel", () => {
     ["is about something else", about({ type: "worker_disconnected" }), "not about a request"],
     ["has a type that is none", about({ type: ["http_req"] }), "not about a request"],
     ["is more than a frame holds", about({ type: "http_req", body: "a".repeat(1_048_540) }), "not what a frame holds"],
+    ["holds a number without end", shows('{"n": 1e999}', CHANNEL_HTTP), "not what a frame holds"],
+    ["holds a number without beginning", shows('{"n": -1e999}', CHANNEL_HTTP), "not what a frame holds"],
+    ["holds half a character", shows('{"s": "\\ud800"}', CHANNEL_HTTP), "not what a frame holds"],
     ["is no frame", Buffer.from("x"), "frame too short"],
     ["is no order", shows("7", CHANNEL_CONTROL), "control payload must be a JSON object"],
   ])("is not passed on when it %s, and the next one is", async (_name, frame, problem) => {

@@ -144,6 +144,15 @@ describe("a browser that has gone quiet", () => {
     expect(subject.isCongested("a")).toBe(golden.let_go.speaks_again);
   });
 
+  it("is quiet from when it last spoke, whatever the clock says", () => {
+    const subject = controller();
+    const spoke = 100 * GRACE;
+    subject.onSent("a", 10);
+    subject.onAck("a", 0, spoke);
+    expect(subject.maxInflight(spoke + GRACE)).toBe(10);
+    expect(subject.maxInflight(spoke + GRACE + 1)).toBe(0);
+  });
+
   it("misses nothing if it kept up until then", () => {
     const subject = controller();
     subject.onSent("a", 10);
@@ -362,11 +371,11 @@ describe("a browser that disconnects", () => {
   });
 
   it("starts a browser that reconnects from nothing", () => {
-    // The same tab id may come back. Its old sent count would look like a
-    // backlog it never received.
+    // The same tab id may come back. Its old counts would look like a
+    // backlog it never received, or like more read than it was sent.
     const subject = controller();
     subject.onSent("a", HIGH + 1);
-    subject.onAck("a", 0, 1.0);
+    subject.onAck("a", 5, 1.0);
     subject.forget("a");
     subject.onSent("a", 10);
     subject.onAck("a", 0, 2.0);

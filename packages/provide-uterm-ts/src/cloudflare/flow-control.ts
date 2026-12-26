@@ -121,13 +121,11 @@ export class FlowController {
   /**
    * Whether a browser has acknowledged recently enough to be listened to.
    *
-   * The existence check cannot fail for the callers here — both walk the
-   * acknowledgement times — but it is what makes "never acknowledged" mean
-   * inactive rather than "acknowledged at the epoch".
+   * Asked only about one that has acknowledged at all: every caller walks the
+   * acknowledgement times.
    */
   #isActive(wsId: string, now: number): boolean {
-    const last = this.#lastAck.get(wsId);
-    return last !== undefined && now - last <= this.#ackGraceS;
+    return now - (this.#lastAck.get(wsId) as number) <= this.#ackGraceS;
   }
 
   /**

@@ -37,6 +37,9 @@ const HTTP_TYPE = "http";
 /** Half a character: a surrogate without the other one. */
 const LONE_SURROGATE = /\p{Cs}/u;
 
+/** What is said of a message that nobody could be sent. */
+const NOT_IN_A_FRAME = "not what a frame holds";
+
 /** Take one message off a tunnel's socket. */
 export async function handleTunnelMessage(session: Session, message: Uint8Array): Promise<void> {
   const { workerId } = session.state;
@@ -87,11 +90,9 @@ async function obey(session: Session, message: Record<string, unknown>): Promise
 
 /** Throw for what is in JSON, but cannot be sent on in it: a number that is not finite, and half a character. */
 function requireSendable(name: string, value: unknown): unknown {
-  if (value === Number.POSITIVE_INFINITY || value === Number.NEGATIVE_INFINITY || LONE_SURROGATE.test(name)) {
-    throw new Error("not in JSON");
-  }
-  if (typeof value === "string" && LONE_SURROGATE.test(value)) {
-    throw new Error("not in UTF-8");
+  const infinite = value === Number.POSITIVE_INFINITY || value === Number.NEGATIVE_INFINITY;
+  if (infinite || LONE_SURROGATE.test(name) || (typeof value === "string" && LONE_SURROGATE.test(value))) {
+    throw new TunnelProtocolError(NOT_IN_A_FRAME);
   }
   return value;
 }
@@ -109,12 +110,12 @@ function httpMessage(payload: Uint8Array): Record<string, unknown> {
     throw new TunnelProtocolError("not about a request");
   }
   const shown = { ...message, _channel: "http" };
+  JSON.stringify(message, requireSendable);
   try {
-    JSON.stringify(message, requireSendable);
     new ControlFrameDecoder().feed(encodeControlFrame(shown));
   } catch {
     // Nobody could be sent it, and it would be among the events all the same.
-    throw new TunnelProtocolError("not what a frame holds");
+    throw new TunnelProtocolError(NOT_IN_A_FRAME);
   }
   return shown;
 }
