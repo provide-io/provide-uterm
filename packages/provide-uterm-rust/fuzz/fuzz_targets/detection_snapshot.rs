@@ -18,12 +18,17 @@ fuzz_target!(|data: &[u8]| {
     let detector = PromptDetector::new(patterns);
     let fingerprint = detector.prompt_fingerprint(&snapshot);
     assert_eq!(fingerprint, detector.prompt_fingerprint(&snapshot));
-    detector.detect_prompt_with_diagnostics(&snapshot);
-    let mut buffer = BufferManager::new(2).expect("within bounds");
+    let diagnostics = detector.detect_prompt_with_diagnostics(&snapshot);
+    assert_eq!(diagnostics.match_, detector.detect_prompt(&snapshot));
+    let mut buffer =
+        BufferManager::with_clock(2, std::sync::Arc::new(|| 42.0)).expect("within bounds");
     buffer.add_screen(&snapshot);
     buffer.add_screen(&snapshot);
-    buffer.detect_idle_state(1.0);
+    assert!(!buffer.detect_idle_state(1.0));
     if let Some(screen) = snapshot.get("screen").and_then(Value::as_str) {
-        auto_detect_input_type(screen);
+        assert!(matches!(
+            auto_detect_input_type(screen),
+            "any_key" | "single_key" | "multi_key"
+        ));
     }
 });

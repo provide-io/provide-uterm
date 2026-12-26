@@ -17,6 +17,9 @@ fuzz_target!(|input: (&str, &str)| {
     let pattern = json!({"id": "p", "regex": pattern, "negative_regex": pattern});
     let snapshot = json!({"screen": screen, "screen_hash": "h"});
     if let (Some(pattern), Some(snapshot)) = (pattern.as_object(), snapshot.as_object()) {
-        PromptDetector::new(vec![pattern.clone()]).detect_prompt(snapshot);
+        let detector = PromptDetector::new(vec![pattern.clone()]);
+        if let Some(found) = detector.detect_prompt(snapshot) {
+            assert_eq!(found.prompt_id, "p");
+        }
     }
 });

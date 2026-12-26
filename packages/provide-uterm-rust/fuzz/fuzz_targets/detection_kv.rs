@@ -12,6 +12,8 @@ use serde_json::Value;
 fuzz_target!(|input: (&str, &str)| {
     let (config, screen) = input;
     if let Ok(config) = serde_json::from_str::<Value>(config) {
-        extract_kv(screen, &config);
+        if let Some(fields) = extract_kv(screen, &config) {
+            assert!(fields.contains_key("_validation"));
+        }
     }
 });
