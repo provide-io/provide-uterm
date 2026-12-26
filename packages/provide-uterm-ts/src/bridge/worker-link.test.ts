@@ -299,6 +299,15 @@ describe("WorkerLink snapshots", () => {
     await link.handleControl({ type: "snapshot_req" });
     expect(outbound).toHaveLength(1);
     expect(outbound[0]).toMatchObject({ type: "snapshot", screen: "hello", cols: 100, rows: 40, ts: 1000 });
+    expect(outbound[0]).not.toHaveProperty("req_id");
+  });
+
+  it("says which question a snapshot answers", async () => {
+    const { link } = build();
+    const outbound: Array<Record<string, unknown>> = [];
+    link.onSend((message) => outbound.push(message));
+    await link.handleControl({ type: "snapshot_req", req_id: "join:1" });
+    expect(outbound).toEqual([expect.objectContaining({ type: "snapshot", req_id: "join:1" })]);
   });
 
   it("fills in the reference defaults for a sparse snapshot", async () => {

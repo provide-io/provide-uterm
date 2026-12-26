@@ -9,6 +9,7 @@ using Provide.Uterm.Cli;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tests.Cli;
 
 namespace Provide.Uterm.Tests.ServerAuth;
 
@@ -86,11 +87,9 @@ public sealed class StartupAuthTests
                 continue; // it would listen on every interface of this machine, or on none
             }
 
-            using var said = new StringWriter();
-            using var errors = new StringWriter();
-            var code = Root.Execute(["server", "--config", Config(row), "--once"], said, errors);
-            var expected = refusal is null ? (0, "") : (1, $"error: {refusal}{Environment.NewLine}");
-            if ((code, errors.ToString()) != expected) wrong.Add($"{row}\n  got {code} {errors}");
+            var (code, _, errors) = RunningCommand.Until("listening on", "server", "--config", Config(row));
+            var isRight = refusal is null ? code == 0 && errors.StartsWith("uterm server listening on http://", StringComparison.Ordinal) : (code, errors) == (1, $"error: {refusal}\n");
+            if (!isRight) wrong.Add($"{row}\n  got {code} {errors}");
         }
 
         Assert.True(wrong.Count == 0, string.Join('\n', wrong));
@@ -101,7 +100,7 @@ public sealed class StartupAuthTests
     public void The_server_command_judges_the_host_it_is_given()
     {
         using var errors = new StringWriter();
-        Assert.Equal(1, Root.Execute(["server", "--host", "0.0.0.0", "--once"], TextWriter.Null, errors));
+        Assert.Equal(1, Root.Execute(["server", "--host", "0.0.0.0"], TextWriter.Null, errors));
         Assert.StartsWith("error: auth.mode='dev_token' is only permitted", errors.ToString(), StringComparison.Ordinal);
     }
 

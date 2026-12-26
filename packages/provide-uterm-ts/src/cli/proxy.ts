@@ -24,7 +24,16 @@ import { TelnetTransport } from "../transports/index.ts";
 import { type Command, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
 
 export const PROXY_USAGE =
-  "usage: uterm-ts proxy HOST PORT [--port PORT] [--bind ADDR] [--path PATH] [--frontend-dir DIR] [--transport telnet]";
+  "usage: uterm-ts proxy HOST PORT [--port PORT] [--bind ADDR] [--path PATH] [--frontend-dir DIR] [--transport telnet|ssh]";
+
+const TEXT = { type: "string" } as const;
+const OPTIONS = {
+  port: { ...TEXT, short: "p", default: String(PROXY_PORT) },
+  bind: { ...TEXT, default: BIND_ALL },
+  path: { ...TEXT, default: PROXY_WS_PATH },
+  transport: { ...TEXT, default: "telnet" },
+  "frontend-dir": TEXT,
+} as const;
 
 /** Where the files of the frontend are. */
 const ASSETS = "/static";
@@ -43,19 +52,8 @@ const WS_PATH = /^\/(?!\/)[!-~]*$/;
 
 /** What `argv` asks for. */
 function optionsOf(argv: readonly string[]) {
-  const text = { type: "string" } as const;
   const { values, positionals } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      allowPositionals: true,
-      options: {
-        port: { ...text, short: "p", default: String(PROXY_PORT) },
-        bind: { ...text, default: BIND_ALL },
-        path: { ...text, default: PROXY_WS_PATH },
-        transport: { ...text, default: "telnet" },
-        "frontend-dir": text,
-      },
-    }),
+    parseArgs({ args: [...argv], allowPositionals: true, options: OPTIONS }),
   );
   const { bind, path, transport, "frontend-dir": frontendDir } = values;
   const [host, remotePort, ...more] = positionals;
@@ -188,4 +186,4 @@ async function runProxy(argv: readonly string[], { print, until }: Surroundings)
   return 0;
 }
 
-export const PROXY: Command = { usage: PROXY_USAGE, run: runProxy };
+export const PROXY: Command = { usage: PROXY_USAGE, options: OPTIONS, run: runProxy };

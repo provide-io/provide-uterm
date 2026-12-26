@@ -9,12 +9,13 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
+use super::definition::{create_definition, update_definition};
 use super::models::{
     SessionAnnotation, SessionLifecycle, SessionListItem, SessionStatus, WatchParams,
 };
 use super::registry::{RegistryError, RegistryResult, SessionListener, SessionRegistry};
-use crate::pycompat::str_repr;
-use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition};
+use crate::connectors::registered_types;
+use crate::serverconfig::{SessionDefinition, Visibility};
 
 struct Entry {
     definition: Arc<SessionDefinition>,
@@ -144,24 +145,15 @@ impl MemoryRegistry {
     fn change(
         &self,
         session_id: &str,
-        changes: Map<String, Value>,
+        changes: &Map<String, Value>,
     ) -> RegistryResult<SessionStatus> {
         self.with(session_id, |entry| {
-            let ConfigValue::Table(mut table) = entry.definition.to_value() else {
-                return Err(RegistryError::Internal("no table".to_owned()));
-            };
-            for (key, value) in changes {
-                table.insert(key, ConfigValue::from(&value));
+            if let Some(after) = update_definition(&entry.definition, changes)? {
+                entry.definition = Arc::new(after);
             }
-            entry.definition = Arc::new(parse(&ConfigValue::Table(table))?);
             Ok(describe(entry))
         })?
     }
-}
-
-fn parse(document: &ConfigValue) -> RegistryResult<SessionDefinition> {
-    SessionDefinition::from_value(document, &ConnectorTypes::default())
-        .map_err(|error| RegistryError::Invalid(error.to_string()))
 }
 
 fn describe(entry: &mut Entry) -> SessionStatus {
@@ -214,14 +206,7 @@ impl SessionRegistry for MemoryRegistry {
     }
 
     async fn create(&self, payload: Map<String, Value>) -> RegistryResult<SessionStatus> {
-        let kind = payload.get("connector_type").and_then(Value::as_str);
-        let kind = kind.map(str::to_owned);
-        let definition = parse(&ConfigValue::from(&Value::Object(payload)))?;
-        // A configuration may have blanks around it, a request may not.
-        if let Some(kind) = kind.filter(|kind| *kind != definition.connector_type) {
-            let refused = format!("no such connector_type: {}", str_repr(&kind));
-            return Err(RegistryError::Invalid(refused));
-        }
+        let definition = create_definition(&payload, Visibility::Public, &registered_types())?;
         let id = definition.session_id.clone();
         self.called("create", &id)?;
         {
@@ -249,7 +234,7 @@ impl SessionRegistry for MemoryRegistry {
         changes: Map<String, Value>,
     ) -> RegistryResult<SessionStatus> {
         self.called("update", session_id)?;
-        let changed = self.change(session_id, changes);
+        let changed = self.change(session_id, &changes);
         self.tell(|listener| listener.changed(session_id));
         changed
     }
@@ -276,7 +261,7 @@ impl SessionRegistry for MemoryRegistry {
     async fn set_mode(&self, session_id: &str, mode: &str) -> RegistryResult<SessionStatus> {
         self.called("set_mode", session_id)?;
         let mode = Map::from_iter([("input_mode".to_owned(), Value::from(mode))]);
-        self.change(session_id, mode)
+        self.change(session_id, &mode)
     }
 
     async fn clear(&self, session_id: &str) -> RegistryResult<SessionStatus> {

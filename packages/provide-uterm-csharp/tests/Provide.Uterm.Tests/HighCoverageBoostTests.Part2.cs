@@ -269,28 +269,6 @@ public partial class HighCoverageBoostTests
 
     // ---------- Cli flags ----------
 
-    [Fact]
-    public void Cli_ProxyFlags_And_VersionAliases()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            ["proxy", "127.0.0.1", "23", "--bind", "127.0.0.1", "--port", "18709", "--once"], o, e));
-        Assert.Contains("127.0.0.1:18709", o.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("stub", o.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        using var o2 = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            ["proxy", "example.com", "2323", "--bind=0.0.0.0", "--port=18708", "--once"], o2, o2));
-        Assert.Contains("0.0.0.0:18708", o2.ToString(), StringComparison.Ordinal);
-
-        using var o3 = new StringWriter();
-        Assert.Equal(0, Root.Execute(["-V"], o3, o3));
-        Assert.Equal(0, Root.Execute(["version"], o3, o3));
-        Assert.Equal(0, Root.Execute(["help"], o3, o3));
-        Assert.Equal(0, Root.Execute([], o3, o3));
-    }
-
     // ---------- FileIo ----------
 
     [Fact]

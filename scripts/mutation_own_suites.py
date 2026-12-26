@@ -67,7 +67,10 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/gateway/test_server_client.py",
         "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
     ),
-    "src/provide/uterm/gateway/ssh_server.py": ("packages/provide-uterm-server/tests/gateway/test_ssh_login.py",),
+    "src/provide/uterm/gateway/ssh_server.py": (
+        "packages/provide-uterm-server/tests/gateway/test_ssh_server_kill.py",
+        "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
+    ),
     "src/provide/uterm/server/bridge/browser_outbox.py": (
         "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
     ),
@@ -104,6 +107,9 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_startup_kill.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/screen_for_one.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_screen_for_one.py",
     ),
     "src/provide/uterm/server/bridge/routes/departure.py": (
         "packages/provide-uterm-server/tests/bridge/test_departure.py",

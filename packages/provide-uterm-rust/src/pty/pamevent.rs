@@ -12,9 +12,9 @@ use serde_json::{Map, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
 use super::config::{int, truthy};
-use super::frame::{now_ts, py_bool};
+use super::frame::now_ts;
 use super::warn;
-use crate::pycompat::{float_repr, loads, str_repr};
+use crate::pycompat::{loads, str_value};
 
 /// Longest line that is parsed, newline included. It has to hold the
 /// `ssh_auth_info` key lines of an open event. (The Go port still has the
@@ -123,7 +123,7 @@ pub fn parse_event(line: &[u8]) -> Option<PamEvent> {
 
 /// `str(data[key])` when the value is truthy.
 fn text_field(data: &Map<String, Value>, key: &str) -> Option<String> {
-    data.get(key).filter(|value| truthy(value)).map(py_str)
+    data.get(key).filter(|value| truthy(value)).map(str_value)
 }
 
 /// `int(data[key] or 0)`, or 0 for what is not a number.
@@ -132,40 +132,6 @@ fn number_field(data: &Map<String, Value>, key: &str) -> i64 {
         Some(Value::Bool(value)) => (*value).into(),
         Some(value) => int(value).unwrap_or(0),
         None => 0,
-    }
-}
-
-/// Python's `str()` of a decoded JSON value. The parser bounds the nesting.
-fn py_str(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => py_repr(other),
-    }
-}
-
-fn py_repr(value: &Value) -> String {
-    match value {
-        Value::Null => "None".into(),
-        Value::Bool(value) => py_bool(*value).into(),
-        Value::Number(number) => {
-            let text = number.to_string();
-            match number.as_f64() {
-                Some(float) if text.contains(['.', 'e', 'E']) => float_repr(float),
-                _ => text,
-            }
-        }
-        Value::String(text) => str_repr(text),
-        Value::Array(items) => {
-            let items: Vec<_> = items.iter().map(py_repr).collect();
-            format!("[{}]", items.join(", "))
-        }
-        Value::Object(map) => {
-            let items: Vec<_> = map
-                .iter()
-                .map(|(key, value)| format!("{}: {}", str_repr(key), py_repr(value)))
-                .collect();
-            format!("{{{}}}", items.join(", "))
-        }
     }
 }
 

@@ -451,7 +451,7 @@ class TermBridge:
         """Handle the mtype dispatch for one control message from the hub."""
         mtype = msg.get("type")
         if mtype == "snapshot_req":
-            await self._send_snapshot()
+            await self._send_snapshot(msg.get("req_id"))
         elif mtype == "control":
             action = msg.get("action")
             if action == "pause":
@@ -507,7 +507,8 @@ class TermBridge:
             # resume over a closed socket — so the bridge must self-clear here.
             await self._set_hijacked(False)
 
-    async def _send_snapshot(self) -> None:
+    async def _send_snapshot(self, req_id: Any = None) -> None:
+        """Send the screen, and with it the id of the question that it answers, if it is an answer."""
         session = getattr(self._worker, "session", None)
         if session is None:
             return
@@ -531,6 +532,7 @@ class TermBridge:
                 "has_trailing_space": bool(snapshot.get("has_trailing_space", False)),
                 "prompt_detected": snapshot.get("prompt_detected"),
                 "ts": time.time(),
+                **({} if req_id is None else {"req_id": req_id}),
             }
         )
 

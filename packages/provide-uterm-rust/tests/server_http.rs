@@ -19,7 +19,9 @@ use provide_uterm::server::{
     HUB_FAILED, INITIAL_METRICS,
 };
 use provide_uterm::serverauth::Role;
-use provide_uterm::serverconfig::{CaptureSocketMode, UtermServerConfig};
+use provide_uterm::serverconfig::{
+    CaptureSocketMode, ConfigValue, ControlPlaneBackend, GatewayConfig, UtermServerConfig,
+};
 use serde_json::{json, Value};
 use server_support::{config, token, Reply, TestServer};
 
@@ -621,16 +623,36 @@ async fn posture_shows_details_to_operators_only() {
     server.stop().await;
 }
 
+/// What a restart takes, for each backend with and without a gateway.
 #[tokio::test]
-async fn durability_names_what_is_lost() {
-    let server = start(config()).await;
-    let reply = server
-        .get("/api/durability/capabilities", &server.tokens.viewer)
-        .await;
-    // Recorded from the reference.
-    let expected = r#"{"control_plane_backend":"memory","durable_state":[],"process_local_state":["tunnel_tokens","webhook_registrations","fanout_groups","approvals","leases","live_session_arbitration","session_registry_runtime_state"],"ha_safe":false,"notes":["SQLite mode persists only the resume-token store wired into the factory.","Session records, approvals, and hijack leases are in-memory and are lost on restart.","Tunnel tokens, webhook registrations, and fan-out groups remain process-local.","Run one active FastAPI control-plane instance, or use the durable backend for HA deployments."]}"#;
-    assert_eq!(reply.body, expected);
-    server.stop().await;
+async fn durability_golden() {
+    let corpora = concat!(env!("CARGO_MANIFEST_DIR"), "/../provide-uterm-ts/testdata");
+    let corpus = |name: &str| -> Value {
+        let text = std::fs::read_to_string(format!("{corpora}/{name}_golden.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let golden = corpus("durability");
+    let key = corpus("gatewaypass")["keys"]["office"]["public_pem"].take();
+    let path = golden["path"].as_str().unwrap();
+    let servers = golden["servers"].as_array().unwrap();
+    assert_eq!(servers.len(), 4);
+    for case in servers {
+        let mut config = config();
+        config.control_plane.backend = match case["backend"].as_str().unwrap() {
+            "sqlite" => ControlPlaneBackend::Sqlite,
+            _ => ControlPlaneBackend::Memory,
+        };
+        if case["gateway"] == true {
+            let office = ConfigValue::from(&json!({"id": "office", "public_key": key}));
+            config.auth.gateways = vec![GatewayConfig::from_value(&office).unwrap()];
+        }
+        let server = start(config).await;
+        assert_eq!(server.get(path, "").await.status, 401);
+        let reply = server.get(path, &server.tokens.viewer).await;
+        // As text: the keys come in the order of the reference.
+        assert_eq!(reply.body, case["said"].to_string());
+        server.stop().await;
+    }
 }
 
 #[tokio::test]

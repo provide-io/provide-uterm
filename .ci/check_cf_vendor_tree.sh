@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Validates the CF Worker python_modules vendor tree. The Worker needs:
-#   - external `provide.shell` package
+#   - external `provide.telemetry` package
 #   - internal `provide.uterm.shell` submodule
 #   - `provide.uterm.bridge` (HijackCoordinator + frame schemas live there
 #     and are imported by cloudflare/bridge/hijack.py)
@@ -19,7 +19,7 @@ if [ ! -d "$VENDOR" ] || [ -z "$(find "$VENDOR" -mindepth 2 -name '*.py' -print 
     exit 0
 fi
 
-for sub in "provide/shell" "provide/uterm/shell" "provide/uterm/bridge"; do
+for sub in "provide/telemetry" "provide/uterm/shell" "provide/uterm/bridge"; do
     path="$VENDOR/$sub"
     if [ ! -d "$path" ]; then
         if [ "$STRICT" != "1" ]; then

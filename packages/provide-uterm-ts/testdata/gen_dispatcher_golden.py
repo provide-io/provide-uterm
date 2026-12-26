@@ -18,10 +18,14 @@ because that is the part that is the same on every runtime.
   unrecognised command silently doing nothing is the worst answer of the
   three.
 * **`sessions kill` is a subcommand, not a command**, and `kill` on its own
-  is the same subcommand with nothing to kill.
+  is the same subcommand with nothing to kill. It says whether there was a
+  session that ended, under ``kills``, or why it could not be ended.
 * **`kv get` shows an entry without what its tunnel is opened with**, under
   ``registry``. What a shell shows is recorded. An entry is written anew,
   compact and in its own order, and what is no entry is shown as it is.
+
+* **What others wrote does not steer the terminal**: ``sessions``, ``kv list``
+  and ``kv get`` show U+FFFD for each control character, under ``listings``.
 
 The commands that reach out — a fetch, a key-value store, a Durable Object —
 are driven with those replaced, so what is recorded is the routing rather
@@ -93,6 +97,8 @@ STORED: dict[str, str] = {
     "no entry but text": "two  words",
     "no entry but a list": '["share_token", 1]',
     "half an entry": '{"session_id": "s1"',
+    "what a terminal would obey": "\x1b]0;x\x07 a\tb\r\nc\x7f\x9b2J",
+    "an entry with what a terminal would obey": '{"display_name": "\x7f\x9b2J"}',
 }
 
 
@@ -144,6 +150,79 @@ async def _registry_cases() -> list[dict[str, Any]]:
     return cases
 
 
+# What others wrote does not steer the terminal of whoever looks at it.
+OBEYED = "\x1b]0;x\x07\x9b2J"
+
+
+class Listing:
+    """What a registry says of its keys."""
+
+    def __init__(self, names: list[str]) -> None:
+        self.keys = [SimpleNamespace(name=name) for name in names]
+
+    async def list(self, prefix: str) -> Listing:
+        return self
+
+
+async def _listing_cases() -> list[dict[str, Any]]:
+    """What `sessions` and `kv list` show."""
+    cases: list[dict[str, Any]] = []
+    for name, sessions in (
+        ("no session", []),
+        (
+            "two sessions",
+            [
+                {"session_id": "s1", "lifecycle_state": "running", "connector_type": "tunnel", "connected": True},
+                {"session_id": "s2"},
+            ],
+        ),
+        ("what a terminal would obey", [{"session_id": OBEYED, "lifecycle_state": "a\nb", "connector_type": "\t"}]),
+    ):
+
+        async def list_kv_sessions(sessions: list[dict[str, Any]] = sessions) -> list[dict[str, Any]]:
+            return sessions
+
+        cases.append({"sessions": sessions} | await _run(name, "sessions", {"list_kv_sessions": list_kv_sessions}))
+        keys = [f"session:{session['session_id']}" for session in sessions]
+        ctx = {"env": SimpleNamespace(SESSION_REGISTRY=Listing(keys))}
+        cases.append({"keys": keys} | await _run(f"{name}, by key", "kv list", ctx))
+    return cases
+
+
+# What came of ending a session: whether there was one, or why it did not work.
+KILLS: tuple[tuple[str, bool | str], ...] = (
+    ("sessions kill s1", True),
+    ("sessions kill s1", False),
+    ("sessions kill s1", "s1 answered 503"),
+    ("sessions kill   s1  ", True),
+    ("sessions kill", True),
+    ("sessions kill a/b", True),
+    ("sessions kill s1 s2", True),
+    ("Sessions kill s\u00e9ance-1_b", True),
+)
+
+
+async def _kill_cases() -> list[dict[str, Any]]:
+    """What is said of a session that somebody ends. ``ended`` is what came of it, and not whether it was asked for."""
+
+    async def end_session(_session_id: str, came_of_it: bool | str) -> bool:
+        if isinstance(came_of_it, str):
+            raise RuntimeError(came_of_it)
+        return came_of_it
+
+    cases: list[dict[str, Any]] = []
+    for line, ended in KILLS:
+        asked: list[str] = []
+
+        async def end(session_id: str, ended: bool | str = ended, asked: list[str] = asked) -> bool:
+            asked.append(session_id)
+            return await end_session(session_id, ended)
+
+        said = await _run(f"{line!r}, {ended}", line, {"end_session": end})
+        cases.append({"ended": ended, "asked": asked} | said)
+    return cases
+
+
 async def main_async() -> None:
     corpus = {
         "prompt": PROMPT,
@@ -152,6 +231,8 @@ async def main_async() -> None:
         "lines": [await _run(name, line, {}) for name, line in LINES],
         "env": await _env_cases(),
         "registry": await _registry_cases(),
+        "kills": await _kill_cases(),
+        "listings": await _listing_cases(),
     }
     OUT.write_text(json.dumps(corpus, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {OUT} ({len(corpus['lines'])} lines)")

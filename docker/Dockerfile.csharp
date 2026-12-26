@@ -82,7 +82,6 @@ COPY docker/server.toml /etc/uterm/server.toml
 EXPOSE 27780
 USER $APP_UID
 
-ENV ASPNETCORE_URLS=http://0.0.0.0:27780 \
-    UTERM_FRONTEND_DIR=/app/frontend
+ENV ASPNETCORE_URLS=http://0.0.0.0:27780
 
-ENTRYPOINT ["./uterm", "server", "--config", "/etc/uterm/server.toml", "--host", "0.0.0.0", "--port", "27780"]
+ENTRYPOINT ["./uterm", "server", "--config", "/etc/uterm/server.toml", "--frontend-dir", "/app/frontend", "--host", "0.0.0.0", "--port", "27780"]

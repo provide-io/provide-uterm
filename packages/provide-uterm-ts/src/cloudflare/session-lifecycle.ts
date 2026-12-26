@@ -59,6 +59,8 @@ export type LifecycleAction =
   | { kind: "remove_browser_socket"; released: boolean }
   | { kind: "unregister_worker_socket"; current: boolean }
   | { kind: "tell_worker_flow" }
+  | { kind: "request_snapshot" }
+  | { kind: "request_own_screen" }
   | { kind: "broadcast_worker_frame"; frame: Record<string, unknown> }
   | { kind: "broadcast_browsers"; frame: Record<string, unknown> }
   | { kind: "broadcast_hijack_state" }
@@ -98,6 +100,8 @@ export interface SocketOpenState extends HelloState {
   wsId: string;
   /** Whether an arriving worker socket becomes the socket of record. */
   workerCurrent: boolean;
+  /** Whether an arriving worker is the agent of a tunnel, which answers no questions. */
+  isTunnel: boolean | undefined;
   /** False on a hibernation restore, where `fetch` never ran. */
   alreadyInitialized: boolean;
   resumeTtlS?: number;
@@ -174,6 +178,7 @@ export function onSocketOpen(state: SocketOpenState): LifecycleAction[] {
     actions.push(
       { kind: "tell_worker_flow" },
       { kind: "broadcast_worker_frame", frame: { type: "worker_connected", worker_id: state.workerId, ts: state.now } },
+      ...(state.isTunnel ? [] : [{ kind: "request_snapshot" } as const]),
       { kind: "update_kv", connected: true },
     );
     return actions;
@@ -211,7 +216,8 @@ export function onSocketOpen(state: SocketOpenState): LifecycleAction[] {
   if (state.lastSnapshot !== undefined) {
     actions.push({ kind: "send", frame: state.lastSnapshot });
   }
-  actions.push({ kind: "on_browser_connected" });
+  // That one may be old, and there may be none.
+  actions.push({ kind: "request_own_screen" }, { kind: "on_browser_connected" });
   return actions;
 }
 

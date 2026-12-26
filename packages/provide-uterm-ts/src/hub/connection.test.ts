@@ -122,7 +122,7 @@ class FakeHub implements ConnectionHubCallbacks {
   maxWorkers = 100;
   maxConnectionsPerPrincipal = 100;
 
-  async requestSnapshot(): Promise<void> {}
+  async requestScreenFor(): Promise<void> {}
 
   isHijacked(state: WorkerTermState): boolean {
     return this.isDashboardHijackActive(state) || this.hasValidRestLease(state);

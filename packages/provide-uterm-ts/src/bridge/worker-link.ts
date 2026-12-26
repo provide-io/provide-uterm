@@ -144,7 +144,7 @@ export class WorkerLink {
   async handleControl(message: Record<string, unknown>): Promise<void> {
     const type = message.type;
     if (type === "snapshot_req") {
-      await this.#sendSnapshot();
+      await this.#sendSnapshot(message.req_id);
       return;
     }
     if (type === "control") {
@@ -213,7 +213,7 @@ export class WorkerLink {
   }
 
   /** Answer a snapshot request, if the worker has a screen to send. */
-  async #sendSnapshot(): Promise<void> {
+  async #sendSnapshot(reqId: unknown): Promise<void> {
     const snapshot = this.#worker.getSnapshot();
     if (snapshot === undefined) {
       return;
@@ -229,6 +229,7 @@ export class WorkerLink {
       has_trailing_space: snapshot.has_trailing_space ?? false,
       prompt_detected: snapshot.prompt_detected,
       ts: this.#now(),
+      ...(reqId === undefined ? {} : { req_id: reqId }),
     });
   }
 

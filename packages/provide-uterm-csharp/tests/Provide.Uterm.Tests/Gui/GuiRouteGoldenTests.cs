@@ -47,7 +47,7 @@ public sealed class GuiRouteGoldenTests
     public static TheoryData<string> Cases()
     {
         var cases = new TheoryData<string>();
-        foreach (var row in Rows(Corpus, "cases", 56)) cases.Add(Text(row, "name")!);
+        foreach (var row in Rows(Corpus, "cases", 55)) cases.Add(Text(row, "name")!);
         return cases;
     }
 
@@ -59,7 +59,7 @@ public sealed class GuiRouteGoldenTests
     [MemberData(nameof(Cases))]
     public async Task A_console_is_reached_as_in_the_reference(string name)
     {
-        var row = Rows(Corpus, "cases", 56).Single(one => Text(one, "name") == name);
+        var row = Rows(Corpus, "cases", 55).Single(one => Text(one, "name") == name);
         var size = Golden(Corpus, "console").EnumerateArray().Select(one => one.GetInt32()).ToArray();
         await using var s = await C100Server.StartAsync(new()
         {

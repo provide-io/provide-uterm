@@ -21,7 +21,7 @@ import {
   makeTermFrame,
   type SnapshotFrameArgs,
 } from "../frames/index.ts";
-import { safeFloat, type WorkerSocket } from "../hub/index.ts";
+import { isForThoseWhoWait, safeFloat, type WorkerSocket } from "../hub/index.ts";
 import { pyStr, safeInt } from "../pycompat/index.ts";
 import type { SessionHub } from "./session-hub.ts";
 
@@ -208,9 +208,15 @@ export async function acceptWorkerFrame(
   switch (message.type) {
     case "worker_hello":
       return acceptHello(source, message);
-    case "snapshot":
-      await hub.showSnapshot(workerId, workerSnapshotFrame(message, now), socket);
+    case "snapshot": {
+      const screen = workerSnapshotFrame(message, now);
+      if (isForThoseWhoWait(message.req_id)) {
+        await hub.showThoseWhoWait(workerId, screen, socket);
+      } else {
+        await hub.showSnapshot(workerId, screen, socket);
+      }
       return undefined;
+    }
     case "analysis": {
       const frame = makeAnalysisFrame({
         formatted: textOf(message, "formatted"),

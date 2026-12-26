@@ -262,18 +262,14 @@ class TestWsRoutesResume:
         assert attachment["resume_token"] == hellos[0]["resume_token"]
         assert hellos[0]["role"] == "operator"
 
-    async def test_resume_sends_snapshot_if_available(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
-        """Valid resume with existing snapshot → snapshot sent after hello."""
+    async def test_resume_does_not_send_the_screen_again(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
+        """The browser was sent it when it connected, a moment ago."""
         runtime.last_snapshot = {"type": "snapshot", "screen": "test"}
         store.create_resume_token(_token("tok-snap"), "w1", "admin", 300)
         ws = _MockWs()
         raw = frame_json("resume", token=_token("tok-snap"))
         await handle_socket_message(runtime, ws, raw, is_worker=False)
-        # Should have: hello, hijack_state, snapshot
-        types = [m.get("type") for m in runtime._sent]
-        assert "hello" in types
-        assert "hijack_state" in types
-        assert "snapshot" in types
+        assert [m.get("type") for m in runtime._sent] == ["hello", "hijack_state"]
 
     async def test_resume_serialize_attachment_failure(self, runtime: _MockRuntime, store: SqliteStateStore) -> None:
         """serializeAttachment failure should not break resume flow."""

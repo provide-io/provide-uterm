@@ -12,7 +12,6 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 )
 
 // sessionWorker adapts one hosted session's connector to the pair of interfaces
@@ -84,14 +83,14 @@ func (w *sessionWorker) RequestStep(_ context.Context) error {
 	return w.conn.HandleControl("step")
 }
 
-// AddWatch forwards raw terminal output to the bridge. The two WatchFunc types
-// are the same signature, so the conversion is free.
+// AddWatch forwards what the terminal prints to the bridge, as text in UTF-8.
 func (w *sessionWorker) AddWatch(fn bridge.WatchFunc) {
 	sess := w.conn.Session()
 	if sess == nil {
 		return
 	}
-	sess.AddWatch(termsession.WatchFunc(fn))
+	decode := sess.Decoder()
+	sess.AddWatch(func(state map[string]any, raw []byte) { fn(state, []byte(decode(raw))) })
 }
 
 // Send delivers a lease holder's keystrokes to the upstream terminal.

@@ -14,9 +14,11 @@ import { parseArgs } from "node:util";
 import { createManagerApp, serveManager } from "../manager/app.ts";
 import { type Command, parsed, portOf, type Surroundings } from "./command.ts";
 
+const TEXT = { type: "string" } as const;
+const OPTIONS = { host: TEXT, port: TEXT } as const;
+
 async function runManager(argv: readonly string[], { env, say, until }: Surroundings): Promise<number> {
-  const text = { type: "string" } as const;
-  const { values } = parsed(() => parseArgs({ args: [...argv], options: { host: text, port: text } }));
+  const { values } = parsed(() => parseArgs({ args: [...argv], options: OPTIONS }));
   const { host, port } = values;
   const app = createManagerApp(
     { ...(host !== undefined && { host }), ...(port !== undefined && { port: portOf("--port", port) }) },
@@ -29,4 +31,8 @@ async function runManager(argv: readonly string[], { env, say, until }: Surround
   return 0;
 }
 
-export const MANAGER: Command = { usage: "usage: uterm-ts manager [--host HOST] [--port PORT]", run: runManager };
+export const MANAGER: Command = {
+  usage: "usage: uterm-ts manager [--host HOST] [--port PORT]",
+  options: OPTIONS,
+  run: runManager,
+};

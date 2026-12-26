@@ -274,8 +274,7 @@ public sealed partial class UtermServer
         {
             target.DisplayName = GetString(body, "display_name", "") ?? "";
             target.TargetId = GetString(body, "target_id", "") ?? "";
-            target.Protocol = GetString(body, "protocol", GraphicalTargetConstants.ProtocolRfb)
-                ?? GraphicalTargetConstants.ProtocolRfb;
+            target.Protocol = GetString(body, "protocol", null) is { Length: > 0 } protocol ? protocol : GraphicalTargetConstants.ProtocolRfb;
             target.Endpoint = GetString(body, "endpoint", null);
             target.Secret = GetString(body, "secret", null);
             target.CaSecretRef = GetString(body, "ca_secret_ref", null);

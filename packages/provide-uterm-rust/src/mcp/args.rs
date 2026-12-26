@@ -12,7 +12,7 @@ use std::fmt;
 
 use serde_json::{json, Map, Value};
 
-use crate::pycompat::loads_strict;
+use crate::pycompat::{lax_int_text, loads_strict};
 use thiserror::Error;
 
 /// Most characters in one text argument.
@@ -428,21 +428,13 @@ fn integer(value: &Value) -> Result<i128, ArgumentFault> {
 
 /// `45`, `+45`, `1_000` or `45.0`.
 fn parse_integer(text: &str) -> Option<i128> {
-    let text = text.trim();
-    let whole = match text.split_once('.') {
-        Some((whole, zeros)) if zeros.bytes().all(|b| b == b'0') => whole,
-        Some(_) => return None,
-        None => text,
+    let digits = lax_int_text(text)?;
+    let limit = if digits.starts_with('-') {
+        i128::MIN
+    } else {
+        i128::MAX
     };
-    let (negative, digits) = match whole.strip_prefix('-') {
-        Some(digits) => (true, digits),
-        None => (false, whole.strip_prefix('+').unwrap_or(whole)),
-    };
-    let magnitude = ungroup(digits)?.bytes().try_fold(0_i128, |sum, b| {
-        let digit = b.is_ascii_digit().then(|| i128::from(b - b'0'))?;
-        Some(sum.saturating_mul(10).saturating_add(digit))
-    })?;
-    Some(if negative { -magnitude } else { magnitude })
+    Some(digits.parse().unwrap_or(limit))
 }
 
 /// Drops the `_` between digits; `None` when the text is empty or one is

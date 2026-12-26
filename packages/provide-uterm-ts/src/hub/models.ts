@@ -320,6 +320,10 @@ export class WorkerTermState {
   inputModeSetByOperator = false;
   /** Most recent screen snapshot received from the worker. */
   lastSnapshot: Record<string, unknown> | undefined;
+  /** The browsers for which the worker was asked for its present screen; see `screen-for-one.ts`. */
+  awaitingScreen = new Set<Connection>();
+  /** When it was asked last, in seconds on the clock that does not jump. */
+  screenAskedAt: number | undefined;
   /** Tail of the per-worker browser snapshot egress queue. */
   snapshotEgressTail: Promise<void> = Promise.resolve();
   /** Retained event log, bounded so a long-lived worker cannot grow forever. */

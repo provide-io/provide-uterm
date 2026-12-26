@@ -114,6 +114,10 @@ class SessionRuntime(
         # critical path; the set holds references so tasks aren't GC'd mid-flight).
         self._webhook_tasks: set[asyncio.Task[None]] = set()
         self.last_snapshot: dict[str, Any] | None = None
+        # The browsers for which the worker was asked for its present screen, and
+        # when it was asked last (monotonic); see ``request_screen_for``.
+        self._awaiting_screen: set[str] = set()
+        self._screen_asked_at: float | None = None
         self.last_analysis: str | None = None
         self.input_mode: str = "hijack"
         self.lifecycle_state: str = "stopped"
@@ -135,7 +139,6 @@ class SessionRuntime(
         self._alarm_at: float | None = None
         # Which sockets the object ended itself, until it hears that they are closed.
         self._ended_sockets: set[str] = set()
-        self._hung_up: set[asyncio.Task[None]] = set()
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -207,6 +210,8 @@ class SessionRuntime(
             return
         self._entry_due_at = now + _ENTRY_TTL_S
         self._learn_credentials(entry)
+        # Kept nowhere else, and so read with the tokens each time.
+        self.meta["presence"] = bool(entry.get("presence"))
         if is_described(self.meta):
             return
         if not is_described(entry):
@@ -224,6 +229,7 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
             "tenant_id": entry.get("tenant_id"),
+            "presence": bool(entry.get("presence")),
         }
 
     def _learn_credentials(self, entry: dict[str, Any]) -> None:

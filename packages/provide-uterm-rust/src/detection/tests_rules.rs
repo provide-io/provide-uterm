@@ -56,7 +56,7 @@ fn regex_rule_modes_and_defaults() {
 
     for (json, flags) in [
         (r#"{"pattern":"x"}"#, RE_MULTILINE_IGNORECASE),
-        (r#"{"pattern":"x","flags":2,"match_mode":""}"#, 2),
+        (r#"{"pattern":"x","flags":2,"match_mode":"regex"}"#, 2),
     ] {
         let r: RegexRule = serde_json::from_str(json).unwrap();
         assert_eq!((r.match_mode.as_str(), r.flags), ("regex", flags));
@@ -113,7 +113,7 @@ fn prompt_and_kv_defaults() {
             "single_key",
         ),
         (
-            r#"{"id":"p","kind":"","input_type":"","match":{"pattern":"x"}}"#,
+            r#"{"id":"p","match":{"pattern":"x"}}"#,
             "unknown",
             "multi_key",
         ),
@@ -123,7 +123,7 @@ fn prompt_and_kv_defaults() {
     }
     let json = r#"{"field":"f","regex":"r","type":"","flags":8,"required":true}"#;
     let k: KVExtractRule = serde_json::from_str(json).unwrap();
-    assert_eq!((k.kind.as_str(), k.flags, k.required), ("string", 8, true));
+    assert_eq!((k.kind.as_str(), k.flags, k.required), ("", 8, true));
     let sc: ScreenConstraint = serde_json::from_str(
         r#"{"expect_cursor_at_end":false,"cursor_row_min":1,"cursor_row_max":2,
         "cursor_col_min":3,"cursor_col_max":4}"#,
@@ -133,6 +133,47 @@ fn prompt_and_kv_defaults() {
     let rows = (sc.cursor_row_min, sc.cursor_row_max);
     let cols = (sc.cursor_col_min, sc.cursor_col_max);
     assert_eq!((rows, cols), ((Some(1), Some(2)), (Some(3), Some(4))));
+}
+
+/// By `RuleSet.model_validate` of `Pydantic`.
+#[test]
+fn values_a_rule_may_be_written_with() {
+    let prompt = |prompt: &str| {
+        let rules = format!(
+            r#"{{"game":"g","prompts":[{{"id":"p","match":{{"pattern":"x"}},{prompt}}}]}}"#
+        );
+        RuleSet::from_json(rules.as_bytes()).map(|mut rules| rules.prompts.remove(0))
+    };
+    let read = prompt(
+        r#""screen":{"expect_cursor_at_end":"no","cursor_row_min":2.0,"cursor_col_max":true},
+        "kv_extract":[{"field":"a","regex":"r","validate_rule":{"min":1},"required":1},
+                      {"field":"b","regex":"r","validate_rule":{"min":1},"validate":null}],
+        "notes":"first","notes":"last""#,
+    );
+    let read = read.unwrap();
+    assert!(!read.screen.expect_cursor_at_end);
+    let screen = read.screen;
+    assert_eq!(
+        (screen.cursor_row_min, screen.cursor_col_max),
+        (Some(2), Some(1))
+    );
+    let [a, b] = [0, 1].map(|at| &read.kv_extract[at]);
+    assert_eq!(json!([a.validate, a.required]), json!([{"min": 1}, true]));
+    assert_eq!(b.validate, None);
+    assert_eq!(read.notes.as_deref(), Some("last"));
+    for refused in [
+        r#""kind":"""#,
+        r#""input_type":"""#,
+        r#""screen":{"cursor_row_min":1.5}"#,
+        r#""screen":{"expect_cursor_at_end":2}"#,
+        r#""screen":null"#,
+        r#""kv_extract":[["f","r"]]"#,
+        r#""default_action":["s","wait"]"#,
+        r#""default_action":{"id":"s","kind":""}"#,
+        r#""negative_match":["x"]"#,
+    ] {
+        assert!(prompt(refused).is_err(), "{refused}");
+    }
 }
 
 #[test]

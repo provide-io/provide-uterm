@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 )
@@ -21,13 +22,13 @@ type buildFunc func() *termsession.TransportSession
 
 // transportConnector is the shared Connector implementation for every transport
 // (ssh/telnet/websocket/pty). The only per-kind differences are the buildFunc,
-// the kind label, the upstream URL string and the analysis extras — all injected
-// at construction. It satisfies Connector.
+// the kind label and what the analysis says of the upstream — all injected at
+// construction. It satisfies Connector.
 type transportConnector struct {
 	sessionID   string
 	displayName string
-	kind        string // "ssh" | "telnet" | "websocket" | "pty"
-	upstream    string // e.g. "ssh://user@host:22" — for analysis
+	kind        string   // "ssh" | "telnet" | "websocket" | "pty"
+	upstream    []string // lines of the analysis such as "host: example.com"
 	build       buildFunc
 
 	mu        sync.Mutex
@@ -36,12 +37,15 @@ type transportConnector struct {
 	paused    bool
 	connected bool
 	rxBytes   int
+	// countsItself is that the transport counts what it receives (see received), for its
+	// output is not what came.
+	countsItself bool
 }
 
 var _ Connector = (*transportConnector)(nil)
 
 // newTransportConnector wires the shared connector state.
-func newTransportConnector(sessionID, displayName, kind, upstream, inputMode string, build buildFunc) *transportConnector {
+func newTransportConnector(sessionID, displayName, kind string, upstream []string, inputMode string, build buildFunc) *transportConnector {
 	return &transportConnector{
 		sessionID:   sessionID,
 		displayName: displayName,
@@ -78,9 +82,15 @@ func (c *transportConnector) Start(ctx context.Context) error {
 // TransportSession invokes it with its own lock released, so locking c.mu here
 // cannot invert lock order. A resize note (termsession.WatchFunc) has no bytes.
 func (c *transportConnector) onRaw(_ map[string]any, raw []byte) {
+	if !c.countsItself {
+		c.received(len(raw))
+	}
+}
+
+func (c *transportConnector) received(bytes int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.rxBytes += len(raw)
+	c.rxBytes += bytes
 }
 
 // Stop tears down the live session. Idempotent.
@@ -179,14 +189,13 @@ func (c *transportConnector) Analysis() string {
 	paused := c.paused
 	rx := c.rxBytes
 	c.mu.Unlock()
-	lines := []string{
-		fmt.Sprintf("[%s session analysis — worker: %s]", c.kind, c.sessionID),
-		fmt.Sprintf("upstream: %s", c.upstream),
-		fmt.Sprintf("input_mode: %s", inputMode),
-		fmt.Sprintf("paused: %t", paused),
+	lines := append([]string{fmt.Sprintf("[%s session analysis — worker: %s]", c.kind, c.sessionID)}, c.upstream...)
+	lines = append(lines,
+		"input_mode: "+inputMode,
+		"paused: "+screen.PyStr(paused),
 		fmt.Sprintf("bytes_received: %d", rx),
-		fmt.Sprintf("connected: %t", c.IsConnected()),
-	}
+		"connected: "+screen.PyStr(c.IsConnected()),
+	)
 	return strings.Join(lines, "\n")
 }
 

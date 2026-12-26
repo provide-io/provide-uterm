@@ -15,6 +15,7 @@ from provide.uterm.shell._output import (
     RESET,
     error_msg,
     info_msg,
+    plain,
 )
 
 
@@ -35,7 +36,7 @@ async def cmd_storage(ctx: dict[str, Any], arg: str) -> list[str]:
             keys = [k.get("name") if isinstance(k, dict) else getattr(k, "name", str(k)) for k in keys_raw]
             if not keys:
                 return [info_msg("no storage keys found") + PROMPT]
-            lines = "\r\n".join(f"  {CYAN}{k}{RESET}" for k in keys if k)
+            lines = "\r\n".join(f"  {CYAN}{plain(str(k))}{RESET}" for k in keys if k)
             return [lines + "\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
@@ -47,7 +48,7 @@ async def cmd_storage(ctx: dict[str, Any], arg: str) -> list[str]:
             value = await storage.get(key_arg)
             if value is None:
                 return [info_msg(f"key not found: {key_arg}") + PROMPT]
-            return [f"{DIM}{key_arg}{RESET}\r\n{value}\r\n" + PROMPT]
+            return [f"{DIM}{key_arg}{RESET}\r\n{plain(str(value))}\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
 

@@ -73,14 +73,20 @@ class StartupBacklog:
             self.too_much = True
 
 
-def hold_for_starting_browsers(hub: Any, st: Any, frame: dict[str, Any]) -> None:
-    """Hold *frame* for every browser of *st* that is still being greeted.
+def hold_for_starting_browsers(
+    hub: Any, st: Any, frame: dict[str, Any], only: frozenset[WebSocket] | None = None
+) -> None:
+    """Hold *frame* for every browser of *st* that is still being greeted, or for those of them in *only*.
 
     Caller must hold ``hub._lock``.
     """
     from provide.uterm.server.bridge.hub.core import _encode_browser_frame
 
-    starting = [ws for ws in st.browsers if ws in hub._startup_pending_browsers and is_for(ws, frame)]
+    starting = [
+        ws
+        for ws in st.browsers
+        if ws in hub._startup_pending_browsers and is_for(ws, frame) and (only is None or ws in only)
+    ]
     if not starting or frame.get("type") == MSG_PRESENCE_UPDATE:
         return
     chars = len(_encode_browser_frame(frame))
@@ -117,7 +123,7 @@ async def activate_browser_broadcasts(hub: Any, worker_id: str, ws: WebSocket) -
         if not await _tell(hub, worker_id, ws, frames):
             return
         if backlog.waiting.missed:
-            await hub.request_snapshot(worker_id)
+            await hub.request_screen_for(worker_id, ws)
 
 
 async def _tell(hub: Any, worker_id: str, ws: WebSocket, frames: list[dict[str, Any]]) -> bool:

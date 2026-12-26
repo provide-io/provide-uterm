@@ -34,6 +34,7 @@ from provide.uterm.server.bridge.frames import (
     make_analysis_frame,
     make_snapshot_frame,
 )
+from provide.uterm.server.bridge.hub.screen_for_one import is_for_those_who_wait, show_those_who_wait
 from provide.uterm.server.bridge.models import _safe_float, _safe_int
 
 if TYPE_CHECKING:
@@ -187,6 +188,7 @@ async def _dispatch_worker_frame(
     mtype: str,
     frame: dict[str, Any],
     expected_worker: WebSocket | None = None,
+    req_id: Any = None,
 ) -> None:
     """Run the downstream I/O for a successfully-built worker frame.
 
@@ -194,8 +196,12 @@ async def _dispatch_worker_frame(
     broadcast / append_event / redaction) is a genuine server-side fault and must
     propagate to the outer handler, NOT be mis-isolated as an "invalid worker
     frame" (which would mis-count it and silently swallow a real bug).
+
+    *req_id* is that of the question that a snapshot answers.
     """
-    if mtype == "snapshot":
+    if mtype == "snapshot" and expected_worker is not None and is_for_those_who_wait(req_id):
+        await show_those_who_wait(hub, worker_id, frame, expected_worker)
+    elif mtype == "snapshot":
         if expected_worker is None:
             committed = await hub.commit_snapshot_event(worker_id, frame)
             await hub.broadcast(worker_id, committed)

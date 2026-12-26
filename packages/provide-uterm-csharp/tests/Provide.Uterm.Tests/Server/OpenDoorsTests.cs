@@ -5,7 +5,7 @@
 
 using System.Net.WebSockets;
 using System.Text;
-using Provide.Uterm.Cli;
+using Provide.Uterm.Tests.Cli;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
@@ -158,47 +158,21 @@ public sealed class OpenDoorsTests
     // -- the commands of the agent ----------------------------------------------------------
 
     [Theory]
-    [InlineData("share", " the token\u001b[2J is no good ", ": the token[2J is no good")]
-    [InlineData("tunnel", "", "")]
-    public async Task A_command_says_that_the_server_has_ended_its_tunnel(string command, string why, string says)
+    [InlineData("share")]
+    [InlineData("tunnel")]
+    [InlineData("inspect")]
+    public async Task A_command_says_that_the_server_has_ended_its_tunnel(string command)
     {
         if (OperatingSystem.IsWindows()) return;
         await using var server = await StartAsync();
-        var (said, waits) = (new StringWriter(), new ManualResetEventSlim());
-        var before = Root.WaitForCancel;
-        Root.WaitForCancel = waits.Wait;
-        try
-        {
-            string[] args = [command, "--url", $"ws{server.BaseUrl[4..]}/tunnel/{Session}", "--token", "run", "--command", "sleep 60"];
-            var code = Task.Run(() => Root.Execute(args, new StringWriter(), said));
-            await UntilAsync(() => server.Server.OpenVisits.Of(Session).SingleOrDefault()?.Watch is not null);
-            Assert.Single(server.Server.OpenVisits.Of(Session)).Finish(End.Tunnel with { Reason = why });
-            Assert.Equal(1, await code.WaitAsync(Soon));
-            Assert.Equal("error: the server has ended the tunnel" + says + Environment.NewLine, said.ToString());
-        }
-        finally
-        {
-            waits.Set();
-            Root.WaitForCancel = before;
-        }
-    }
-
-    [Fact]
-    public async Task What_a_program_no_longer_reads_ends_no_tunnel()
-    {
-        if (OperatingSystem.IsWindows()) return;
-        await using var server = await StartAsync();
-        await using var tunnel = new Uterm.TunnelClient.Client($"ws{server.BaseUrl[4..]}/tunnel/{Session}", "run");
-        await tunnel.ConnectAsync();
-        await using var share = new Uterm.TunnelClient.PtyShareSession("true");
-        await share.StartAsync(tunnel);
-        await share.Ended.WaitAsync(Soon);
-        await UntilAsync(() => server.Hub.Registry.Get(Session)?.WorkerWs is not null);
-        for (var i = 0; i < 3; i++) await server.Hub.Conn.SendWorkerAsync(Session, new() { ["type"] = "input", ["data"] = "x" }, CancellationToken.None);
-        Assert.False(share.TunnelEnded.IsCompleted);
-        Assert.Single(server.Server.OpenVisits.Of(Session)).Finish(End.Tunnel);
-        await share.TunnelEnded.WaitAsync(Soon);
-        Assert.Equal(End.Tunnel.Reason, tunnel.WhyEnded);
+        string[] own = command == "share" ? ["sleep", "60"] : [$"{FreePort()}"];
+        await using var running = new RunningCommand([command, "--server", server.BaseUrl, "--token", server.AdminToken, .. own]);
+        await running.SaysAsync("Press Ctrl+C to stop");
+        await UntilAsync(() => server.Server.OpenVisits.All.Any(one => one.Watch is not null));
+        Assert.Single(server.Server.OpenVisits.All).Finish(End.Tunnel);
+        var (status, _, errors) = await running.EndAsync(Soon);
+        Assert.Equal(1, status);
+        Assert.EndsWith($"error: the server has ended the tunnel: {End.Tunnel.Reason}\n", errors, StringComparison.Ordinal);
     }
 
     // -- whoever judges ---------------------------------------------------------------------

@@ -45,45 +45,41 @@ public sealed partial class UtermServer
         {
             p = await Authenticate(ctx).ConfigureAwait(false);
 
-            // Anonymous is refused here, before the session is even looked up —
-            // the same gate Python applies to every websocket
-            // (app/factory_impl.py raises WebSocketAuthDenied, answered as a 401
-            // by ws_denial.py) and the worker socket below applies with its
-            // bearer.
-            //
-            // Without it this path fell through to CanReadSession, which returns
-            // true for a session whose visibility is "public" — and "public" is
-            // the shipped default (ServerConfig/Config.cs DefaultSessionVisibility),
-            // on a server that creates a session at startup. The hostile-client
-            // burst probe accepted 200 of 200 unauthenticated connects against
-            // C# while Python and Go refused all 200, and each of those sockets
-            // could send input frames into the terminal.
-            //
-            // Before the lookup, not after, so an unauthenticated caller cannot
-            // tell a session that exists from one that does not.
+            // Before the lookup, so that nobody who has not signed in can tell a session that
+            // exists from one that does not. A public session is for whoever has signed in.
             if (string.Equals(p.SubjectId, "anonymous", StringComparison.Ordinal))
             {
-                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await RefuseHandshakeAsync(ctx, StatusCodes.Status401Unauthorized, "authentication required").ConfigureAwait(false);
                 return;
             }
 
             var session = _deps.Registry.TryGetDefinition(workerId, out var defined) ? defined : null;
-            (role, onlyWatches) = RoleAtTerminal(p, session);
+            try
+            {
+                (role, onlyWatches) = await Task.Run(() => RoleAtTerminal(p, session)).WaitAsync(RoleLimit).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // Nobody has said that they may not, so it is no 403: they may ask again.
+                _deps.Hub.Log("warning", $"resolve_browser_role_timeout worker_id={workerId}");
+                _deps.Metrics.Increment("browser_role_resolution_timeout", 1);
+                await RefuseHandshakeAsync(ctx, StatusCodes.Status503ServiceUnavailable, "browser role resolution failed").ConfigureAwait(false);
+                return;
+            }
+
+            if (role is null)
+            {
+                // The caller may not see the session, or nobody registered the worker and he
+                // may not watch such a one. The answer is the same for both, and whether or
+                // not a worker of that name is connected.
+                await RefuseHandshakeAsync(ctx, StatusCodes.Status403Forbidden, "insufficient privileges").ConfigureAwait(false);
+                return;
+            }
+
             LetIn(ctx, grounds => grounds with { Role = role, OnlyWatches = onlyWatches, Adhoc = session is null });
         }
 
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        if (role is null)
-        {
-            // The caller may not see the session, or nobody registered the worker and he
-            // may not watch such a one. Closed as the reference does; the answer is the
-            // same for both, and whether or not a worker of that name is connected.
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.PolicyViolation, "insufficient privileges")
-                .ConfigureAwait(false);
-            return;
-        }
-
         var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches, VisitOf(ctx)?.Grounds.LinkToken ?? "");
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
@@ -400,6 +396,19 @@ public sealed partial class UtermServer
         await _deps.Hub.Lease.SendBrowserInputAsync(workerId, browser, text, cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>
+    /// How long finding out as what somebody may open a terminal may take, since a policy
+    /// service may be asked (shorter in tests).
+    /// </summary>
+    internal TimeSpan RoleLimit { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Answer a handshake with an HTTP status, so that no socket is opened.</summary>
+    private static Task RefuseHandshakeAsync(HttpContext ctx, int status, string detail)
+    {
+        if (status == StatusCodes.Status401Unauthorized) ctx.Response.Headers.WWWAuthenticate = "Bearer";
+        return DetailError(status, detail).ExecuteAsync(ctx);
+    }
+
     private async Task HandleWorkerWs(HttpContext ctx, string workerId)
     {
         if (!ctx.WebSockets.IsWebSocketRequest)
@@ -414,10 +423,9 @@ public sealed partial class UtermServer
             return;
         }
 
-        // Refused with an HTTP 401 before the upgrade.
         if (!_deps.Hub.AdmitsWorker(WorkerBearerAuthentication.Presented(ctx.Request.Headers.Authorization)))
         {
-            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await RefuseHandshakeAsync(ctx, StatusCodes.Status401Unauthorized, "authentication required").ConfigureAwait(false);
             return;
         }
 

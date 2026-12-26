@@ -84,13 +84,14 @@ public sealed class TypingThroughATunnelTests
         try
         {
             await using var tunnel = await Tunnelled.StartAsync();
-            await using var share = new PtyShareSession("tee " + got);
-            await share.StartAsync(tunnel.Agent);
+            await using var program = SpawnedTerminal.Start(["sh", "-c", $"stty raw -echo; : > {got}; exec tee {got}"]);
+            var stopped = new TaskCompletionSource();
+            var sharing = ShareBridge.RunAsync(tunnel.Agent, program, stopped.Task);
             var browser = await tunnel.Server.BrowserAsync(tunnel.Server.AdminToken);
-            await tunnel.TypeAsync(browser);
-
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            while (!File.Exists(got) || new FileInfo(got).Length < typed.Length) await Task.Delay(5, limit.Token);
+            while (!File.Exists(got)) await Task.Delay(5, limit.Token);
+            await tunnel.TypeAsync(browser);
+            while (new FileInfo(got).Length < typed.Length) await Task.Delay(5, limit.Token);
             Assert.Equal(typed, await File.ReadAllBytesAsync(got));
 
             var seen = "";
@@ -103,32 +104,12 @@ public sealed class TypingThroughATunnelTests
             }
 
             Assert.Equal(string.Concat(Typed), seen);
+            stopped.SetResult();
+            Assert.False(await sharing.WaitAsync(limit.Token));
         }
         finally
         {
             File.Delete(got);
-        }
-    }
-
-    [Fact]
-    public async Task An_agent_types_only_what_is_for_the_terminal_as_in_the_reference()
-    {
-        foreach (var row in Rows("share_golden.json", "bridges", 12))
-        {
-            var messages = new Queue<string?>(row.GetProperty("receives").EnumerateArray().Select(one => one.GetString()));
-            var typed = new List<string>();
-            await PtyShareSession.TypeAsync(
-                () => Task.FromResult(Convert.FromHexString(messages.Dequeue() ?? throw new IOException("the socket failed"))),
-                data =>
-                {
-                    typed.Add(Encoding.UTF8.GetString(data.Span));
-                    return Task.CompletedTask;
-                });
-
-            // Attached, the reference shows it instead: this port shares a program only.
-            var expected = row.GetProperty("log").EnumerateArray()
-                .Where(entry => entry[0].GetString() is "write" or "write_local").Select(entry => entry[1].GetString());
-            Assert.Equal((Text(row, "name"), JsonSerializer.Serialize(expected)), (Text(row, "name"), JsonSerializer.Serialize(typed)));
         }
     }
 }

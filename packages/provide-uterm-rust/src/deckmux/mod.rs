@@ -43,7 +43,7 @@ const MAX_JSON_DEPTH: usize = 32;
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DeckMuxError {
     /// A presence update named a field that does not exist.
-    #[error("unknown presence field: {0}")]
+    #[error("Unknown presence field: {0}")]
     UnknownField(String),
     /// A browser-supplied `selection` or `pin` value was rejected.
     #[error("invalid presence {field}: {reason}")]

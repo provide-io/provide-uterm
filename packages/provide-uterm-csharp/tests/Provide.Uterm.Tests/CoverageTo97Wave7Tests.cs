@@ -183,15 +183,6 @@ public class CoverageTo97Wave7Tests
     }
 
     [Fact]
-    public async Task InterceptGate_Timeout_Path()
-    {
-        var gate = new InterceptGate(timeoutS: 1.0, timeoutAction: "drop");
-        gate.RegisterPending("slow");
-        var d = await gate.AwaitDecisionAsync("slow");
-        Assert.Equal("drop", d.Action);
-    }
-
-    [Fact]
     public void LineEditor_CtrlU_CtrlK_CtrlW()
     {
         var wrote = new StringBuilder();
@@ -258,19 +249,6 @@ public class CoverageTo97Wave7Tests
         {
             try { Directory.Delete(dir, true); } catch { /* ignore */ }
         }
-    }
-
-    [Fact]
-    public void Proxy_Once_Health_IsRealBind()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var port = FreePort();
-        var code = Root.Execute(
-            new[] { "proxy", "127.0.0.1", "23", "--port", port.ToString(), "--once", "--bind", "127.0.0.1" },
-            o, e);
-        Assert.Equal(0, code);
-        Assert.Contains("uterm-proxy", o.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

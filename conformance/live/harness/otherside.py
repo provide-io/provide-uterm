@@ -7,7 +7,8 @@
 Each is a small real one on an address that the operating system chose, and all
 of them say the same: :data:`GREETING` to whoever connects, :data:`ANSWER` when
 :data:`QUESTION` is typed, and :data:`LAST_WORDS` when :data:`GOODBYE` is, with
-which they end. A session that shows them reached its other side in both
+which they end. To anything else that is typed they say which bytes they heard,
+and :data:`LETTERS`, whole and in pieces. A session that shows them reached its other side in both
 directions, whatever its type.
 """
 
@@ -29,41 +30,84 @@ ANSWER: Final = "heard a ping"
 GOODBYE: Final = "bye"
 LAST_WORDS: Final = "these are the last words"
 
+#: One that has an accent, one that is wide, and an emoji: two, three and four bytes.
+LETTERS: Final = "é界🙂"
+
 #: The file that says that somebody gave the SSH server a name.
 LOGGED_IN: Final = "logged-in"
 
 _HOST: Final = "127.0.0.1"
 _LATE_S: Final = 1.0
 _NEW_LINE: Final = "\r\n"
+#: How long there is nothing between two pieces: longer than a connector waits for one read.
+_BETWEEN_PIECES_S: Final = 0.15
 #: The channel of the capture wire that carries what a program wrote.
 _CAPTURED_OUTPUT: Final = 0x01
+
+
+def _in_pieces(before: str, after: str) -> tuple[bytes, ...]:
+    """The letters between the two, cut in the middle of every one of them."""
+    letters = LETTERS.encode()
+    return (before.encode() + letters[:1], letters[1:3], letters[3:7], letters[7:] + after.encode())
 
 
 class _Talk:
     """What one other side says to what it hears, however that is cut up."""
 
-    def __init__(self, say: Callable[[str], Awaitable[None]]) -> None:
-        self._say = say
-        self._heard = ""
+    def __init__(self, say: Callable[[bytes], Awaitable[None]]) -> None:
+        self._write = say
+        self._heard = b""
+
+    async def _say(self, text: str) -> None:
+        await self._write((text + _NEW_LINE).encode())
+
+    async def _say_in_pieces(self, pieces: tuple[bytes, ...]) -> None:
+        for piece in pieces:
+            await self._write(piece)
+            await asyncio.sleep(_BETWEEN_PIECES_S)
 
     async def greet(self) -> None:
-        await self._say(GREETING + _NEW_LINE)
+        await self._say(GREETING)
 
     async def hears(self, typed: bytes) -> bool:
         """Answer *typed*. Whether the talk goes on."""
-        self._heard += typed.decode("latin-1")
-        if GOODBYE in self._heard:
-            await self._say(LAST_WORDS + _NEW_LINE)
+        self._heard += typed
+        if GOODBYE.encode() in self._heard:
+            await self._say(LAST_WORDS)
             return False
-        if QUESTION in self._heard:
-            self._heard = ""
-            await self._say(ANSWER + _NEW_LINE)
+        if QUESTION.encode() in self._heard:
+            self._heard = b""
+            await self._say(ANSWER)
+        elif self._heard.strip() and self._heard.endswith((b"\r", b"\n")):
+            letters, self._heard = self._heard.strip(), b""
+            await self._say(f"heard<{letters.hex()}>")
+            await self._say(f"whole<{LETTERS}>")
+            await self._say_in_pieces(_in_pieces("split<", f">{_NEW_LINE}"))
         return True
 
 
+class _WebSocketTalk(_Talk):
+    """The same, in messages. A piece of one may end within a letter, and a message may not."""
+
+    def __init__(self, ws: Any) -> None:
+        async def say(text: bytes) -> None:
+            await ws.send(text.decode())
+
+        super().__init__(say)
+        self._ws = ws
+
+    async def _say_in_pieces(self, pieces: tuple[bytes, ...]) -> None:
+        async def fragments() -> AsyncIterator[bytes]:
+            for piece in pieces:
+                yield piece
+                await asyncio.sleep(_BETWEEN_PIECES_S)
+
+        await self._ws.send(fragments(), text=True)
+
+
 async def _over_streams(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    async def say(text: str) -> None:
-        writer.write(text.encode())
+    async def say(text: bytes) -> None:
+        writer.write(text)
         await writer.drain()
 
     talk = _Talk(say)
@@ -122,8 +166,8 @@ async def ssh(folder: Path) -> AsyncIterator[dict[str, Any]]:
             return (username, password) == ("ada", "of the other side")
 
     async def program(process: Any) -> None:
-        async def say(text: str) -> None:
-            process.stdout.write(text.encode())
+        async def say(text: bytes) -> None:
+            process.stdout.write(text)
 
         talk = _Talk(say)
         await talk.greet()
@@ -164,7 +208,7 @@ async def websocket(_folder: Path) -> AsyncIterator[dict[str, Any]]:
     import websockets
 
     async def talking(ws: Any) -> None:
-        talk = _Talk(ws.send)
+        talk = _WebSocketTalk(ws)
         await talk.greet()
         async for typed in ws:
             if not await talk.hears(typed.encode() if isinstance(typed, str) else typed):
@@ -178,10 +222,18 @@ async def websocket(_folder: Path) -> AsyncIterator[dict[str, Any]]:
 @contextlib.asynccontextmanager
 async def program(_folder: Path) -> AsyncIterator[dict[str, Any]]:
     """A program for the server to start: nothing listens here."""
+
+    def printf(text: bytes) -> str:
+        return "printf '" + "".join(f"\\{byte:03o}" for byte in text) + "'; "
+
     script = (
         f"echo '{GREETING}'; while read -r typed; do case $typed in "
-        f"*{QUESTION}*) echo '{ANSWER}';; *{GOODBYE}*) echo '{LAST_WORDS}'; exit 0;; esac; done"
-    )
+        f"*{QUESTION}*) echo '{ANSWER}';; *{GOODBYE}*) echo '{LAST_WORDS}'; exit 0;; "
+        '*) echo "heard<$(printf %s "$typed" | od -An -tx1 | tr -d \' \\n\')>"; '
+        + printf(f"whole<{LETTERS}>\n".encode())
+        + "".join(printf(piece) + f"sleep {_BETWEEN_PIECES_S}; " for piece in _in_pieces("split<", ">\n"))
+        + ";; esac; done"
+    ).replace("; ;;", ";;")
     yield {"command": "/bin/sh", "args": ["-c", script]}
 
 
@@ -206,8 +258,8 @@ async def captured(folder: Path) -> AsyncIterator[dict[str, Any]]:
     async def one_program() -> None:
         _reader, writer = await asyncio.open_unix_connection(str(capture))
 
-        async def say(text: str) -> None:
-            writer.write(struct.pack(">BI", _CAPTURED_OUTPUT, len(text)) + text.encode())
+        async def say(text: bytes) -> None:
+            writer.write(struct.pack(">BI", _CAPTURED_OUTPUT, len(text)) + text)
             await writer.drain()
 
         talk = _Talk(say)

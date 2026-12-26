@@ -26,6 +26,9 @@
           }
         },
         {
+          "kind": "request_snapshot"
+        },
+        {
           "kind": "update_kv",
           "connected": true
         }
@@ -56,6 +59,44 @@
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
+    },
+    {
+      "name": "the agent of a tunnel arriving",
+      "case": {
+        "role": "worker",
+        "is_tunnel": true
+      },
+      "actions": [
+        {
+          "kind": "activate_worker_socket",
+          "accepted": true
+        },
+        {
+          "kind": "tell_worker_flow"
+        },
+        {
+          "kind": "broadcast_worker_frame",
+          "frame": {
+            "type": "worker_connected",
+            "worker_id": "w1",
+            "ts": 1700000000.0
+          }
+        },
+        {
+          "kind": "update_kv",
+          "connected": true
+        }
+      ],
+      "closed": [],
+      "lifecycle_state": "running",
+      "kv": [
+        {
+          "worker_id": "w1",
+          "connected": true,
+          "hijacked": false,
+          "input_mode": "open"
+        }
+      ]
     },
     {
       "name": "a raw socket arriving with a screen to show",
@@ -149,6 +190,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -209,6 +253,9 @@
             "type": "snapshot",
             "screen": "the screen"
           }
+        },
+        {
+          "kind": "request_own_screen"
         },
         {
           "kind": "on_browser_connected"
@@ -273,6 +320,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -335,6 +385,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -388,6 +441,9 @@
             "type": "snapshot",
             "screen": "the screen"
           }
+        },
+        {
+          "kind": "request_own_screen"
         },
         {
           "kind": "on_browser_connected"
@@ -444,6 +500,9 @@
         },
         {
           "kind": "send_hijack_state"
+        },
+        {
+          "kind": "request_own_screen"
         },
         {
           "kind": "on_browser_connected"
@@ -507,6 +566,9 @@
             "type": "snapshot",
             "screen": "the screen"
           }
+        },
+        {
+          "kind": "request_own_screen"
         },
         {
           "kind": "on_browser_connected"

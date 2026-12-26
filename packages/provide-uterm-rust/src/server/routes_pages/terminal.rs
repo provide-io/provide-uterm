@@ -27,8 +27,16 @@ const PAGE_ENTRY: &str = "terminal.html";
 /// The script that defines the element.
 const SCRIPT_ENTRY: &str = "src/terminal.ts";
 
-/// The page of a terminal called `title` on the socket at `ws_path`.
-fn page(build: &Value, title: &str, ws_path: &str) -> Option<String> {
+/// The page of a terminal called `title` on the socket at `ws_path`, whose
+/// frontend is `build`, below `assets`.
+pub(super) fn page(
+    build: &Value,
+    title: &str,
+    assets: &str,
+    ws_path: &str,
+    ui: &UiConfig,
+) -> Option<String> {
+    let assets = escape(assets);
     let script = str_value(build.get(SCRIPT_ENTRY)?.get("file")?);
     let styles = build.get(PAGE_ENTRY).and_then(Value::as_object);
     let config = json!({"wsUrl": ws_path, "title": title});
@@ -47,9 +55,9 @@ fn page(build: &Value, title: &str, ws_path: &str) -> Option<String> {
          terminal.connect();\
          </script></body></html>",
         escape(title),
-        styles.map_or_else(String::new, |entry| style_tags(entry, ASSETS)),
-        cdn_tags(&UiConfig::default()),
-        script_tag(ASSETS, &script),
+        styles.map_or_else(String::new, |entry| style_tags(entry, &assets)),
+        cdn_tags(ui),
+        script_tag(&assets, &script),
     ))
 }
 
@@ -57,7 +65,8 @@ fn page(build: &Value, title: &str, ws_path: &str) -> Option<String> {
 /// nothing when `frontend` does not hold a build of it.
 pub(crate) fn terminal_page(frontend: PathBuf, title: &str, ws_path: &str) -> Option<Router> {
     let build = manifest(&frontend, &PLAIN_MANIFESTS)?;
-    let page = Html(page(&build, title, ws_path)?);
+    let page = page(&build, title, ASSETS, ws_path, &UiConfig::default())?;
+    let page = Html(page);
     let root: Arc<Path> = frontend.into();
     let file = move |uri: Uri, params: RawPathParams, headers: HeaderMap| {
         let root = Arc::clone(&root);
