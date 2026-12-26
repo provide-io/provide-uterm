@@ -313,7 +313,7 @@ public sealed partial class UtermServer
 
         if (!MayServeTunnel(ctx, workerId))
         {
-            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await RefuseHandshakeAsync(ctx, StatusCodes.Status401Unauthorized, "authentication required").ConfigureAwait(false);
             return;
         }
 

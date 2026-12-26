@@ -63,7 +63,9 @@ public sealed partial class UtermServer
         {
             _deps.Hub.Log("info", $"gateway_login_refused status={refused.Status}");
             _deps.Metrics.Increment($"auth_failures_{(ctx.WebSockets.IsWebSocketRequest ? "ws" : "http")}_total", 1);
-            await DetailError(refused.Status, refused.Message).ExecuteAsync(ctx).ConfigureAwait(false);
+            await (ctx.WebSockets.IsWebSocketRequest
+                ? RefuseHandshakeAsync(ctx, refused.Status, refused.Message)
+                : DetailError(refused.Status, refused.Message).ExecuteAsync(ctx)).ConfigureAwait(false);
             return;
         }
 
