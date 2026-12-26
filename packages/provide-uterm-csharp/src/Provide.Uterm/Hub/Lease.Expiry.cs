@@ -210,7 +210,6 @@ public sealed partial class HijackLeaseManager
                     st.InputSendPending = null;
                     if (sent && ReferenceEquals(st.WorkerWs, pending.Worker))
                     {
-                        st.LastActivityAt = _clock.Monotonic();
                         if (pending.RestHijackId is not null
                             && st.HijackSession?.HijackId == pending.RestHijackId)
                         {

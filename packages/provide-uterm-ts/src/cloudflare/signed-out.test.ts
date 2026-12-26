@@ -72,6 +72,16 @@ describe("a sign-in", () => {
     }
   });
 
+  it.each([
+    ["https://idp", "https://idp"],
+    [5, undefined],
+    [undefined, undefined],
+  ])("says who issued it, if that is text: %s", async (iss, issuer) => {
+    const jwt = { ...defaultConfig().jwt, jwks_url: "https://idp/jwks" };
+    const verify = async () => ({ sub: "ann", exp: NOW + 1, iss });
+    expect((await decodeJwt("a.b.c", jwt, { verify, now: NOW })).issuer).toBe(issuer);
+  });
+
   it.each(golden.newer_sign_ins)("of $newer.subject carries over or not: $carries", ({ before, newer, carries }) => {
     const [one, other] = [before, newer].map(({ issuer, tenant, subject, good_until: until }) => ({
       ...{ subjectId: subject, roles: ["admin"], tenantId: tenant ?? undefined },
@@ -179,6 +189,31 @@ describe("a lease", () => {
     expect(await isHeld(app)).toBe(false);
   });
 
+  it("ends to the second, also when the alarm went off before", async () => {
+    const app = deployment();
+    await app.worker();
+    const asked = { method: "POST", body: { lease_s: 3600 } };
+    await app.ask("/worker/s1/hijack/acquire", { ...asked, token: await signIn("boss", "admin", "acme", 100) });
+    await ringInTime(app);
+    expect(Date.now() / 1000).toBeLessThan(NOW + 99);
+    expect(await isHeld(app)).toBe(true);
+    await ringInTime(app);
+    expect(Date.now() / 1000).toBe(NOW + 100);
+    expect(await isHeld(app)).toBe(false);
+  });
+
+  it("goes on when it is not known who took it, for as long as it is used", async () => {
+    const app = deployment();
+    await app.worker();
+    const token = await signIn("boss", "admin", "acme", 100);
+    const asked = { method: "POST", token, body: { lease_s: 3600 } };
+    const taken = await app.ask("/worker/s1/hijack/acquire", asked);
+    const { hijack_id: id } = (await taken.json()) as { hijack_id: string };
+    app.store.saveTunnelInviteState("s1", {});
+    expect((await app.ask(`/worker/s1/hijack/${id}/heartbeat`, asked)).status).toBe(200);
+    expect(await isHeld(app)).toBe(true);
+  });
+
   it("is carried over while a send still waits for its prompt", async () => {
     const app = deployment();
     const worker = await app.worker();
@@ -244,6 +279,9 @@ describe("a lease", () => {
     });
     const beat = await meanwhile(app, `/worker/s1/hijack/${id}/heartbeat`, newer.headers, () => changeLinks(app));
     expect(beat.status).toBe(200);
+    app.register({ ...golden.sessions["of the operators"], credentials_at: NOW });
+    await app.ring();
+    expect(await isHeld(app)).toBe(true);
     wait(100);
     await app.ring();
     expect(await isHeld(app)).toBe(false);

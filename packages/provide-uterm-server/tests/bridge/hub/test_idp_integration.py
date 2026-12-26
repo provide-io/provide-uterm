@@ -24,6 +24,7 @@ async def test_hub_uses_identity_provider():
 
     # Mock WebSocket
     mock_ws = MagicMock(spec=WebSocket)
+    mock_ws.state.uterm_principal = None
 
     # Call prepare_policy_context
     context = await hub.prepare_policy_context(mock_ws, "worker1")

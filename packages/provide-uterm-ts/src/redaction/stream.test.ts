@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { expectLinear, MOST_MS, taken } from "../testing/cpu-time.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { defaultRedactionRules, type RedactionRule, StreamRedactor } from "./index.ts";
 
@@ -41,6 +42,34 @@ describe("defaultRedactionRules", () => {
     const first = defaultRedactionRules();
     first.push({ pattern: "x", replacement: "y" });
     expect(defaultRedactionRules()).toHaveLength(golden.default_rules.length);
+  });
+});
+
+describe("the default rules", () => {
+  const { redact } = new StreamRedactor(defaultRedactionRules());
+
+  it.each([
+    "eyJ-",
+    "eyJ-a.",
+    "eyJ-eyJ-eyJ-.eyJ-",
+    "-----BEGIN EC PRIVATE KEY-----\n", // pragma: allowlist secret
+    "-----BEGIN ",
+    "authorization: bearer ",
+    "authorization:  ",
+    "password=",
+    "pwd:' ",
+    "api_key=a-",
+    "token=a-",
+    "xoxb-1-1-", // pragma: allowlist secret
+    "xoxb-1-",
+    "ghp_a",
+    "aws_secret_access_key = ",
+  ])("take time by the length of a text of many %j, and no more", (again) => {
+    expectLinear(redact, again);
+  });
+
+  it("read a long run after many beginnings a few times only", () => {
+    expect(taken(redact, `${"eyJ-".repeat(40_000)}.eyJ${"a".repeat(160_000)}!`)).toBeLessThan(MOST_MS);
   });
 });
 

@@ -120,11 +120,14 @@ public sealed class ApiKeyStore
         }
     }
 
-    /// <summary>The tenant that a key is good for; null when there is no such key.</summary>
-    public string? TenantOf(string keyId)
+    /// <summary>The key of that id, though it may have expired or been revoked; null when there never was one.</summary>
+    internal ApiKeyRecord? Find(string keyId)
     {
-        lock (_gate) return _keys.Values.FirstOrDefault(key => key.KeyId == keyId)?.TenantId;
+        lock (_gate) return _keys.GetValueOrDefault(keyId);
     }
+
+    /// <summary>The tenant that a key is good for; null when there is no such key.</summary>
+    public string? TenantOf(string keyId) => Find(keyId)?.TenantId;
 
     public bool RevokeForTenant(string keyId, string tenantId)
     {

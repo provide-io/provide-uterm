@@ -18,11 +18,11 @@
    "replacement": "[SLACK_TOKEN_REDACTED]"
   },
   {
-   "pattern": "\\beyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b",
+   "pattern": "\\beyJ[A-Za-z0-9_-][A-Za-z0-9_]*(?:-[A-Za-z0-9_]*){0,32}\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b",
    "replacement": "[JWT_REDACTED]"
   },
   {
-   "pattern": "-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\\s\\S]+?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
+   "pattern": "-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----(?:[\\s\\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|[\\s\\S]*)",
    "replacement": "[PRIVATE_KEY_REDACTED]"
   },
   {
@@ -90,6 +90,66 @@
   {
    "input": "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY----- after",
    "output": "[PRIVATE_KEY_REDACTED] after"
+  },
+  {
+   "input": "a\n-----BEGIN EC PRIVATE KEY-----\nMHcCAQEE",
+   "output": "a\n[PRIVATE_KEY_REDACTED]"
+  },
+  {
+   "input": "-----BEGIN PRIVATE KEY-----",
+   "output": "[PRIVATE_KEY_REDACTED]"
+  },
+  {
+   "input": "-----BEGIN PRIVATE KEY----------END PRIVATE KEY----- after",
+   "output": "[PRIVATE_KEY_REDACTED] after"
+  },
+  {
+   "input": "-----BEGIN PRIVATE KEY-----\nabc\n-----BEGIN DSA PRIVATE KEY-----\nabc\n-----END DSA PRIVATE KEY----- after",
+   "output": "[PRIVATE_KEY_REDACTED] after"
+  },
+  {
+   "input": "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY----- between -----BEGIN PGP PRIVATE KEY-----\nabc",
+   "output": "[PRIVATE_KEY_REDACTED] between [PRIVATE_KEY_REDACTED]"
+  },
+  {
+   "input": "MIIBOgIB\n-----END RSA PRIVATE KEY-----",
+   "output": "MIIBOgIB\n-----END RSA PRIVATE KEY-----"
+  },
+  {
+   "input": "x-eyJa.eyJb.c",
+   "output": "x-[JWT_REDACTED]"
+  },
+  {
+   "input": "eyJ-eyJa.eyJb.c",
+   "output": "[JWT_REDACTED]"
+  },
+  {
+   "input": "eyJ-eyJa.b.c",
+   "output": "eyJ-eyJa.b.c"
+  },
+  {
+   "input": "eyJ-.eyJ-.-c-",
+   "output": "[JWT_REDACTED]-"
+  },
+  {
+   "input": "eyJ.eyJb.c",
+   "output": "eyJ.eyJb.c"
+  },
+  {
+   "input": "eyJa-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b.eyJb.c",
+   "output": "[JWT_REDACTED]"
+  },
+  {
+   "input": "eyJa-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b.eyJb.c",
+   "output": "eyJa-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b.eyJb.c"
+  },
+  {
+   "input": "eyJa-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-eyJa.eyJb.c",
+   "output": "eyJa-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-[JWT_REDACTED]"
+  },
+  {
+   "input": "eyJa.eyJb-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-.c",
+   "output": "[JWT_REDACTED]"
   },
   {
    "input": "Authorization: Bearer abc.def-ghi_123+/=",

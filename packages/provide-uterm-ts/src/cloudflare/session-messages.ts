@@ -16,13 +16,13 @@
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, negotiateProtocolVersion } from "../bridge/contracts.ts";
 import { makeHeartbeatAckFrame } from "../frames/builders.ts";
 import type { HijackSession } from "../hub/index.ts";
-import { attachmentFields, type BrowserRole } from "./attachment.ts";
+import { attachmentFields, type BrowserRole, isTunnel } from "./attachment.ts";
 import { type FrameProtocolError, parseStream, type SessionFrame } from "./frame-stream.ts";
 import { isResumeTokenOf, resumeTokenFor } from "./resume-token.ts";
 import type { Session } from "./session.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { wsKey } from "./socket-registry.ts";
-import { BROWSER_OWNER, hasTunnel, isOpen, NO_STEP, tryClose } from "./wire.ts";
+import { BROWSER_OWNER, isOpen, NO_STEP, tryClose } from "./wire.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, from the one that may do least. */
@@ -238,7 +238,7 @@ async function controlHijack(
       return { refusal: "not_owner" };
     }
     if (asked === "hijack_step") {
-      if (hasTunnel(session)) {
+      if (isTunnel(session.worker)) {
         return { refusal: NO_STEP };
       }
       return (await session.controlWorker("step", active.owner, 0)) ? {} : { refusal: "no_worker" };

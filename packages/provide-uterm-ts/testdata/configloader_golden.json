@@ -1,4 +1,99 @@
 {
+  "addresses": [
+    {
+      "name": "nothing said",
+      "public_base_url": "http://127.0.0.1:8780",
+      "server": {},
+      "written_out": false
+    },
+    {
+      "name": "a port",
+      "public_base_url": "http://127.0.0.1:9000",
+      "server": {
+        "port": 9000
+      },
+      "written_out": false
+    },
+    {
+      "name": "a port as text",
+      "public_base_url": "http://127.0.0.1:9000",
+      "server": {
+        "port": "9000"
+      },
+      "written_out": false
+    },
+    {
+      "name": "a host",
+      "public_base_url": "http://uterm.internal:8780",
+      "server": {
+        "host": "uterm.internal"
+      },
+      "written_out": false
+    },
+    {
+      "name": "every address",
+      "public_base_url": "http://0.0.0.0:9000",
+      "server": {
+        "host": "0.0.0.0",
+        "port": 9000
+      },
+      "written_out": false
+    },
+    {
+      "name": "an IPv6 address",
+      "public_base_url": "http://[::1]:9000",
+      "server": {
+        "host": "::1",
+        "port": 9000
+      },
+      "written_out": false
+    },
+    {
+      "name": "every IPv6 address",
+      "public_base_url": "http://[::]:8780",
+      "server": {
+        "host": "::"
+      },
+      "written_out": false
+    },
+    {
+      "name": "written out as nothing",
+      "public_base_url": "http://uterm.internal:8780",
+      "server": {
+        "host": "uterm.internal",
+        "public_base_url": ""
+      },
+      "written_out": false
+    },
+    {
+      "name": "written out",
+      "public_base_url": "https://uterm.example",
+      "server": {
+        "host": "0.0.0.0",
+        "port": 9000,
+        "public_base_url": "https://uterm.example"
+      },
+      "written_out": true
+    },
+    {
+      "name": "written out as what it would be",
+      "public_base_url": "http://127.0.0.1:9000",
+      "server": {
+        "port": 9000,
+        "public_base_url": "http://127.0.0.1:9000"
+      },
+      "written_out": true
+    },
+    {
+      "name": "written out as what it is without a port",
+      "public_base_url": "http://127.0.0.1:8780",
+      "server": {
+        "port": 9000,
+        "public_base_url": "http://127.0.0.1:8780"
+      },
+      "written_out": true
+    }
+  ],
   "field_values": [
     {
       "accepted": true,

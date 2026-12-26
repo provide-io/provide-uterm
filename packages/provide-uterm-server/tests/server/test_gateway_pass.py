@@ -181,6 +181,7 @@ def test_the_limits_are_those_recorded() -> None:
         "lifetime_s": 30,
         "max_lifetime_s": 60,
         "max_skew_s": 15,
+        "max_ahead_s": 3,
         "max_used": 100_000,
         "max_chars": 4096,
     }
@@ -227,3 +228,21 @@ def test_no_single_change_to_a_pass_leaves_it_good(at: int, char: str) -> None:
         verifier().verify(
             [GOOD[:at] + char + GOOD[at + 1 :]], other_credentials=False, act="key", session_id=None, now=NOW
         )
+
+
+_SECONDS = st.integers(min_value=-20_000, max_value=20_000).map(lambda milliseconds: NOW + milliseconds / 1000)
+
+
+@given(used_at=_SECONDS, made_at=_SECONDS, restarted_at=_SECONDS, asked_at=_SECONDS, skew=st.integers(0, 15))
+def test_a_pass_that_was_used_before_a_restart_is_not_good_after_it(
+    used_at: float, made_at: float, restarted_at: float, asked_at: float, skew: int
+) -> None:
+    assume(used_at < restarted_at <= asked_at)
+    used = make(now=made_at)
+
+    def takes(started_at: float, now: float) -> bool:
+        judge = verifier({"started_at": started_at, "clock_skew_seconds": skew})
+        answer = ask(judge, CORPUS["passes"][0] | {"authorization": [used], "now": now})
+        return "pass" in answer
+
+    assert not (takes(NOW - 1000, used_at) and takes(restarted_at, asked_at))

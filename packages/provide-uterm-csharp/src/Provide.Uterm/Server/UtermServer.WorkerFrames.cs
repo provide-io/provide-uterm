@@ -108,7 +108,7 @@ public sealed partial class UtermServer
             frame = committed;
         }
         else if (frame["type"] is WorkerFrame.Status
-            && !_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "worker_status", new() { ["status"] = frame }))
+            && !_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "worker_status", new() { ["status"] = frame }, isActivity: false))
         {
             return false;
         }

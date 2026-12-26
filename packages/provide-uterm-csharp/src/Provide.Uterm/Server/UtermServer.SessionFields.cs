@@ -143,6 +143,7 @@ public sealed partial class UtermServer
                 changes.ForEach(change => change(def));
                 newOwner = def.Owner;
             });
+            _visits.SessionChanged(sessionId);
             // At once, for whatever fails after this does not bring the old owner back.
             if (newOwner != owner)
             {

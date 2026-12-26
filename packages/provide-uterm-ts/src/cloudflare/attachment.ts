@@ -51,8 +51,8 @@ export function isOutsider(socket: AttachedSocket): boolean {
 }
 
 /** Whether this is the agent of a tunnel. */
-export function isTunnel(socket: AttachedSocket): boolean {
-  return attachmentFields(socket).transport === TUNNEL;
+export function isTunnel(socket: AttachedSocket | undefined): boolean {
+  return socket !== undefined && attachmentFields(socket).transport === TUNNEL;
 }
 
 /** Everything about a connection that has to outlive the runtime's memory. */

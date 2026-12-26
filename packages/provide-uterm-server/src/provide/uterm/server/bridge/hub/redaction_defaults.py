@@ -78,14 +78,22 @@ _SLACK_TOKEN = r"\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b"  # noqa: S105
 # JSON Web Token — three base64url-encoded segments joined by dots. We
 # only redact when the header decodes plausibly (starts with eyJ which
 # is base64url of `{"`). Body and signature lengths vary.
-_JWT = r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"
+# A "-" in the header is where another token could begin, and each such place is
+# tried. With more than 32 of them it is not read on, so that "eyJ-" over and
+# over takes no more time than any other text. In base64url of ASCII JSON a "-"
+# only comes from a "~" or a ">": no header of a real token has one.
+_JWT = (
+    r"\beyJ[A-Za-z0-9_-][A-Za-z0-9_]*(?:-[A-Za-z0-9_]*){0,32}"
+    r"\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"
+)
 
 # SSH/PEM private key blocks. We match the BEGIN/END marker pair as a
-# whole multi-line region.
+# whole multi-line region. A key without its END is one that was cut off, and
+# everything after the BEGIN is taken for it; that also means that the text is
+# searched for an END only once.
 _PEM_PRIVATE_KEY = (
     r"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"
-    r"[\s\S]+?"
-    r"-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"
+    r"(?:[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|[\s\S]*)"
 )
 
 # `Authorization: Bearer <token>` HTTP headers — the value is everything

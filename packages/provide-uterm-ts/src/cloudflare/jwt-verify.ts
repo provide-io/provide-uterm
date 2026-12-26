@@ -322,7 +322,7 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
   }
 
   const signedInUntil = signInEndOf(claims, config);
-  if (signedInUntil !== undefined && (deps.now ?? wallNow()) >= signedInUntil) {
+  if ((deps.now ?? wallNow()) >= (signedInUntil ?? Number.POSITIVE_INFINITY)) {
     throw new JwtValidationError("token has expired");
   }
 
