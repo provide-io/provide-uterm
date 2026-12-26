@@ -133,7 +133,8 @@ def test_what_is_kept_of_a_long_text(row: dict[str, Any]) -> None:
     assert hashlib.sha256(kept.encode()).hexdigest() == row["sha256"]
 
 
-_SECRETS = [text for row in LONG["rows"] if "cut off" in row["name"] for text, _ in row["input"][2:3]]
+# A secret is in two pieces there.
+_SECRETS = ["".join(text for text, _ in row["input"][2:4]) for row in LONG["rows"] if "cut off" in row["name"]]
 
 
 @pytest.mark.parametrize("between", [",", "|", " ", "\n", ";"])
