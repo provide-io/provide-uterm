@@ -94,6 +94,28 @@ fn open_sink(path: &Path, _mode: u32) -> io::Result<File> {
     OpenOptions::new().append(true).create(true).open(path)
 }
 
+/// Puts right a file that holds secrets and that others than its owner may use.
+///
+/// # Errors
+///
+/// When there is no such file, or it is somebody else's.
+#[cfg(unix)]
+pub(crate) fn make_private(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(path)?.permissions().mode() & 0o777;
+    let private = mode & 0o700;
+    if mode == private {
+        return Ok(());
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(private))
+}
+
+/// The files have no POSIX modes here.
+#[cfg(not(unix))]
+pub(crate) fn make_private(path: &Path) -> io::Result<()> {
+    fs::metadata(path).map(drop)
+}
+
 /// `fchmod` on the open descriptor; a no-op where there are no POSIX modes.
 #[cfg(unix)]
 fn chmod_file(file: &File, mode: u32) -> io::Result<()> {
