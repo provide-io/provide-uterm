@@ -23,7 +23,7 @@ public sealed class UshellScreenCorpusTests
     {
         Assert.Equal(KeptScreen.MaxLines, Golden(Screens, "lines").GetInt32());
         Assert.Equal(KeptScreen.MaxCharacters, Golden(Screens, "chars").GetInt32());
-        Assert.Equal(Golden(Screens, "clear").GetString(), ShellOutput.ClearScreen);
+        Assert.Equal(ShellOutput.ClearScreen, Golden(Screens, "clear").GetString());
     }
 
     [Fact]
