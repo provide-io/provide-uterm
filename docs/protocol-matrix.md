@@ -269,10 +269,10 @@ and pinned as row 11 of
 | Agent auth | Global `worker_bearer_token` OR per-session `worker_token`; a `TermHub` that a program builds without a token admits no worker unless it passes `allow_workers_without_token=True` | same; the worker does not start without `WORKER_BEARER_TOKEN` |
 | Share token | `uterm_tunnel_{id}` cookie only after invite bootstrap | `uterm_tunnel_{id}` cookie only after invite bootstrap |
 | Control token | `uterm_tunnel_{id}` cookie only after invite bootstrap | `uterm_tunnel_{id}` cookie only after invite bootstrap |
-| Token TTL | Default 1h, configurable via `TunnelConfig.token_ttl_s`; `ttl_s` of a request up to 24 times that | Default 1h, configurable via `TUNNEL_TOKEN_TTL_S` env var; `ttl_s` likewise |
+| Token TTL | Default 1h, configurable via `TunnelConfig.token_ttl_s`; `ttl_s` of a request up to 24 times that. It is the agent's token's too, which is asked when it connects | Default 1h, configurable via `TUNNEL_TOKEN_TTL_S` env var; `ttl_s` likewise |
 | Token revocation | `DELETE /api/tunnels/{id}/tokens` | `DELETE /api/tunnels/{id}/tokens` |
 | Token rotation | `POST /api/tunnels/{id}/tokens/rotate` | `POST /api/tunnels/{id}/tokens/rotate` |
-| IP binding | Optional (`TunnelConfig.ip_binding`) | Optional (`TUNNEL_IP_BINDING` env var) |
+| IP binding | Optional (`TunnelConfig.ip_binding`): the links and the agent's token are good only from the address that asked for them | Optional (`TUNNEL_IP_BINDING` env var), likewise |
 | Timing-safe compare | `secrets.compare_digest()` | same |
 | Enumeration prevention | 404 for both "not found" and "invalid token" | same |
 

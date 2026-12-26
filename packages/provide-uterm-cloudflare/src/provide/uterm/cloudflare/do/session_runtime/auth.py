@@ -56,8 +56,6 @@ class _AuthMixin:
     def _share_role_for_request(self, request: object) -> str | None:
         if is_a_shell(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return None
-        ip_binding = bool(getattr(self.config, "tunnel_ip_binding", False))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-
         token = None
         try:
             from http.cookies import SimpleCookie
@@ -82,29 +80,35 @@ class _AuthMixin:
         elif self._share_token_hash and verify_token(token, self._share_token_hash):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             role = "viewer"
 
-        if role is None:
-            return None
+        return role if role is not None and self._takes_tokens_from(request) else None
 
-        # Issue-time expiry: a share/control cookie stops authorizing the DO's
-        # WS/fetch path once the tunnel's TTL elapses, mirroring the Default
-        # Worker's resolve_share_context gate. expires_at is set at
-        # issuance/rotation (now + ttl_s, configurable per-tunnel, default 1h).
+    def is_the_agent(self, token: str, request: object) -> bool:
+        """Whether whoever comes with *token* is the agent of this tunnel."""
+        # Constant-time hash compare against the stored BLAKE2b digest.
+        from provide.uterm.tunnel.token_hash import verify_token
+
+        known = self._tunnel_worker_token_hash  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return bool(known) and verify_token(token, known) and self._takes_tokens_from(request)
+
+    def _takes_tokens_from(self, request: object) -> bool:
+        """Whether the tunnel's tokens are good for this caller, whichever of them it is.
+
+        They run out all at once, ``ttl_s`` after they were issued. Where
+        ``TUNNEL_IP_BINDING`` is on, they are good only from the address that
+        asked for them.
+        """
         expires_at = self._session_expires_at  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
         if expires_at is not None and time.time() > expires_at:
-            return None
-
-        if ip_binding:
-            issued_ip = self._issued_ip or ""  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            client_ip = ""
-            try:
-                client_ip = str(request.headers.get("CF-Connecting-IP") or "")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            except Exception:
-                # Headers unreadable: client_ip stays empty, so an IP-bound token is rejected below.
-                pass
-            if issued_ip and client_ip != issued_ip:
-                return None
-
-        return role
+            return False
+        issued_ip = self._issued_ip  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if not issued_ip or not self.config.tunnel_ip_binding:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return True
+        try:
+            client_ip = request.headers.get("CF-Connecting-IP")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        except Exception:
+            # Nobody knows where they are, which is not where the tokens are for.
+            return False
+        return bool(str(client_ip or "") == issued_ip)
 
     # ------------------------------------------------------------------
     # Auth helpers
