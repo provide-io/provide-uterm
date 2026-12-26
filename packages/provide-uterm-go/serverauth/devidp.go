@@ -77,7 +77,7 @@ func SetupDevIDP(auth *serverconfig.AuthConfig, opts DevIDPOptions) (string, err
 	}
 
 	secret := tokenURLSafe(48) // ~384 bits, above the 32-char floor
-	auth.Mode = "jwt"
+	auth.DeclaredMode, auth.Mode = auth.Mode, "jwt"
 	auth.JWTPublicKeyPEM = &secret
 	auth.JWTAlgorithms = []string{"HS256"}
 	if auth.JWTIssuer == "" {

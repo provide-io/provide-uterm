@@ -269,6 +269,10 @@ func New(deps Deps) (*Server, error) {
 		deps.GraphicalTargets = graphical.NewInMemoryRegistry()
 	}
 
+	posture := postureOf(deps.Config)
+	deps.Logger.Info("security_posture", "environment", posture.Environment, "bind", posture.BindHost,
+		"auth_mode", posture.AuthMode, "dev_opt_outs", posture.DevOptOuts, "secure", posture.Secure)
+
 	s := &Server{
 		deps:      deps,
 		cfg:       deps.Config,
