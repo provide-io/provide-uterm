@@ -35,11 +35,8 @@ function envWith(overrides: Record<string, string>): Record<string, string> {
   return { WORKER_BEARER_TOKEN: golden.good_token, ...overrides };
 }
 
-/** What the reference still takes for no, and this Worker refuses. */
-const TAKEN_FOR_NO = "a boolean read from anything else is false";
-
 describe("reading a configuration", () => {
-  it.each(golden.valid.filter(({ name }) => name !== TAKEN_FOR_NO))("$name", (record) => {
+  it.each(golden.valid)("$name", (record) => {
     expect(configFromEnv(record.env)).toStrictEqual(record.config);
   });
 
@@ -70,7 +67,7 @@ describe("refusing to start", () => {
   });
 
   it("has the wording of every token setting it cannot verify", () => {
-    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(23);
+    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(25);
   });
 
   it("counts the characters of a token, and not what they are stored in", () => {
