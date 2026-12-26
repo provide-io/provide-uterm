@@ -145,7 +145,6 @@ internal static class SettingTable
             ["referrer_policy"] = Applied(Text),
             ["permissions_policy"] = Applied(Text),
             ["block_private_connector_targets"] = Applied(Flag),
-            ["metrics_require_auth"] = Applied(Flag),
             ["default_session_visibility"] = Applied(Choice("public", "operator", "private")),
             ["egress_proxy_url"] = Applied(Text),
         }),

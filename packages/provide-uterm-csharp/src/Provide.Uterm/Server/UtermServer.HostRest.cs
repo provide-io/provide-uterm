@@ -469,7 +469,6 @@ public sealed partial class UtermServer
         {
             posture["mode"] = _deps.Config.Security.Mode;
             posture["auth_mode"] = _deps.Config.Auth.Mode;
-            posture["metrics_require_auth"] = _deps.Config.Security.MetricsRequireAuth;
             posture["block_private_connector_targets"] = _deps.Config.Security.BlockPrivateConnectorTargets;
         }
 
