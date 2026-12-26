@@ -540,6 +540,8 @@ public sealed class PamConfig
     public List<long>? RequirePeerUids { get; set; }
     public string? CaptureSocketDir { get; set; }
     public int CaptureSocketMode { get; set; } = 384;
+    public string? RelayUrl { get; set; }
+    public string? RelayToken { get; set; }
     public string? CaptureOwnerHookUrl { get; set; }
     public string? CaptureOwnerHookSecret { get; set; }
     public double CaptureOwnerHookTimeoutS { get; set; } = 1;

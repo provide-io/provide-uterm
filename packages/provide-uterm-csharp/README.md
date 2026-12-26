@@ -123,7 +123,10 @@ screen and up to `previous_scrollback_lines` are available as a previous
 session after logout. Treat these files as sensitive terminal recordings.
 
 The server accepts inbound relay events on `POST /api/pam-events`.
-Outbound forwarding and account switching remain unimplemented.
+Set both `pam.relay_url` and `pam.relay_token` to forward notifications
+and create a terminal tunnel for each new session. Captures are read-only
+over the tunnel. Use HTTPS for the relay and WSS for the tunnel endpoint.
+Account switching remains unimplemented.
 
 ### LiteVirt consoles
 
@@ -151,7 +154,7 @@ says of each setting in it what this server does:
   `auth.delegate_roles` off,
   the recording store `webhook`,
   `recording.screen_interval_s`,
-  `pam.auto_session`, `pam.relay_url`, the registry, behavioral audit and telemetry webhooks and
+  `pam.auto_session`, the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

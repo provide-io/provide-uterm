@@ -139,6 +139,7 @@ public sealed partial class UtermServer
         // against a half-disposed server.
         await ShutdownWebhooksAsync().ConfigureAwait(false);
         await StopSweepsAsync().ConfigureAwait(false);
+        await Task.WhenAll(_pamBridges.Keys.Select(StopPamRelayAsync)).ConfigureAwait(false);
         if (_app is not null)
         {
             // Disposing says nothing to what waits for the end, unlike stopping.

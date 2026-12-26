@@ -56,19 +56,28 @@ public sealed partial class UtermServer
         if (login.Event == "close")
         {
             if (_logins.TryRemove(key, out var def)) await DeleteSessionAsync(def.SessionId, def).ConfigureAwait(false);
+            await RelayAsync(login).ConfigureAwait(false);
             return;
         }
+
+        if (await OpenPamAsync(login, key).ConfigureAwait(false)) return;
+        await RelayAsync(login).ConfigureAwait(false);
+    }
+
+    private async Task<bool> OpenPamAsync(PamEvent login, (string User, int Pid) key)
+    {
 
         if (_deps.Config.Pam.Mode != "capture" || login.Pid <= 0 || login.CaptureSocket is not { } path
             || CaptureDirectory is not { } dir || !Path.IsPathFullyQualified(path) || path.Contains('\0')
             || Path.GetDirectoryName(path) != Path.TrimEndingDirectorySeparator(dir)
             || !CaptureAdopt.TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)
-            || _logins.ContainsKey(key) || _logins.Count >= 8192) return;
+            || _logins.ContainsKey(key) || _logins.Count >= 8192) return false;
 
         // Trust the kernel's process identity, never ticks supplied by a notifying peer.
         var ticks = CaptureAdopt.StartTicks(login.Pid);
-        if (!await OpenCaptureAsync(login with { StartTicks = ticks }).ConfigureAwait(false))
-            _deps.Hub.Log("warning", "pam_capture_open_failed");
+        if (await OpenCaptureAsync(login with { StartTicks = ticks }).ConfigureAwait(false)) return true;
+        _deps.Hub.Log("warning", "pam_capture_open_failed");
+        return false;
     }
 
     private async Task AdoptAtStartupAsync()
@@ -170,6 +179,7 @@ public sealed partial class UtermServer
         {
             if (_captureState is not null) await _captureState.SaveAsync(id).ConfigureAwait(false);
             if (restored is null && _deps.Config.Pam.CaptureOwner == "hook") _ = ResolveOwnerAsync(def, login, adopted);
+            if (restored is null) await RelayAsync(login, def).ConfigureAwait(false);
             return true;
         }
         await DeleteSessionAsync(id, def).ConfigureAwait(false);
