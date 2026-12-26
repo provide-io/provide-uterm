@@ -309,7 +309,7 @@ func TestRevokeWhileAReaderIsLetIn(t *testing.T) {
 	ts := revokingServer(t)
 	for _, path := range []string{"events/stream", "events/watch?timeout_ms=30000", "snapshot?wait_ms=10000"} {
 		rec := ts.do("GET", "/api/sessions/bb/"+path, "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
-		if rec.Code != http.StatusForbidden || rec.Body.String() != `{"detail":"insufficient privileges"}`+"\n" {
+		if rec.Code != http.StatusForbidden || rec.Body.String() != `{"detail":"insufficient privileges"}` {
 			t.Errorf("%s: %d %q", path, rec.Code, rec.Body)
 		}
 	}

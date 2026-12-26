@@ -86,7 +86,7 @@ func (s *Server) mayUpdatePrevious(p *serverauth.Principal, kept *capturestate.R
 
 func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
+	if !requireID(w, r, "session_id") {
 		return
 	}
 	unknown := "unknown previous session: " + id
