@@ -43,17 +43,25 @@ func configCases(t *testing.T, name string) []connectorConfigCase {
 	return corpus.Cases
 }
 
-// shownEndpoint is what an analysis says the session is connected to. The
-// reference names it "url:" where this port says "upstream:".
-func shownEndpoint(analysis string) string {
-	for _, line := range strings.Split(analysis, "\n") {
-		for _, label := range []string{"upstream: ", "url: "} {
-			if shown, ok := strings.CutPrefix(line, label); ok {
-				return shown
+// TestConfigurationsAreTakenAsTheReferenceTakesThem replays § config_cases of the
+// connectors that dial: what each of them says of itself, or why there is none.
+func TestConfigurationsAreTakenAsTheReferenceTakesThem(t *testing.T) {
+	for kind, file := range map[string]string{"telnet": "telnetconnector", "ssh": "sshconnector", "websocket": "wsconnector"} {
+		for _, row := range configCases(t, file+"_golden.json") {
+			c, err := Build("sess-1", "Demo Session", kind, row.Config)
+			if row.Error != nil {
+				if err == nil || err.Error() != *row.Error {
+					t.Errorf("%s, %s: %v, want %q", kind, row.Name, err, *row.Error)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s, %s: %v", kind, row.Name, err)
+			} else if got := c.Analysis(); got != row.Analysis {
+				t.Errorf("%s, %s: %q, want %q", kind, row.Name, got, row.Analysis)
 			}
 		}
 	}
-	return ""
 }
 
 // TestSSHConfigCorpus: a key is taken only as material, and the host check is
@@ -62,11 +70,6 @@ func TestSSHConfigCorpus(t *testing.T) {
 	for _, row := range configCases(t, "sshconnector_golden.json") {
 		_, err := newSSH("sess-1", "Demo Session", row.Config)
 		if row.Error != nil {
-			if err == nil {
-				t.Errorf("%s: built, want %q", row.Name, *row.Error)
-			} else if strings.Contains(*row.Error, "client_key") && err.Error() != *row.Error {
-				t.Errorf("%s: %q, want %q", row.Name, err, *row.Error)
-			}
 			continue
 		}
 		if err != nil {
@@ -88,29 +91,9 @@ func TestSSHConfigCorpus(t *testing.T) {
 			t.Errorf("%s: skips the host check = %v", row.Name, opts.InsecureSkipHostKeyVerify)
 		}
 	}
-	// int() takes a port written as a string of digits.
-	c, err := newSSH("s", "S", map[string]any{"known_hosts": "/k", "port": "2222"})
-	if err != nil || shownEndpoint(c.Analysis()) != "ssh://guest@127.0.0.1:2222" {
-		t.Errorf("a port in digits: %v", err)
-	}
 }
 
-// TestWebSocketConfigCorpus: the endpoint is shown without its credentials.
-func TestWebSocketConfigCorpus(t *testing.T) {
-	for _, row := range configCases(t, "wsconnector_golden.json") {
-		c, err := newWebSocket("sess-1", "Demo Session", row.Config)
-		if (err != nil) != (row.Error != nil) {
-			t.Errorf("%s: error %v", row.Name, err)
-			continue
-		}
-		if err != nil {
-			continue
-		}
-		if got, want := shownEndpoint(c.Analysis()), shownEndpoint(row.Analysis); got != want {
-			t.Errorf("%s: shows %q, want %q", row.Name, got, want)
-		}
-	}
-	// A URL that does not parse is refused without repeating it.
+func TestAURLThatCannotBeReadIsNotRepeated(t *testing.T) {
 	_, err := newWebSocket("s", "S", map[string]any{"url": "wss://ada:hunter2@feed.example/%zz?token=x"}) // pragma: allowlist secret
 	if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "token") {
 		t.Errorf("unparseable url: %v", err)

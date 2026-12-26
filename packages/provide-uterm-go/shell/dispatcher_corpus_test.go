@@ -46,9 +46,13 @@ func TestDispatcherCorpus(t *testing.T) {
 			Name         string
 			Keys, Output []string
 		}
+		Registry []struct {
+			Name, Stored, Line string
+			Output             []string
+		}
 	}
 	decodeShellCorpus(t, "dispatcher", &corpus)
-	if len(corpus.Lines) == 0 || len(corpus.Env) == 0 {
+	if len(corpus.Lines) == 0 || len(corpus.Env) == 0 || len(corpus.Registry) == 0 {
 		t.Fatal("no rows")
 	}
 	// Go reads pictures of less kinds, and without another package.
@@ -75,6 +79,13 @@ func TestDispatcherCorpus(t *testing.T) {
 			ctx.Values[key] = nil
 		}
 		if got := NewCommandDispatcher(ctx).Dispatch(t.Context(), "env"); !slices.Equal(got.Text, row.Output) {
+			t.Errorf("%s: %q, want %q", row.Name, got.Text, row.Output)
+		}
+	}
+	for _, row := range corpus.Registry {
+		stored := &fakeKV{values: map[string]string{"session:s1": row.Stored}}
+		ctx := &Context{Env: &fakeEnv{registry: stored}}
+		if got := NewCommandDispatcher(ctx).Dispatch(t.Context(), row.Line); !slices.Equal(got.Text, row.Output) {
 			t.Errorf("%s: %q, want %q", row.Name, got.Text, row.Output)
 		}
 	}

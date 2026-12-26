@@ -3,6 +3,7 @@
 
 //! Ports of the Go `deckmux` unit tests.
 
+mod corpora;
 mod presence;
 mod primitives;
 mod properties;

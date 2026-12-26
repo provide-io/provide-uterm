@@ -53,13 +53,12 @@ impl Protocol {
         }
     }
 
-    /// Reads a protocol name, ignoring case and surrounding white space.
+    /// The protocol of exactly that name.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
-        let name = name.trim();
         [Self::Memory, Self::Rfb, Self::Litevirt]
             .into_iter()
-            .find(|protocol| protocol.as_str().eq_ignore_ascii_case(name))
+            .find(|protocol| protocol.as_str() == name)
     }
 }
 
@@ -72,7 +71,7 @@ pub struct Definition {
     pub tenant_id: String,
     /// Display name.
     pub display_name: String,
-    /// Protocol name; [`validate`](Self::validate) normalises it.
+    /// Protocol name.
     pub protocol: String,
     /// Where it is; [`validate`](Self::validate) normalises it to `host:port`.
     pub endpoint: Option<String>,
@@ -142,7 +141,7 @@ pub(super) fn to_micros(at: Timestamp) -> Timestamp {
 }
 
 impl Definition {
-    /// Normalises `protocol` and `endpoint` and checks every field.
+    /// Normalises `endpoint` and checks every field.
     ///
     /// # Errors
     ///
@@ -156,7 +155,6 @@ impl Definition {
         }
         let protocol = Protocol::parse(&self.protocol)
             .ok_or(GraphicalError::invalid("unsupported protocol"))?;
-        protocol.as_str().clone_into(&mut self.protocol);
         let parsed = match protocol {
             Protocol::Memory => None,
             Protocol::Rfb => Some(parse_rfb_endpoint(self.endpoint.as_deref())?),

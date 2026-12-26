@@ -224,8 +224,10 @@ the whole deployment. See
 [Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
 
 Who is an admin is in the role of their token, or in the secret `JWT_ADMIN_EMAILS`,
-which lists the addresses of admins. `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and
-`JWT_SCOPES_CLAIM` may be the path to a claim below others, as `custom.roles`. See
+which lists the addresses of admins. A token may confine that to one session, by the
+claim that `JWT_ADMIN_SESSION_SCOPE_CLAIM` names, `admin_session_scope` unless it is
+set. It, `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and `JWT_SCOPES_CLAIM` may be the path
+to a claim below others, as `custom.roles`. See
 [Somebody has to be an admin](../../docs/cloudflare-security.md#operator-action--somebody-has-to-be-an-admin).
 
 A session with the `ushell` connector is a small command shell in its object,

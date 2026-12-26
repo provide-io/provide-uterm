@@ -2546,6 +2546,7 @@ dependencies = [
  "log",
  "md-5",
  "nix 0.31.4",
+ "num-bigint 0.4.8",
  "percent-encoding",
  "portable-pty",
  "proptest",

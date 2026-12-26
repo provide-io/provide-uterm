@@ -17,11 +17,12 @@
  * to for real.
  */
 
-import { type AddressInfo, createServer, type Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
 import type { AuthContext, Connection, ServerChannel } from "ssh2";
 import ssh2 from "ssh2";
 import { BIND_ALL, SSH_PORT } from "../defaults/index.ts";
 import { type SshProcess, SshStreamReader, SshStreamWriter } from "../transports/index.ts";
+import { listenOn } from "../transports/listen.ts";
 import { generateHostKey, getOrCreateHostKey } from "./host-key.ts";
 import {
   assertAuthenticationConfigured,
@@ -361,13 +362,7 @@ export async function startSshServer(
       .injectSocket(socket);
   });
 
-  const port = await new Promise<number>((resolve, reject) => {
-    listener.once("error", reject);
-    listener.listen(wantedPort, host, () => {
-      listener.off("error", reject);
-      resolve((listener.address() as AddressInfo).port);
-    });
-  });
+  const { port } = await listenOn(listener, wantedPort, host);
   report("server_started", { host, port });
 
   return {

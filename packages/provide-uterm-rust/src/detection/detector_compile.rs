@@ -70,11 +70,16 @@ fn compile(patterns: &[Pattern]) -> (Vec<CompiledPattern>, Vec<Map<String, Value
     }
     for pattern in patterns.iter().take(MAX_PATTERNS) {
         let id = str_or(pattern, "id", "unknown");
-        if !pattern.contains_key("regex") {
+        let Some(source) = pattern.get("regex") else {
             failed.push(failure(id, None, "Missing key: 'regex'".into()));
             continue;
-        }
-        let source = str_or(pattern, "regex", "");
+        };
+        // The reference does not survive one that is no text.
+        let Some(source) = source.as_str() else {
+            let source = source.to_string();
+            failed.push(failure(id, Some(&source), "not a text".into()));
+            continue;
+        };
         match compile_py_regex(source, "m") {
             Ok(re) => compiled.push(CompiledPattern {
                 re,

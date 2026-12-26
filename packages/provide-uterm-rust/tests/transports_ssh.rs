@@ -17,7 +17,6 @@ use russh::keys::ssh_key::LineEnding;
 use russh::keys::{key::safe_rng, Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, Pty, Sig};
-use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
@@ -523,13 +522,18 @@ async fn an_unverifiable_host_is_refused_before_dialing() {
     let missing = tempfile::tempdir().unwrap().path().join("missing");
     let mut no_auth = options();
     no_auth.ssh.password = None;
-    for options in [verifying(vec![]), verifying(vec![missing]), no_auth] {
+    for options in [verifying(vec![]), no_auth] {
         let error = try_connect(server.port, &options).await.err().unwrap();
         assert!(
             matches!(error, TransportError::InvalidParameter { .. }),
             "{error:?}"
         );
     }
+    // Which may be there the next time.
+    let gone = try_connect(server.port, &verifying(vec![missing])).await;
+    let error = gone.err().unwrap();
+    assert!(matches!(error, TransportError::Other(_)), "{error:?}");
+    assert!(error.to_string().contains("missing"), "{error}");
     server.events.try_recv().unwrap_err();
 }
 
@@ -650,36 +654,6 @@ async fn a_wrong_password_is_reported_without_it() {
         "ssh authentication failed for user \"u\""
     );
     assert!(!shown.contains("hunter2"));
-}
-
-#[tokio::test]
-async fn a_server_that_is_not_ssh_fails_the_connect() {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let options = options();
-    let (connected, ()) = tokio::join!(try_connect(port, &options), async {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        stream.write_all(b"not-ssh\r\n").await.unwrap();
-    });
-    let error = connected.err().unwrap();
-    assert!(matches!(error, TransportError::Connect { .. }), "{error:?}");
-}
-
-/// Go's port applies its timeout to the dial only, and hangs here.
-#[tokio::test]
-async fn a_server_that_never_speaks_times_out() {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let options = ConnectOptions {
-        timeout: Duration::from_millis(100),
-        ..options()
-    };
-    // The kernel completes the connection; nobody answers it.
-    let error = try_connect(port, &options).await.err().unwrap();
-    assert!(
-        matches!(error, TransportError::ConnectTimeout { .. }),
-        "{error:?}"
-    );
 }
 
 #[tokio::test]

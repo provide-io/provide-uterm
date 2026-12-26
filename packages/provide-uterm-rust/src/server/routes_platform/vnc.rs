@@ -22,7 +22,7 @@ use super::vnc_relay::{relay, Console, Viewer};
 use crate::graphical::{
     parse_litevirt_endpoint, parse_rfb_endpoint, Definition, GraphicalError, Protocol, Registry,
 };
-use crate::pycompat::strip;
+use crate::pycompat::{parse_float, strip};
 use crate::server::{
     log_info, log_warn, AppState, AuthPrincipal, HijackPath, QueryParams, WsUpgrade,
 };
@@ -170,7 +170,7 @@ fn switch(config: &Map<String, Value>, name: &str) -> bool {
 
 fn connect_timeout(config: &Map<String, Value>) -> Duration {
     let given = match config.get("connect_timeout_s") {
-        Some(Value::String(text)) => strip(text).parse().ok(),
+        Some(Value::String(text)) => parse_float(text),
         Some(value) => value.as_f64(),
         None => None,
     };

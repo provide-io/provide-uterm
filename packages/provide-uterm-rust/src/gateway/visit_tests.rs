@@ -548,10 +548,17 @@ async fn a_removed_key_ends_it_with_the_reason_and_for_good() {
 
 #[tokio::test(start_paused = true)]
 async fn a_session_that_is_closed_to_them_is_not_tried_again() {
-    let server = Server::new([Ok(says(&[]).closes(1008, "insufficient privileges"))]);
-    let went = Guest::typing(&[]).at(&server).await;
-    let text = format!("{GREETING}{NOT_OPENED}\r\n");
-    assert_eq!((went.status, went.text), (1, text));
+    for refused in [
+        Err(Refusal::NotOpened),
+        // What a full server says.
+        Ok(says(&[]).closes(1008, "too many connections")),
+    ] {
+        let server = Server::new([refused]);
+        let went = Guest::typing(&[]).at(&server).await;
+        let text = format!("{GREETING}{NOT_OPENED}\r\n");
+        assert_eq!((went.status, went.text), (1, text));
+        assert_eq!(went.opened.len(), 1);
+    }
 }
 
 #[tokio::test(start_paused = true)]

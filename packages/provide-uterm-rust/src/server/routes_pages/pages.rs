@@ -10,12 +10,13 @@ use axum::extract::{FromRequestParts as _, Request, State};
 use axum::http::header::{CONTENT_TYPE, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::ui::{base_data, Shell, Ui};
 use crate::server::routes_tunnels::ShareLink;
 use crate::server::{ApiError, AppState, AuthPrincipal, SessionId};
-use crate::serverauth::{extract_bearer_token, name_in_cookie, AuthRequest, Principal, ANONYMOUS};
+use crate::serverauth::{extract_bearer_token, name_in_cookie, AuthRequest, ANONYMOUS};
+use crate::serverconfig::UtermServerConfig;
 
 /// Which page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +31,7 @@ pub(super) enum Page {
 }
 
 impl Page {
-    fn kind(self) -> &'static str {
+    pub(super) fn kind(self) -> &'static str {
         match self {
             Self::Dashboard => "dashboard",
             Self::Connect => "connect",
@@ -51,7 +52,7 @@ impl Page {
         }
     }
 
-    fn has_session(self) -> bool {
+    pub(super) fn has_session(self) -> bool {
         !matches!(self, Self::Dashboard | Self::Connect | Self::SshKeys)
     }
 }
@@ -68,7 +69,7 @@ fn is_secure(headers: &HeaderMap) -> bool {
 /// is a token, else in quotes with the bytes that are not allowed in octal.
 fn cookie_value(value: &str) -> String {
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~:".contains(c);
-    if value.chars().all(token) {
+    if !value.is_empty() && value.chars().all(token) {
         return value.to_owned();
     }
     let mut quoted = String::from("\"");
@@ -110,19 +111,19 @@ impl Cookies {
     }
 }
 
-/// The cookies that let the page's scripts and sockets act for its reader.
-fn cookies(
-    state: &AppState,
-    principal: &Principal,
+/// The cookies that let the page's scripts and sockets act for its reader,
+/// called `name`. `share` is the session a link led to, and the link's token.
+pub(super) fn cookies(
+    config: &UtermServerConfig,
+    name: &str,
     page: Page,
-    share: Option<(&str, &ShareLink)>,
+    share: Option<(&str, &str)>,
     headers: &HeaderMap,
 ) -> HeaderMap {
-    let auth = &state.config.auth;
+    let auth = &config.auth;
     let secure = is_secure(headers);
     let request = AuthRequest::from_headers(headers, None);
     let mut cookies = Cookies(HeaderMap::new());
-    let name = principal.name();
     let shown = name_in_cookie(name);
     cookies.set(&auth.principal_cookie, &shown, "lax", secure);
     cookies.set(&auth.surface_cookie, page.surface(), "lax", secure);
@@ -131,16 +132,53 @@ fn cookies(
             cookies.set(&auth.token_cookie, token, "lax", secure);
         }
     }
-    if let Some((session_id, link)) = share {
+    if let Some((session_id, token)) = share {
         // The share token stays in a cookie scripts cannot read, never in the
         // page.
-        let tunnel = &state.config.tunnel;
+        let tunnel = &config.tunnel;
         let secure = secure && tunnel.cookie_secure;
         let name = format!("uterm_tunnel_{session_id}");
         let same_site = tunnel.cookie_samesite.as_str();
-        cookies.set(&name, &link.token, same_site, secure);
+        cookies.set(&name, token, same_site, secure);
     }
     cookies.0
+}
+
+/// The page called `title`. `session` is the session it shows, and what the
+/// link it was reached with is good for.
+pub(super) fn html(
+    page: Page,
+    ui: &Ui,
+    config: &UtermServerConfig,
+    title: &str,
+    session: Option<(&str, Option<&str>)>,
+) -> String {
+    let mut data = base_data(&config.ui, page.kind(), title);
+    if let Some(data) = data.as_object_mut() {
+        let mut add = |name: &str, value: Value| data.insert(name.to_owned(), value);
+        if let Some((id, share_role)) = session {
+            add("session_id", id.into());
+            add("surface", page.surface().into());
+            add("share_role", share_role.into());
+        }
+        // The first page leads to the one for SSH keys where they are of use.
+        if page == Page::Dashboard && !config.auth.gateways.is_empty() {
+            add("ssh_keys", true.into());
+        }
+    }
+    let title = if page == Page::Replay {
+        format!("{title} Replay")
+    } else {
+        title.to_owned()
+    };
+    ui.render(&Shell {
+        title: &title,
+        data,
+        terminal: matches!(page, Page::Session | Page::Operator),
+        // What runs in this page can open the server to somebody else for good.
+        // It shows no terminal, and needs none of it.
+        elsewhere: page != Page::SshKeys,
+    })
 }
 
 pub(super) async fn page(
@@ -160,35 +198,15 @@ pub(super) async fn page(
         id = Some(session_id);
     }
     let link = parts.extensions.get::<ShareLink>();
-    let mut data = base_data(&state.config, page.kind(), &title);
-    if let (Some(id), Some(data)) = (&id, data.as_object_mut()) {
-        let fields: [(&str, Value); 3] = [
-            ("session_id", id.as_str().into()),
-            ("surface", page.surface().into()),
-            ("share_role", link.map(|link| link.role).into()),
-        ];
-        data.extend(Map::from_iter(
-            fields.map(|(name, value)| (name.to_owned(), value)),
-        ));
-    }
-    if page == Page::Replay {
-        title.push_str(" Replay");
-    }
-    let html = ui.render(&Shell {
-        title: &title,
-        data,
-        terminal: matches!(page, Page::Session | Page::Operator),
-        // What runs in this page can open the server to somebody else for good.
-        // It shows no terminal, and needs none of it.
-        elsewhere: page != Page::SshKeys,
-    });
+    let session = id.as_deref().map(|id| (id, link.map(|link| link.role)));
+    let html = html(page, &ui, &state.config, &title, session);
     let mut response = (StatusCode::OK, html).into_response();
     let headers = response.headers_mut();
     headers.extend(cookies(
-        &state,
-        &principal,
+        &state.config,
+        principal.name(),
         page,
-        id.as_deref().zip(link),
+        id.as_deref().zip(link.map(|link| link.token.as_str())),
         &parts.headers,
     ));
     let html = HeaderValue::from_static("text/html; charset=utf-8");

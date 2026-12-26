@@ -320,6 +320,19 @@ async fn nobody_is_let_in_who_may_not() {
     assert_eq!(knock(&client).await, refused);
 }
 
+/// Only at the third door is it about the session.
+#[tokio::test]
+async fn a_session_may_be_for_others() {
+    let server = Fake::new(said(403, &json!({"detail": "insufficient privileges"}))).await;
+    let (client, _) = client(&server.url, None);
+    let refused = [
+        Err(Refusal::NoAnswer),
+        Err(Refusal::NoAnswer),
+        Err(Refusal::NotOpened),
+    ];
+    assert_eq!(knock(&client).await, refused);
+}
+
 /// The session is one that a server may no longer have, at the third door.
 #[tokio::test]
 async fn a_server_may_have_no_ssh_login() {

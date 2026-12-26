@@ -20,6 +20,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // helloFrame is the capability hello the gateways send upstream on every
@@ -205,7 +206,7 @@ func pumpClientToWS(ctx context.Context, conn *websocket.Conn, cfg pumpConfig) {
 func pumpWSToClient(ctx context.Context, conn *websocket.Conn, cfg pumpConfig) int {
 	dec := controlchannel.NewDecoder(controlchannel.DecoderOptions{})
 	for {
-		typ, msg, err := conn.Read(ctx)
+		typ, msg, err := wsalive.Read(ctx, conn)
 		if err != nil {
 			if cs := websocket.CloseStatus(err); cs != -1 {
 				return int(cs)

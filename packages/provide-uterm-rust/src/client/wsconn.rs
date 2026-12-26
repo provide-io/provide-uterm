@@ -13,7 +13,7 @@ use rustls_platform_verifier::BuilderVerifierExt as _;
 use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::http::Uri;
+use tokio_tungstenite::tungstenite::http::{Response, Uri};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::{
@@ -21,6 +21,7 @@ use tokio_tungstenite::{
 };
 
 use super::error_chain;
+use super::refused::why_refused;
 
 /// Headers the handshake itself owns.
 const RESERVED_HEADERS: [&str; 7] = [
@@ -49,11 +50,26 @@ pub enum WsConnectError {
     #[error("WebSocket handshake timed out")]
     Timeout,
     /// The server answered with something other than an upgrade.
-    #[error("WebSocket handshake refused (status {0})")]
-    Refused(u16),
+    #[error("WebSocket handshake refused (status {status})")]
+    Refused {
+        /// The status of the answer.
+        status: u16,
+        /// The reason that it gives, fit to be shown, or the status again.
+        why: String,
+    },
     /// Connecting, TLS or the handshake failed.
     #[error("{0}")]
     Failed(String),
+}
+
+impl WsConnectError {
+    /// What an answer means that opens no connection.
+    pub(crate) fn refused(answer: &Response<Option<Vec<u8>>>) -> Self {
+        Self::Refused {
+            status: answer.status().as_u16(),
+            why: why_refused(answer),
+        }
+    }
 }
 
 /// The TLS client configuration: aws-lc-rs, TLS 1.2+, the platform's trust store.
@@ -124,9 +140,7 @@ pub(crate) async fn connect(
     match tokio::time::timeout(timeout, dial).await {
         Err(_) => Err(WsConnectError::Timeout),
         Ok(Ok((stream, _))) => Ok(stream),
-        Ok(Err(WsError::Http(response))) => {
-            Err(WsConnectError::Refused(response.status().as_u16()))
-        }
+        Ok(Err(WsError::Http(response))) => Err(WsConnectError::refused(&response)),
         Ok(Err(error)) => Err(WsConnectError::Failed(error_chain(&error))),
     }
 }

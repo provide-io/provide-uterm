@@ -13,7 +13,7 @@ import (
 )
 
 // TestAuditEncodeAllEscapes covers every explicit escape case in
-// encodeString: quote, backslash, and the \r \b \f control shortcuts (the
+// EncodeString: quote, backslash, and the \r \b \f control shortcuts (the
 // existing suite already exercises \n, \t and \uXXXX).
 func TestAuditEncodeAllEscapes(t *testing.T) {
 	var b strings.Builder
