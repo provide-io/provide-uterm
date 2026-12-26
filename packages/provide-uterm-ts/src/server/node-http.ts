@@ -20,7 +20,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type Duplex, Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { finished, pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
 import { getLogger } from "../telemetry/index.ts";
@@ -50,8 +50,17 @@ export interface ListenOptions {
 /** What is served: something that answers requests and holds conversations. */
 export type ServedApp = Pick<ServerApp, "start" | "handle" | "upgrade">;
 
-/** Longest request body that is read, in bytes. */
-export const MAX_BODY_BYTES = 1024 * 1024;
+/**
+ * Longest request body, in bytes. No route takes more; one that has to is let
+ * through by its name, where the body is read.
+ */
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/**
+ * How long whoever sends a longer one may go on, in milliseconds. A connection
+ * that is closed with something unread in it may take the answer with it.
+ */
+const LINGER_MS = 1000;
 
 /** A request whose body is longer than {@link MAX_BODY_BYTES}. */
 export class BodyTooLargeError extends Error {}
@@ -60,13 +69,17 @@ export class BodyTooLargeError extends Error {}
 export async function toRequest(message: IncomingMessage, baseUrl: string, signal?: AbortSignal): Promise<Request> {
   const headers = headersOf(message);
   const method = message.method ?? "GET";
+  if (Number(message.headers["content-length"]) > MAX_BODY_BYTES) {
+    throw new BodyTooLargeError("request body too large");
+  }
   // A GET or a HEAD may not carry a body, and constructing a `Request` with
   // one throws — so the body is only read for the methods that can have it.
   const init: RequestInit = { method, headers, ...(signal && { signal }) };
   if (method !== "GET" && method !== "HEAD") {
     const chunks: Buffer[] = [];
     let size = 0;
-    for await (const chunk of message as AsyncIterable<Buffer>) {
+    // Left open where it is too long, as the answer goes over the same connection.
+    for await (const chunk of message.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
         throw new BodyTooLargeError("request body too large");
@@ -182,9 +195,16 @@ async function handle(app: ServedApp, message: IncomingMessage, out: ServerRespo
     await writeResponse(await app.handle(request, message.socket.remoteAddress), out);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
-      // The rest of it is not read, so the connection is of no further use.
-      out.writeHead(413, { "content-type": "application/json", connection: "close" });
-      out.end(JSON.stringify({ detail: error.message }), () => message.destroy());
+      const said = JSON.stringify({ detail: error.message });
+      out.writeHead(413, {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(said),
+        connection: "close",
+      });
+      out.write(said);
+      message.resume();
+      await finished(message, { signal: AbortSignal.timeout(LINGER_MS) }).catch(() => undefined);
+      out.end();
       return;
     }
     // A handler that threw is this server's fault, and the connection must
