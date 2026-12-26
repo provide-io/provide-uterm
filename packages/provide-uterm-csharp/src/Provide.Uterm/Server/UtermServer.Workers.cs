@@ -77,7 +77,7 @@ public sealed partial class UtermServer
         {
             "shell" => new ReferenceShellConnector(sessionId, name, config),
             "ushell" => new Shell.UshellConnector(
-                sessionId, new Shell.UshellConnectorConfig { DisplayName = name, HttpClient = _ushellWeb }),
+                sessionId, new Shell.UshellConnectorConfig { DisplayName = name, InputMode = def.InputMode, HttpClient = _ushellWeb }),
             "ssh" => new SshSessionConnector(sessionId, name, config, log),
             "telnet" => new TelnetSessionConnector(sessionId, name, config, log),
             "websocket" => new WebSocketSessionConnector(sessionId, name, config, log),

@@ -7,12 +7,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Provide.Uterm.Connectors;
 using Provide.Uterm.Screen;
+using Provide.Uterm.Hub;
 
 namespace Provide.Uterm.Shell;
 
 /// <summary>Config for <see cref="UshellConnector"/>. Port of Go shell.ConnectorConfig.</summary>
 public sealed class UshellConnectorConfig
 {
+    public string InputMode { get; init; } = InputModes.Open;
     public string DisplayName { get; init; } = "";
     public ShellContext? Context { get; init; }
     public Dictionary<string, object?>? ExtraCtx { get; init; }
@@ -42,6 +44,7 @@ public sealed class UshellConnector : IPolledConnector
     /// <summary>The most frames that wait to be polled before what moves waits for them.</summary>
     internal const int MaxPending = 256;
 
+    private string _inputMode;
     private bool _connected;
     private bool _welcomed;
     private bool _flowPaused;
@@ -52,6 +55,7 @@ public sealed class UshellConnector : IPolledConnector
     {
         config ??= new UshellConnectorConfig();
         _sessionId = sessionId;
+        _inputMode = ValidMode(config.InputMode);
         DisplayName = string.IsNullOrEmpty(config.DisplayName) ? sessionId : config.DisplayName;
         var ctx = config.Context ?? new ShellContext
         {
@@ -106,7 +110,7 @@ public sealed class UshellConnector : IPolledConnector
         else if (_due.Task.IsCompleted) _due = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    /// <summary>The welcome first, then what waits. The shell is always open: who may type at all may type here.</summary>
+    /// <summary>The welcome reflects the latest input mode, including a change before the first poll.</summary>
     public IReadOnlyList<Dictionary<string, object?>> Poll()
     {
         lock (_gate)
@@ -116,7 +120,7 @@ public sealed class UshellConnector : IPolledConnector
             {
                 _welcomed = true;
                 NoteWhatIsDue();
-                return [ShellFrames.WorkerHello("open"), .. HandOut([ShellFrames.Term(ShellOutput.Banner + ShellOutput.Prompt)])];
+                return [ShellFrames.WorkerHello(_inputMode), .. HandOut([ShellFrames.Term(ShellOutput.Banner + ShellOutput.Prompt)])];
             }
 
             var frames = _pending.ToList();
@@ -233,8 +237,17 @@ public sealed class UshellConnector : IPolledConnector
         }
     }
 
-    public IReadOnlyList<Dictionary<string, object?>> SetMode(string mode) =>
-        new[] { ShellFrames.WorkerHello(mode) };
+    public IReadOnlyList<Dictionary<string, object?>> SetMode(string mode)
+    {
+        lock (_gate)
+        {
+            _inputMode = ValidMode(mode);
+            return [ShellFrames.WorkerHello(_inputMode)];
+        }
+    }
+
+    private static string ValidMode(string mode) => mode is InputModes.Open or InputModes.Hijack
+        ? mode : throw new ArgumentException($"invalid mode: {mode}");
 
     /// <summary>Begin to show what moves, in place of what did. False when the session is over: nobody would end it.</summary>
     private bool StartAnimation(AnimatedResult result)
