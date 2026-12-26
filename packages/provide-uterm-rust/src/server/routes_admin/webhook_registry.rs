@@ -17,7 +17,9 @@ use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
 use crate::hub::{
     new_real_clock, EventBusError, EventReader, MetricFn, SharedClock, TermHub, Until, WatchError,
+    DEFAULT_MAX_PATTERN_LENGTH,
 };
+use crate::patterns::{compile, Flags};
 use crate::pycompat::display_url;
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
 use crate::serverauth::{Egress, SystemResolver, Trace};
@@ -243,11 +245,9 @@ impl WebhookManager for WebhookRegistry {
     }
 
     fn validate_pattern(&self, pattern: &str) -> Result<(), WebhookRejected> {
-        crate::hub::validate_watch_pattern(pattern)
+        compile(pattern, DEFAULT_MAX_PATTERN_LENGTH, Flags::NONE)
             .map(drop)
-            .map_err(|_| {
-                WebhookRejected::Invalid("webhook pattern is not a valid regex".to_owned())
-            })
+            .map_err(|error| WebhookRejected::Invalid(format!("invalid pattern: {error}")))
     }
 
     async fn register(

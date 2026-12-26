@@ -103,7 +103,7 @@ async fn read(
     let manager = manager(state)?;
     manager.validate_url(url).await.map_err(rejected)?;
     let event_types = event_types(body.get("event_types"))?;
-    let pattern = text(body.get("pattern"), "webhook pattern must be a string")?;
+    let pattern = text(body.get("pattern"), "invalid pattern: not a string")?;
     if let Some(pattern) = &pattern {
         manager.validate_pattern(pattern).map_err(rejected)?;
     }

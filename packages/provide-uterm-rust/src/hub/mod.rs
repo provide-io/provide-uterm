@@ -47,7 +47,6 @@ mod lease_acquire;
 mod lease_expiry;
 mod limiter;
 mod models;
-mod patternsafety;
 mod polling;
 mod registry;
 mod reservation;
@@ -83,8 +82,8 @@ pub use errors::{
 pub use event_reader::{EventReader, Unread, WatchError};
 pub use eventbus::{
     Delivery, Event, EventBus, EventBusError, EventBusOptions, MetricFn, PendingOverrideFn,
-    Subscription, Until, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH,
-    DEFAULT_MAX_SUBSCRIBERS_PER_WORKER,
+    Subscription, Until, DEFAULT_MAX_MATCH_INPUT_CHARS, DEFAULT_MAX_PATTERN_LENGTH,
+    DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH, DEFAULT_MAX_SUBSCRIBERS_PER_WORKER,
 };
 pub use ext::{
     BehavioralAuditGate, BehavioralThresholds, ConnectionHeuristics, DefaultRulesOutputPolicyGate,
@@ -99,10 +98,6 @@ pub use limiter::{
     REST_CLIENT_EVICT_COUNT,
 };
 pub use models::{parse_input_mode, Arrival, HijackLease, HijackSession, WorkerTermState};
-pub use patternsafety::{
-    validate_pattern_safety, validate_watch_pattern, PatternError, DEFAULT_MAX_MATCH_INPUT_CHARS,
-    DEFAULT_MAX_PATTERN_LENGTH,
-};
 pub use polling::GuardOutcome;
 pub use registry::{SessionEnd, WorkerRegistry};
 pub use rest_input::{RestInputError, RestInputOutcome};

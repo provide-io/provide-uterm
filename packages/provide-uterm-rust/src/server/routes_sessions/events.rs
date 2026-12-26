@@ -10,7 +10,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use crate::hub::{validate_watch_pattern, BrowserConn};
+use crate::hub::{BrowserConn, DEFAULT_MAX_PATTERN_LENGTH};
+use crate::patterns::{compile, Flags};
 use crate::server::routes_pages::streams;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, PathId, QueryParams, WatchParams,
@@ -40,8 +41,8 @@ pub(in crate::server) fn watch_filter(
     let types = types.split(',').map(str::trim).filter(|t| !t.is_empty());
     let pattern = pattern.filter(|pattern| !pattern.is_empty());
     if let Some(pattern) = &pattern {
-        validate_watch_pattern(pattern)
-            .map_err(|_| ApiError::unprocessable("pattern is not a valid regex"))?;
+        compile(pattern, DEFAULT_MAX_PATTERN_LENGTH, Flags::NONE)
+            .map_err(|error| ApiError::unprocessable(format!("invalid pattern: {error}")))?;
     }
     Ok((types.map(str::to_owned).collect(), pattern))
 }

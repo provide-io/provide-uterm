@@ -219,15 +219,19 @@ async fn what_a_webhook_needs() {
         (json!({"url": url, "event_types": []}), EVENT_TYPES),
         (
             json!({"url": url, "pattern": 7}),
-            "webhook pattern must be a string",
+            "invalid pattern: not a string",
         ),
         (
             json!({"url": url, "pattern": "("}),
-            "webhook pattern is not a valid regex",
+            "invalid pattern: not a valid regex",
         ),
         (
             json!({"url": url, "pattern": "(a+)+$"}),
-            "webhook pattern is not a valid regex",
+            "invalid pattern: may take too long",
+        ),
+        (
+            json!({"url": url, "pattern": "a".repeat(257)}),
+            "invalid pattern: longer than 256 characters",
         ),
         (json!({"url": url, "secret": 7}), "secret must be a string"),
     ] {

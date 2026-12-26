@@ -17,9 +17,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
 
-use super::patternsafety::{
-    compile_pattern, PatternError, DEFAULT_MAX_MATCH_INPUT_CHARS, DEFAULT_MAX_PATTERN_LENGTH,
-};
+use crate::patterns::{compile, Flags, PatternError, MAX_SEARCHED_CHARS};
 
 #[path = "eventbus_item.rs"]
 mod item;
@@ -31,6 +29,10 @@ pub const DEFAULT_MAX_QUEUE_DEPTH: usize = 500;
 pub const DEFAULT_MAX_SUBSCRIBERS_PER_WORKER: usize = 100;
 /// Default serialized bytes buffered per subscriber.
 pub const DEFAULT_MAX_QUEUE_BYTES: usize = 1024 * 1024;
+/// Default longest watch pattern, in characters.
+pub const DEFAULT_MAX_PATTERN_LENGTH: usize = 256;
+/// Default number of screen characters a watch pattern is matched against.
+pub const DEFAULT_MAX_MATCH_INPUT_CHARS: usize = MAX_SEARCHED_CHARS;
 const DROP_METRIC: &str = "event_bus_subscriber_drop_total";
 
 /// An event: a JSON object.
@@ -61,7 +63,7 @@ pub enum EventBusError {
         worker_id: String,
     },
     /// The watch pattern was refused.
-    #[error(transparent)]
+    #[error("invalid pattern: {0}")]
     Pattern(#[from] PatternError),
 }
 
@@ -494,7 +496,7 @@ impl EventBus {
 
     /// A pattern to filter on the screen by, within the limits of the bus.
     pub(super) fn compile(&self, pattern: &str) -> Result<ScreenPattern, PatternError> {
-        let regex = compile_pattern(pattern, self.inner.max_pattern_length)?;
+        let regex = compile(pattern, self.inner.max_pattern_length, Flags::NONE)?;
         let max_chars = self.inner.max_match_input_chars;
         Ok(ScreenPattern { regex, max_chars })
     }
