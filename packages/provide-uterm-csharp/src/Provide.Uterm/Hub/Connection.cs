@@ -366,6 +366,9 @@ public sealed partial class ConnectionManager
             blocked = wouldLower && (st.InputModeSetByOperator || _hub.State.IsHijacked(st));
             if (!blocked)
             {
+                // Raising the mode over an operator's decision retires it: the mode is the
+                // worker's now, which may take it back. Agreeing leaves the decision standing.
+                if (mode != st.InputMode) st.InputModeSetByOperator = false;
                 st.InputMode = mode;
                 if (protocolVersion is not null)
                 {
@@ -420,18 +423,6 @@ public sealed partial class ConnectionManager
         string workerId,
         IWorkerWs worker,
         Dictionary<string, object?> snapshot) => _hub.Router.CommitSnapshot(workerId, worker, snapshot);
-
-    /// <summary>Apply a tunnel worker's announced mode only while that transport is current.</summary>
-    public bool TrySetWorkerInputMode(string workerId, IWorkerWs worker, string mode)
-    {
-        lock (_hub.SharedLock)
-        {
-            var st = _hub.Registry.Get(workerId);
-            if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
-            st.InputMode = mode;
-            return true;
-        }
-    }
 
     /// <summary>
     /// Append an event and touch activity in the same worker-identity critical section.

@@ -504,13 +504,17 @@ public sealed partial class UtermServer
             return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
         }
 
-        var mtype = msg.TryGetValue("type", out var t) ? t?.ToString() : null;
+        var mtype = msg.GetValueOrDefault("type") as string;
         if (mtype == "open")
         {
-            var mode = msg.TryGetValue("input_mode", out var m) ? m?.ToString() : null;
-            if (mode is "hijack" or "open")
+            // As after a worker's hello: it may not lower what an operator has decided, and
+            // whoever watches is told, or a page would not know that it may type now.
+            if (msg.GetValueOrDefault("input_mode", InputModes.Open) is InputModes.Hijack or InputModes.Open)
             {
-                return _deps.Hub.Conn.TrySetWorkerInputMode(workerId, worker, mode);
+                var mode = (string)msg.GetValueOrDefault("input_mode", InputModes.Open)!;
+                var (current, applied) = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, mode);
+                if (applied) await _deps.Hub.Conn.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
+                return current;
             }
         }
         else if (mtype == "snapshot")

@@ -26,7 +26,7 @@ public sealed class WorkerFrameSocketTests
     [Theory]
     [InlineData("worker", 19)]
     [InlineData("tunnel_http", 21)]
-    [InlineData("tunnel_control", 8)]
+    [InlineData("tunnel_control", 12)]
     public async Task One_bad_frame_ends_nothing(string section, int count)
     {
         var said = Golden(Corpus, "still_here").GetString()!;
