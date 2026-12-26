@@ -19,7 +19,7 @@ pub type Factory = Arc<dyn Fn(&str, &str, &Map<String, Value>) -> Built + Send +
 static CUSTOM: RwLock<BTreeMap<String, Factory>> = RwLock::new(BTreeMap::new());
 
 #[cfg(unix)]
-const BUILTIN: [&str; 5] = ["pty_capture", "shell", "ssh", "telnet", "websocket"];
+const BUILTIN: [&str; 6] = ["pty", "pty_capture", "shell", "ssh", "telnet", "websocket"];
 #[cfg(not(unix))]
 const BUILTIN: [&str; 4] = ["shell", "ssh", "telnet", "websocket"];
 
@@ -57,6 +57,8 @@ pub fn build(
         "ssh" => Box::new(remote::ssh(session_id, config)?),
         "websocket" => Box::new(remote::websocket(session_id, config)?),
         "shell" => Box::new(super::shell::shell(session_id, display_name, config)?),
+        #[cfg(unix)]
+        "pty" => Box::new(super::pty::pty(session_id, display_name, config)?),
         #[cfg(unix)]
         "pty_capture" => Box::new(super::capture::capture(session_id, display_name, config)?),
         other => return Err(ConnectorError::UnknownType(other.to_owned())),

@@ -17,7 +17,7 @@ use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::whole_number;
 use crate::server::error::{json_response, ApiError, SERVER_FAILED, SESSION_FAILED};
-use crate::server::routes_sessions::refuse_tenant;
+use crate::server::routes_sessions::{refuse_tenant, require_set_up};
 use crate::server::{AppState, AuthPrincipal, BodyShape, JsonBody, PathId};
 use crate::serverauth::{assert_session_egress_allowed, SystemResolver};
 use crate::serverconfig::{mount_prefix, ConnectorConfig, SessionDefinition};
@@ -84,6 +84,7 @@ pub(super) async fn quick_connect(
     {
         return Err(ApiError::insufficient());
     }
+    require_set_up(&state, &principal, &connector_type).await?;
     refuse_tenant(&payload)?;
     let mut name = display_name(&payload, &connector_type);
     if name.is_empty() {

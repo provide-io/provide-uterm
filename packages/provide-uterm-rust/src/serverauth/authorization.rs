@@ -16,7 +16,8 @@ use super::revocation::Revocations;
 use super::roles::Role;
 use crate::pycompat::strip;
 use crate::serverconfig::{
-    ConnectionProfile, ProfileVisibility, SessionDefinition, Visibility, ADMIN_ONLY_CONNECTOR_TYPES,
+    ConnectionProfile, ProfileVisibility, SessionDefinition, Visibility,
+    ADMIN_ONLY_CONNECTOR_TYPES, HOST_CONNECTOR_TYPES,
 };
 
 /// One thing a role can allow.
@@ -349,6 +350,19 @@ impl AuthorizationService {
             return true;
         }
         !principal.is_only_a_link() && self.is_admin(principal).await
+    }
+
+    /// Whether `principal` may say what a session of this kind runs.
+    ///
+    /// Some reach the server's own machine. No tenant's admin may, nor that of
+    /// one session, nor a link; and the provider can refuse somebody, but lets
+    /// nobody else in.
+    pub async fn can_set_up_connector(&self, principal: &Principal, connector_type: &str) -> bool {
+        !HOST_CONNECTOR_TYPES.contains(&strip(connector_type))
+            || (!principal.is_only_a_link()
+                && principal.tenant_id.is_none()
+                && LocalAuthorizationProvider::admin(principal)
+                && self.is_admin(principal).await)
     }
 
     /// Whether `session` is of the tenant of `principal`, who reaches nothing of

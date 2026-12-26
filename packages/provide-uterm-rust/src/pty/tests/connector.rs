@@ -322,7 +322,7 @@ async fn the_reader_stops_at_the_end_of_file() {
     let connector = connector("/bin/cat", &[], json!({}));
     connector.shared().attach();
     let (mut writer, reader) = tokio::io::duplex(64);
-    let reading = tokio::spawn(read_loop(Arc::clone(connector.shared()), reader));
+    let reading = tokio::spawn(read_loop(Arc::clone(connector.shared()), reader, None));
     writer.write_all(b"hello").await.unwrap();
     drop(writer);
     soon(reading).await.unwrap();

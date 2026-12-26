@@ -13,6 +13,7 @@ use super::models::{
     SessionAnnotation, SessionLifecycle, SessionListItem, SessionStatus, WatchParams,
 };
 use super::registry::{RegistryError, RegistryResult, SessionRegistry};
+use crate::pycompat::str_repr;
 use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition};
 
 struct Entry {
@@ -201,7 +202,14 @@ impl SessionRegistry for MemoryRegistry {
     }
 
     async fn create(&self, payload: Map<String, Value>) -> RegistryResult<SessionStatus> {
+        let kind = payload.get("connector_type").and_then(Value::as_str);
+        let kind = kind.map(str::to_owned);
         let definition = parse(&ConfigValue::from(&Value::Object(payload)))?;
+        // A configuration may have blanks around it, a request may not.
+        if let Some(kind) = kind.filter(|kind| *kind != definition.connector_type) {
+            let refused = format!("no such connector_type: {}", str_repr(&kind));
+            return Err(RegistryError::Invalid(refused));
+        }
         let id = definition.session_id.clone();
         self.called("create", &id)?;
         {
