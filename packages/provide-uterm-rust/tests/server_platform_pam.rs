@@ -546,6 +546,34 @@ async fn a_relayed_login_can_be_watched_and_used_from_afar() {
     .await;
 }
 
+/// A session that tells no output is watched by its screens.
+#[tokio::test]
+async fn the_screens_of_a_relayed_login_are_drawn_afar() {
+    let (far, host) = relayed(|_| {}).await;
+    let near = &host.server.server.state().hub;
+    host.tell(login("open")).await;
+    let _ = host.session("pam-ada-3").await;
+    let shell = Notes::default();
+    let worker = WorkerConn::new(shell.clone());
+    let registered = near.register_worker("pam-ada-3", &worker, false).await;
+    assert!(registered.is_ok());
+    let (screen, _) = watch(&far).await;
+    until("the bridge listens", || {
+        near.browser_count("pam-ada-3") == 1
+    })
+    .await;
+    for shown in ["one\ntwo", "three"] {
+        let snapshot = object(json!({
+            "type": "snapshot", "screen": shown, "cursor": {"x": 1, "y": 0},
+            "cols": 80, "rows": 24, "screen_hash": "h", "cursor_at_end": false,
+            "has_trailing_space": false, "prompt_detected": null, "ts": 1.0,
+        }));
+        assert!(near.broadcast("pam-ada-3", &snapshot).await.is_ok());
+    }
+    let drawn = "\x1b[H\x1b[2Jone\r\ntwo\x1b[1;2H\x1b[H\x1b[2Jthree\x1b[1;2H";
+    until("the screens arrive", || screen.text() == drawn).await;
+}
+
 #[tokio::test]
 async fn a_captured_login_can_only_be_watched_from_afar() {
     let (far, host) = relayed(|config| config.pam.mode = PamMode::Capture).await;

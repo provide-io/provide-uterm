@@ -32,6 +32,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const QUEUE: usize = 256;
 /// The size the remote terminal opens with.
 const SIZE: (u16, u16) = (80, 24);
+/// Clears a terminal, before a screen is drawn on it anew.
+const CLEAR: &str = "\x1b[H\x1b[2J";
 
 /// The other server.
 pub(super) struct Relay {
@@ -153,15 +155,20 @@ impl Bridge {
         let registered = state
             .hub
             .register_browser(id, &tap.conn, Role::Admin, false);
-        if let Err(error) = registered.await {
-            client.close().await;
-            tap.forget();
-            return Err(error.into());
-        }
+        let joined = match registered.await {
+            Ok(joined) => joined,
+            Err(error) => {
+                client.close().await;
+                tap.forget();
+                return Err(error.into());
+            }
+        };
+        // The one known may be of long ago.
+        state.hub.request_snapshot(id).await;
         log_info(&format!("pam_tunnel_started session_id={id}"));
         Ok(Self(tokio::spawn(async move {
             let ended = tokio::select! {
-                ended = send_output(&tap, &client, output) => ended,
+                ended = send_output(&tap, &client, joined.initial_snapshot, output) => ended,
                 ended = receive_input(&tap, &client, writable) => ended,
             };
             if let Err(error) = ended {
@@ -227,21 +234,66 @@ impl BrowserSocket for TapSocket {
     }
 }
 
+/// What the far terminal is to be sent. A session may tell its output, or only
+/// its screens; those of one that does are drawn already.
+#[derive(Default)]
+struct Shown {
+    has_output: bool,
+    /// Whether the session has shown a screen since the bridge joined it.
+    has_screen: bool,
+}
+
+impl Shown {
+    /// What `chunk` shows, which is nothing if it is for browsers.
+    fn draw(&mut self, chunk: Chunk) -> String {
+        match chunk {
+            Chunk::Data(data) => {
+                self.has_output = true;
+                data
+            }
+            Chunk::Control(frame) => {
+                if frame.get("type").and_then(Value::as_str) != Some("snapshot")
+                    || (self.has_output && self.has_screen)
+                {
+                    return String::new();
+                }
+                self.has_screen = true;
+                screen_of(&frame)
+            }
+            Chunk::Garbled(_) => String::new(),
+        }
+    }
+}
+
+/// What draws the screen of a `snapshot`, and leaves the cursor where it is.
+fn screen_of(snapshot: &Map<String, Value>) -> String {
+    let screen = snapshot.get("screen").and_then(Value::as_str);
+    let screen = screen.unwrap_or_default().replace('\n', "\r\n");
+    let at = |axis: &str| snapshot.get("cursor")?.get(axis)?.as_u64()?.checked_add(1);
+    let cursor = at("y").zip(at("x"));
+    let cursor = cursor.map(|(row, column)| format!("\x1b[{row};{column}H"));
+    format!("{CLEAR}{screen}{}", cursor.unwrap_or_default())
+}
+
 async fn send_output(
     tap: &Tap,
     client: &Client,
+    last: Option<Map<String, Value>>,
     mut output: mpsc::Receiver<String>,
 ) -> Result<(), ClientError> {
     let mut reader = FrameReader::new(tap.state.hub.max_ws_message_bytes());
-    while let Some(message) = output.recv().await {
-        // Everything but terminal output is for browsers.
-        for chunk in reader.read(&message).unwrap_or_default() {
-            if let Chunk::Data(data) = chunk {
-                client.send_data(data.as_bytes(), CHANNEL_DATA).await?;
-            }
+    let mut shown = Shown::default();
+    let mut texts: Vec<String> = last.iter().map(screen_of).collect();
+    loop {
+        for text in texts.iter().filter(|text| !text.is_empty()) {
+            client.send_data(text.as_bytes(), CHANNEL_DATA).await?;
         }
+        let Some(message) = output.recv().await else {
+            return Ok(());
+        };
+        let chunks = reader.read(&message).unwrap_or_default();
+        texts = chunks.into_iter().map(|chunk| shown.draw(chunk)).collect();
     }
-    Ok(())
 }
 
 async fn receive_input(tap: &Tap, client: &Client, writable: bool) -> Result<(), ClientError> {
@@ -323,6 +375,45 @@ mod tests {
             };
             assert_eq!(dialled, row["dialled"], "{row}");
         }
+    }
+
+    #[test]
+    fn a_screen_is_drawn_unless_its_output_was() {
+        let snapshot = |screen: &str, more: Value| {
+            let mut frame = json!({"type": "snapshot", "screen": screen});
+            let frame = frame.as_object_mut().unwrap();
+            frame.extend(more.as_object().unwrap().clone());
+            Chunk::Control(frame.clone())
+        };
+        let mut shown = Shown::default();
+        // A session that tells its screens only is drawn anew each time.
+        for (screen, more, drawn) in [
+            ("a\nb", json!({}), "\x1b[H\x1b[2Ja\r\nb"),
+            (
+                "c",
+                json!({"cursor": {"x": 3, "y": 0}}),
+                "\x1b[H\x1b[2Jc\x1b[1;4H",
+            ),
+            ("", json!({"cursor": {"x": 3}}), "\x1b[H\x1b[2J"),
+        ] {
+            assert_eq!(shown.draw(snapshot(screen, more)), drawn);
+        }
+        assert_eq!(shown.draw(Chunk::Data("out".to_owned())), "out");
+        assert_eq!(shown.draw(snapshot("out", json!({}))), "");
+
+        // What was printed before the bridge joined is on the first one.
+        let mut shown = Shown::default();
+        assert_eq!(shown.draw(Chunk::Data("late".to_owned())), "late");
+        let first = shown.draw(snapshot("early late", json!({})));
+        assert_eq!(first, "\x1b[H\x1b[2Jearly late");
+        assert_eq!(shown.draw(snapshot("early late", json!({}))), "");
+
+        let presence = object_of(&json!({"type": "presence", "screen": "x"}));
+        assert_eq!(Shown::default().draw(Chunk::Control(presence)), "");
+    }
+
+    fn object_of(value: &Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap()
     }
 
     #[tokio::test]
