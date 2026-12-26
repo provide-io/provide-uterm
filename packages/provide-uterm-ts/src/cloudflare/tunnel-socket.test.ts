@@ -153,6 +153,23 @@ describe("the agent of a tunnel", () => {
     expect(browser.take()).toMatchObject([{ type: "term", data: "\ufffd" }, { type: "worker_disconnected" }]);
   });
 
+  it("has nothing missed by a browser that is just connecting", async () => {
+    for (let turns = 0; turns < 40; turns += 1) {
+      const { app, agent } = await running();
+      await send(app, agent, shows("before "));
+      const connecting = app.browser("viewer", "viewer-2");
+      for (let turn = 0; turn < turns; turn += 1) {
+        await (turn % 4 === 0 ? new Promise((resolve) => setImmediate(resolve)) : undefined);
+      }
+      await send(app, agent, shows("meanwhile "));
+      const browser = await connecting;
+      await send(app, agent, shows("after"));
+      const frames = browser.take();
+      expect(frames.slice(0, 2).map(({ type }) => type)).toEqual(["hello", "hijack_state"]);
+      expect(frames.map(({ screen, data }) => screen ?? data ?? "").join("")).toBe("before meanwhile after");
+    }
+  });
+
   it("says when a channel ends, which nobody is told", async () => {
     const { app, agent, browser } = await running();
     const before = app.ctx.rows("session_events");
