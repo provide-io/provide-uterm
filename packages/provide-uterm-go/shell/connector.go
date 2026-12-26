@@ -9,13 +9,13 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // defaultPollDelay is the idle poll back-off (matches _connector.py's 0.05s).
@@ -52,7 +52,6 @@ type UshellConnector struct {
 	flowPaused  bool
 	buf         *LineBuffer
 	dispatcher  *CommandDispatcher
-	ctxValues   map[string]any
 	pending     []Frame
 	animCancel  context.CancelFunc
 	animDone    chan struct{}
@@ -78,7 +77,6 @@ func NewUshellConnector(sessionID string, cfg ConnectorConfig) *UshellConnector 
 		displayName: display,
 		buf:         NewLineBuffer(),
 		dispatcher:  NewCommandDispatcher(dctx),
-		ctxValues:   dctx.Values,
 		pollSleep:   time.Sleep,
 		pollDelay:   defaultPollDelay,
 	}
@@ -270,31 +268,17 @@ func (c *UshellConnector) GetSnapshot() Frame {
 }
 
 // GetAnalysis returns a human-readable analysis string. Port of get_analysis.
-//
-// Deviation: the Python "sandbox_names" line becomes "context_names" (the
-// Python-exec sandbox is not ported), and booleans / reprs follow Go
-// conventions rather than Python's.
 func (c *UshellConnector) GetAnalysis() string {
 	c.mu.Lock()
 	connected := c.connected
 	current := c.buf.CurrentLine()
-	names := make([]string, 0, len(c.ctxValues))
-	for k := range c.ctxValues {
-		if !strings.HasPrefix(k, "__") {
-			names = append(names, k)
-		}
-	}
 	sid := c.sessionID
 	c.mu.Unlock()
-	sort.Strings(names)
-
-	lines := []string{
-		fmt.Sprintf("[ushell analysis — session: %s]", sid),
-		fmt.Sprintf("connected: %t", connected),
-		fmt.Sprintf("current_line: %q", current),
-		fmt.Sprintf("context_names: %v", names),
+	is := "False"
+	if connected {
+		is = "True"
 	}
-	return strings.Join(lines, "\n")
+	return fmt.Sprintf("[ushell analysis — session: %s]\nconnected: %s\ncurrent_line: %s", sid, is, screen.PyStrRepr(current))
 }
 
 // Clear discards the current line and returns a clear-screen frame. Port of

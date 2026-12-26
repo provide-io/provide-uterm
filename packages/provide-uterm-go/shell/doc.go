@@ -41,7 +41,6 @@
 //     rather than re-porting them.
 //
 // Deviations from the Python are documented at each call site and summarised
-// in the porting report; the notable ones are: CF-binding duck typing is
-// replaced by the Go interfaces in context.go; and the connector's analysis "context_names" line
-// replaces the sandbox-namespace line.
+// in the porting report; the notable one is: CF-binding duck typing is
+// replaced by the Go interfaces in context.go.
 package shell
