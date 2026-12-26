@@ -24,7 +24,7 @@ internal static class OutputRedaction
     {
         if (evt["type"] is "terminal.fanout.hold" or "approval_resolved") return null;
         var data = (Dictionary<string, object?>)evt["data"]!;
-        return new(evt) { ["data"] = data.Where(field => field.Key is not ("owner" or "principal")).ToDictionary() };
+        return new(evt) { ["data"] = data.Where(field => field.Key is not ("owner" or "principal" or "tenant_id")).ToDictionary() };
     }
 
     public static string WithoutSecrets(string text) => ServerRules.Redact(text);
