@@ -159,7 +159,7 @@ BUILTIN_RULES: list[DetectionRule] = [
     DetectionRule(
         rule_id="conn.curl",
         label="outbound_connection",
-        pattern=re.compile(r"\bcurl\b.*https?://"),
+        pattern=re.compile(r"(?P<found>\bcurl\b.*https?://)|\bcurl\b.*"),
         severity="info",
         description_template="curl HTTP request detected: {match}",
         event_types=_BOTH,
@@ -168,7 +168,7 @@ BUILTIN_RULES: list[DetectionRule] = [
     DetectionRule(
         rule_id="conn.wget",
         label="outbound_connection",
-        pattern=re.compile(r"\bwget\b.*https?://"),
+        pattern=re.compile(r"(?P<found>\bwget\b.*https?://)|\bwget\b.*"),
         severity="info",
         description_template="wget HTTP request detected: {match}",
         event_types=_BOTH,

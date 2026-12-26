@@ -71,7 +71,12 @@ class Annotation:
 
 @dataclass(slots=True)
 class DetectionRule:
-    """A compiled regex rule used to detect annotation-worthy events in terminal output."""
+    """A compiled regex rule used to detect annotation-worthy events in terminal output.
+
+    If *pattern* has a group named ``found``, a match in which it has no part is
+    none, and the search goes on after it. So a pattern can pass over a text at
+    once in which one start after the other would read all the rest in vain.
+    """
 
     rule_id: str
     label: str
@@ -80,3 +85,8 @@ class DetectionRule:
     description_template: str
     event_types: frozenset[str]
     category: str
+
+    def find(self, text: str) -> re.Match[str] | None:
+        """The first match in *text*."""
+        partly = "found" in self.pattern.groupindex
+        return next((m for m in self.pattern.finditer(text) if not partly or m["found"] is not None), None)
