@@ -184,7 +184,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal"})
+        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -206,7 +206,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": 7200})
+        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": 7200}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -224,7 +224,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": 5})
+        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": 5}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -242,7 +242,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": 999999})
+        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": 999999}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -258,7 +258,7 @@ class TestHandleTunnelsTTL:
         """A TTL that is not a number is the caller's error, not a 500."""
         env = _mock_env()
         req = MagicMock(method="POST", url="https://example.com/api/tunnels")
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": ttl})
+        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": ttl}))
 
         response = await handle_tunnels(req, env)
 
@@ -489,7 +489,7 @@ class TestHandleTunnelsBody:
     async def _create(body: Any) -> tuple[Any, Any]:
         env = _mock_env()
         req = MagicMock(method="POST", url="https://example.com/api/tunnels", headers={})
-        req.json = AsyncMock(return_value=body)
+        req.text = AsyncMock(return_value=json.dumps(body))
         return await handle_tunnels(req, env), env.SESSION_REGISTRY.put
 
     @pytest.mark.parametrize("body", [[], None, "x", 5])

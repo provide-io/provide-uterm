@@ -154,6 +154,10 @@ VALID: list[tuple[str, dict[str, str]]] = [
         {**BASE_ENV, "JWT_ROLES_CLAIM": "", "JWT_SCOPES_CLAIM": "", "JWT_DEFAULT_ROLE": ""},
     ),
     ("a boolean with padding", {**BASE_ENV, "TUNNEL_IP_BINDING": "  yes  "}),
+    *(
+        (f"where a shell may go, read from {word}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
+        for word in ("1", "true", " Yes ", "y", "ON", "0", "False", "no", "n", "off")
+    ),
     ("a boolean with padding and case", {**BASE_ENV, "RESUME_ENABLED": "  NO  "}),
 ]
 
@@ -213,6 +217,11 @@ INVALID: list[tuple[str, dict[str, str]]] = [
     ("a limit that is not a number", {**BASE_ENV, "MAX_WS_MESSAGE_BYTES": "lots"}),
     ("a limit that is a float", {**BASE_ENV, "MAX_INPUT_CHARS": "1000.5"}),
     ("an empty numeric setting", {**BASE_ENV, "UPSTREAM_HEARTBEAT_S": ""}),
+    # A guard is not to stay off because of a slip of the pen.
+    *(
+        (f"where a shell may go, read from {word!r}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
+        for word in ("", " ", "maybe", "yess", "2")
+    ),
     ("a grace period that is not a number", {**BASE_ENV, "BACKPRESSURE_ACK_GRACE_S": "soon"}),
 ]
 

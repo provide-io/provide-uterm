@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare._json_nesting import loads
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -19,9 +21,8 @@ NOT_AN_OBJECT = "request body must be a JSON object"
 
 
 async def read_json(request: object) -> Any:
-    """The parsed body of *request*. Raises what the runtime raises when it is not JSON."""
-    raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-    return raw.to_py() if hasattr(raw, "to_py") else raw
+    """The parsed body of *request*. Raises ``ValueError`` when it is not JSON."""
+    return loads(str(await request.text()))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
 
 async def read_json_or_default(request: object) -> Any:

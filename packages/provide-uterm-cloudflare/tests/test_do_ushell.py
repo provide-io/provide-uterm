@@ -10,6 +10,8 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from provide.uterm.cloudflare.config import CloudflareConfig
+
 
 def _make_runtime(
     worker_id="ushell-abc",
@@ -27,6 +29,7 @@ def _make_runtime(
     rt._ushell_started = ushell_started
     rt.env = SimpleNamespace(SESSION_REGISTRY=None)
     rt.ctx = ctx
+    rt.config = CloudflareConfig()
     rt.broadcast_to_browsers = AsyncMock()
     rt.broadcast_worker_frame = AsyncMock()
     return rt
@@ -244,7 +247,7 @@ def test_init_ushell_passes_storage():
     fake_connector = MagicMock()
     with patch.object(ushell_mod, "_load_connector", return_value=fake_connector) as mock_load:
         ushell_mod.init_ushell(rt)
-    mock_load.assert_called_once_with(rt.worker_id, rt.env, storage=storage)
+    mock_load.assert_called_once_with(rt.worker_id, rt.env, storage=storage, send=None)
 
 
 def test_init_ushell_no_ctx_attribute():
@@ -258,12 +261,13 @@ def test_init_ushell_no_ctx_attribute():
         _ushell=None,
         _ushell_started=False,
         env=SimpleNamespace(),
+        config=CloudflareConfig(),
         # NOTE: no 'ctx' attribute — tests getattr(..., None) fallback
     )
     fake_connector = MagicMock()
     with patch.object(ushell_mod, "_load_connector", return_value=fake_connector) as mock_load:
         ushell_mod.init_ushell(rt)
-    mock_load.assert_called_once_with(rt.worker_id, rt.env, storage=None)
+    mock_load.assert_called_once_with(rt.worker_id, rt.env, storage=None, send=None)
 
 
 def test_init_ushell_ctx_no_storage_attr():
@@ -275,7 +279,7 @@ def test_init_ushell_ctx_no_storage_attr():
     fake_connector = MagicMock()
     with patch.object(ushell_mod, "_load_connector", return_value=fake_connector) as mock_load:
         ushell_mod.init_ushell(rt)
-    mock_load.assert_called_once_with(rt.worker_id, rt.env, storage=None)
+    mock_load.assert_called_once_with(rt.worker_id, rt.env, storage=None, send=None)
 
 
 # ---------------------------------------------------------------------------

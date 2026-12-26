@@ -136,7 +136,7 @@ async def test_only_an_admin_makes_one(who: dict[str, str], status: int) -> None
 
 
 @pytest.mark.parametrize("who", OTHERS.values(), ids=OTHERS)
-async def test_only_an_admin_makes_one_from_a_profile(who: dict[str, str]) -> None:
+async def test_only_an_admin_has_a_profile_of_one(who: dict[str, str]) -> None:
     fleet = Fleet()
     refused = await fleet.ask("/api/profiles", who, "POST", CONNECTORS)
     assert (refused.status, json.loads(refused.body)) == (403, {"detail": "insufficient privileges"})
@@ -146,9 +146,14 @@ async def test_only_an_admin_makes_one_from_a_profile(who: dict[str, str]) -> No
     shared = json.loads(made.body)["profile_id"]
     old = {"profile_id": "profile-old", "owner": "alice", "visibility": "shared", **CONNECTORS}
     fleet.registry.data["profile:profile-old"] = json.dumps(old)
+    before = dict(fleet.registry.data)
     for profile in (shared, "profile-old"):
-        refused = await fleet.ask(f"/api/profiles/{profile}/connect", who, "POST")
-        assert (refused.status, json.loads(refused.body)) == (403, {"detail": "insufficient privileges"})
+        for method, what in (("POST", "/connect"), ("GET", ""), ("PUT", ""), ("DELETE", "")):
+            refused = await fleet.ask(f"/api/profiles/{profile}{what}", who, method, {})
+            assert (refused.status, json.loads(refused.body)) == (403, {"detail": "insufficient privileges"})
+    assert json.loads((await fleet.ask("/api/profiles", who)).body) == []
+    assert fleet.registry.data == before
+    assert len(json.loads((await fleet.ask("/api/profiles", ADMIN)).body)) == 2
     assert (await fleet.ask(f"/api/profiles/{shared}/connect", ADMIN, "POST")).status == 200
 
 

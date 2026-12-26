@@ -30,6 +30,8 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from provide.uterm.cloudflare.do._outbound import leads_inside
+
 from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 
 try:
@@ -53,38 +55,16 @@ _MAX_PATTERN_CHARS = 256
 
 
 def _url_problem(url: str) -> str | None:
-    """Why nothing may be sent to *url*, or ``None``.
-
-    An address is judged by the guard that the hosted server's connections go
-    through, whatever way it is spelt. Where a name leads to cannot be asked
-    here. Cloudflare connects a Worker to no private address.
-    """
-    # Imported here: see _shown_url.
-    from provide.uterm.server._net import addresses_in_host
-    from provide.uterm.server.egress import assert_ip_allowed
-
+    """Why nothing may be sent to *url*, or ``None``."""
     try:
         parsed = urlparse(url)
     except ValueError:
         return "url is not a valid URL"
     if parsed.scheme != "https":
         return "url must use https"
-    host = parsed.hostname
-    if not host:
+    if not parsed.hostname:
         return "url host is required"
-    try:
-        # fetch reads a backslash as a slash, so that the host ends there.
-        if "\\" in parsed.netloc:
-            raise ValueError
-        addresses = addresses_in_host(host)
-        for address in addresses:
-            assert_ip_allowed(address, block_private=True)
-        # A name of a single part is one of the network that asks for it.
-        if not addresses and "." not in host.removesuffix("."):
-            raise ValueError
-    except ValueError:
-        return "url host is not allowed"
-    return None
+    return "url host is not allowed" if leads_inside(url) else None
 
 
 # Per-delivery wall-clock cap. workerd exposes no fetch timeout we can rely on, so

@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
+from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
 from provide.uterm.cloudflare.api._body import NOT_AN_OBJECT, read_json
 from provide.uterm.cloudflare.cf_types import Response, json_response
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 async def _state(kv: Any, key: str) -> object:
     """The state that a session's entry names."""
     try:
-        entry = json.loads(await kv_text(kv, key) or "null")
+        entry = loads(await kv_text(kv, key) or "null")
     except ValueError:
         return None
     return entry.get("lifecycle_state") if isinstance(entry, dict) else None
