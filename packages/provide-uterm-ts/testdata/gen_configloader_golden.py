@@ -159,6 +159,7 @@ FIELD_VALUES: list[tuple[str, str, list[Any]]] = [
     ("auth", "jwt_issuer", _TEXTS),
     ("auth", "clock_skew_seconds", _INTEGERS),
     ("security", "block_private_connector_targets", _BOOLEANS),
+    ("security", "ushell_block_private_addresses", _BOOLEANS),
     ("recording", "enabled_by_default", _BOOLEANS),
     ("recording", "max_bytes", _INTEGERS),
     ("recording", "screen_interval_s", _NUMBERS),

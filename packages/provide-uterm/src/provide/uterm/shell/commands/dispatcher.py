@@ -27,6 +27,7 @@ from provide.uterm.shell.commands.render import cmd_render
 from provide.uterm.shell.commands.storage import cmd_storage
 
 if TYPE_CHECKING:
+    from provide.uterm.shell._http import Send
     from provide.uterm.shell.commands.types import AnimatedResult
 
 logger = get_logger(__name__)
@@ -44,10 +45,14 @@ class CommandDispatcher:
                      CF env object with KV/DO bindings.
                  ``storage``
                      DO storage object (ctx.storage).
+
+        send:    Makes each request to the web that a command asks for, in
+                 place of the shell itself; see :mod:`provide.uterm.shell._http`.
     """
 
-    def __init__(self, ctx: dict[str, Any]) -> None:
+    def __init__(self, ctx: dict[str, Any], *, send: Send | None = None) -> None:
         self._ctx = ctx
+        self._send = send
 
     async def dispatch(self, line: str) -> list[str] | AnimatedResult:
         """Process a completed *line* and return a list of raw output strings."""
@@ -125,7 +130,7 @@ class CommandDispatcher:
         return await cmd_kv(self._ctx, arg)
 
     async def _cmd_fetch(self, arg: str) -> list[str]:
-        return await cmd_fetch(arg)
+        return await cmd_fetch(arg, send=self._send)
 
     def _cmd_env(self) -> list[str]:
         env = self._ctx.get("env")
@@ -142,7 +147,7 @@ class CommandDispatcher:
         return [output + PROMPT]
 
     async def _cmd_render(self, arg: str) -> list[str] | AnimatedResult:
-        return await cmd_render(arg)
+        return await cmd_render(arg, send=self._send)
 
     async def _cmd_cast(self, arg: str) -> list[str] | AnimatedResult:
-        return await cmd_cast(arg)
+        return await cmd_cast(arg, send=self._send)

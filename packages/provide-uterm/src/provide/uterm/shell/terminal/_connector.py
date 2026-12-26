@@ -51,7 +51,9 @@ class UshellConnector(_SessionConnector):
     Args:
         session_id:   Worker / session identifier (used in analysis output).
         display_name: Human-readable name (unused in output; reserved).
-        _config:      Optional connector config dict (currently unused).
+        config:       Optional connector config dict. ``send`` in it is not
+                      a setting but what the server hands in: it makes the
+                      commands' requests to the web.
         extra_ctx:    What the commands work with.  Pass CF bindings here (e.g.
                       ``{"env": cf_env, "list_kv_sessions": fn}``).
     """
@@ -60,7 +62,7 @@ class UshellConnector(_SessionConnector):
         self,
         session_id: str = "",  # pragma: no mutate
         display_name: str = "",  # pragma: no mutate
-        _config: dict[str, Any] | None = None,
+        config: dict[str, Any] | None = None,
         extra_ctx: dict[str, Any] | None = None,
     ) -> None:
         self._session_id = session_id
@@ -68,7 +70,7 @@ class UshellConnector(_SessionConnector):
         self._connected = False
         self._welcomed = False
         self._buf = LineBuffer()
-        self._dispatcher = CommandDispatcher(dict(extra_ctx or {}))
+        self._dispatcher = CommandDispatcher(dict(extra_ctx or {}), send=(config or {}).get("send"))
         self._pending_frames: list[dict[str, Any]] = []
         self._animation_task: asyncio.Task[None] | None = None
         # Tier-A backpressure: when flow-paused, poll_messages withholds output so
