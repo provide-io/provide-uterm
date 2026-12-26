@@ -393,7 +393,7 @@ async fn replay(scenario: &Value) {
 async fn scenarios_golden() {
     let corpus = corpus();
     let scenarios = corpus["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 11);
+    assert_eq!(scenarios.len(), 12);
     for scenario in scenarios {
         Box::pin(replay(scenario)).await;
     }

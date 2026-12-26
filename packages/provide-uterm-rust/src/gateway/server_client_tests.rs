@@ -342,6 +342,10 @@ async fn what_is_no_answer_is_never_taken_for_a_yes() {
     let mut answers = vec![
         said(429, &json!({"detail": "too many requests"})),
         said(500, &good),
+        said(
+            503,
+            &json!({"detail": "the server has just started: try again in a moment"}),
+        ),
         said(201, &good),
         redirect,
         packed,
