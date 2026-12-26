@@ -80,6 +80,8 @@ async function changeCredentials(session: Session, { credentials_at: at }: Recor
   session.entry.forgetTokens();
   // What is being written may have the old ones in it, and would come after.
   await session.registryWritten();
+  // The Worker writes the entry as it has read it, and that may say what is not so any more.
+  state.wakeAt(wallNow() + KV_REFRESH_S);
   return jsonResponse({ ok: true });
 }
 
@@ -94,9 +96,9 @@ async function login(session: Session, entry: Record<string, unknown>): Promise<
     }
     state.describe({ meta: entry });
     state.learn(state.meta);
-    // What is being written may be about the last one, and would come after.
-    await session.registryWritten();
   }
+  // What is being written may be about the last one, and would come after.
+  await session.registryWritten();
   return jsonResponse({ ok: true });
 }
 
@@ -107,7 +109,7 @@ async function end(session: Session, { listed }: Record<string, unknown>): Promi
   if (!(listed || kept)) {
     return refused();
   }
-  session.delete();
+  await session.delete();
   return jsonResponse({ ok: true });
 }
 

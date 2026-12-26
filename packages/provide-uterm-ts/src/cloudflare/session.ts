@@ -351,9 +351,11 @@ export class Session {
   }
 
   /** End the session, for everybody and for good. */
-  delete(): void {
+  async delete(): Promise<void> {
     this.state.markDeleted();
     this.sendAway();
+    // The Worker deletes the entry once this is over, and what comes after that would stay.
+    await this.registryWritten();
   }
 
   /** Hang up on everybody, whose session is no more. */

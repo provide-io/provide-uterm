@@ -366,7 +366,7 @@ describe("the end of a session", () => {
 
   it("is not undone by an alarm that was on its way", async () => {
     const app = new Deployment();
-    await app.worker();
+    const worker = await app.worker();
     app.kv.entries.clear();
     vi.advanceTimersByTime(60_000);
     const { kv } = app;
@@ -377,9 +377,11 @@ describe("the end of a session", () => {
       .mockImplementation(read);
     const alarm = app.runtime.alarm();
     await Promise.resolve();
-    expect((await as(app, "root/admin", "DELETE", ""))[0]).toBe(200);
+    const deleted = as(app, "root/admin", "DELETE", "");
+    await vi.waitFor(() => expect(worker.closed).toHaveLength(1));
     answer(null);
     await alarm;
+    expect((await deleted)[0]).toBe(200);
     expect(kv.entries.size).toBe(0);
   });
 

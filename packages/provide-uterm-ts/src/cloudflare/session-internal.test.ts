@@ -184,6 +184,50 @@ describe("a session that is to end", () => {
   });
 });
 
+describe("what is on its way to the registry", () => {
+  /** Have an alarm write to the registry, which takes until it is let go. */
+  async function writing(app: Deployment): Promise<() => Promise<void>> {
+    let arrive: () => void = () => undefined;
+    const put = app.kv.put.bind(app.kv);
+    vi.spyOn(app.kv, "put").mockImplementationOnce(async (key, value) => {
+      await new Promise<void>((resolve) => (arrive = resolve));
+      await put(key, value);
+    });
+    const alarm = app.runtime.alarm();
+    await settled();
+    return async () => {
+      arrive();
+      await alarm;
+    };
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it.each([
+    ["the tokens are changed", (app: Deployment) => tell(app, "credentials", { credentials_at: START + 60 })],
+    ["the Worker ends the session", (app: Deployment) => tell(app, "end", { listed: true })],
+    ["another login has the id", (app: Deployment) => tell(app, "login", { owner: "ann", visibility: "private" })],
+    [
+      "somebody deletes the session",
+      async (app: Deployment) =>
+        app.ask("/api/sessions/s1", { method: "DELETE", token: await tokenFor("ann", ["viewer"]) }),
+    ],
+  ])("arrives before the Worker writes there because %s", async (_name, ask) => {
+    const app = tunnel();
+    await app.worker();
+    // As the Worker made it, so there is something to write.
+    app.register(TUNNEL);
+    const arrive = await writing(app);
+    let isAnswered = false;
+    const asking = ask(app).then(() => (isAnswered = true));
+    for (let round = 0; round < 10; round += 1) {
+      await settled();
+    }
+    expect(isAnswered).toBe(false);
+    await arrive();
+    await asking;
+  });
+});
+
 describe("tokens that are changed", () => {
   it("end at once, and stay ended while the registry shows the old ones", async () => {
     const app = tunnel();
@@ -225,6 +269,15 @@ describe("tokens that are changed", () => {
     answer();
     await Promise.all([alarm, telling]);
     expect(kv.entries.size).toBe(0);
+  });
+
+  it("have the alarm put right what the Worker wrote of the session meanwhile", async () => {
+    const app = tunnel({ lifecycle_state: "running", connected: true });
+    await tell(app, "credentials", { credentials_at: START });
+    expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
+    app.register({ ...TUNNEL, lifecycle_state: "running", connected: true, credentials_at: START });
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: false, lifecycle_state: "stopped" });
   });
 
   it.each([{}, { credentials_at: "1" }, { credentials_at: null }])("need a time: %j", async (body) => {

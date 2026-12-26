@@ -127,7 +127,7 @@ const update: SessionHandler = async (asked) => {
 const remove: SessionHandler = async (asked) => {
   requireChange(asked);
   const { session } = asked;
-  session.delete();
+  await session.delete();
   return jsonResponse({ ok: true, session_id: session.state.workerId, deleted: true });
 };
 
