@@ -116,7 +116,7 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	mode := strings.TrimSpace(stringField(body, "input_mode"))
+	mode := stringField(body, "input_mode")
 	if mode != "open" && mode != "hijack" {
 		detailError(w, http.StatusUnprocessableEntity, "input_mode must be 'open' or 'hijack'")
 		return

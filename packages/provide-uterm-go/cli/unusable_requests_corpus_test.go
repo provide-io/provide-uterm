@@ -146,3 +146,15 @@ func TestQuickConnectKeepsOwnerAndTags(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// The mode of a session is spelled exactly, wherever one is named.
+func TestAModeIsSpelledExactly(t *testing.T) {
+	_, do := headerServer(t)
+	for mode, status := range map[string]int{
+		`"open"`: 200, `"hijack"`: 200, `" open"`: 422, `"open\n"`: 422, `"Open"`: 422, `""`: 422, `7`: 422,
+	} {
+		if rec := do("POST", "/api/connect", `{"connector_type":"shell","input_mode":`+mode+`}`); rec.Code != status {
+			t.Errorf("%s: %d %s", mode, rec.Code, rec.Body)
+		}
+	}
+}
