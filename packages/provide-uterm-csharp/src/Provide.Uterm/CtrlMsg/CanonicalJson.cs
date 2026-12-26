@@ -162,7 +162,7 @@ public static class CanonicalJson
 
     // sort_keys orders by code point. UTF-16 order differs: it puts a surrogate
     // (U+D800-DFFF, a code point past the BMP) before U+E000-FFFF.
-    private static readonly Comparer<string> CodePointOrder = Comparer<string>.Create(static (x, y) =>
+    internal static readonly Comparer<string> CodePointOrder = Comparer<string>.Create(static (x, y) =>
     {
         var at = x.AsSpan().CommonPrefixLength(y);
         return at == x.Length || at == y.Length

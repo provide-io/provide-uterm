@@ -36,7 +36,7 @@ public sealed partial class UtermServer
         Principal p;
         string? role;
         var onlyWatches = false;
-        if (testMode)
+        if (testMode && !CameThroughGateway(ctx))
         {
             p = new Principal { SubjectId = "test-admin", Roles = StringSet.Of("admin") };
             role = "admin";

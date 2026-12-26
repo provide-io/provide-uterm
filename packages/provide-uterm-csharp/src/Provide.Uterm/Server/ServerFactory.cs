@@ -52,6 +52,7 @@ public static class ServerFactory
         SettingSupport.Require(cfg.Unserved, (message, fields) => log.Warn(message, fields));
         var devToken = StartupAuth.Prepare(cfg);
         StartupProfile.Require(cfg);
+        GatewayLogins.Require(cfg);
         var apiKeys = new ApiKeyStore();
         var authz = AuthorizationService.FromConfig(cfg);
         clock ??= new RealClock();

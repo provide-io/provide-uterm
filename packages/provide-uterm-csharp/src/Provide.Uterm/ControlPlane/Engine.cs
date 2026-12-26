@@ -199,6 +199,7 @@ public interface IEngine
     IApprovalStore Approvals();
     ILeaseStore Leases();
     IGraphicalTargetStore GraphicalTargets();
+    ISshKeyStore SshKeys();
 }
 
 /// <summary>How the parts of a server share one engine.</summary>
@@ -265,6 +266,7 @@ public sealed class MemoryEngine : IEngine
     private readonly Dictionary<string, ApprovalRecord> _approvals = new();
     private readonly Dictionary<string, LeaseRecord> _leases = new();
     private readonly Dictionary<string, GraphicalTargetRecord> _graphicalTargets = new();
+    private readonly MemorySshKeyStore _sshKeys = new();
     private AuditHead? _auditHead;
 
     public EngineCapabilities Capabilities() => new() { Durable = false, Sqlite = false, AuditChain = true };
@@ -332,6 +334,7 @@ public sealed class MemoryEngine : IEngine
     public IApprovalStore Approvals() => new ApprovalStoreAdapter(this);
     public ILeaseStore Leases() => new LeaseStoreAdapter(this);
     public IGraphicalTargetStore GraphicalTargets() => new GraphicalTargetStoreAdapter(this);
+    public ISshKeyStore SshKeys() => _sshKeys;
 
     private sealed class GraphicalTargetStoreAdapter(MemoryEngine eng) : IGraphicalTargetStore
     {

@@ -189,6 +189,13 @@ public sealed partial class UtermServer
         return text is not null && CodePoints.Count(text) > max ? (null, TooLong(key, max)) : (text, null);
     }
 
+    /// <summary>A yes or no in the query of a request; no when absent.</summary>
+    private static (bool Value, IResult? Refusal) QueryFlag(HttpContext ctx, string key)
+    {
+        if (!ctx.Request.Query.TryGetValue(key, out var written)) return (false, null);
+        return LaxValue.Flag(written[^1], out var flag) is null ? (flag, null) : (false, DetailError(422, $"{key} must be true or false"));
+    }
+
     /// <summary>The kinds of event a request names in its query, and the pattern: null for all of them.</summary>
     private static (string[]? Types, string? Pattern, IResult? Refusal) EventsAskedFor(HttpContext ctx)
     {
