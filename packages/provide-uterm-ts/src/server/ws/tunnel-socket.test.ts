@@ -19,6 +19,7 @@ import {
   encodeFrame,
   FLAG_EOF,
 } from "../../tunnel/index.ts";
+import type { StoredEvent } from "../event-log.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
 import { serveTunnel } from "./tunnel-socket.ts";
 
@@ -33,6 +34,8 @@ const {
   tunnel_control: CONTROL,
   tunnel_data: DATA,
   still_here: STILL_HERE,
+  event_chars: EVENT_CHARS,
+  activity: ACTIVITY,
   now: NOW,
 } = loadGolden<{
   tunnel_http: Row[];
@@ -42,8 +45,12 @@ const {
     ends: boolean;
     frames: { channel: number; flags: number; hex: string }[];
     shown: string;
+    /** What its events hold of it. */
+    kept: string;
   }[];
   still_here: string;
+  event_chars: number;
+  activity: { door: string; name: string; sent: string | null; counts: boolean }[];
   now: number;
 }>("workerframes_golden.json");
 
@@ -167,8 +174,9 @@ describe("what the program sends", () => {
   it.each(HTTP)("of an exchange: $name", replay(CHANNEL_HTTP));
   it.each(CONTROL)("of itself: $name", replay(CHANNEL_CONTROL));
 
-  it.each(DATA)("as output, in pieces of UTF-8: $name", async ({ ends, frames, shown }) => {
-    const { browser, agent } = await build();
+  it.each(DATA)("as output, in pieces of UTF-8: $name", async ({ ends, frames, shown, kept }) => {
+    const { hub, browser, agent } = await build({ maxEventDataChars: EVENT_CHARS });
+    const appended = vi.spyOn(hub.events, "append");
     for (const { channel, flags, hex } of frames) {
       await agent.type(encodeFrame(channel, Buffer.from(hex, "hex"), flags));
     }
@@ -181,7 +189,26 @@ describe("what the program sends", () => {
       ...(ends ? ["worker_disconnected"] : []),
     ]);
     expect(seen.map(({ data }) => data ?? "").join("")).toBe(shown);
+    const events = appended.mock.results.map(({ value }) => value as StoredEvent);
+    expect(events.flatMap(({ type, data }) => (type === "term" ? [data.data] : [])).join("")).toBe(kept);
     await agent.leave();
+  });
+
+  it.each(ACTIVITY.filter(({ door }) => door === "tunnel"))("keeps its session, or does not: $name", async (row) => {
+    let clock = 0;
+    const hub = new SessionHub({ now: () => clock });
+    const browser = await joinBrowser(hub);
+    const last = () => hub.registry.get("w1")?.lastActivityAt;
+    clock = 1;
+    const { agent } = await share(hub);
+    expect(last()).toBe(1);
+    clock = 2;
+    if (row.sent !== null) {
+      await agent.type(Buffer.from(row.sent, "hex"));
+    }
+    expect(last() === clock || row.sent === null).toBe(row.counts);
+    await agent.leave();
+    await browser.leave();
   });
 
   it("is output of the terminal on whatever other channel, also when a character is split", async () => {
