@@ -183,7 +183,7 @@ def _check_rsa(parts: list[bytes]) -> None:
         # The one spelling of a positive number: a zero before a first bit that is set, and no other.
         if part != number.to_bytes(number.bit_length() // 8 + 1) or not number & 1:
             raise SshKeyTextError("damaged")
-    if not 3 <= exponent < 1 << 24:
+    if exponent < 3 or exponent.bit_length() > 24:
         raise SshKeyTextError("damaged")
     if not MIN_RSA_BITS <= modulus.bit_length() <= MAX_RSA_BITS:
         raise SshKeyTextError("rsa_size")
