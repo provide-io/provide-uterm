@@ -91,13 +91,11 @@ internal sealed class ProgramConfig
         if (_switchUser?.GetValueOrDefault("password") is not null) throw new NotSupportedException("PAM sign-in is unavailable");
         if (Inject) throw new NotSupportedException("capture library injection is unavailable");
         if (!NativeUnixPty.IsSupported) throw new PlatformNotSupportedException("a local terminal requires Linux or macOS");
-        var environment = ChildEnvironment.OfThisProcess();
-        foreach (var (key, value) in _extra) environment[key] = value;
         try
         {
-            if (_switchUser is null) return new NativeProgram(NativeUnixPty.Spawn(Command, Arguments, Cols, Rows, environment));
-            var launch = PtyAccount.ForProgram(_switchUser).Launch(Command, Arguments, _extra);
-            return new NativeProgram(NativeUnixPty.Spawn(launch.File, launch.Args, Cols, Rows, launch.Environment, switching: true));
+            var launch = PrepareLaunch(PtyAccount.ForProgram);
+            return new NativeProgram(NativeUnixPty.Spawn(launch.File, launch.Args, Cols, Rows,
+                launch.Environment, switching: _switchUser is not null));
         }
         catch (ProgramStartException error)
         {
@@ -105,5 +103,15 @@ internal sealed class ProgramConfig
             if (error.Error == 12 || error.Error == (OperatingSystem.IsMacOS() ? 35 : 11)) throw new IOException(why, error);
             throw new ArgumentException(why, error);
         }
+    }
+
+    internal (string File, string[] Args, Dictionary<string, string> Environment) PrepareLaunch(
+        Func<IReadOnlyDictionary<string, object?>, PtyAccount> resolve)
+    {
+        // Switched launches must never inherit the server environment.
+        if (_switchUser is not null) return resolve(_switchUser).Launch(Command, Arguments, _extra);
+        var environment = ChildEnvironment.OfThisProcess();
+        foreach (var (key, value) in _extra) environment[key] = value;
+        return (Command, Arguments, environment);
     }
 }

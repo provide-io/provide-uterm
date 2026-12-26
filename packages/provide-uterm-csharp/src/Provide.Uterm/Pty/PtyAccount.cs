@@ -89,24 +89,36 @@ internal sealed record PtyAccount(string Name, uint Uid, uint Gid, string Home, 
             "--no-new-privs", "--", command, .. arguments], environment);
     }
 
-    internal static bool TrustedHelper(UnixFiles.Found file) =>
-        file.IsRegular && file.User == 0 && (file.Permissions & 0x12) == 0;
+    internal static void RequireSwitchAuthority(uint? linuxUid, UnixFiles.Found helper)
+    {
+        if (linuxUid != 0)
+            throw new NotSupportedException("PTY account switching requires a Linux server running as root");
+        if (!helper.IsRegular || helper.User != 0 || (helper.Permissions & 0x12) != 0)
+            throw new NotSupportedException("PTY account switching requires a trusted /usr/bin/setpriv");
+    }
 
     internal static PtyAccount ForProgram(IReadOnlyDictionary<string, object?> config)
     {
-        if (!OperatingSystem.IsLinux() || UnixFiles.User != 0)
-            throw new NotSupportedException("PTY account switching requires a Linux server running as root");
-        if (!TrustedHelper(UnixFiles.Look(Helper).Found))
-            throw new NotSupportedException("PTY account switching requires a trusted /usr/bin/setpriv");
+        uint? linuxUid = OperatingSystem.IsLinux() ? UnixFiles.User : null;
+        RequireSwitchAuthority(linuxUid, linuxUid == 0 ? UnixFiles.Look(Helper).Found : default);
         return Resolve(config, Lookup) ?? throw new ArgumentException("PTY account required");
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Passwd
+    internal struct Passwd
     {
         internal IntPtr Name, Password;
         internal uint Uid, Gid;
         internal IntPtr Gecos, Home, Shell;
+
+        // Copy every borrowed string before the lookup buffer goes out of scope.
+        internal readonly PtyAccount? Decode(int rc, IntPtr result)
+        {
+            if (rc != 0) throw new IOException("PTY account lookup failed");
+            if (result == IntPtr.Zero) return null;
+            return new(Marshal.PtrToStringUTF8(Name)!, Uid, Gid,
+                Marshal.PtrToStringUTF8(Home) ?? "/", Marshal.PtrToStringUTF8(Shell) ?? "/bin/sh");
+        }
     }
 
     [DllImport("libc")]
@@ -124,10 +136,7 @@ internal sealed record PtyAccount(string Name, uint Uid, uint Gid, string Home, 
             var rc = uid is { } id
                 ? getpwuid_r(id, out var entry, buffer, size, out var result)
                 : getpwnam_r(name!, out entry, buffer, size, out result);
-            if (rc != 0) throw new IOException("PTY account lookup failed");
-            if (result == IntPtr.Zero) return null;
-            return new(Marshal.PtrToStringUTF8(entry.Name)!, entry.Uid, entry.Gid,
-                Marshal.PtrToStringUTF8(entry.Home) ?? "/", Marshal.PtrToStringUTF8(entry.Shell) ?? "/bin/sh");
+            return entry.Decode(rc, result);
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }

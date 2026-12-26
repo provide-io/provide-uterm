@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Provide.Uterm.Pty;
 using Provide.Uterm.Server;
@@ -48,7 +49,18 @@ public sealed class SessionPtyAccountTests
     public void Privileged_launch_replaces_groups_and_refuses_library_overrides()
     {
         var user = new PtyAccount("ada", 1000, 1001, "/home/ada", "/bin/sh");
-        var launch = user.Launch("/bin/echo", ["hello"], new() { ["TERM"] = "xterm" });
+        var config = new ProgramConfig(new Dictionary<string, object?>
+        {
+            ["command"] = "/bin/echo", ["args"] = new[] { "hello" }, ["username"] = "ada",
+            ["env"] = new Dictionary<string, string> { ["TERM"] = "xterm" },
+        });
+        var launch = config.PrepareLaunch(selection =>
+        {
+            Assert.Equal("ada", selection["username"]);
+            return user;
+        });
+        Assert.Equal(["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"], launch.Environment.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("xterm", launch.Environment["TERM"]);
         Assert.Equal("/usr/bin/setpriv", launch.File);
         Assert.Equal(["--reuid=1000", "--regid=1001", "--init-groups", "--no-new-privs", "--", "/bin/echo", "hello"], launch.Args);
         Assert.Equal("ada", launch.Environment["USER"]);
@@ -133,7 +145,37 @@ public sealed class SessionPtyAccountTests
     public void Privilege_drop_requires_a_root_owned_regular_helper(int mode, int uid, bool accepted)
     {
         var found = new Provide.Uterm.Platform.UnixFiles.Found(mode, (uint)uid, 100, 17);
-        Assert.Equal(accepted, PtyAccount.TrustedHelper(found));
+        if (accepted) PtyAccount.RequireSwitchAuthority(0, found);
+        else Assert.Contains("trusted /usr/bin/setpriv",
+            Assert.Throws<NotSupportedException>(() => PtyAccount.RequireSwitchAuthority(0, found)).Message);
+        foreach (var server in new uint?[] { null, 123 })
+            Assert.Contains("Linux server running as root",
+                Assert.Throws<NotSupportedException>(() => PtyAccount.RequireSwitchAuthority(server, found)).Message);
+    }
+
+    [Fact]
+    public void Native_account_fields_are_copied_before_releasing_the_lookup_buffer()
+    {
+        var entry = new PtyAccount.Passwd { Uid = 3200000001, Gid = 3100000002 };
+        PtyAccount? account;
+        try
+        {
+            Assert.Throws<IOException>(() => entry.Decode(34, IntPtr.Zero));
+            Assert.Null(entry.Decode(0, IntPtr.Zero));
+            entry.Name = Marshal.StringToCoTaskMemUTF8("testuser");
+            Assert.Equal(new PtyAccount("testuser", entry.Uid, entry.Gid, "/", "/bin/sh"),
+                entry.Decode(0, entry.Name));
+            entry.Home = Marshal.StringToCoTaskMemUTF8("/home/Åda");
+            entry.Shell = Marshal.StringToCoTaskMemUTF8("/bin/test");
+            account = entry.Decode(0, entry.Name);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(entry.Name);
+            Marshal.FreeCoTaskMem(entry.Home);
+            Marshal.FreeCoTaskMem(entry.Shell);
+        }
+        Assert.Equal(new PtyAccount("testuser", 3200000001, 3100000002, "/home/Åda", "/bin/test"), account);
     }
 
     // Opt in only on an isolated Linux test image with an empty synthetic UID range.
