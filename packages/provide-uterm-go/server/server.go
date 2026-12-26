@@ -34,6 +34,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // WebhookManager is the optional session-webhook surface. When nil, the webhook
@@ -375,7 +376,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 
 	select {
 	case <-ctx.Done():
-		return s.Shutdown()
+		s.Shutdown()
+		return nil
 	case err := <-errCh:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
@@ -407,17 +409,13 @@ func (s *Server) runOnStarted(ctx context.Context, timeout time.Duration) {
 	}
 }
 
-// Shutdown drains in-flight HTTP requests, stops sweeps, and shuts the hub
+// Shutdown lets the open HTTP requests finish or ends them, stops sweeps, and shuts the hub
 // down. It mirrors the Python lifespan shutdown sequence (ready=false first).
-func (s *Server) Shutdown() error {
+func (s *Server) Shutdown() {
 	s.ready.Store(false)
-	var httpErr error
 	if s.httpSrv != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		httpErr = s.httpSrv.Shutdown(shutdownCtx)
+		webserver.Shutdown(s.httpSrv, webserver.ShutdownLimit)
 	}
 	s.sweepWG.Wait()
 	s.deps.Hub.Shutdown()
-	return httpErr
 }
