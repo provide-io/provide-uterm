@@ -141,6 +141,12 @@ describe("the screen of whoever joins", () => {
     ]);
   });
 
+  it("is not kept for who left before the worker answered", async () => {
+    await (await joinBrowser(hub)).leave();
+    browsers.set("here", await joinBrowser(hub));
+    expect([...state().awaitingScreen]).toEqual([...state().browsers.keys()]);
+  });
+
   it("is asked of nobody who does not answer", async () => {
     const browser = await joinBrowser(hub);
     browsers.set("here", browser);
