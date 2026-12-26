@@ -47,7 +47,7 @@ import {
   onSocketError,
   onSocketOpen,
 } from "./session-lifecycle.ts";
-import { SessionShell } from "./session-shell.ts";
+import { SessionShell, SHELL_GENERATION } from "./session-shell.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store-records.ts";
@@ -75,9 +75,6 @@ export const BROWSER_IDLE_S = 14_400;
 
 /** Tells a worker not to come back: the two would go on throwing each other out. */
 const TAKEN_OVER = 4409;
-
-/** What is put away in the place of a worker's generation while a shell runs. No worker has it. */
-const SHELL_GENERATION = "ushell";
 
 /** What a browser is counted against. */
 interface BrowserLimits {
@@ -125,8 +122,9 @@ export class Session {
       this.#recall(socket);
     }
     if (this.state.workerGeneration === SHELL_GENERATION && sockets.length > 0) {
-      this.shell = new SessionShell(this, ctx.storage, true);
+      this.shell = new SessionShell(this, ctx.storage);
       this.state.lifecycle = "running";
+      this.shell.goOn(this.state);
     }
   }
 
@@ -270,7 +268,7 @@ export class Session {
       resumeEnabled,
       resumeTtlS,
       resumeToken: resumeToken ?? "",
-      lastSnapshot: this.state.snapshot,
+      lastSnapshot: starts ? undefined : this.state.snapshot,
       now: wallNow(),
     });
     if (kind === "worker") {
@@ -290,8 +288,9 @@ export class Session {
     }
     this.state.lifecycle = "running";
     this.publish({ type: "worker_connected", worker_id: this.state.workerId, ts: wallNow() });
-    this.shell = new SessionShell(this, this.#ctx.storage, false);
+    this.shell = new SessionShell(this, this.#ctx.storage);
     this.state.workerGeneration = SHELL_GENERATION;
+    this.later(this.shell.start());
     this.state.wakeAt(wallNow() + KV_REFRESH_S);
     await this.updateRegistry(true);
   }
