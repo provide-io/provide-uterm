@@ -45,6 +45,9 @@ public sealed partial class ManagerServer
         try
         {
             await Task.WhenAny(read, send).ConfigureAwait(false);
+            // End an idle writer normally when its peer has sent a close.
+            // Cancel outstanding network operations, including a blocked send.
+            changes.Writer.TryComplete();
             stop.Cancel();
             await Task.WhenAll(read, send).ConfigureAwait(false);
         }
@@ -68,8 +71,9 @@ public sealed partial class ManagerServer
 
         async Task SendAsync()
         {
-            while (await changes.Reader.ReadAsync(stop.Token).ConfigureAwait(false))
+            while (await changes.Reader.WaitToReadAsync().ConfigureAwait(false))
             {
+                if (!changes.Reader.TryRead(out _) || stop.IsCancellationRequested) break;
                 var status = JsonSerializer.SerializeToUtf8Bytes(await _manager.SnapshotAsync(stop.Token).ConfigureAwait(false));
                 await socket.SendAsync(status.AsMemory(), WebSocketMessageType.Text, true, stop.Token).ConfigureAwait(false);
             }

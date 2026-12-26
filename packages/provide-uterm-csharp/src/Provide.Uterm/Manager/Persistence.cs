@@ -34,8 +34,10 @@ public sealed partial class AgentManager
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
         try
         {
-            while (await timer.WaitForNextTickAsync(_closing.Token).ConfigureAwait(false))
+            // An idle callback can request shutdown synchronously during this tick.
+            while (!_closing.IsCancellationRequested)
             {
+                await timer.WaitForNextTickAsync(_closing.Token).ConfigureAwait(false);
                 await _gate.WaitAsync(_closing.Token).ConfigureAwait(false);
                 try
                 {

@@ -196,13 +196,21 @@ public sealed partial class UtermServer
             if (!_turns.TryGetValue(id, out room) || _deps.Hub.Registry.Get(id) is not { } current) return;
             notices = room.Step(_clock.Monotonic(), current, tab, frame);
         }
-        foreach (var notice in notices)
+        await SendNoticesAsync(notices, MaySend, ct).ConfigureAwait(false);
+
+        bool MaySend(Notice notice)
         {
             lock (_deps.Hub.SharedLock)
-            {
-                if (_turns.GetValueOrDefault(id) != room || _deps.Hub.Registry.Get(id) is not { } current
-                    || !room.MaySend(current, notice)) continue;
-            }
+                return _turns.GetValueOrDefault(id) == room && _deps.Hub.Registry.Get(id) is { } current
+                    && room.MaySend(current, notice);
+        }
+    }
+
+    internal static async Task SendNoticesAsync(IEnumerable<Notice> notices, Func<Notice, bool> maySend, CancellationToken ct)
+    {
+        foreach (var notice in notices)
+        {
+            if (!maySend(notice)) continue;
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(TimeSpan.FromSeconds(2));
             try
