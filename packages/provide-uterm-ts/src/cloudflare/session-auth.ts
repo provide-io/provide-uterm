@@ -18,7 +18,7 @@ import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
 import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
-import { extractBearerOrCookie, isAdmin, isAdminOf, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
+import { extractBearerOrCookie, isAdminOf, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
 import type { SessionEntry } from "./session-entry.ts";
 import { isAShell } from "./session-id.ts";
 
@@ -219,16 +219,6 @@ export async function browserRoleForRequest(
     console.warn(`sign-in beside a link not verified worker_id=${context.workerId}: ${(error as Error).message}`);
     return byLink;
   }
-}
-
-/** Whether a caller is an admin of the whole deployment, which is what a shell reaches. */
-export async function mayUseAShell(
-  request: AuthRequest,
-  context: SessionAuthContext,
-  decode: PrincipalDecoder,
-): Promise<boolean> {
-  const principal = await whoSignedIn(request, context, decode);
-  return principal !== undefined && isAdmin(principal);
 }
 
 /**

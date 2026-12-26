@@ -17,18 +17,12 @@
 import { type BrowserRole, isTunnel, type SocketKind, socketKind } from "./attachment.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from "./http.ts";
-import { decodeJwt } from "./jwt-verify.ts";
+import { isAdmin } from "./jwt.ts";
 import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
 import { Session, tryClose } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
-import {
-  hasWorkerToken,
-  mayUseAShell,
-  type SessionAuthContext,
-  sessionAuthContext,
-  shareRoleForRequest,
-} from "./session-auth.ts";
+import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
 import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
 import { isAShell, pathOf } from "./session-id.ts";
 import { handleInternalRequest } from "./session-internal.ts";
@@ -68,6 +62,8 @@ const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
 /** Whoever is at the other end of a worker's socket. */
 const AGENT: Caller = { role: "admin", subject: undefined, guest: false, admin: false };
 
+const forbidden = (): Response => jsonResponse({ error: "forbidden" }, 403);
+
 /** Which kind of socket a path is for, if it is for one. */
 function socketFor(path: string): SocketKind | undefined {
   return SOCKET_PATHS.find(([prefix]) => path.startsWith(prefix))?.[1];
@@ -102,10 +98,6 @@ export class SessionRuntime {
     }
     state.describe(entry);
     const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, this.#auth());
-    // Whoever connects as a worker did not say who they are.
-    if (isAShell(state.workerId) && (caller === AGENT || !(await mayUseAShell(request, this.#auth(), decodeJwt)))) {
-      return jsonResponse({ error: "forbidden" }, 403);
-    }
     // Last, for until here somebody may still have deleted it.
     if (state.deleted) {
       return notFound(path);
@@ -122,7 +114,7 @@ export class SessionRuntime {
       return response;
     }
     if (!mayRead(caller, state.meta)) {
-      return jsonResponse({ error: "forbidden" }, 403);
+      return forbidden();
     }
     state.activate();
     return await this.#upgrade(kind, caller.role, path.startsWith(TUNNEL_PREFIX));
@@ -226,15 +218,24 @@ export class SessionRuntime {
 
   /** The answer for a caller who is not let in, or nothing. */
   async #admit(request: Request, kind: SocketKind | undefined): Promise<Response | undefined> {
+    const shell = isAShell(this.#session.state.workerId);
     if (kind === "worker" || kind === "raw") {
-      return hasWorkerToken(request, this.#config, this.#session.entry)
-        ? undefined
-        : jsonResponse({ error: "worker authentication required" }, 403);
+      if (!hasWorkerToken(request, this.#config, this.#session.entry)) {
+        return jsonResponse({ error: "worker authentication required" }, 403);
+      }
+      // Whoever connects as a worker did not say who they are.
+      return shell ? forbidden() : undefined;
     }
+    // No link opens a shell.
     if (shareRoleForRequest(request, this.#auth(), wallNow()) !== undefined) {
       return undefined;
     }
-    return (await requirePrincipal(request, this.#config.jwt)).refusal;
+    const { principal, refusal } = await requirePrincipal(request, this.#config.jwt);
+    if (refusal !== undefined) {
+      return refusal;
+    }
+    // One reaches the whole deployment, so an admin of that session alone is not enough.
+    return shell && !isAdmin(principal) ? forbidden() : undefined;
   }
 
   /** Answer with the other end of a socket that is taken in here. */

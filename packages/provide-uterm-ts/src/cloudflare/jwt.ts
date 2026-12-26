@@ -57,8 +57,8 @@ export function adminSessionScope(claims: unknown): string | undefined {
   if (raw === undefined) {
     return undefined;
   }
-  const scope = typeof raw === "string" ? pyStrip(raw) : "";
-  if (!ADMIN_SESSION_SCOPE.test(scope)) {
+  const scope = typeof raw === "string" ? pyStrip(raw) : undefined;
+  if (scope === undefined || !ADMIN_SESSION_SCOPE.test(scope)) {
     throw new JwtValidationError(`invalid ${ADMIN_SESSION_SCOPE_CLAIM} claim`);
   }
   return scope;
