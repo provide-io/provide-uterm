@@ -110,6 +110,14 @@ infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
 `scripts/run_fanout_security_scenarios.py`.
 
+## Hosted SSH terminal encoding
+
+Set `connector_config.encoding` to `"utf-8"` (the default) or `"cp437"`.
+The same setting controls keystrokes and output. UTF-8 characters can span
+multiple reads. Invalid sequences and an incomplete final character appear
+as U+FFFD. CP437 hosts receive `?` for each unrepresentable character.
+All other values, including explicit null, are rejected.
+
 ## Logging in through an SSH gateway
 
 The design, and what every port is held to, is in

@@ -21,6 +21,11 @@
     "shows": "├⌐τòî≡ƒÖé"
   },
   "ssh": {
+    "ends": "stopped"
+  },
+  "ssh_cp437": {
+    "connector_type": "ssh",
+    "hears": "823f3f",
     "ends": "stopped",
     "shows": "├⌐τòî≡ƒÖé"
   },
