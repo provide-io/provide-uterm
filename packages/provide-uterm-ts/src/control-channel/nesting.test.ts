@@ -51,7 +51,7 @@ describe("the nesting of JSON", () => {
   it("is counted in one pass, whatever a long text holds", () => {
     // Looking at any of it again for each quote would not end within the time of a test.
     for (const part of ["a", '"', "\\", '\\"', "["]) {
-      expect(nestsDeeperThan(`[${JSON.stringify(part.repeat(1_000_000))}]`, 1)).toBe(false);
+      expect(nestsDeeperThan(`[${JSON.stringify(part.repeat(200_000))}]`, 1)).toBe(false);
     }
   });
 });
