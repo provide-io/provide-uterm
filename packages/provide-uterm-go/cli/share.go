@@ -17,6 +17,7 @@ import (
 	"os/user"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -105,6 +106,7 @@ func runShare(ctx context.Context, opts shareOptions, out io.Writer) error {
 	_, _ = fmt.Fprintln(out, "Sharing terminal session...")
 	_, _ = fmt.Fprintf(out, "  View:    %s\n", info.ShareURL)
 	_, _ = fmt.Fprintf(out, "  Control: %s\n", info.ControlURL)
+	sayHowLong(out, info)
 	_, _ = fmt.Fprintln(out)
 	_, _ = fmt.Fprintln(out, "Connected. Press Ctrl+C to stop sharing.")
 
@@ -123,7 +125,9 @@ func runShare(ctx context.Context, opts shareOptions, out io.Writer) error {
 	}
 	defer func() { _ = client.Close() }()
 
-	bridgeShare(sigCtx, client, src)
+	if err := bridgeShare(sigCtx, client, src); err != nil {
+		return endedByServer(err)
+	}
 	return nil
 }
 
@@ -161,29 +165,30 @@ func cannotStart(err error) error {
 	return fmt.Errorf("cannot start %s: %s", program, reason)
 }
 
-// bridgeShare pumps bytes both ways between the PTY source and the tunnel until
-// either side ends, or ctx does. Both ways are framed: of what the server sends,
-// only the payload of a frame on ChannelData is for the terminal. A message for
-// another channel, or one too short for a header, is passed over. It does not wait
-// for the other side: a program that says nothing holds the read until the caller
+// bridgeShare pumps bytes both ways between the PTY source and the tunnel until either
+// side ends, or ctx does. It returns the error that ended the tunnel, if that is what
+// it was, and otherwise tells the far end that it is over. Both ways are framed: of what
+// the server sends, only the payload of a frame on ChannelData is for the terminal. A
+// message for another channel, or one too short for a header, is passed over. It does not
+// wait for the other side: a program that says nothing holds the read until the caller
 // closes the source, and nothing ends the read of an attached terminal.
-func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelclient.PTYSource) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelclient.PTYSource) error {
+	// To give up a read or a write in the middle would end the connection without a word.
+	// The caller closes it.
+	uncut := context.WithoutCancel(ctx)
+	programEnded := make(chan struct{})
+	tunnelEnded := make(chan error, 1)
 
 	// PTY → WS
 	go func() {
-		defer cancel()
 		buf := make([]byte, 4096)
 		for {
 			n, rerr := src.Read(buf)
-			if n > 0 {
-				if err := client.SendData(ctx, buf[:n], tunnelclient.ChannelData); err != nil {
-					return
-				}
+			if n > 0 && client.SendData(uncut, buf[:n], tunnelclient.ChannelData) != nil {
+				return // the reading of the tunnel says why it has ended
 			}
 			if rerr != nil {
-				_ = client.SendEOF(ctx, tunnelclient.ChannelData)
+				close(programEnded)
 				return
 			}
 		}
@@ -191,21 +196,33 @@ func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelcli
 
 	// WS → PTY
 	go func() {
-		defer cancel()
 		for {
-			data, rerr := client.RecvRaw(ctx)
+			data, rerr := client.RecvRaw(uncut)
 			if rerr != nil {
+				tunnelEnded <- rerr
 				return
 			}
 			frame, derr := tunnelclient.DecodeFrame(data)
 			if derr != nil || frame.Channel != tunnelclient.ChannelData || len(frame.Payload) == 0 {
 				continue
 			}
-			if _, werr := src.Write(frame.Payload); werr != nil {
-				return
-			}
+			// A program that has ended takes nothing more, but its last output may still
+			// be on its way out: the reading of that says when it is over.
+			_, _ = src.Write(frame.Payload)
 		}
 	}()
 
-	<-ctx.Done()
+	select {
+	case err := <-tunnelEnded:
+		return err
+	case <-programEnded:
+	case <-ctx.Done():
+	}
+	last, cancel := context.WithTimeout(uncut, lastWordTimeout)
+	defer cancel()
+	_ = client.SendEOF(last, tunnelclient.ChannelData)
+	return nil
 }
+
+// lastWordTimeout is how long it may take to tell the far end that a share is over.
+const lastWordTimeout = time.Second

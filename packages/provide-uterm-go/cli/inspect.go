@@ -112,6 +112,7 @@ func runInspect(ctx context.Context, opts inspectOptions, out, errw io.Writer) e
 	_, _ = fmt.Fprintf(out, "Inspecting HTTP traffic on localhost:%d\n", opts.Port)
 	if info.ShareURL != "" {
 		_, _ = fmt.Fprintf(out, "  Share: %s\n", info.ShareURL)
+		sayHowLong(out, info)
 	}
 	if opts.Intercept {
 		_, _ = fmt.Fprintf(out, "  Intercept: ON (timeout: %gs, action: %s)\n",
@@ -193,15 +194,20 @@ func (s *inspectSession) broadcastState(ctx context.Context) {
 	})
 }
 
-// serve starts the action receiver and runs the reverse-proxy HTTP server on ln
-// until ctx is cancelled. Exposed for tests binding :0.
+// serve starts the action receiver and runs the reverse-proxy HTTP server on ln until ctx
+// is cancelled, or the server ends the tunnel, which is an error: whoever looks at the
+// traffic is there no more, and this is for them. Exposed for tests binding :0.
 func (s *inspectSession) serve(ctx context.Context, ln net.Listener) error {
-	recvDone := make(chan struct{})
+	watched, end := context.WithCancel(ctx)
+	defer end()
+	tunnelEnded := make(chan error, 1)
 	go func() {
-		defer close(recvDone)
-		s.receiveActions(ctx)
+		defer end()
+		tunnelEnded <- s.receiveActions(ctx)
 	}()
-
 	server := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second}
-	return webserver.Serve(ctx, server, ln)
+	if err := webserver.Serve(watched, server, ln); err != nil || ctx.Err() != nil {
+		return err
+	}
+	return endedByServer(<-tunnelEnded)
 }
