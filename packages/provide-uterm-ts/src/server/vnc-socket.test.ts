@@ -15,7 +15,7 @@ import { ask, bearer, converse, serve } from "../testing/served.ts";
 import { as, sharing } from "../testing/sharing.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
-import { CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
+import { CONSOLE_CLOSE_TIMEOUT_MS, CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
 
 vi.mock("../gui/index.ts", { spy: true });
 
@@ -115,6 +115,40 @@ describe("a console in a browser", () => {
     await socket.leave();
     await ended;
     expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...KEY_UP, ...CLICK_UP));
+  });
+
+  it.each([false, true])("hears that it was let go though it is still drawing, page gone: %s", async (gone) => {
+    const { socket, heard, console } = await held(...KEY);
+    const failed = vi.fn();
+    console.on("error", failed);
+    const drawing = setInterval(() => console.write(Buffer.alloc(65_536)), 0);
+    const ended = new Promise((resolve) => console.once("close", resolve));
+    await vi.waitFor(() => expect(socket.bytes.length).toBeGreaterThan(1e6));
+    // What is sent to it fails from now on.
+    socket.broken = gone;
+    await new Promise((resolve) => setTimeout(resolve, gone ? 20 : 0));
+    await socket.leave();
+    await ended;
+    clearInterval(drawing);
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
+    // Closed and not cut off, which could lose what was sent last.
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("is cut off when it does not close too", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const still = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() });
+    vi.mocked(gui.dialConsole).mockResolvedValue(still);
+    const socket = await open(server, path);
+    await say(socket, ...HELLO);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const left = socket.leave();
+    await vi.advanceTimersByTimeAsync(CONSOLE_CLOSE_TIMEOUT_MS - 1);
+    expect([still.writableEnded, still.destroyed]).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(still.destroyed).toBe(true);
+    await left;
   });
 
   it.each(ENDINGS)("hears nothing more once the lease %s, and is still shown", async (_what, end) => {

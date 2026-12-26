@@ -32,6 +32,9 @@ const TRY_AGAIN = 1013;
 /** How long a console may take to accept a message, in milliseconds. */
 export const CONSOLE_WRITE_TIMEOUT_MS = 10_000;
 
+/** How long a console may take to close once it was told that nobody is there, in milliseconds. */
+export const CONSOLE_CLOSE_TIMEOUT_MS = 1000;
+
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
 
@@ -117,6 +120,22 @@ function consoleInput(console: Duplex): (message: Uint8Array) => Promise<void> {
     });
 }
 
+/**
+ * Close the way to the console, after all that was written to it.
+ *
+ * It is told that nothing more comes, and may finish drawing. One that is
+ * destroyed while it draws is reset, and may then lose what it was sent last:
+ * that the keys were let go.
+ */
+function hangUp(console: Duplex): void {
+  if (console.destroyed) {
+    return;
+  }
+  const timer = setTimeout(() => console.destroy(), CONSOLE_CLOSE_TIMEOUT_MS);
+  console.once("close", () => clearTimeout(timer));
+  console.end();
+}
+
 function openRelay(app: AppServices, { params, url, principal }: RouteCall): SocketHandler | Response {
   const { worker_id: workerId, hijack_id: hijackId } = params as { worker_id: string; hijack_id: string };
   if (!SESSION_IN_PATH.test(workerId) || !HIJACK_IN_PATH.test(hijackId)) {
@@ -160,9 +179,10 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
                 throw Object.assign(error, { code: "EPIPE" });
               }),
           },
-          upstreamRead: console,
+          // The end of the page is not yet that of the console.
+          upstreamRead: console.iterator({ destroyOnReturn: false }),
           upstreamWrite: { write: consoleInput(console) },
-          closeUpstream: () => console.destroy(),
+          closeUpstream: () => hangUp(console),
         },
         {
           sessionId: workerId,
@@ -179,6 +199,8 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
     } catch (error) {
       logger.warn({ worker_id: workerId, error: (error as Error).message }, "gui_vnc_relay_error");
     }
+    // Nobody looks at what it still draws, but it has to be read.
+    console.resume();
     connection.close(1000, "eof");
   };
 }
