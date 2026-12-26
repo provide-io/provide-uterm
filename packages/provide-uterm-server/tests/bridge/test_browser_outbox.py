@@ -205,8 +205,9 @@ async def test_a_connection_that_ends_during_a_send_leaves_nothing_behind() -> N
     connection = _Connection()
     browser = await connection.accepted()
     sender = asyncio.create_task(browser.send_text("first"))
-    while connection.outbox._sending is None:
+    for _ in range(5):
         await asyncio.sleep(0)
+    assert connection.outbox._sending is not None
     await connection.outbox.stop()
     with pytest.raises(WebSocketDisconnect) as told:
         await sender
@@ -259,7 +260,7 @@ async def test_one_that_took_something_meanwhile_is_reading(monkeypatch: pytest.
 # -- On a real connection ------------------------------------------------------
 
 
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(20)
 async def test_a_browser_that_does_not_read_holds_up_nobody() -> None:
     hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "viewer", worker_token=_WORKER_TOKEN)
     app = FastAPI()
