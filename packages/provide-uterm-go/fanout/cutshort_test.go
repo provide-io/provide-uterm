@@ -31,7 +31,7 @@ func TestFanoutCutShortMemberIsFailedWithPartialOutput(t *testing.T) {
 			ctrl := newCtrl(fh)
 			_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, func(g *Group) {
 				g.Mode = mode
-			}), "admin")
+			}), "/admin")
 
 			r := mustSend(t, ctrl, "g1", "cmd\n", "admin", 5, 2000)
 
@@ -67,7 +67,7 @@ func TestFanoutSequentialCaptureOpenFailureSkipsMember(t *testing.T) {
 	}
 	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, func(g *Group) {
 		g.Mode = "sequential"
-	}), "admin")
+	}), "/admin")
 
 	r := mustSend(t, ctrl, "g1", "cmd\n", "admin", 5, 50)
 

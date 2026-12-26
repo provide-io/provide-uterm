@@ -47,10 +47,6 @@ internal static class FrameMapper
             Opt("resumed", f.Resumed), Opt("protocol_version", f.ProtocolVersion),
             Opt("protocol", f.Protocol), Opt("ts", f.Ts)),
         ResumeFrame f => Dict(("type", f.Type), ("token", f.Token), Opt("player_id", f.PlayerId)),
-        IdentityFrame f => MergeExtra(Dict(
-            ("type", f.Type), ("version", f.Version), ("subject", f.Subject),
-            ("fingerprint", f.Fingerprint), ("transport", f.Transport),
-            Opt("claims", f.Claims), Opt("signature", f.Signature)), f.Extra),
         SessionTokenFrame f => Dict(("type", f.Type), ("token", f.Token), Opt("player_id", f.PlayerId)),
         ResumeOkFrame f => Dict(("type", f.Type)),
         ResumeFailedFrame f => Dict(("type", f.Type), Opt("reason", f.Reason)),
@@ -158,7 +154,6 @@ internal static class FrameMapper
             FrameTypeNames.Pong => new PongFrame { Type = type, Ts = D("ts") },
             FrameTypeNames.Hello => DecodeHello(root, type, S, B, I, D, Obj),
             FrameTypeNames.Resume => new ResumeFrame { Type = type, Token = S("token") ?? "", PlayerId = I("player_id") },
-            FrameTypeNames.Identity => DecodeIdentity(root, type, S, I),
             FrameTypeNames.SessionToken => new SessionTokenFrame { Type = type, Token = S("token") ?? "", PlayerId = I("player_id") },
             FrameTypeNames.ResumeOk => new ResumeOkFrame { Type = type },
             FrameTypeNames.ResumeFailed => new ResumeFailedFrame { Type = type, Reason = S("reason") },
@@ -227,28 +222,6 @@ internal static class FrameMapper
             ProtocolVersion = I("protocol_version"),
             Protocol = protocol,
             Ts = D("ts"),
-        };
-    }
-
-    private static IdentityFrame DecodeIdentity(JsonElement root, string type, Func<string, string?> S, Func<string, int?> I)
-    {
-        var known = new HashSet<string> { "type", "version", "subject", "fingerprint", "transport", "claims", "signature" };
-        Dictionary<string, object?>? claims = null;
-        if (root.TryGetProperty("claims", out var c) && c.ValueKind == JsonValueKind.Object)
-        {
-            claims = (Dictionary<string, object?>)FrameCodec.JsonToObject(c)!;
-        }
-
-        return new IdentityFrame
-        {
-            Type = type,
-            Version = I("version") ?? FrameTypeNames.IdentityDefaultVersion,
-            Subject = S("subject") ?? "",
-            Fingerprint = root.TryGetProperty("fingerprint", out _) ? (S("fingerprint") ?? "") : FrameTypeNames.IdentityDefaultFingerprint,
-            Transport = root.TryGetProperty("transport", out _) ? (S("transport") ?? FrameTypeNames.IdentityDefaultTransport) : FrameTypeNames.IdentityDefaultTransport,
-            Claims = claims,
-            Signature = S("signature"),
-            Extra = ExtractExtra(root, known),
         };
     }
 

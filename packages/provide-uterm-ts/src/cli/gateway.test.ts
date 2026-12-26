@@ -7,9 +7,10 @@
 
 import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { createServer } from "node:http";
+import { type AddressInfo, connect } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { createKeys, HOST_KEY_FILE, loadKeys, PASS_KEY_FILE } from "../gateway/key-files.ts";
 import { parseTomlDocument, validateServerConfig } from "../serverconfig/index.ts";
 import { startCommand } from "../testing/command.ts";
@@ -108,6 +109,26 @@ describe("uterm-ts gateway run", () => {
     const { code, said } = await run("run", ...Object.entries(options).map(([name, value]) => `--${name}=${value}`));
     expect(code).toBe(1);
     expect(said).toContain(why);
+  });
+
+  it("says that the server has no SSH login, and does not begin", async () => {
+    const asked: unknown[] = [];
+    const server = createServer(({ method, url }, answer) => {
+      asked.push([method, url]);
+      answer.writeHead(404).end("not found");
+    });
+    server.listen(0, "localhost");
+    await once(server, "listening");
+    onTestFinished(() => void server.close());
+    const url = `http://localhost:${(server.address() as AddressInfo).port}/x`;
+    const keys = join(scratch(), "office");
+    createKeys(keys);
+    expect(await run("run", "--server", url, "--id", "office", "--keys", keys, "--port", "0")).toEqual({
+      code: 1,
+      said: `uterm-ts gateway: ${url} has no SSH login`,
+      printed: "",
+    });
+    expect(asked).toEqual([["POST", "/x/api/gateway/key"]]);
   });
 
   it.each(["127.0.0.1", "[::1]"])("lets people in until it is told to stop, at %s", async (bind) => {

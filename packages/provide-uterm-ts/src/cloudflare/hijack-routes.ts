@@ -23,6 +23,7 @@ import {
   snapshotMatches,
 } from "../hub/rest-helpers.ts";
 import { pyInt } from "../pycompat/index.ts";
+import { isTunnel } from "./attachment.ts";
 import { eventPage } from "./event-routes.ts";
 import { jsonResponse, notFound } from "./http.ts";
 import { type Bounds, intOr } from "./numbers.ts";
@@ -37,7 +38,8 @@ import {
   type SessionRequest,
   textField,
 } from "./session-access.ts";
-import { rememberHolder, requireStill } from "./withdrawal.ts";
+import { NO_STEP } from "./wire.ts";
+import { carryOver, rememberHolder, requireStill } from "./withdrawal.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
 /** A session's route for admins, and what of the hijack it is for, if that. */
@@ -104,6 +106,7 @@ function leaseOf({ session, hijackId, caller }: HijackRequest): HijackSession {
     throw new Refusal(403, "not_hijack_owner");
   }
   requireOwn(session, caller);
+  carryOver(session, caller);
   return lease;
 }
 
@@ -170,6 +173,7 @@ const heartbeat: HijackHandler = async (asked) => {
     requireOwn(session, caller);
     const lease = granted(session.state.hijack.heartbeat(hijackId, leaseS));
     session.state.persistLease(lease);
+    carryOver(session, caller);
     return lease.leaseExpiresAt;
   });
   await session.broadcastHijackState();
@@ -194,6 +198,9 @@ const step: HijackHandler = async (asked) => {
   const { session, hijackId } = asked;
   const expiresAt = await session.exclusive(async () => {
     const { owner, leaseExpiresAt } = leaseOf(asked);
+    if (isTunnel(session.worker)) {
+      throw new Refusal(409, NO_STEP);
+    }
     requireWorker(await session.controlWorker("step", owner, 0));
     return leaseExpiresAt;
   });

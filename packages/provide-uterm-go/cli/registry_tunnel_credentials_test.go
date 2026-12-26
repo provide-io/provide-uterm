@@ -30,6 +30,7 @@ func TestARemovedSessionTakesItsTunnelCredentials(t *testing.T) {
 	ask := func(method, path, body string) {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer "+b.devToken)
+		request.Header.Set("Content-Type", "application/json")
 		answer := httptest.NewRecorder()
 		b.srv.Handler().ServeHTTP(answer, request)
 		if answer.Code != http.StatusOK {

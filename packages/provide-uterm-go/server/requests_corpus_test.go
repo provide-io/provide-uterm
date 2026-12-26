@@ -115,14 +115,17 @@ func TestDecodeJSONReadsNonFiniteNumbers(t *testing.T) {
 		t.Errorf("%v, %v", body, ok)
 	}
 	r, _ := http.NewRequest("POST", "/", iotest.ErrReader(errors.New("gone"))) //nolint:noctx // never sent
-	if body, ok := decodeJSONBody(r); ok || body != nil {
+	if body, ok := anyObject(r); ok || body != nil {
 		t.Errorf("a body cut short: %v, %v", body, ok)
+	}
+	if body, err := typedObject(r); err == nil || body != nil {
+		t.Errorf("a typed body cut short: %v, %v", body, err)
 	}
 }
 
 func decodeJSONText(text string) (map[string]any, bool) {
 	r, _ := http.NewRequest("POST", "/", strings.NewReader(text)) //nolint:noctx // never sent
-	return decodeJSONBody(r)
+	return anyObject(r)
 }
 
 func profileServer(t *testing.T) *testServer {
@@ -155,7 +158,11 @@ func TestUnusableRequestsCorpus(t *testing.T) {
 		}
 		stopped := 1.0
 		ts.reg.statuses["s1"].StoppedAt = &stopped
-		rec := ts.do(row.Method, row.Path, row.Body, adminTenantHeaders("acme"))
+		who := adminHeaders()
+		if row.Path == "/api/keys" { // a key belongs to its maker's tenant
+			who["X-Tenant"] = "acme"
+		}
+		rec := ts.do(row.Method, row.Path, row.Body, who)
 		if rec.Code != row.Status || row.Detail != nil && decode(t, rec.Body.Bytes())["detail"] != *row.Detail {
 			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
 		}
@@ -263,52 +270,44 @@ func TestUnreadableBodyCreatesNothing(t *testing.T) {
 	}
 }
 
-// A bulk delete never reaches further than its filter says, and only a filter that is
-// there and empty means every session.
-func TestBulkDeleteFilterIsNotWidened(t *testing.T) {
-	refused := http.StatusUnprocessableEntity
-	for _, tc := range []struct {
-		body    string
-		status  int
-		deleted []string
-	}{
-		{`{"filter": {}}`, http.StatusOK, []string{"s1", "s2"}},
-		{`{"filter": {"state": "stopped"}}`, http.StatusOK, []string{"s1"}},
-		{`{"filter": {"state": " stopped "}}`, refused, nil},
-		{`{"filter": {"state": "error"}}`, http.StatusOK, nil},
-		{`{"filter": {"older_than_s": "60"}}`, http.StatusOK, []string{"s1"}},
-		{`{"filter": {"older_than_s": " 1e12 "}}`, http.StatusOK, nil},
-		{`{"filter": {"state": "running", "older_than_s": 60}}`, http.StatusOK, nil},
-		{``, refused, nil},
-		{`{}`, refused, nil},
-		{`{"filter": null}`, refused, nil},
-		{`{"filter": []}`, refused, nil},
-		{`{"filter": "stopped"}`, refused, nil},
-		{`{"state": "stopped"}`, refused, nil},
-		{`{"Filter": {"state": "stopped"}}`, refused, nil},
-		{`{"filter": {}, "state": "stopped"}`, refused, nil},
-		{`{"filter": {"status": "stopped"}}`, refused, nil},
-		{`{"filter": {"State": "stopped"}}`, refused, nil},
-		{`{"filter": {"state": "stopped", "older_than": 60}}`, refused, nil},
-		{`{"filter": {"state": "stopping"}}`, refused, nil},
-		{`{"filter": {"state": ""}}`, refused, nil},
-		{`{"filter": {"state": null}}`, refused, nil},
-		{`{"filter": {"state": ["stopped"]}}`, refused, nil},
-		{`{"filter": {"older_than_s": null}}`, refused, nil},
-		{`{"filter": {"older_than_s": "soon"}}`, refused, nil},
-		{`{"filter": {"older_than_s": "nan"}}`, refused, nil},
-		{`{"filter": {"older_than_s": [1]}}`, refused, nil},
-	} {
+// TestBulkDeleteCorpus replays bulkdelete_golden.json: a bulk delete never reaches further
+// than its filter says, and only a filter that is there and empty means every session.
+func TestBulkDeleteCorpus(t *testing.T) {
+	var sessions []struct {
+		SessionID   string                `json:"session_id"`
+		State       SessionLifecycleState `json:"state"`
+		StoppedAgoS *float64              `json:"stopped_ago_s"`
+	}
+	decodeCorpus(t, "bulkdelete", "sessions", &sessions)
+	var cases []struct {
+		Name, Body string
+		Detail     *string
+		Deleted    *float64
+		Left       []string
+		Status     int
+	}
+	decodeCorpus(t, "bulkdelete", "cases", &cases)
+	for _, row := range cases {
 		ts := newTestServer(t, nil)
-		ts.reg.add("s1", "admin1", "public")
-		ts.reg.add("s2", "admin1", "public")
-		stoppedAt := ts.srv.clock.Wall() - 3600
-		ts.reg.statuses["s1"].LifecycleState, ts.reg.statuses["s1"].StoppedAt = LifecycleStopped, &stoppedAt
-		ts.reg.statuses["s2"].LifecycleState = LifecycleRunning
-		rec := ts.do("DELETE", "/api/sessions", tc.body, adminHeaders())
-		slices.Sort(ts.reg.deleted)
-		if rec.Code != tc.status || !slices.Equal(ts.reg.deleted, tc.deleted) {
-			t.Errorf("%s: %d %s, deleted %v", tc.body, rec.Code, rec.Body.String(), ts.reg.deleted)
+		left := []string{}
+		for _, session := range sessions {
+			ts.reg.add(session.SessionID, "admin1", "public")
+			status := ts.reg.statuses[session.SessionID]
+			status.LifecycleState = session.State
+			if session.StoppedAgoS != nil {
+				status.StoppedAt = new(ts.srv.clock.Wall() - *session.StoppedAgoS)
+			}
+		}
+		rec := ts.do("DELETE", "/api/sessions", row.Body, adminHeaders())
+		for _, session := range sessions {
+			if !slices.Contains(ts.reg.deleted, session.SessionID) {
+				left = append(left, session.SessionID)
+			}
+		}
+		said := decode(t, rec.Body.Bytes())
+		if rec.Code != row.Status || !slices.Equal(left, row.Left) ||
+			row.Detail != nil && said["detail"] != *row.Detail || row.Deleted != nil && said["deleted"] != *row.Deleted {
+			t.Errorf("%s: %d %s, left %v, want %+v", row.Name, rec.Code, rec.Body.String(), left, row)
 		}
 	}
 }

@@ -14,9 +14,11 @@ behind as a fragment too short for any redaction rule to recognise.
 ``mask_secrets`` applies ``SECRET_MASKS`` in order, each to the output of the
 one before. Every mask has exactly three capture groups -- a kept prefix, the
 secret, a kept suffix (often empty) -- and every non-overlapping match, left to
-right, is replaced with ``prefix + SECRET_MARKER + suffix``. No mask can match
-the empty string, and ``SECRET_MARKER`` re-masks to itself, so the result is
-idempotent.
+right, is replaced with ``prefix + SECRET_MARKER + suffix``. A match in which the
+three have no part stays as it is: it passes over a text at once in which one
+start after the other would read all the rest and find no secret. No mask can
+match the empty string, and ``SECRET_MARKER`` re-masks to itself, so the result
+is idempotent.
 
 The patterns are deliberately engine-neutral so four regex engines (CPython
 ``re``, Go RE2, ECMAScript, .NET) agree on every input: ASCII-only classes, no
@@ -64,14 +66,16 @@ SECRET_MASKS: tuple[re.Pattern[str], ...] = (
     # The credential rules' own shapes, widened to the whole token.
     re.compile(r"""()(AKIA[0-9A-Z]{12,})()"""),
     re.compile(r"""()(gh[psourx]_[A-Za-z0-9_]{8,})()"""),
-    # A JWT anywhere.
-    re.compile(r"""()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()"""),
+    # A JWT anywhere. Where none begins at the first "eyJ" of a run, none does at a later one.
+    re.compile(r"""()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()|eyJ[A-Za-z0-9_-]+"""),
     # A private key's body, after its BEGIN line.
-    re.compile(r"""(-----BEGIN[ \t]+[A-Z ]*PRIVATE KEY-----)([^-]+)()"""),
+    re.compile(r"""(-----BEGIN[ \t]+(?:[A-Z][A-Z ]*)?PRIVATE KEY-----)([^-]+)()"""),
 )
 
 
 def _replace(match: re.Match[str]) -> str:
+    if match.group(2) is None:
+        return match.group(0)
     return match.group(1) + SECRET_MARKER + match.group(3)
 
 

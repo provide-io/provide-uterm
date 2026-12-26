@@ -59,6 +59,15 @@ def test_cli_host_and_port_updates_public_base_url() -> None:
     assert captured["port"] == 7777
 
 
+def test_the_address_of_an_ipv6_host_is_one() -> None:
+    from provide.uterm.server.cli import main
+
+    with patch("provide.uterm.server.cli.create_server_app") as create, patch("uvicorn.run"):
+        main(["--host", "::1", "--port", "7777"])
+    (config,) = create.call_args.args
+    assert (config.server.public_base_url, config.server.names_public_address) == ("http://[::1]:7777", False)
+
+
 def test_cli_config_file(tmp_path: object) -> None:
     from provide.uterm.server.cli import main
 

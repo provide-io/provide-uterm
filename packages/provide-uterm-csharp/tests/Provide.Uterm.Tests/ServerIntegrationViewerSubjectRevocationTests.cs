@@ -69,8 +69,9 @@ public sealed class ServerIntegrationViewerSubjectRevocationTests
             await bob.SendAsync(ping, WebSocketMessageType.Text, true, CancellationToken.None);
             Assert.NotNull(await ReadUntilAsync(bob, "\"pong\""));
 
-            var refused = await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(port, Alice, "viewer", 100));
-            Assert.Contains("403", refused.Message, StringComparison.Ordinal);
+            using var refused = await ConnectAsync(port, Alice, "viewer", 100);
+            Assert.Null(await ReadUntilAsync(refused, "never-sent"));
+            Assert.Equal((WebSocketCloseStatus.PolicyViolation, "insufficient privileges"), (refused.CloseStatus, refused.CloseStatusDescription));
             using var fresh = await ConnectAsync(port, Alice, "viewer", revokedAt + 1);
             Assert.NotNull(await ReadUntilAsync(fresh, "\"hello\""));
         }

@@ -43,9 +43,11 @@ expires, and by the clock. The rules are in ``docs/security-considerations.md``.
 * ``newer_sign_ins``: whether a lease that was taken over HTTP with the sign-in ``before`` is
   carried over by a ``newer`` one that uses it. ``good_until`` null is an end nobody knows.
 * ``leases``: what that comes to on a server that takes JWTs: one lease, step after step, on
-  the session s1 of alice in the tenant acme. ``ends_in_s`` is the end of the sign-in ``by``
-  which it is used, counted from the beginning, and ``lasts_s`` when the lease ends after
-  that if nothing uses it with a newer one; null is a lease that has ended.
+  the session s1 of alice in the tenant acme, which has a console. ``how`` is the end of the
+  request's path, sent with a body that is accepted, or for the console's click with one that
+  names no button. ``ends_in_s`` is the end of the sign-in ``by`` which it is used, counted
+  from the beginning, and ``lasts_s`` when the lease ends after that if nothing uses it with
+  a newer one; null is a lease that has ended.
 * ``scenarios``: what one server does, step after step, with the ``sessions`` of ``wire``.
   A step is a request by a ``person`` with a ``link``, and has the ``status`` of its answer.
   What is named by ``keep`` stays open or waits. ``ended`` is what ended after the step, by

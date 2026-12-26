@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // inspectOptions carries the resolved `uterm inspect` arguments.
@@ -111,6 +112,7 @@ func runInspect(ctx context.Context, opts inspectOptions, out, errw io.Writer) e
 	_, _ = fmt.Fprintf(out, "Inspecting HTTP traffic on localhost:%d\n", opts.Port)
 	if info.ShareURL != "" {
 		_, _ = fmt.Fprintf(out, "  Share: %s\n", info.ShareURL)
+		sayHowLong(out, info)
 	}
 	if opts.Intercept {
 		_, _ = fmt.Fprintf(out, "  Intercept: ON (timeout: %gs, action: %s)\n",
@@ -192,28 +194,20 @@ func (s *inspectSession) broadcastState(ctx context.Context) {
 	})
 }
 
-// serve starts the action receiver and runs the reverse-proxy HTTP server on ln
-// until ctx is cancelled, then drains gracefully. Exposed for tests binding :0.
+// serve starts the action receiver and runs the reverse-proxy HTTP server on ln until ctx
+// is cancelled, or the server ends the tunnel, which is an error: whoever looks at the
+// traffic is there no more, and this is for them. Exposed for tests binding :0.
 func (s *inspectSession) serve(ctx context.Context, ln net.Listener) error {
-	recvDone := make(chan struct{})
+	watched, end := context.WithCancel(ctx)
+	defer end()
+	tunnelEnded := make(chan error, 1)
 	go func() {
-		defer close(recvDone)
-		s.receiveActions(ctx)
+		defer end()
+		tunnelEnded <- s.receiveActions(ctx)
 	}()
-
-	srv := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second}
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Serve(ln) }()
-
-	select {
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(shutdownCtx)
-	case err := <-errCh:
-		// Never http.ErrServerClosed: only the ctx arm above shuts srv down,
-		// and it returns without reading errCh. Serve stopping on its own is
-		// always a real failure.
+	server := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second}
+	if err := webserver.Serve(watched, server, ln); err != nil || ctx.Err() != nil {
 		return err
 	}
+	return endedByServer(<-tunnelEnded)
 }

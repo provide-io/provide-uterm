@@ -9,6 +9,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.Shell;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tunnel;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -279,7 +280,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
             {
                 ["type"] = "open",
                 ["input_mode"] = InputModes.Open,
-            })));
+            })), new TunnelText());
         await server.ProcessTunnelFrameAsync(
             "stale-tunnel",
             oldWorker,
@@ -287,13 +288,13 @@ public sealed partial class ResumeLifecycleIntegrationTests
             {
                 ["type"] = "snapshot",
                 ["screen"] = "stale-tunnel-screen",
-            })));
+            })), new TunnelText());
         await server.ProcessTunnelFrameAsync(
             "stale-tunnel",
             oldWorker,
             TunnelCodec.DecodeFrame(TunnelCodec.EncodeFrame(
                 TunnelProtocol.ChannelData,
-                Encoding.UTF8.GetBytes("stale-tunnel-output"))));
+                Encoding.UTF8.GetBytes("stale-tunnel-output"))), new TunnelText());
 
         Assert.Equal(InputModes.Hijack, state.InputMode);
         Assert.Null(state.LastSnapshot);

@@ -29,10 +29,12 @@ const { inactive } = loadGolden<{
 const {
   worker: FRAMES,
   still_here: STILL_HERE,
+  activity: ACTIVITY,
   now: NOW,
 } = loadGolden<{
   worker: { name: string; payload: string; closed: number | null; viewer: Record<string, unknown>[] }[];
   still_here: string;
+  activity: { door: string; name: string; sent: string | null; counts: boolean }[];
   now: number;
 }>("workerframes_golden.json");
 
@@ -48,6 +50,23 @@ function build(options: SessionHubOptions = {}) {
   });
   return { hub, metrics, hijacks };
 }
+
+it.each(ACTIVITY.filter(({ door }) => door === "worker"))("keeps its session, or does not: $name", async (row) => {
+  let clock = 0;
+  const { hub } = build({ now: () => clock });
+  const browser = await joinBrowser(hub);
+  const last = () => hub.registry.get("w1")?.lastActivityAt;
+  clock = 1;
+  const worker = await joinWorker(hub);
+  expect(last()).toBe(1);
+  clock = 2;
+  if (row.sent !== null) {
+    await worker.type(row.sent);
+  }
+  expect(last() === clock || row.sent === null).toBe(row.counts);
+  await worker.leave();
+  await browser.leave();
+});
 
 const hello = { type: "worker_hello", input_mode: "hijack", protocol_version: 1 };
 
@@ -163,21 +182,25 @@ describe("a worker that is connected", () => {
     await browser.leave();
   });
 
-  it.each(["another takes its place", "it leaves"])("takes the hijack with it when %s", async (how) => {
-    const { hub, hijacks } = build();
-    const worker = await joinWorker(hub);
-    await worker.say(hello);
-    const browser = await joinBrowser(hub);
-    await browser.say({ type: "hijack_request" });
-    expect(hijacks).toEqual([["w1", true, "dashboard"]]);
-    browser.news();
-    const next = how === "it leaves" ? undefined : await joinWorker(hub);
-    await worker.leave();
-    expect(hijacks.slice(1)).toEqual([["w1", false, undefined]]);
-    expect(browser.of("hijack_state")).toMatchObject([{ hijacked: false }]);
-    await next?.leave();
-    await browser.leave();
-  });
+  it.each([false, true])(
+    "takes the hijack with it when it leaves, unless another has its place: %s",
+    async (replaced) => {
+      const { hub, hijacks } = build();
+      const worker = await joinWorker(hub);
+      await worker.say(hello);
+      const browser = await joinBrowser(hub);
+      await browser.say({ type: "hijack_request" });
+      expect(hijacks).toEqual([["w1", true, "dashboard"]]);
+      browser.news();
+      const next = replaced ? await joinWorker(hub) : undefined;
+      await worker.leave();
+      expect(hijacks.slice(1)).toEqual(replaced ? [] : [["w1", false, undefined]]);
+      expect(browser.of("hijack_state")).toMatchObject(replaced ? [] : [{ hijacked: false }]);
+      expect(must(hub.registry.get("w1"), "the worker").hijackOwner !== undefined).toBe(replaced);
+      await next?.leave();
+      await browser.leave();
+    },
+  );
 
   it("goes when its stream cannot be read", async () => {
     const worker = await joinWorker(build().hub);

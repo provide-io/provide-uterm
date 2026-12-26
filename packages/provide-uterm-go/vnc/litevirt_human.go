@@ -100,12 +100,7 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 		}
 	}()
 	input := &relayInput{dst: &grpcWriter{stream: stream}, mayInject: func() bool {
-		select {
-		case <-over:
-			return false
-		default:
-		}
-		return policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
+		return !isOver(over) && policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
 	}}
 	go func() { inputs <- input.run(&wsReader{ctx: viewing, conn: c}) }()
 
@@ -143,5 +138,15 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 	}
 	if err != nil && err != io.EOF {
 		slog.Error("human relay error", "error", err)
+	}
+}
+
+// isOver reports whether the session is no more.
+func isOver(over <-chan struct{}) bool {
+	select {
+	case <-over:
+		return true
+	default:
+		return false
 	}
 }

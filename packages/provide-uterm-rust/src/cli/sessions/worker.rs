@@ -17,14 +17,19 @@ use super::keeper::CaptureKeeper;
 use super::lock;
 use crate::bridge::{BoxError, LinkError, Observer, Session, Watch, Worker};
 use crate::cli::SessionRecorder;
-use crate::connectors::Connector;
-use crate::termsession::WatchEvent;
+use crate::connectors::{Connector, Notice};
+use crate::pty::InputMode;
 
 type Object = Map<String, Value>;
 
 /// What a watch is told when the screen changed without any output.
 fn repaint_note() -> Object {
     Object::from_iter([("resized".to_owned(), Value::Bool(true))])
+}
+
+/// What a watch is told when a command typed decided who may type.
+fn mode_note(mode: InputMode) -> Object {
+    Object::from_iter([("input_mode".to_owned(), mode.as_str().into())])
 }
 
 /// A connector's session. The same one for as long as its bridge lives, since
@@ -36,14 +41,16 @@ struct ConnectorSession {
 
 impl Session for ConnectorSession {
     fn add_watch(&self, watch: Watch) {
-        let Some(session) = self.connector.session() else {
+        if !self.connector.has_screen() {
             return;
-        };
+        }
         lock(&self.watches).push(Arc::clone(&watch));
-        session.add_watch(Box::new(move |event| match event {
-            WatchEvent::Output(data) => watch(&Object::new(), data),
-            WatchEvent::Resized { .. } => watch(&repaint_note(), &[]),
-        }));
+        self.connector
+            .add_watch(Box::new(move |notice| match notice {
+                Notice::Output(data) => watch(&Object::new(), data),
+                Notice::Repaint => watch(&repaint_note(), &[]),
+                Notice::Mode(mode) => watch(&mode_note(mode), &[]),
+            }));
     }
 
     fn send<'a>(&'a self, data: &'a str) -> BoxFuture<'a, Result<(), BoxError>> {
@@ -56,8 +63,8 @@ impl Session for ConnectorSession {
     }
 
     fn snapshot(&self) -> Option<Object> {
-        self.connector.session()?;
-        screen_of(&*self.connector)
+        let shown = self.connector.has_screen();
+        shown.then(|| screen_of(&*self.connector)).flatten()
     }
 }
 
@@ -84,6 +91,13 @@ impl SessionWorker {
         }
     }
 
+    /// Has the connector begin a connection to the hub in `mode`, which is
+    /// what the hub is told.
+    pub(super) fn begin(&self, mode: &str) {
+        // A bridge's mode is one of the two there are.
+        let _ = self.session.connector.set_mode(mode);
+    }
+
     /// Has the viewers sent the screen as it now is.
     pub(super) fn repaint(&self) {
         // Called without the lock: what a watch does is its own business.
@@ -97,8 +111,9 @@ impl SessionWorker {
 
 impl Worker for SessionWorker {
     fn session(&self) -> Option<Arc<dyn Session>> {
-        self.session.connector.session()?;
-        Some(Arc::<ConnectorSession>::clone(&self.session))
+        let session = &self.session;
+        let shown = session.connector.has_screen();
+        shown.then(|| Arc::<ConnectorSession>::clone(session) as _)
     }
 
     fn set_hijacked(&self, enabled: bool) -> BoxFuture<'_, Result<(), BoxError>> {

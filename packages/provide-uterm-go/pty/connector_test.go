@@ -83,7 +83,7 @@ func TestConnectorSnapshotKeys(t *testing.T) {
 	if snap["type"] != "snapshot" || snap["cols"] != 132 || snap["rows"] != 50 {
 		t.Fatalf("snapshot fields: %+v", snap)
 	}
-	if snap["cursor_at_end"] != true || snap["has_trailing_space"] != false || snap["prompt_detected"] != false {
+	if snap["cursor_at_end"] != true || snap["has_trailing_space"] != false || snap["prompt_detected"] != nil {
 		t.Fatalf("snapshot static fields: %+v", snap)
 	}
 	cur, ok := snap["cursor"].(map[string]int)

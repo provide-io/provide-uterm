@@ -59,6 +59,7 @@ class _FakeRequest:
         body: Any = None,
         bad_json: bool = False,
     ) -> None:
+        self.scope: dict[str, Any] = {}
         self.state = SimpleNamespace(uterm_principal=principal)
         self.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=authz, uterm_graphical_targets=targets))
         self._body = {} if body is None else body
@@ -501,6 +502,23 @@ class TestInputGuards:
         resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "No graphical session attached."
+
+    @pytest.mark.parametrize("path", [CLICK, TYPE, KEY, DRAG])
+    async def test_whoever_drives_it_keeps_the_lease(self, path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        carried: list[Any] = []
+        monkeypatch.setattr(rest_gui, "carry_over", lambda *args: carried.append(args))
+        hub, _ = _attached_hub()
+        asks = _FakeRequest()
+        assert await _endpoint(hub, path)(asks, WID, HID) == {"ok": True}
+        assert carried == [(asks, WID, HID)]
+
+    @pytest.mark.parametrize("path", [SHOT, CLICK])
+    async def test_looking_at_it_does_not_and_neither_does_what_is_refused(
+        self, path: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(rest_gui, "carry_over", MagicMock(side_effect=AssertionError))
+        hub, _ = _attached_hub()
+        await _endpoint(hub, path)(_FakeRequest(body={"button": "wheel"}), WID, HID)
 
 
 class TestClick:

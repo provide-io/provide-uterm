@@ -42,6 +42,9 @@ public sealed partial class TermHub
 {
     private const string InvalidOwner = "invalid_owner";
 
+    /// <summary>The tenant of a session, for a policy that asks; null when it has none or nothing describes it.</summary>
+    public Func<string, string?> TenantOf { get; set; } = _ => null;
+
     /// <summary>The configured input policy gate; never null.</summary>
     public IInputPolicyGate PolicyGate { get; }
 
@@ -114,13 +117,14 @@ public sealed partial class TermHub
         {
             if (ws is IPolicySubject subject)
             {
-                return PolicyContext.Of(workerId, subject.SubjectId, subject.Roles, action);
+                return PolicyContext.Of(workerId, subject.SubjectId, subject.Roles, action, subject.TenantId, TenantOf(workerId));
             }
 
             var st = Registry.Get(workerId);
             return new PolicyContext
             {
                 WorkerId = workerId,
+                SessionTenantId = TenantOf(workerId),
                 ClientId = BrowserPrincipals.GetValueOrDefault(ws) ?? "anonymous",
                 Role = st is not null && st.Browsers.TryGetValue(ws, out var role) ? role : null,
                 Action = action,
@@ -190,7 +194,8 @@ public sealed partial class TermHub
             {
                 Id = requestId,
                 WorkerId = workerId,
-                SubmitterId = BrowserPrincipals.GetValueOrDefault(ws) ?? "anonymous",
+                SubmitterId = (ws as IPolicySubject)?.SubjectId ?? BrowserPrincipals.GetValueOrDefault(ws) ?? "anonymous",
+                SubmitterTenantId = (ws as IPolicySubject)?.TenantId,
                 Command = command,
                 Status = ApprovalStatus.Pending,
                 CreatedAt = now,
@@ -257,7 +262,8 @@ public sealed partial class TermHub
                     ["data"] = RejectMessage(req.Command, reason),
                     ["ts"] = Clock.Wall(),
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                forPeople: true).ConfigureAwait(false);
             ReleaseParkedBrowser(req.OriginBrowser);
             ReleaseRestInput(req);
         }

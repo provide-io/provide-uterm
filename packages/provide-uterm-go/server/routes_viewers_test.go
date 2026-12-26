@@ -504,7 +504,7 @@ func TestAnOwnersRevokesAreCappedPerPrincipalButAGlobalAdminsAreNot(t *testing.T
 	for i := 0; i < serverauth.ShareViewerRevocationsPerPrincipalMax; i++ {
 		id := fmt.Sprintf("mine-%d", i)
 		ts.reg.add(id, "owner1", "public")
-		_, _, _ = authz.RevokeShareViewersBy(id, now, "owner1")
+		_, _, _ = authz.RevokeShareViewersBy(id, now, "/owner1")
 	}
 	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("admin revoke: %d", rec.Code)
@@ -533,7 +533,7 @@ func TestACutoffTheCapEvictsIsAuditedBySessionAndPrincipal(t *testing.T) {
 	for i := 0; i < serverauth.ShareViewerRevocationsPerPrincipalMax; i++ {
 		id := fmt.Sprintf("mine-%d", i)
 		ts.reg.add(id, "owner1", "public")
-		_, _, _ = ts.srv.deps.Authz.RevokeShareViewersBy(id, now, "owner1")
+		_, _, _ = ts.srv.deps.Authz.RevokeShareViewersBy(id, now, "/owner1")
 	}
 	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", flat(headers("owner1", "operator", 100))); rec.Code != http.StatusOK {
 		t.Fatalf("owner revoke: %d", rec.Code)

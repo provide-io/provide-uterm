@@ -215,7 +215,6 @@ func (s *Server) handleCancelCommand(w http.ResponseWriter, r *http.Request) {
 // handleDeleteAgent serves DELETE /agent/{agent_id}, mirroring kill.
 func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	agentID := r.PathValue("agent_id")
-	terminal := map[string]struct{}{"error": {}, "stopped": {}, "completed": {}}
 	s.M.mu.Lock()
 	agent, ok := s.M.Agents[agentID]
 	if !ok {
@@ -223,12 +222,13 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "Agent "+agentID+" not found")
 		return
 	}
-	_, isTerminal := terminal[agent.State]
-	_, hasProc := s.M.Processes[agentID]
-	if isTerminal || !hasProc {
+	runs := s.M.Processes[agentID] != nil && !isTerminalState(agent.State)
+	if !runs && !s.M.PM.isComing(agentID) {
 		delete(s.M.Agents, agentID)
 		desired := s.M.DesiredAgents
 		s.M.mu.Unlock()
+		// A worker may say that it has finished before its process has.
+		s.M.PM.endProcess(agentID)
 		s.M.BroadcastStatus()
 		writeJSON(w, http.StatusOK, buildActionResponse(agentID, "remove", "manager", true, false,
 			map[string]any{"removed": agentID, "desired_agents": desired}, "removed"))

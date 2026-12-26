@@ -13,9 +13,8 @@ const TOOLCount = 15
 // funcs operating on an in-process AgentManager. Wiring these into an MCP
 // server (tool registration/schema) is intentionally left to the MCP layer —
 // this port provides only the behavior bodies, matching the in-process branch
-// of create_manager_mcp_tools in mcp_tools.py. NOTE: the HTTP ("out-of-process")
-// mode of the Python tools is not reproduced here; call the REST routes for
-// that.
+// of register_manager_tools in mcp_tools.py. RemoteTools are its other branch, for
+// a manager that is another process.
 type ManagerTools struct {
 	M *AgentManager
 	// AgentTelemetryFields are per-agent field names stripped from swarm_status
@@ -78,20 +77,17 @@ func stripAgentsTelemetry(data map[string]any, fields map[string]struct{}) {
 // SwarmSpawnBatch starts a staggered batch spawn, mirroring swarm_spawn_batch
 // (in-process branch), including spawn-sandbox validation.
 func (t *ManagerTools) SwarmSpawnBatch(configPaths []string, groupSize int, groupDelay float64, nameStyle, nameBase string) map[string]any {
-	for _, p := range configPaths {
-		if _, err := validateConfigPath(p, t.M.Config.SpawnConfigDir, t.M.PM.getenv); err != nil {
-			return map[string]any{"error": err.Error()}
-		}
+	if err := t.M.refuseOversizedBatch(len(configPaths)); err != nil {
+		return map[string]any{"error": err.Error()}
 	}
-	if groupSize < 1 {
-		groupSize = 1
+	configPaths, rejected := checkedConfigPaths(configPaths, t.M.Config.SpawnConfigDir, t.M.PM.getenv)
+	if rejected != nil {
+		return map[string]any{"error": rejected.Error()}
 	}
+	groupSize = max(groupSize, 1)
 	total := len(configPaths)
 	t.M.PM.StartSpawnSwarm(configPaths, groupSize, groupDelay, true, nameStyle, nameBase)
-	t.M.mu.Lock()
-	t.M.DesiredAgents = total
-	t.M.mu.Unlock()
-	t.M.PM.SyncNextAgentIndex()
+	_ = t.M.SetDesired(total) // no larger than the batch may be
 	groups := (total + groupSize - 1) / groupSize
 	est := 0.0
 	if groups > 1 {
@@ -125,9 +121,9 @@ func (t *ManagerTools) SwarmPrune() map[string]any { return t.M.PruneDead() }
 
 // SwarmSetDesired sets the desired agent count.
 func (t *ManagerTools) SwarmSetDesired(count int) map[string]any {
-	t.M.mu.Lock()
-	t.M.DesiredAgents = count
-	t.M.mu.Unlock()
+	if err := t.M.SetDesired(count); err != nil {
+		return map[string]any{"error": err.Error()}
+	}
 	t.M.BroadcastStatus()
 	return map[string]any{"desired_agents": count}
 }

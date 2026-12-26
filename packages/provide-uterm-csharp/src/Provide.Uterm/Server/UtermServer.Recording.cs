@@ -23,17 +23,15 @@ public sealed partial class UtermServer
     {
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var label = Str(body, "label").Trim();
         if (string.IsNullOrEmpty(label))
         {
@@ -58,7 +56,7 @@ public sealed partial class UtermServer
         };
 
         var (ts, seq, stored) = await RecordAnnotationAsync(sessionId, annotationData).ConfigureAwait(false);
-        Audit(ctx, "session.annotate", p, sessionId, stored);
+        Audit(ctx, "session.annotate", p, sessionId, def.TenantId, stored);
         return Results.Json(new { ts, seq }, JsonOpts);
     }
 
@@ -213,10 +211,7 @@ public sealed partial class UtermServer
         }
 
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanReadRecording(p, def))
         {

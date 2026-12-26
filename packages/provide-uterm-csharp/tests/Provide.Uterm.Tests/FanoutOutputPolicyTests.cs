@@ -72,7 +72,7 @@ public sealed class FanoutOutputPolicyTests
             group.StopOnFirstError = fields.TryGetProperty("stop_on_first_error", out _);
             if (fields.TryGetProperty("error_pattern", out var pattern)) group.ErrorPattern = pattern.GetString()!;
             if (fields.TryGetProperty("divergence_threshold", out var threshold)) group.DivergenceThreshold = threshold.GetDouble();
-            controller.CreateGroup(group, "bob");
+            controller.CreateGroup(group, Bob.Identity);
 
             var result = await controller.SendAsync("g1", "id\r", new Principal { SubjectId = "bob", Roles = StringSet.Of(Text(row, "role")!) });
             var said = JsonSerializer.SerializeToElement(new
@@ -93,7 +93,7 @@ public sealed class FanoutOutputPolicyTests
     public async Task An_answer_that_no_rules_were_found_for_is_not_shown()
     {
         var (controller, group) = Create(new RoleOutputPolicy(new Dictionary<string, IReadOnlyList<RedactionRule>>()) { Fails = new InvalidOperationException("no rules") }, [("w1", "secret")]);
-        controller.CreateGroup(group, "bob");
+        controller.CreateGroup(group, Bob.Identity);
         var row = Assert.Single((await controller.SendAsync("g1", "id\r", Bob)).Results);
         Assert.Equal((false, null), (row.Ok, row.OutputDelta));
     }

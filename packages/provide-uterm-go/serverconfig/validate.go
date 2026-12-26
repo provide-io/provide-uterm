@@ -16,6 +16,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 )
 
 // loopbackHosts mirrors _LOOPBACK_HOSTS in config_schema.py.
@@ -451,6 +452,10 @@ func validatePam(p *PamConfig) error {
 	}
 	if !inSet(p.CaptureOwner, "pam_user", "hook", "none") {
 		return literalError("pam.capture_owner", "pam_user", "hook", "none")
+	}
+	var err error
+	if p.TenantID, err = identity.ConfiguredTenant(identity.Text(p.TenantID)); err != nil {
+		return err
 	}
 	if s := p.CaptureOwnerHookTimeoutS; s < 0.1 || s > 5.0 {
 		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pyFloat(s))

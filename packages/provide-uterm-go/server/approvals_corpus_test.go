@@ -18,7 +18,9 @@ import (
 func TestApprovalDecisionsCorpus(t *testing.T) {
 	var rows []struct {
 		Decision, Submitter, Decider string
-		HTTPStatus                   int `json:"http_status"`
+		SubmitterTenant              *string `json:"submitter_tenant"`
+		DeciderTenant                *string `json:"decider_tenant"`
+		HTTPStatus                   int     `json:"http_status"`
 		Body                         map[string]any
 		StatusAfter                  string `json:"status_after"`
 	}
@@ -26,6 +28,13 @@ func TestApprovalDecisionsCorpus(t *testing.T) {
 	for _, row := range rows {
 		ts := newTestServer(t, nil)
 		ts.setupWorker(t, "w1")
+		who := as(row.Decider, "admin")
+		if row.DeciderTenant != nil {
+			who["X-Tenant"] = *row.DeciderTenant
+		}
+		if row.SubmitterTenant != nil || row.DeciderTenant != nil {
+			ts.reg.inTenant("w1", new("acme"))
+		}
 		// Delivery is fenced to the browser the command came from.
 		browser := &silentApprovalBrowser{}
 		if _, err := ts.hub.RegisterBrowser(context.Background(), "w1", browser, "admin", false); err != nil {
@@ -36,10 +45,10 @@ func TestApprovalDecisionsCorpus(t *testing.T) {
 		}
 		generation, _ := ts.hub.BrowserInputFence("w1", browser)
 		ts.hub.Approvals.Add(&hub.ApprovalRequest{
-			ID: "r1", WorkerID: "w1", SubmitterID: row.Submitter, Command: "ls", Status: hub.ApprovalPending,
+			ID: "r1", WorkerID: "w1", SubmitterID: row.Submitter, SubmitterTenantID: row.SubmitterTenant, Command: "ls", Status: hub.ApprovalPending,
 			ExpiresAt: ts.srv.clock.Wall() + 60, OriginBrowser: browser, OriginGeneration: generation,
 		})
-		rec := ts.do("POST", "/api/approvals/r1/"+row.Decision, "", as(row.Decider, "admin"))
+		rec := ts.do("POST", "/api/approvals/r1/"+row.Decision, "", who)
 		if rec.Code != row.HTTPStatus || !reflect.DeepEqual(decode(t, rec.Body.Bytes()), row.Body) {
 			t.Errorf("%s of %s's by %s: %d %s", row.Decision, row.Submitter, row.Decider, rec.Code, rec.Body.String())
 		}

@@ -353,7 +353,7 @@ public sealed class WebhookIdentityTests
     public async Task An_answer_is_taken_for_what_it_says_or_not_at_all()
     {
         await using var service = await Service.StartAsync();
-        foreach (var row in Rows("webhookanswers_golden.json", "idp_principal", 50))
+        foreach (var row in Rows("webhookanswers_golden.json", "idp_principal", 62))
         {
             service.Raw = row.GetProperty("answer").GetRawText();
             var auth = Asking(service);
@@ -368,6 +368,7 @@ public sealed class WebhookIdentityTests
                 roles = who.Roles.Order(StringComparer.Ordinal),
                 scopes = who.Scopes.Order(StringComparer.Ordinal),
                 subject_id = who.SubjectId,
+                tenant_id = who.TenantId,
             };
             if (nobody) Assert.Equal((service.Raw, "anonymous"), (service.Raw, who.SubjectId));
             else Assert.Equal((service.Raw, JsonSerializer.Serialize(expected)), (service.Raw, JsonSerializer.Serialize(got)));

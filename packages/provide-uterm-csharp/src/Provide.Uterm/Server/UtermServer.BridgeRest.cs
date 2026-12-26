@@ -75,7 +75,8 @@ public sealed partial class UtermServer
             return BridgeError(429, "rate_limited");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var owner = Str(body, "owner", "operator");
         if (string.IsNullOrWhiteSpace(owner)) owner = "operator";
         var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
@@ -85,7 +86,7 @@ public sealed partial class UtermServer
         var wallNow = _clock.Wall();
         var monoNow = _clock.Monotonic();
         var (ok, reason) = await _deps.Hub.TryAcquireRestHijackAsync(
-                workerId, owner, leaseS, hijackId, monoNow, p.SubjectId, ctx.RequestAborted)
+                workerId, owner, leaseS, hijackId, monoNow, p.Identity, ctx.RequestAborted)
             .ConfigureAwait(false);
         if (!ok)
         {
@@ -100,6 +101,7 @@ public sealed partial class UtermServer
             ["lease_s"] = leaseS,
         });
         await _deps.Hub.BroadcastHijackStateAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
+        await EndWithTheRightAsync(ctx, workerId, hijackId).ConfigureAwait(false);
 
         return Results.Json(new
         {
@@ -120,10 +122,12 @@ public sealed partial class UtermServer
         var hs = _deps.Hub.GetRestSession(workerId, hijackId);
         if (hs is null) return BridgeError(404, "Invalid or expired hijack session.");
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         var newExpires = _deps.Hub.ExtendHijackLease(workerId, hijackId, hs.Owner, leaseS, _clock.Monotonic());
         if (newExpires is null) return BridgeError(404, "Invalid or expired hijack session.");
+        CarryOver(ctx, workerId, hijackId);
 
         _deps.Hub.AppendEventData(workerId, "hijack_heartbeat", new Dictionary<string, object?>
         {
@@ -147,10 +151,9 @@ public sealed partial class UtermServer
         private const int MaxPromptIdLength = 200;
         private const int MaxKeysLength = 10_000;
 
-        /// <summary>The request, or the refusal of a body that is none.</summary>
-        internal static (HijackSendRequest? Request, IResult? Refusal) Read(Dictionary<string, JsonElement>? body)
+        /// <summary>The request, or the refusal of a body that asks for nothing.</summary>
+        internal static (HijackSendRequest? Request, IResult? Refusal) Read(Dictionary<string, JsonElement> body)
         {
-            if (body is null) return (null, NotAnObject());
             if (!body.TryGetValue("keys", out var keys) || keys.ValueKind != JsonValueKind.String)
             {
                 return (null, DetailError(422, "keys must be a string"));
@@ -177,7 +180,9 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
 
-        var (request, unusable) = HijackSendRequest.Read(await ReadJsonObject(ctx).ConfigureAwait(false));
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var (request, unusable) = HijackSendRequest.Read(body);
         if (request is null) return unusable!;
         if (!AllowRestWrite(ctx, workerId, "rest_send", "rest_send_rate_limited_total", out var limited))
         {
@@ -219,6 +224,7 @@ public sealed partial class UtermServer
                 : BridgeError(409, "No worker connected for this session.");
         }
 
+        CarryOver(ctx, workerId, hijackId);
         _deps.Hub.AppendEventData(workerId, "hijack_send", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
@@ -273,6 +279,7 @@ public sealed partial class UtermServer
             return BridgeError(409, "No worker connected for this session.");
         }
 
+        CarryOver(ctx, workerId, hijackId);
         _deps.Hub.AppendEventData(workerId, "hijack_step", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
@@ -297,27 +304,34 @@ public sealed partial class UtermServer
         // Only the principal who acquired the lease, the session's owner or an
         // admin may drop it, not every operator of the session who has its id.
         if (_deps.Hub.GetRestSession(workerId, hijackId) is { AcquiredBy: { } holder }
-            && holder != p.SubjectId
-            && !(_deps.Registry.TryGetDefinition(workerId, out var def) && def.Owner == p.SubjectId)
-            && !_deps.Authz.IsAdmin(p))
+            && holder != p.Identity
+            && !(_deps.Registry.TryGetDefinition(workerId, out var def) && ManagesSession(p, def)))
         {
             return BridgeError(403, "Not the lease owner.");
         }
 
-        var (released, _) = await _deps.Hub.ReleaseRestHijackAsync(
-            workerId, hijackId, ctx.RequestAborted).ConfigureAwait(false);
-        if (!released)
-        {
-            return BridgeError(404, "Invalid or expired hijack session.");
-        }
+        return await EndLeaseAsync(workerId, hijackId, ctx.RequestAborted).ConfigureAwait(false)
+            ? Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts)
+            : BridgeError(404, "Invalid or expired hijack session.");
+    }
 
+    /// <summary>
+    /// Take a lease back that was taken over HTTP, and let the worker go on unless somebody else
+    /// holds it: by whoever releases it, or with the right to it. False if it had ended.
+    /// </summary>
+    private async Task<bool> EndLeaseAsync(string workerId, string hijackId, CancellationToken cancellationToken)
+    {
+        var owner = _deps.Hub.GetRestSession(workerId, hijackId)?.Owner;
+        var (released, _) = await _deps.Hub.ReleaseRestHijackAsync(workerId, hijackId, cancellationToken).ConfigureAwait(false);
+        if (!released) return false;
         _deps.Hub.AppendEventData(workerId, "hijack_released", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
+            ["owner"] = owner,
         });
         _deps.Hub.EmitTelemetry("hijack.released", workerId, metadata: new Dictionary<string, object?> { ["hijack_type"] = "rest" });
-        await _deps.Hub.BroadcastHijackStateAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts);
+        await _deps.Hub.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
@@ -366,7 +380,7 @@ public sealed partial class UtermServer
         var after = int.TryParse(ctx.Request.Query["after_seq"], out var a) ? a : 0;
         var limit = int.TryParse(ctx.Request.Query["limit"], out var l) ? l : 200;
         var events = await _deps.Hub.GetRecentEventsForAsync(
-            ReadsOutput(workerId, p), limit, after, ctx.RequestAborted).ConfigureAwait(false);
+            ReadsOutput(workerId, p), limit, after, OnlyWatches(workerId, p), ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new { ok = true, events }, JsonOpts);
     }
 
@@ -375,8 +389,8 @@ public sealed partial class UtermServer
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.mode").ConfigureAwait(false);
         if (authError is not null) return authError;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        // Asked for by name: a body that cannot be read, or says no mode, is no wish for one.
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var mode = Str(body, "input_mode");
         if (mode is not (InputModes.Open or InputModes.Hijack)) return DetailError(422, "input_mode must be 'open' or 'hijack'");
         var (ok, reason) = await _deps.Hub.Router.SetInputModeAsync(workerId, mode, ctx.RequestAborted).ConfigureAwait(false);
@@ -401,10 +415,21 @@ public sealed partial class UtermServer
     {
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Authz.IsAdmin(p))
+        // The hub knows workers that no session describes, which are for an admin of the whole server.
+        if (!_deps.Authz.IsSystemAdmin(p))
         {
-            TellDenied(p, workerId, 403, "admin_required");
-            return DetailError(403, "admin role required");
+            var admin = _deps.Authz.IsAdmin(p);
+            if (admin && !TryKnownSession(p, workerId, out _))
+            {
+                TellDenied(p, workerId, 404, "unknown_session");
+                return UnknownSession(workerId);
+            }
+
+            if (!admin || TenantOf(workerId) != p.TenantId)
+            {
+                TellDenied(p, workerId, 403, "admin_required");
+                return DetailError(403, "admin role required");
+            }
         }
 
         var ok = _deps.Hub.Conn.DisconnectWorker(workerId);
@@ -430,7 +455,7 @@ public sealed partial class UtermServer
 
     private bool AuthorizeHub(Principal p, string workerId, string capability, out IResult? error)
     {
-        if (!_deps.Registry.TryGetDefinition(workerId, out var def))
+        if (!TryKnownSession(p, workerId, out var def))
         {
             // A worker nobody registered is absent, and absent is what the
             // caller is told — in the session routes' `detail` envelope, and
@@ -442,7 +467,7 @@ public sealed partial class UtermServer
             // admin, which turned "does not exist" into "exists, nobody home"
             // (409) and let a typo'd worker id mint a session.
             TellDenied(p, workerId, 404, "unknown_session");
-            error = DetailError(404, "unknown session: " + workerId);
+            error = UnknownSession(workerId);
             return false;
         }
 

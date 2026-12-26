@@ -32,7 +32,7 @@ from provide.uterm.server.profiles import ConnectionProfile
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import authz as _authz
 from provide.uterm.server.routes._helpers import principal as _principal
-from provide.uterm.server.routes._helpers import refuse_tenant, whole_number
+from provide.uterm.server.routes._helpers import refuse_programs, refuse_tenant, whole_number
 from provide.uterm.server.routes._helpers import registry as _registry
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
@@ -88,6 +88,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         kind = str(payload.get("connector_type"))
         if not await authz.can_create_session(principal) or not await authz.can_use_connector(principal, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, kind)
         refuse_tenant(payload)
         store = _store(request)
         now = time.time()
@@ -128,6 +129,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         profile = await _profile(request, profile_id)
         if not await authz.can_mutate_profile(principal, profile):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, profile.connector_type)
         refuse_tenant(payload)
         allowed = {"name", "host", "port", "username", "tags", "input_mode", "recording_enabled", "visibility"}
         updates = {k: v for k, v in payload.items() if k in allowed}
@@ -162,6 +164,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=403, detail="insufficient privileges")
         if not await authz.can_create_session(principal):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, profile.connector_type)
         refuse_tenant(payload)
         connector_config: dict[str, Any] = {}
         if profile.host:

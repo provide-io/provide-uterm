@@ -25,8 +25,8 @@ cargo install provide-uterm   # the binaries
 
 The minimum supported Rust version is **1.89** (`rust-version` in
 `Cargo.toml`). The crate declares no feature flags. The `pty` module, the
-`shell` and `pty_capture` connectors and `uterm share` need Unix. What is async
-runs on [`tokio`](https://docs.rs/tokio), and JSON is
+`pty_capture` connector and `uterm share` need Unix. What is async runs on
+[`tokio`](https://docs.rs/tokio), and JSON is
 [`serde_json`](https://docs.rs/serde_json)'s: most programs need both beside
 this crate.
 
@@ -39,7 +39,7 @@ and `tests/examples.rs` runs them:
 | `cargo run --example` | What it does |
 |---|---|
 | `client` | Takes over a session of a running server, types, reads the answer off the screen, hands it back |
-| `embed_server` | Hosts the whole server in a program of yours, with a session that runs a shell |
+| `embed_server` | Hosts the whole server in a program of yours, with the demonstration as its session |
 | `custom_connector` | Adds a connector type: sessions whose upstream is your own code |
 
 The shorter ones below are part of the crate's documentation, so
@@ -267,7 +267,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `cli` | The `uterm` command line, the hosted server behind `uterm server`, audit-log verification |
 | `client` | `HijackClient` (REST) and `ControlWsClient` (control-channel WebSocket) |
 | `colors` | Truecolor SGR to 256-colour or 16-colour downgrades |
-| `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a local PTY shell, a capture socket, or a type of your own |
+| `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a demonstration in memory (`shell`), a capture socket, or a type of your own |
 | `controlchannel` | The DLE/STX codec for control messages inline with terminal data |
 | `controlplane` | Session, token, approval, lease and graphical-target records, in memory or `SQLite` |
 | `ctrlmsg` | Control-message builders and the link-pattern registry |

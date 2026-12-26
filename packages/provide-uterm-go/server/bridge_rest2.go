@@ -30,8 +30,15 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	body, _ := decodeJSONBody(r)
-	keys := stringField(body, "keys")
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
+	keys, isText := body["keys"].(string)
+	if !isText {
+		detailError(w, http.StatusUnprocessableEntity, "keys must be a string")
+		return
+	}
 	if keys == "" {
 		bridgeError(w, http.StatusBadRequest, "keys must not be empty.")
 		return
@@ -96,7 +103,7 @@ func (s *Server) admittedKeys(
 	w http.ResponseWriter, r *http.Request, workerID, hijackID, keys string,
 ) (command string, ok bool) {
 	input, err := s.deps.Hub.AdmitRESTInput(
-		r.Context(), workerID, hijackID, &browserConn{principal: principalOf(r)}, keys)
+		r.Context(), workerID, hijackID, s.readerOf(r, workerID), keys)
 	switch {
 	case err != nil:
 		s.hideError(w, bridgeError, http.StatusInternalServerError,
@@ -213,16 +220,12 @@ func (s *Server) handleHijackRelease(w http.ResponseWriter, r *http.Request) {
 // mayReleaseLease enforces REST lease-release ownership: the acquiring
 // principal, the session owner, or a global admin. Port of _may_release_lease.
 func (s *Server) mayReleaseLease(r *http.Request, workerID string, hs *hub.HijackSession) bool {
-	requester := principalOf(r).SubjectID
-	if hs.AcquiredBy == nil || *hs.AcquiredBy == requester {
+	p := principalOf(r)
+	if hs.AcquiredBy == nil || *hs.AcquiredBy == identityOf(p) {
 		return true
 	}
-	if def, ok := s.deps.Registry.GetDefinition(r.Context(), workerID); ok {
-		if def.Owner != nil && *def.Owner == requester {
-			return true
-		}
-	}
-	return s.deps.Authz.IsAdmin(principalOf(r))
+	def, ok := s.deps.Registry.GetDefinition(r.Context(), workerID)
+	return ok && s.deps.Authz.Belongs(p, def) && (s.deps.Authz.IsOwner(p, def) || s.deps.Authz.IsAdmin(p))
 }
 
 // registerWorkerCtlRoutes wires the worker-control REST routes. Port of
@@ -240,7 +243,10 @@ func (s *Server) handleWorkerInputMode(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubMode) {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
 	mode := stringField(body, "input_mode")
 	if mode != "hijack" && mode != "open" {
 		// Matches the Pydantic regex-422 for an invalid input_mode value.

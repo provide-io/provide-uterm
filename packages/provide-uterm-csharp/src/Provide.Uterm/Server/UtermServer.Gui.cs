@@ -40,7 +40,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var targetId = Str(body, "target_id");
         if (string.IsNullOrWhiteSpace(targetId))
         {
@@ -92,10 +92,12 @@ public sealed partial class UtermServer
                 }
 
                 var client = new Vnc.RfbClient();
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                limit.CancelAfter(ConsoleHandshakeTimeout);
                 try
                 {
-                    var tcp = await RfbDialer(addresses, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
-                    await client.StartAsync(tcp, ctx.RequestAborted).ConfigureAwait(false);
+                    var tcp = await RfbDialer(addresses, rfbPort, limit.Token).ConfigureAwait(false);
+                    await client.StartAsync(tcp, limit.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -170,7 +172,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var x = Int(body, "x", 0);
         var y = Int(body, "y", 0);
         var button = Str(body, "button", "left");
@@ -188,14 +190,14 @@ public sealed partial class UtermServer
 
         sess!.InjectPointer(x, y, mask);
         sess.InjectPointer(x, y, 0);
-        return Results.Json(new { ok = true }, JsonOpts);
+        return Used(ctx, workerId, hijackId);
     }
 
     private async Task<IResult> HandleGuiType(HttpContext ctx, string workerId, string hijackId)
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var text = Str(body, "text");
         foreach (var ch in text)
         {
@@ -203,14 +205,14 @@ public sealed partial class UtermServer
             sess.InjectKey((uint)ch, false);
         }
 
-        return Results.Json(new { ok = true }, JsonOpts);
+        return Used(ctx, workerId, hijackId);
     }
 
     private async Task<IResult> HandleGuiKey(HttpContext ctx, string workerId, string hijackId)
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var keyName = Str(body, "key_name");
         uint sym = keyName switch
         {
@@ -226,14 +228,14 @@ public sealed partial class UtermServer
         };
         sess!.InjectKey(sym, true);
         sess.InjectKey(sym, false);
-        return Results.Json(new { ok = true }, JsonOpts);
+        return Used(ctx, workerId, hijackId);
     }
 
     private async Task<IResult> HandleGuiDrag(HttpContext ctx, string workerId, string hijackId)
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var startX = Int(body, "start_x", 0);
         var startY = Int(body, "start_y", 0);
         var endX = Int(body, "end_x", 0);
@@ -241,6 +243,13 @@ public sealed partial class UtermServer
         sess!.InjectPointer(startX, startY, 1);
         sess.InjectPointer(endX, endY, 1);
         sess.InjectPointer(endX, endY, 0);
+        return Used(ctx, workerId, hijackId);
+    }
+
+    /// <summary>The answer to whoever drove the console, whose lease lasts as long as the sign-in he came with.</summary>
+    private IResult Used(HttpContext ctx, string workerId, string hijackId)
+    {
+        CarryOver(ctx, workerId, hijackId);
         return Results.Json(new { ok = true }, JsonOpts);
     }
 
@@ -268,7 +277,7 @@ public sealed partial class UtermServer
             return (default, BridgeError(404, "Invalid or expired hijack session."));
         }
 
-        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId)
+        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.Identity)
         {
             return (default, BridgeError(403, "hijack lease not owned by caller"));
         }

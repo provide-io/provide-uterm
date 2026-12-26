@@ -56,7 +56,22 @@ interface AgentRow {
   tokens: { worker: string; expires_in_s?: number; issued_to?: string } | null;
   let_in: boolean;
   as: EndName | null;
-  good_for_s: number | null;
+}
+
+/** A sign-in, by who vouches for whom and until when. */
+export interface SignIn {
+  issuer: string | null;
+  tenant: string | null;
+  subject: string;
+  good_until: number | null;
+}
+
+/** What somebody does with a lease, and how long it lasts by then: null once it has ended. */
+export interface LeaseStep {
+  how: string;
+  by: { subject: string; role: string; tenant: string; ends_in_s: number; link: LinkName | null } | null;
+  status?: number;
+  lasts_s: number | null;
 }
 
 /** What a socket, a request, a stream or a lease ended with. */
@@ -93,6 +108,9 @@ export const WITHDRAWN = loadGolden<{
   judged: { session: string; change: string; ended: (Verdict & { id: number })[] }[];
   sign_ins: { exp: number; clock_skew_seconds: number; good_until: number | null }[];
   agents: AgentRow[];
+  forgotten: { expires_in_s: number | null; agent: "tunnel" | "every worker" | null; forgotten: boolean }[];
+  newer_sign_ins: { before: SignIn; newer: SignIn; carries: boolean }[];
+  leases: { name: string; steps: LeaseStep[] }[];
   engine: {
     change: string;
     answers: Record<string, EngineAnswer>;

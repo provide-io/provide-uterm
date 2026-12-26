@@ -20,7 +20,7 @@ func TestCreateManagerAppOK(t *testing.T) {
 	}
 	// Loopback + no token → auth skipped, /health reachable.
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/health", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "http://localhost/health", nil))
 	if rec.Code != 200 {
 		t.Fatalf("health via app: %d", rec.Code)
 	}

@@ -25,7 +25,7 @@ func (s *Server) redactedEvents(
 	w http.ResponseWriter, r *http.Request, workerID string, events []map[string]any,
 ) ([]map[string]any, bool) {
 	redacted, err := s.deps.Hub.Router.RedactEventsForRecipient(
-		r.Context(), workerID, events, &browserConn{principal: principalOf(r)})
+		r.Context(), workerID, events, s.readerOf(r, workerID))
 	if err != nil {
 		s.withholdEvents(w, workerID, err)
 		return nil, false
@@ -61,7 +61,7 @@ func (e *eventSource) show(ctx context.Context, event map[string]any) (map[strin
 func (s *Server) openEvents(
 	w http.ResponseWriter, r *http.Request, bus *hub.EventBus, id string, pattern *string,
 ) (*eventSource, bool) {
-	view, err := s.deps.Hub.Router.EventView(r.Context(), id, &browserConn{principal: principalOf(r)}, pattern)
+	view, err := s.deps.Hub.Router.EventView(r.Context(), id, s.readerOf(r, id), pattern)
 	if err != nil {
 		s.withholdEvents(w, id, err)
 		return nil, false

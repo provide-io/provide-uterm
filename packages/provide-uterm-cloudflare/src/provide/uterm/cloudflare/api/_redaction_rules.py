@@ -23,12 +23,17 @@ RULES: tuple[tuple[str, str], ...] = (
     ),
     (r"\bgh[opusr]_[A-Za-z0-9_]{36,251}\b", "[GITHUB_TOKEN_REDACTED]"),
     (r"\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b", "[SLACK_TOKEN_REDACTED]"),
-    (r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[JWT_REDACTED]"),
+    (
+        (
+            r"\beyJ[A-Za-z0-9_-][A-Za-z0-9_]*(?:-[A-Za-z0-9_]*){0,32}"
+            r"\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"
+        ),
+        "[JWT_REDACTED]",
+    ),
     (
         (
             r"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"
-            r"[\s\S]+?"
-            r"-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"
+            r"(?:[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|[\s\S]*)"
         ),
         "[PRIVATE_KEY_REDACTED]",
     ),

@@ -35,16 +35,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
 const (
-	// maxWaitingChars is how many characters may wait for one browser, and
-	// farBehindChars with how many it is well behind.
-	maxWaitingChars = 1 << 20
-	farBehindChars  = maxWaitingChars / 4
-
-	closeTooSlow       = 1013
-	closeTooSlowReason = "reading too slowly"
+	// farBehindChars is with how many characters waiting a browser is well behind.
+	farBehindChars = hub.MaxWaitingChars / 4
 
 	// outboxPatience is how long a send is waited for before it is left to the
 	// outbox. One to a browser that keeps up is done at once.
@@ -58,7 +54,6 @@ const (
 )
 
 var (
-	errTooSlow     = errors.New(closeTooSlowReason)
 	errBrowserGone = errors.New("the browser is gone")
 	snapshotFrame  = regexp.MustCompile(`"type":\s*"snapshot"`)
 )
@@ -89,9 +84,9 @@ func newSessionPace() *sessionPace {
 func (p *sessionPace) look() {
 	reading, keepsUp := false, false
 	for o := range p.outboxes {
-		if !o.stuck && !o.missed && !o.ended { // it gets all the output, if late
+		if !o.stuck && !o.waiting.Missed && !o.ended { // it gets all the output, if late
 			reading = true
-			keepsUp = keepsUp || o.chars <= farBehindChars
+			keepsUp = keepsUp || o.waiting.Chars <= farBehindChars
 		}
 	}
 	switch hold := reading && !keepsUp; {
@@ -101,12 +96,6 @@ func (p *sessionPace) look() {
 		close(p.goOn)
 		p.held = false
 	}
-}
-
-// waitingFrame is a frame in an outbox.
-type waitingFrame struct {
-	text   string
-	output bool
 }
 
 // outboxPeer is the browser of an outbox, and who knows the screen of its session.
@@ -128,11 +117,9 @@ type browserOutbox struct {
 	life      context.Context // ends with stop
 	end       context.CancelFunc
 
-	waiting []waitingFrame
-	chars   int
+	waiting hub.Waiting[string]
 	// writing is there while a send is under way, and closed when all have gone.
 	writing chan struct{}
-	missed  bool // output was dropped since the last screen
 	ended   bool
 	stuck   bool // it took nothing while a sender waited
 	taken   int
@@ -166,10 +153,12 @@ func (o *browserOutbox) send(text string) error {
 	o.pace.mu.Lock()
 	if o.ended {
 		o.pace.mu.Unlock()
-		return errTooSlow
+		return hub.ErrTooSlow
 	}
 	if o.writing != nil {
-		o.keep(text)
+		if !o.waiting.Keep(text, utf8.RuneCountInString(text), isOutput(text)) {
+			o.dropAll()
+		}
 		o.pace.look()
 		goOn, taken := o.pace.goOn, o.taken
 		o.pace.mu.Unlock()
@@ -200,35 +189,9 @@ func (o *browserOutbox) holdUp(goOn <-chan struct{}, taken int) {
 	}
 }
 
-// keep puts text at the end of what waits. The caller holds the lock.
-func (o *browserOutbox) keep(text string) {
-	output := isOutput(text)
-	if output && o.missed {
-		return
-	}
-	o.waiting = append(o.waiting, waitingFrame{text, output})
-	if o.chars += utf8.RuneCountInString(text); o.chars <= maxWaitingChars {
-		return
-	}
-	var others []waitingFrame
-	o.chars = 0
-	for _, frame := range o.waiting {
-		if frame.output {
-			o.missed = true
-			continue
-		}
-		others = append(others, frame)
-		o.chars += utf8.RuneCountInString(frame.text)
-	}
-	if o.waiting = others; o.chars > maxWaitingChars {
-		o.dropAll()
-	}
-}
-
 // dropAll ends the outbox. The caller holds the lock.
 func (o *browserOutbox) dropAll() {
-	o.ended, o.missed = true, false
-	o.waiting, o.chars = nil, 0
+	o.ended, o.waiting = true, hub.Waiting[string]{}
 	o.pace.look()
 }
 
@@ -269,7 +232,7 @@ func (o *browserOutbox) run(text string, sent chan<- error) {
 	writing := o.writing
 	o.pace.mu.Unlock()
 	if !errors.Is(err, errBrowserGone) && o.life.Err() == nil {
-		o.peer.close(closeTooSlow, closeTooSlowReason)
+		o.peer.close(hub.CloseTooSlow, hub.CloseTooSlowReason)
 	}
 	close(writing)
 }
@@ -278,7 +241,7 @@ func (o *browserOutbox) run(text string, sent chan<- error) {
 func (o *browserOutbox) rest() bool {
 	o.pace.mu.Lock()
 	defer o.pace.mu.Unlock()
-	if o.missed || o.ended || len(o.waiting) > 0 {
+	if o.ended || o.waiting.Left() {
 		return false
 	}
 	close(o.writing)
@@ -291,15 +254,13 @@ func (o *browserOutbox) next() error {
 	o.pace.mu.Lock()
 	if o.ended {
 		o.pace.mu.Unlock()
-		return errTooSlow
+		return hub.ErrTooSlow
 	}
-	if o.missed {
+	if o.waiting.Missed {
 		o.pace.mu.Unlock()
 		return o.catchUp()
 	}
-	text := o.waiting[0].text
-	o.waiting = o.waiting[1:]
-	o.chars -= utf8.RuneCountInString(text)
+	text := o.waiting.Take()
 	o.pace.mu.Unlock()
 	return o.inTime(text)
 }
@@ -311,7 +272,7 @@ func (o *browserOutbox) catchUp() error {
 		return err // it may not be shown
 	}
 	o.pace.mu.Lock()
-	o.missed = false // what comes from here on is newer than that screen
+	o.waiting.Missed = false // what comes from here on is newer than that screen
 	o.pace.look()
 	o.pace.mu.Unlock()
 	if screen != "" {
@@ -330,7 +291,7 @@ func (o *browserOutbox) inTime(text string) error {
 		o.pace.mu.Lock()
 		o.dropAll()
 		o.pace.mu.Unlock()
-		o.peer.close(closeTooSlow, closeTooSlowReason)
+		o.peer.close(hub.CloseTooSlow, hub.CloseTooSlowReason)
 	})
 	defer idle.Stop()
 	err := o.peer.write(o.life, text)

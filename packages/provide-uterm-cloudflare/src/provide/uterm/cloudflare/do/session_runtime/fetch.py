@@ -177,15 +177,18 @@ class _FetchMixin:
         """Learn from the Worker what the login is that is about to have this id.
 
         The id says who logged in and where, so a login of another tenant may
-        have had it. That one ended, and nothing of it is left for the next. The
-        registry would tell of it too late: whoever still watches the old one
-        would see the new.
+        have had it, or one whose session somebody deleted. That one ended, and
+        nothing of it is left for the next. The registry would tell of it too
+        late: whoever still watches the old one would see the new. Nothing but a
+        login brings a session back that was deleted.
         """
         entry = loads(str(await request.text()))
-        if self._deleted_at is None and (is_of_another(entry, self.meta) or not is_described(self.meta)):
-            if is_described(self.meta):
-                await make_room(cast("RuntimeProtocol", self))
+        ended = self._deleted_at is not None or is_of_another(entry, self.meta)
+        if ended:
+            await make_room(cast("RuntimeProtocol", self))
+        if ended or not is_described(self.meta):
             self._learn_what_it_is(entry)
+            self._deleted_at = None
             self._meta_stored = self._runtime_activation_recorded = False
             self._store_what_it_is()
         return Response.json({"ok": True})

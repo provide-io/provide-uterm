@@ -17,8 +17,11 @@ import (
 // ConnectionProfile ports profiles.ConnectionProfile — a saved connection
 // target owned by a principal. Times are POSIX seconds (Python time.time()).
 type ConnectionProfile struct {
-	ProfileID        string   `json:"profile_id"`
-	Owner            string   `json:"owner"`
+	ProfileID string `json:"profile_id"`
+	Owner     string `json:"owner"`
+	// TenantID is the owner's tenant, set by the server. People of another do not reach
+	// the profile.
+	TenantID         *string  `json:"tenant_id"`
 	Name             string   `json:"name"`
 	ConnectorType    string   `json:"connector_type"`
 	Host             *string  `json:"host"`
@@ -123,7 +126,7 @@ func (s *FileProfileStore) writeSync(profiles []ConnectionProfile) error {
 	return os.Rename(tmp, s.path())
 }
 
-// ListProfiles returns profiles visible to owner (own + shared); when owner is
+// ListProfiles returns profiles visible to owner (own + shared, of whichever tenant); when owner is
 // empty, all profiles are returned.
 func (s *FileProfileStore) ListProfiles(owner *string) ([]ConnectionProfile, error) {
 	s.mu.Lock()

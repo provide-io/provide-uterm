@@ -259,7 +259,7 @@ async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
   }
   const label = pyStrip(pyStr(body.label === undefined ? "" : body.label));
   if (label === "") {
-    return refusal(400, "label is required");
+    return refusal(422, "label is required");
   }
   const severity = pyStr(body.severity === undefined ? "info" : body.severity);
   if (!SEVERITIES.has(severity)) {

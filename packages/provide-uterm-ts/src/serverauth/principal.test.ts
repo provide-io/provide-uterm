@@ -64,6 +64,25 @@ describe("the key a token is verified with", () => {
   });
 });
 
+describe("a claim below others", () => {
+  const rolesOf = (claims: object, jwt_roles_claim: string) => [...principal(claims, { jwt_roles_claim }).roles];
+
+  it.each([
+    [{ custom: { roles: ["admin"] } }, "custom.roles", "admin"],
+    [{ custom: { "a.roles": ["admin"] } }, "custom.a.roles", "admin"],
+    [{ "": { roles: ["admin"] } }, ".roles", "admin"],
+    [{ "custom.roles": ["admin"], custom: { roles: ["operator"] } }, "custom.roles", "admin"],
+    // What is not there, or has nothing below it, says nothing.
+    [{}, "custom.roles", "viewer"],
+    [{ custom: null }, "custom.roles", "viewer"],
+    [{ custom: "roles" }, "custom.roles", "viewer"],
+    [{ custom: [["admin"]] }, "custom.0", "viewer"],
+    [{ role: { roles: ["admin"] } }, "roles", "viewer"],
+  ])("in %j is what %s names: %s", (claims, name, role) => {
+    expect(rolesOf(claims, name)).toEqual([role]);
+  });
+});
+
 describe("a token's time", () => {
   it.each([
     [0, NOW, false],

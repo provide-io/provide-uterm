@@ -35,13 +35,16 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := requiredJSONBody(w, r)
+	body, ok := requiredBody(w, r)
 	if !ok {
 		return
 	}
 	connectorType := strDefault(strings.TrimSpace(stringField(body, "connector_type")), "ssh")
 	if !s.deps.Authz.CanUseConnector(p, connectorType) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
+		return
+	}
+	if refusesTenant(w, body) {
 		return
 	}
 	if !s.mayRunPrograms(w, p, connectorType) {
@@ -62,6 +65,7 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		"connector_config": connectorConfig,
 		"input_mode":       inputMode,
 		"owner":            p.SubjectID,
+		"tenant_id":        nullable(p.TenantID),
 		"visibility":       "private",
 		"auto_start":       true,
 		"ephemeral":        true,
@@ -75,6 +79,6 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		s.writeCreateError(w, err)
 		return
 	}
-	s.audit(r, "session.create", st.SessionID, map[string]any{"connector_type": connectorType, "ephemeral": true})
+	s.audit(r, "session.create", st.SessionID, p.TenantID, map[string]any{"connector_type": connectorType, "ephemeral": true})
 	writeJSON(w, http.StatusOK, s.sessionConnectResponse(st))
 }

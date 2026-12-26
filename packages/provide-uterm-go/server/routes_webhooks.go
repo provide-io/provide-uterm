@@ -42,7 +42,10 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
 	url := stringField(body, "url")
 	if url == "" {
 		detailError(w, http.StatusUnprocessableEntity, "url is required")
@@ -75,7 +78,7 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	if pattern != "" {
 		filter = &pattern
 	}
-	view, err := s.deps.Hub.Router.EventView(r.Context(), id, &browserConn{principal: principalOf(r)}, filter)
+	view, err := s.deps.Hub.Router.EventView(r.Context(), id, s.readerOf(r, id), filter)
 	if err != nil {
 		s.withholdEvents(w, id, err)
 		return

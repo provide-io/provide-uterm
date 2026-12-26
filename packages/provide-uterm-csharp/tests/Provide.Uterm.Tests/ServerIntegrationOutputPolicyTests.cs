@@ -69,28 +69,18 @@ public sealed class ServerIntegrationOutputPolicyTests
         return await streaming;
     });
 
-    /// <summary>A stream begins with the events so far; without a policy it shows them all, whatever the pattern.</summary>
+    /// <summary>A stream tells what happens from when it was opened, once each; the event ring has what was before.</summary>
     [Fact]
-    public Task What_a_stream_begins_with_is_governed_too() => ReplayAsync(false, async (s, role, _) =>
+    public async Task A_stream_begins_with_what_happens_next()
     {
-        using var http = s.Http(s.Token("alice", role));
-        Publish(s.Hub);
+        await using var s = await StartAsync(null);
+        using var http = s.Http(s.Token("alice", "viewer"));
+        foreach (var before in new[] { "one", "two" }) s.Hub.AppendEventData(Worker, "term", new() { ["data"] = before });
         var streaming = StreamAsync(http, null);
         await SubscribedAsync(s.Hub);
+        s.Hub.AppendEventData(Worker, "term", new() { ["data"] = "three" });
         s.Hub.EventBus.CloseWorker(Worker);
-        return await streaming;
-    });
-
-    [Fact]
-    public async Task What_a_stream_begins_with_is_matched_as_the_reader_sees_it()
-    {
-        await using var s = await StartAsync(RoleOutputPolicy.Hiding("viewer"));
-        using var http = s.Http(s.Token("alice", "viewer"));
-        Publish(s.Hub);
-        var streaming = StreamAsync(http, "SECRET");
-        await SubscribedAsync(s.Hub);
-        s.Hub.EventBus.CloseWorker(Worker);
-        Assert.Empty(await streaming);
+        Assert.Equal(["three"], (await streaming).Select(e => Text(e.GetProperty("data"), "data")));
     }
 
     /// <summary>A webhook reads as whoever registered it.</summary>
@@ -193,7 +183,10 @@ public sealed class ServerIntegrationOutputPolicyTests
             Assert.Equal(Text(row, "prompt_id"), Text(body, "prompt_id"));
 
             var session = (await SendAsync(http, "GET", $"/api/sessions/{Worker}/snapshot")).Body;
-            Assert.True(JsonElement.DeepEquals(row.GetProperty("snapshot"), session), session.GetRawText());
+            // How old it is and where it is from is said beside it.
+            var screen = JsonSerializer.SerializeToElement(session.EnumerateObject()
+                .Where(field => !field.Name.StartsWith("snapshot_", StringComparison.Ordinal)).ToDictionary(field => field.Name, field => field.Value));
+            Assert.True(JsonElement.DeepEquals(row.GetProperty("snapshot"), screen), session.GetRawText());
         }
     }
 

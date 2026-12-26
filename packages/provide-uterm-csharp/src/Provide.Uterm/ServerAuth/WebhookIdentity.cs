@@ -171,6 +171,9 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
                 && !string.IsNullOrWhiteSpace(subject.GetString())
                     ? subject.GetString()!
                     : throw new InvalidOperationException("webhook IdP response subject_id must be a name"),
+            TenantId = Optional(data, "tenant_id") is not { } tenant ? null
+                : tenant.ValueKind == JsonValueKind.String && TenantIds.Canonical(tenant.GetString()) == tenant.GetString() ? tenant.GetString()
+                : throw new InvalidOperationException("webhook IdP response tenant_id must be the id of a tenant"),
             // Only the roles there are: a service that was taken over mints no other.
             Roles = AuthRoles.FilterKnownRoles(Strings(data, "roles")),
             Scopes = StringSet.Of(Strings(data, "scopes")),

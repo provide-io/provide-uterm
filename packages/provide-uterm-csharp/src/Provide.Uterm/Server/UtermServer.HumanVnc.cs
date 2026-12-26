@@ -8,9 +8,11 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Defaults;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Policy;
 using Provide.Uterm.ServerAuth;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Vnc;
 
 namespace Provide.Uterm.Server;
@@ -55,6 +57,9 @@ public sealed partial class UtermServer
         }
     }
 
+    /// <summary>How long it may take to reach a console and to agree with it on a session.</summary>
+    internal TimeSpan ConsoleHandshakeTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.ConsoleHandshakeS);
+
     /// <summary>How long a console may take to end its side of the connection.</summary>
     internal TimeSpan ConsoleEndTimeout { get; set; } = TimeSpan.FromSeconds(1);
 
@@ -86,7 +91,7 @@ public sealed partial class UtermServer
 
     private void MapHumanVncRoutes(WebApplication app)
     {
-        app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc);
+        app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc).WithMetadata(new OpenDoor(Door.Console));
     }
 
     /// <summary>
@@ -197,13 +202,13 @@ public sealed partial class UtermServer
     private string? ConsoleRefusal(Principal p, string role, string workerId, string hijackId, out HijackSession? lease)
     {
         // A policy service may take its time, so the lease is looked up after it has answered.
-        var mayAttach = _deps.Authz.HasCapability(p, "graphical.session.attach")
+        var mayAttach = _deps.Authz.HasCapability(p, SessionJudge.CapAttach)
             && _deps.Registry.TryGetDefinition(workerId, out var def)
-            && _deps.Authz.CanDriveSession(p, def, "session.control.hijack");
+            && _deps.Authz.CanDriveSession(p, def, SessionJudge.CapDrive);
         lease = _deps.Hub.GetRestSession(workerId, hijackId);
         return role == "viewer" ? "insufficient privileges"
             : lease is null ? "invalid or expired hijack session"
-            : lease.AcquiredBy is not null && lease.AcquiredBy != p.SubjectId ? "hijack lease not owned by caller"
+            : lease.AcquiredBy is not null && lease.AcquiredBy != p.Identity ? "hijack lease not owned by caller"
             : mayAttach ? null
             : "insufficient privileges";
     }
@@ -231,7 +236,9 @@ public sealed partial class UtermServer
         var (host, port) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
         var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
             host, _deps.Config.Security.BlockPrivateConnectorTargets, ctx.RequestAborted).ConfigureAwait(false);
-        return await RfbDialer(addresses, port, ctx.RequestAborted).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+        limit.CancelAfter(ConsoleHandshakeTimeout);
+        return await RfbDialer(addresses, port, limit.Token).ConfigureAwait(false);
     }
 
     internal static async Task RunHumanVncRelayAsync(
@@ -293,25 +300,22 @@ public sealed partial class UtermServer
     }
 
     /// <summary>
-    /// The browser role a caller has on a worker, or null when it has none. One
-    /// nobody registered a session for has no visibility to consult, so it is open
-    /// only to a global admin (one whose grant names a session is not), or to
-    /// everybody when <c>auth.allow_adhoc_browser_observers</c> says so.
+    /// The browser role a caller has on a worker, or null when it has none, and whether he is
+    /// there to watch only. One nobody registered a session for has no visibility to consult
+    /// and is of no tenant, so it is open only to an admin of the whole server (one whose
+    /// grant names a session is not), or when
+    /// <c>auth.allow_adhoc_browser_observers</c> says so to everybody, of whom those with a
+    /// tenant at most watch.
     /// </summary>
-    internal string? ResolvePrincipalRole(Principal p, string workerId)
+    internal (string? Role, bool OnlyWatches) ResolvePrincipalRole(Principal p, string workerId) =>
+        RoleAtTerminal(p, _deps.Registry.TryGetDefinition(workerId, out var def) ? def : null);
+
+    private (string? Role, bool OnlyWatches) RoleAtTerminal(Principal p, SessionDefinition? def)
     {
-        if (_deps.Registry.TryGetDefinition(workerId, out var def))
-        {
-            return _deps.Authz.ResolveBrowserRole(p, def);
-        }
-
-        if (_deps.Authz.IsAdmin(p))
-        {
-            return "admin";
-        }
-
-        return !_deps.Config.Auth.AllowAdhocBrowserObservers ? null
-            : p.Roles.Has("operator") ? "operator"
-            : "viewer";
+        if (def is not null) return _deps.Authz.RoleAtTerminal(p, def);
+        if (_deps.Authz.IsSystemAdmin(p)) return ("admin", false);
+        if (!_deps.Config.Auth.AllowAdhocBrowserObservers) return (null, false);
+        return p.TenantId is not null ? ("viewer", true)
+            : (p.Roles.Has("operator") ? "operator" : "viewer", false);
     }
 }

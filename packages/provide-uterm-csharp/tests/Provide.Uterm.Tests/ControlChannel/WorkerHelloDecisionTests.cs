@@ -68,6 +68,19 @@ public sealed class WorkerHelloDecisionTests
         Assert.Equal(InputModes.Hijack, hub.Registry.Get(workerId)!.InputMode);
     }
 
+    /// <summary>The mode is the worker's once it has raised it, and the worker may take it back.</summary>
+    [Fact]
+    public void AHelloThatRaisesOverADecisionRetiresIt()
+    {
+        var (hub, workerId) = Undecided();
+        Assert.True(hub.Router.SetInputMode(workerId, InputModes.Open).Ok);
+        Assert.True(hub.Conn.SetWorkerHello(workerId, InputModes.Hijack));
+
+        Assert.True(hub.Conn.SetWorkerHello(workerId, InputModes.Open));
+
+        Assert.Equal(InputModes.Open, hub.Registry.Get(workerId)!.InputMode);
+    }
+
     [Fact]
     public void AgreementWithADecidedOpenIsNotADowngrade()
     {

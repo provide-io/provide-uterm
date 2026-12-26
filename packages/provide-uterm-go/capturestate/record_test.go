@@ -229,7 +229,7 @@ func TestAnEndedRecordSummarisesItsListingFields(t *testing.T) {
 	}
 	raw, _ := json.Marshal(rec.Summary())
 	want := map[string]any{
-		"id": g.SessionID, "display_name": "suokki (pts/3) [live]", "owner": "blackbetty:7",
+		"id": g.SessionID, "display_name": "suokki (pts/3) [live]", "owner": "blackbetty:7", "tenant_id": nil,
 		"ended_at": 1760875260.25, "cols": float64(80), "rows": float64(24),
 	}
 	if got := asMap(t, raw); !reflect.DeepEqual(got, want) {

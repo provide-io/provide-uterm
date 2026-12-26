@@ -60,7 +60,7 @@ public sealed class HumanVncEndTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        await using var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
+        await using var server = await C100Server.StartAsync(new() { Configure = config => (config.Sessions[^1].AutoStart, config.Sessions[^1].TenantId) = (false, Tenant) });
         server.Server.ConsoleEndTimeout = TimeSpan.FromSeconds(endsToo ? 20 : 3); // time for a busy machine
         server.Hub.Conn.RegisterWorker(C100Server.Session, new Silent());
         Assert.True(GraphicalTargetScope.TryForTenant(Tenant, out var scope));

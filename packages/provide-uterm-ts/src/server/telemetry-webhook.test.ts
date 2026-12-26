@@ -230,7 +230,7 @@ describe("the server tells it", () => {
     const server = await watched({ [setting]: 1 });
     const statuses: number[] = [];
     while (!statuses.includes(429) && statuses.length < 50) {
-      statuses.push((await ask(server, "POST", `/worker/w1/hijack/${path}`, {}, ADMIN)).status);
+      statuses.push((await ask(server, "POST", `/worker/w1/hijack/${path}`, { keys: "x" }, ADMIN)).status);
     }
     expect(server.news()).toEqual([
       ["rate_limit.triggered", null, null, { client_id: "unknown", limit_type: `rest_${verb}` }],

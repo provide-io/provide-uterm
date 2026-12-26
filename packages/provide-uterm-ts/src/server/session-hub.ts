@@ -62,6 +62,7 @@ import { ApprovalFlow } from "./approval-flow.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import type { AuthorizationProvider } from "./authorization-provider.ts";
 import { Authorization } from "./authorization-service.ts";
+import { errorText } from "./error-text.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
@@ -118,6 +119,8 @@ export interface SessionHubOptions {
   allowWorkersWithoutToken?: boolean | undefined;
   /** End the connection of a worker that sends a frame which is not what it says, rather than drop the frame. */
   rejectInvalidWorkerFrames?: boolean | undefined;
+  /** How much of one piece of output an event keeps, in characters. */
+  maxEventDataChars?: number | undefined;
   /** Messages per second one browser may type. */
   browserRate?: number | undefined;
   /** Who decides what callers may do. The server's own rules unless something else is given. */
@@ -282,7 +285,7 @@ export class SessionHub {
     this.#sleep = options.sleep ?? realSleep;
     this.inputPolicy = options.inputPolicy;
     this.keystrokes = new KeystrokeTracker({ now });
-    this.events = new EventLog(this.registry, wallNow);
+    this.events = new EventLog(this.registry, wallNow, options.maxEventDataChars);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
     this.approvalFlow = new ApprovalFlow(this);
     this.approvals.onExpired = (request) => this.approvalFlow.expire(request);
@@ -392,9 +395,12 @@ export class SessionHub {
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
         requestSnapshot: (workerId) => this.presence.requestSnapshot(workerId),
+        pauseFailed: (workerId, error) =>
+          this.logger.debug({ worker_id: workerId, error: errorText(error) }, "pause_worker_failed"),
       },
       now,
-      createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),
+      wallNow,
+      createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws as BrowserPeer),
     });
   }
 
@@ -693,11 +699,11 @@ export class SessionHub {
     }
   }
 
-  /** Attach `socket` as the worker for `workerId`, and say whether the one before was held. */
+  /** Attach `socket` as the worker for `workerId`, and say whether a lease has run out with that. */
   joinWorker(workerId: string, socket: WorkerSocket, arrival?: number): boolean {
-    const wasHijacked = this.connections.registerWorker(workerId, socket, arrival);
+    const leaseEnded = this.connections.registerWorker(workerId, socket, arrival);
     this.report("session.registered", workerId, { metadata: { session_type: "worker" } });
-    return wasHijacked;
+    return leaseEnded;
   }
 
   /** Take the dashboard lease from `peer`, if it holds it. */
@@ -709,10 +715,10 @@ export class SessionHub {
     return released;
   }
 
-  /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether the one before was held. */
+  /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether a lease has run out with that. */
   registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): boolean {
-    const wasHijacked = this.joinWorker(workerId, socket);
+    const leaseEnded = this.joinWorker(workerId, socket);
     this.connections.setWorkerHello(workerId, mode);
-    return wasHijacked;
+    return leaseEnded;
   }
 }

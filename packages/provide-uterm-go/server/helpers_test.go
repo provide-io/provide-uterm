@@ -107,14 +107,7 @@ func TestSourceIPAndQueryInt(t *testing.T) {
 	}
 }
 
-func TestDecodeJSONBodyAndFrames(t *testing.T) {
-	if m, ok := decodeJSONBody(httptest.NewRequest("POST", "/", http.NoBody)); !ok || len(m) != 0 {
-		t.Fatal("empty body")
-	}
-	bad := httptest.NewRequest("POST", "/", strings.NewReader("{bad"))
-	if _, ok := decodeJSONBody(bad); ok {
-		t.Fatal("malformed body should fail")
-	}
+func TestEncodeControlFrames(t *testing.T) {
 	// encodeControlMap / encodeFrameControl produce a decodable control frame.
 	payload, err := encodeControlMap(map[string]any{"type": "ping"})
 	if err != nil || !strings.Contains(payload, "ping") {

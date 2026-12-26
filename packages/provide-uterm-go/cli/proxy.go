@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os/signal"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,8 +21,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // proxyOptions carries the resolved `uterm proxy` arguments.
@@ -172,6 +173,7 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 	go func() {
 		defer wg.Done()
 		defer cancel()
+		var decoder screen.UTF8Decoder
 		for {
 			if ctx.Err() != nil {
 				return
@@ -186,10 +188,9 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 			// The Python WsTerminalProxy sends TEXT frames (send_text with UTF-8
 			// replace semantics) and the shared browser frontend renders ONLY
 			// string payloads — terminal-element.ts discards a non-string
-			// (binary) WS message. Mirror Python for drop-in parity: sanitize to
-			// valid UTF-8, then send a TEXT frame. Valid UTF-8 (all real terminal
-			// text) passes through byte-identical.
-			text := strings.ToValidUTF8(string(data), "�")
+			// (binary) WS message. A character whose bytes come in two reads is sent
+			// once it is whole.
+			text := decoder.Decode(data)
 			if err := conn.Write(ctx, websocket.MessageText, []byte(text)); err != nil {
 				return
 			}
@@ -200,21 +201,9 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 }
 
 // serveProxy serves handler on an already-bound listener until ctx is
-// cancelled, then drains gracefully. Exposed for tests that bind :0.
+// cancelled. Exposed for tests that bind :0.
 func serveProxy(ctx context.Context, ln net.Listener, handler http.Handler) error {
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second}
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Serve(ln) }()
-	select {
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(shutdownCtx)
-	case err := <-errCh:
-		// Never http.ErrServerClosed: only the ctx arm above shuts srv down,
-		// and it returns without reading errCh.
-		return err
-	}
+	return webserver.Serve(ctx, &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second}, ln)
 }
 
 // runProxy binds bind:port and serves the proxy until SIGINT/SIGTERM (or the

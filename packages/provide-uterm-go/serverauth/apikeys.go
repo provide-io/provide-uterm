@@ -14,6 +14,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 )
 
 // errInvalidTenant is returned by the tenant-scoped key operations when the
@@ -125,7 +127,7 @@ func (s *ApiKeyStore) Validate(rawKey string) *ApiKey {
 // a key bound to a validated canonical tenant id. An empty or malformed tenant
 // id is rejected with an error (the C# Create throws ArgumentException).
 func (s *ApiKeyStore) CreateForTenant(tenantID, name string, scopes Set, expiresInS *int) (string, *ApiKey, error) {
-	tenant := CanonicalTenantID(tenantID)
+	tenant := identity.CanonicalTenant(tenantID)
 	if tenant == nil {
 		return "", nil, errInvalidTenant
 	}
@@ -139,7 +141,7 @@ func (s *ApiKeyStore) CreateForTenant(tenantID, name string, scopes Set, expires
 // ListKeysForTenant ports ApiKeyStore.ListKeysForTenant: the non-revoked keys
 // owned by the given tenant. An invalid tenant id yields an empty slice.
 func (s *ApiKeyStore) ListKeysForTenant(tenantID string) []*ApiKey {
-	tenant := CanonicalTenantID(tenantID)
+	tenant := identity.CanonicalTenant(tenantID)
 	if tenant == nil {
 		return []*ApiKey{}
 	}
@@ -158,7 +160,7 @@ func (s *ApiKeyStore) ListKeysForTenant(tenantID string) []*ApiKey {
 // belongs to the given tenant. Returns false for an invalid tenant, an unknown
 // key, or a cross-tenant key.
 func (s *ApiKeyStore) RevokeForTenant(keyID, tenantID string) bool {
-	tenant := CanonicalTenantID(tenantID)
+	tenant := identity.CanonicalTenant(tenantID)
 	if tenant == nil {
 		return false
 	}
@@ -181,6 +183,16 @@ func (s *ApiKeyStore) Revoke(keyID string) bool {
 		return true
 	}
 	return false
+}
+
+// TenantOf is the tenant that the key belongs to, "" for one that is not there.
+func (s *ApiKeyStore) TenantOf(keyID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if record, ok := s.keys[keyID]; ok {
+		return record.TenantID
+	}
+	return ""
 }
 
 // ListKeys ports ApiKeyStore.list_keys.

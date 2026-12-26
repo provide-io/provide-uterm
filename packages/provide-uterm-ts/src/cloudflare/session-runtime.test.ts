@@ -274,8 +274,10 @@ describe("a worker", () => {
     const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
     expect(browserRole(raw, { mode: "jwt" })).toBe("admin");
     expect(app.ctx.rows("runtime_activations")).toBe(1);
-    await app.browser();
     expect(app.ctx.alarmAt).toBeUndefined();
+    await app.browser();
+    // Only once, when the sign-in ends.
+    expect(app.ctx.alarmAt).toBeGreaterThan((START + 80_000) * 1000);
     await app.worker();
     expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
   });

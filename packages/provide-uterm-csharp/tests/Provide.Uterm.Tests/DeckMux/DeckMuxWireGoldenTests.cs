@@ -30,37 +30,9 @@ public sealed class DeckMuxWireGoldenTests
     private static Dictionary<string, object?> FromWire(string raw) =>
         ControlChannelCodec.JsonElementToDictionary(JsonDocument.Parse(raw).RootElement);
 
-    [Fact]
-    public void Identity_frames_get_the_reference_verdict()
-    {
-        using var golden = Golden();
-        foreach (var row in golden.RootElement.GetProperty("identity_wire").EnumerateArray())
-        {
-            var raw = row.GetProperty("raw").GetString()!;
-            var secret = Encoding.UTF8.GetBytes(row.GetProperty("secret").GetString()!);
-            var signed = Identity.ParseIdentityFrame(FromWire(raw), secret) is not null;
-            var unsigned = Identity.ParseIdentityFrame(FromWire(raw)) is not null;
-            Assert.Equal((raw, row.GetProperty("accepted").GetBoolean()), (raw, signed));
-            Assert.Equal((raw, row.GetProperty("accepted_unsigned").GetBoolean()), (raw, unsigned));
-        }
-    }
-
-    [Fact]
-    public void Identities_the_reference_signed_verify()
-    {
-        using var golden = Golden();
-        foreach (var row in golden.RootElement.GetProperty("signed_identity").EnumerateArray())
-        {
-            var secret = Encoding.UTF8.GetBytes(row.GetProperty("secret").GetString()!);
-            var frame = FromWire(row.GetProperty("frame").GetRawText());
-            Assert.NotNull(Identity.ParseIdentityFrame(frame, secret));
-            Assert.Null(Identity.ParseIdentityFrame(frame, "wrong"u8.ToArray()));
-        }
-    }
-
     // json.dumps(claims, sort_keys=True, separators=(",", ":")) keeps the ".0" of
     // a float and sorts keys by code point, which UTF-16 order does not.
-    public static TheoryData<object?, string> ClaimTexts => new()
+    public static TheoryData<object?, string> ValueTexts => new()
     {
         { 3.0, "{\"n\":3.0}" },
         { 3, "{\"n\":3}" },
@@ -74,36 +46,13 @@ public sealed class DeckMuxWireGoldenTests
     };
 
     [Theory]
-    [MemberData(nameof(ClaimTexts))]
-    public void Claims_sign_as_the_reference_prints_them(object? value, string text)
-    {
-        var secret = "k"u8.ToArray();
-        var signature = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes($"[1,\"x\",\"\",\"\",{text}]")));
-        Assert.NotNull(Identity.ParseIdentityFrame(
-            new Dictionary<string, object?>
-            {
-                ["type"] = "identity",
-                ["version"] = 1,
-                ["subject"] = "x",
-                ["claims"] = new Dictionary<string, object?> { ["n"] = value },
-                ["signature"] = signature,
-            },
-            secret));
-    }
+    [MemberData(nameof(ValueTexts))]
+    public void Values_print_as_the_reference_prints_them(object? value, string text) =>
+        Assert.Equal(text, CanonicalJson.Serialize(new Dictionary<string, object?> { ["n"] = value }));
 
-    // Claims json.dumps could not have printed cannot verify.
     [Fact]
-    public void Unencodable_claims_are_rejected() =>
-        Assert.Null(Identity.ParseIdentityFrame(
-            new Dictionary<string, object?>
-            {
-                ["type"] = "identity",
-                ["version"] = 1,
-                ["subject"] = "x",
-                ["claims"] = new Dictionary<string, object?> { ["n"] = new object() },
-                ["signature"] = "00",
-            },
-            "k"u8.ToArray()));
+    public void What_JSON_cannot_hold_is_not_printed() =>
+        Assert.Throws<ArgumentException>(() => CanonicalJson.Serialize(new Dictionary<string, object?> { ["n"] = new object() }));
 
     // json.dumps(json.loads(literal)).
     [Theory]

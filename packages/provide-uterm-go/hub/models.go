@@ -43,8 +43,8 @@ type HijackSession struct {
 	LeaseExpiresAt float64
 	AcquiredAt     float64
 	LastHeartbeat  float64
-	// AcquiredBy is the authenticated subject_id of the acquiring principal
-	// (nil for unauthenticated/legacy leases).
+	// AcquiredBy is who took the lease, as [identity.In] has them (nil when nobody
+	// signed in).
 	AcquiredBy *string
 	// InputLine is what was typed of a line that is not complete, kept only when
 	// an input policy has to judge it. It goes with the lease.

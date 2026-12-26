@@ -198,9 +198,14 @@ export class PtyConnector {
     if (!this.isConnected() || this.flowPaused) {
       return [];
     }
+    return this.takeOutput() ? [this.snapshot()] : [];
+  }
+
+  /** Put what the child has printed on the screen, and say whether that was anything. */
+  private takeOutput(): boolean {
     const data = this.readFromBackend();
     if (data.length === 0) {
-      return [];
+      return false;
     }
     this.buffer += this.decodeIncrementally(data);
     // `>` rather than `>=`, which cannot differ: slicing the last BUFFER_CAP
@@ -209,7 +214,7 @@ export class PtyConnector {
       // From the end: the newest output is the output somebody is looking at.
       this.buffer = this.buffer.slice(-BUFFER_CAP);
     }
-    return [this.snapshot()];
+    return true;
   }
 
   /** Send what somebody typed to the child. */
@@ -220,6 +225,8 @@ export class PtyConnector {
       } catch {
         // The terminal fails the instant the child exits. Treated as the child
         // going away rather than raised into the run loop as an unclean error.
+        // Nobody polls after that, so what it said last is taken now.
+        while (this.takeOutput());
         this.connected = false;
       }
     }
@@ -339,7 +346,7 @@ export class PtyConnector {
       screen_hash: createHash("md5").update(screen, "utf8").digest("hex"),
       cursor_at_end: true,
       has_trailing_space: false,
-      prompt_detected: false,
+      prompt_detected: null,
     };
   }
 

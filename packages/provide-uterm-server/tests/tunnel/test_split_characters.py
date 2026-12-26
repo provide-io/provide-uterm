@@ -35,5 +35,6 @@ def test_a_character_split_over_two_frames(generator: ModuleType) -> None:
 
 
 def test_the_rows_of_the_corpus(generator: ModuleType) -> None:
-    rows = json.loads(generator.OUT.read_text(encoding="utf-8"))["tunnel_data"]
-    assert [generator._data_row(*case) for case in generator.TUNNEL_DATA] == rows
+    corpus = json.loads(generator.OUT.read_text(encoding="utf-8"))
+    assert [generator._data_row(*case) for case in generator.TUNNEL_DATA] == corpus["tunnel_data"]
+    assert [generator._activity_row(*case) for case in generator.ACTIVITY] == corpus["activity"]

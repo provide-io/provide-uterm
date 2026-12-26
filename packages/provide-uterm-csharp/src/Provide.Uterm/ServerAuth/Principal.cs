@@ -42,6 +42,12 @@ public sealed class Principal
     public string? TunnelShareRole { get; init; }
 
     /// <summary>
+    /// When the sign-in runs out that this came with, in seconds since 1970, and opens nothing
+    /// more; null where the server does not know of an end.
+    /// </summary>
+    public double? SignedInUntil { get; init; }
+
+    /// <summary>
     /// Whom the tunnel link makes of the caller that he holds besides, for the session that
     /// the request is about. It is good for the terminal: reading it and, for a control
     /// link, driving it. Everything else is judged by who the caller is, so whatever does
@@ -68,10 +74,32 @@ public sealed class Principal
             DisplayName = DisplayName,
             AdminSessionScope = AdminSessionScope,
             TunnelShareRole = TunnelShareRole,
+            SignedInUntil = SignedInUntil,
             Link = link,
         };
 
+    /// <summary>
+    /// Whether this is a sign-in of the same person that ends later than <paramref name="other"/>.
+    /// The same person is who has the same name in the same tenant by the word of the same
+    /// issuer. One whose end is not known is not compared: it is of another kind.
+    /// </summary>
+    public bool Outlasts(Principal other) =>
+        Identity == other.Identity
+        && TenantId == other.TenantId
+        && Equals(Claims.GetValueOrDefault("iss"), other.Claims.GetValueOrDefault("iss"))
+        && SignedInUntil > other.SignedInUntil;
+
     public string Name => string.IsNullOrEmpty(DisplayName) ? SubjectId : DisplayName;
+
+    /// <summary>What tells the principal from everybody else. A name alone does not: two tenants may both have an alice.</summary>
+    public string Identity => IdentityIn(TenantId, SubjectId);
+
+    /// <summary>The <see cref="Identity"/> of whoever goes by a name in a tenant.</summary>
+    public static string IdentityIn(string? tenantId, string subjectId) => $"{tenantId}/{subjectId}";
+
+    /// <summary>Whether the grant is good for this one session, which it names.</summary>
+    public bool NamesSession(string sessionId) =>
+        AdminSessionScope == sessionId || SubjectId.StartsWith($"share:{sessionId}:", StringComparison.Ordinal);
 
     public static Principal Anonymous() => new()
     {

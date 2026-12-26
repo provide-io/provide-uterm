@@ -14,6 +14,7 @@ import { freePort } from "../testing/free-port.ts";
 import { ANSWER, tunnelServer } from "../testing/tunnel-server.ts";
 import { CHANNEL_HTTP } from "../tunnel/index.ts";
 import { INSPECT_USAGE } from "./inspect-command.ts";
+import { howLong } from "./share.ts";
 
 const NO_TOKEN = "--token-file=/nowhere";
 
@@ -42,6 +43,7 @@ describe("uterm-ts inspect", () => {
       `Creating tunnel... done (${ANSWER.tunnel_id})`,
       `Inspecting HTTP traffic on localhost:${port}`,
       `  Share: ${ANSWER.share_url}`,
+      ...howLong(ANSWER),
       "Press Ctrl+C to stop.\n",
     ]);
     expect(await (await fetch(`${url}/x`)).text()).toBe("ok");

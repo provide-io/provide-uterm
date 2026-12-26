@@ -9,6 +9,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tunnel;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Hub;
@@ -108,7 +109,7 @@ public sealed class HijackSnapshotWaitTests
 
     private static Task<bool> TunnelledAsync(C100Server s, IWorkerWs worker, string json) =>
         s.Server.ProcessTunnelFrameAsync(
-            Worker, worker, TunnelCodec.DecodeFrame(TunnelCodec.EncodeControlBytes(Encoding.UTF8.GetBytes(json))));
+            Worker, worker, TunnelCodec.DecodeFrame(TunnelCodec.EncodeControlBytes(Encoding.UTF8.GetBytes(json))), new TunnelText());
 
     [Fact]
     public async Task A_tunnel_shows_its_prompt_and_the_keys_wait_for_it()

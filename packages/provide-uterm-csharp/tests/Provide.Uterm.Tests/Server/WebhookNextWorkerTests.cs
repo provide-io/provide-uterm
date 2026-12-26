@@ -33,6 +33,12 @@ public sealed class WebhookNextWorkerTests
 
         public int Waiting => _screens.Reader.Count;
 
+        public async Task HasAsync(int screens)
+        {
+            using var limit = new CancellationTokenSource(Patience);
+            while (Waiting < screens) await Task.Delay(5, limit.Token);
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
@@ -113,6 +119,8 @@ public sealed class WebhookNextWorkerTests
                         Assert.True(server.Hub.Conn.DisconnectWorker(C100Server.Session));
                         break;
                     case "delete":
+                        // It ends a delivery that is under way, so what was shown has to have arrived.
+                        await receiver.HasAsync(row.GetProperty("delivered").GetArrayLength());
                         (await admin.DeleteAsync(new Uri($"/api/sessions/{C100Server.Session}", UriKind.Relative))).EnsureSuccessStatusCode();
                         break;
                     case "wait":

@@ -122,7 +122,7 @@ public class DeepCoverageTests
         var ws = reg.Create("ws", new Dictionary<string, object?> { ["url"] = "ws://x" });
         Assert.IsType<WebSocketConnector>(ws);
         var sh = reg.Create("shell", new Dictionary<string, object?>());
-        Assert.IsType<ShellConnector>(sh);
+        Assert.IsType<ReferenceShellConnector>(sh);
         Assert.Throws<ArgumentException>(() => reg.Create("nope", new Dictionary<string, object?>()));
     }
 

@@ -28,7 +28,6 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame("global admin role required"))
 		return
 	}
-	subject := p.SubjectID
 	for _, field := range []string{"group_id", "data"} {
 		if value, given := msg[field]; given {
 			if _, isText := value.(string); !isText {
@@ -41,7 +40,7 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 	data, _ := msg["data"].(string)
 
 	// Ownership / access check: nil == caller doesn't own or have access.
-	group := s.fanout.GetGroup(groupID, subject)
+	group := s.fanout.GetGroup(groupID, identityOf(p))
 	if group == nil {
 		return
 	}
@@ -50,7 +49,7 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame(err.Error()))
 		return
 	}
-	s.recordFanoutSend(subject, bc.sourceIP, data, result)
+	s.recordFanoutSend(p, bc.sourceIP, data, result)
 	frame := result.Map()
 	frame["type"] = "fanout_result"
 	// Strings, ints, bools and string slices only: the encode cannot fail.

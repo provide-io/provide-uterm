@@ -258,7 +258,10 @@ type HelloFrame struct {
 	// {"selected": N, "server_min": MIN, "server_max": MAX}; worker hello
 	// sets {"min": ..., "max": ..., "preferred": ...}.
 	Protocol map[string]int `json:"protocol,omitzero"`
-	TS       *float64       `json:"ts,omitzero"`
+	// PresenceEnabled says that the browser is shown who is there. The server adds it
+	// to what the Python model names.
+	PresenceEnabled *bool    `json:"presence_enabled,omitzero"`
+	TS              *float64 `json:"ts,omitzero"`
 }
 
 // ResumeFrame asks the server to resume a previous session.

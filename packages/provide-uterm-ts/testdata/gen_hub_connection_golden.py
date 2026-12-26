@@ -370,7 +370,7 @@ async def _rollback_record() -> dict[str, Any]:
     """A failure after the increment must leave the count untouched."""
 
     class _ExplodingResumeStore:
-        async def create(self, worker_id: str, role: str, ttl_s: int, *, holder: str | None) -> str:
+        async def create(self, worker_id: str, role: str, ttl_s: int, *, holder: object) -> str:
             raise RuntimeError("resume store unavailable")
 
     hub = _FakeHub(max_connections_per_principal=2)

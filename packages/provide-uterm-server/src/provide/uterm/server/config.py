@@ -56,15 +56,13 @@ def config_from_mapping(data: dict[str, Any]) -> UtermServerConfig:
     sessions = normalized.get("sessions")
     if isinstance(sessions, list):
         normalized["sessions"] = [entry for entry in sessions if isinstance(entry, dict)]
+    defaults = default_server_config().model_dump(mode="python")
+    # It follows from the host and the port, and those may not be the defaults.
+    del defaults["server"]["public_base_url"]
     try:
-        merged = _deep_merge(default_server_config().model_dump(mode="python"), normalized)
-        config = UtermServerConfig.model_validate(merged)
+        return UtermServerConfig.model_validate(_deep_merge(defaults, normalized))
     except ValidationError as exc:
         raise ValueError(validation_error_message(exc)) from exc
-    if not normalized.get("server", {}).get("public_base_url"):
-        # It came from the defaults, which have one of their own.
-        config.server.assume_public_base_url(config.server.public_base_url)
-    return config
 
 
 def load_server_config(path: str | Path | None = None) -> UtermServerConfig:

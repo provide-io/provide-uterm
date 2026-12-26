@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 import { LOOPBACK } from "../defaults/index.ts";
 import { shownOnTerminal, TcpForward } from "../tunnelclient/index.ts";
 import { type Command, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
-import { planShare } from "./share.ts";
+import { howLong, planShare } from "./share.ts";
 import {
   planned,
   serverEnded,
@@ -80,14 +80,16 @@ async function runTunnel(argv: readonly string[], { env, print, until }: Surroun
       (info) => ({
         ...planned(planShare({ server }, info, shareEnvironment(env))),
         shareUrl: typeof info.share_url === "string" ? shownOnTerminal(info.share_url) : "",
+        goodFor: howLong(info),
       }),
-      async (tunnel, { shareUrl }) => {
+      async (tunnel, { shareUrl, goodFor }) => {
         whenStopped(stopped, () => void tunnel.close());
         forward = new TcpForward(tunnel);
         await forward.run(port, () => {
           print(`Tunneling localhost:${port}...`);
           if (shareUrl !== "") {
             print(`  Share: ${shareUrl}`);
+            goodFor.map(print);
           }
           print("\nConnected. Press Ctrl+C to stop.");
         });

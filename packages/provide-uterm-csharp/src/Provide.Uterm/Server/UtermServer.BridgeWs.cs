@@ -35,6 +35,7 @@ public sealed partial class UtermServer
             Environment.GetEnvironmentVariable("UTERM_TEST_MODE"), "1", StringComparison.Ordinal);
         Principal p;
         string? role;
+        var onlyWatches = false;
         if (testMode)
         {
             p = new Principal { SubjectId = "test-admin", Roles = StringSet.Of("admin") };
@@ -59,45 +60,41 @@ public sealed partial class UtermServer
             // could send input frames into the terminal.
             //
             // Before the lookup, not after, so an unauthenticated caller cannot
-            // tell a session that exists (403) from one that does not (404).
+            // tell a session that exists from one that does not.
             if (string.Equals(p.SubjectId, "anonymous", StringComparison.Ordinal))
             {
                 ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
 
-            if (_deps.Registry.TryGetDefinition(workerId, out var def) && !_deps.Authz.CanReadSession(p, def))
-            {
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
-            }
-
-            role = ResolvePrincipalRole(p, workerId);
+            var session = _deps.Registry.TryGetDefinition(workerId, out var defined) ? defined : null;
+            (role, onlyWatches) = RoleAtTerminal(p, session);
+            LetIn(ctx, grounds => grounds with { Role = role, OnlyWatches = onlyWatches, Adhoc = session is null });
         }
 
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         if (role is null)
         {
-            // Nobody registered the worker, and the caller may not watch such a one.
-            // Closed as the reference does; the answer is the same whether or not
-            // a worker of that name is connected.
+            // The caller may not see the session, or nobody registered the worker and he
+            // may not watch such a one. Closed as the reference does; the answer is the
+            // same for both, and whether or not a worker of that name is connected.
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, WebSocketCloseStatus.PolicyViolation, "insufficient privileges")
                 .ConfigureAwait(false);
             return;
         }
 
-        var conn = new BrowserWsConn(ws, p) { Role = role };
+        var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches);
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
-        BrowserPreRegisterHook(workerId);
         try
         {
             state = _deps.Hub.Conn.RegisterBrowser(
-                workerId, conn, role, deferBroadcast: true, principalSubjectId: p.SubjectId);
+                workerId, conn, role, deferBroadcast: true, principal: IsStranger(p) ? null : p.Identity);
         }
         catch (BrowserRegistrationException ex)
         {
+            await PutAwayAsync(workerId, conn).ConfigureAwait(false);
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, (WebSocketCloseStatus)ex.CloseCode, ex.Message)
                 .ConfigureAwait(false);
@@ -106,26 +103,22 @@ public sealed partial class UtermServer
 
         try
         {
-            // The read decision was made before the upgrade, so a revoke can land
-            // between it and this registration, after its own scan of the sockets.
-            // The revoke records its cutoff before scanning under the hub lock, so
-            // either the scan saw this socket or this check sees the cutoff.
-            if (_deps.Authz.ShareViewerRevoked(p, workerId))
-            {
-                await conn.CloseOutputAsync((WebSocketCloseStatus)ViewerRevokedCloseCode, ViewerRevokedReason)
-                    .ConfigureAwait(false);
-                return;
-            }
-
             if (_deps.BrowserSetupHook is not null)
             {
                 await _deps.BrowserSetupHook().ConfigureAwait(false);
             }
 
+            // The screen as of the registration, for which nothing that is broadcast from
+            // then on may be lost.
+            var screen = await _deps.Hub.ShownToAsync(
+                (Dictionary<string, object?>?)state["initial_snapshot"],
+                _deps.Hub.PreparePolicyContext(workerId, conn, "output"),
+                ctx.RequestAborted).ConfigureAwait(false);
             var resumeToken = _resumeTokens.Mint(workerId, role);
             BindResumeToken(conn, resumeToken);
-            var hello = ControlChannelCodec.EncodeControlFrame(BrowserHello(workerId, role, state, resumeToken));
-            await conn.SendTextAsync(hello, ctx.RequestAborted).ConfigureAwait(false);
+            var hello = BrowserHello(workerId, role, state, resumeToken);
+            if (!onlyWatches) hello["presence_enabled"] = true;
+            await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(hello), ctx.RequestAborted).ConfigureAwait(false);
             // Per-browser owner="me"/"other" — required for second-browser tests.
             var hijackState = _deps.Hub.Router.HijackStateMsgFor(workerId, conn);
             await conn.SendTextAsync(
@@ -133,15 +126,38 @@ public sealed partial class UtermServer
                 ctx.RequestAborted).ConfigureAwait(false);
 
             // DeckMux: presence_sync on join (+ fan-out when others present).
-            // In a browser test every tab is somebody of its own, though all have one login.
-            var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
-            var presenceSync = await _deckMux.OnBrowserConnectAsync(
-                workerId, conn, role, known ? p.SubjectId : null, p.DisplayName, ctx.RequestAborted).ConfigureAwait(false);
-            await conn.SendTextAsync(
-                ControlChannelCodec.EncodeControlFrame(presenceSync),
-                ctx.RequestAborted).ConfigureAwait(false);
-            await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
-                .ConfigureAwait(false);
+            // Whoever only watches is not one of the people, and is not told of them.
+            if (!onlyWatches)
+            {
+                // In a browser test every tab is somebody of its own, though all have one login.
+                var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
+                var presenceSync = await _deckMux.OnBrowserConnectAsync(
+                    workerId, conn, role, known ? p : null, ctx.RequestAborted).ConfigureAwait(false);
+                await conn.SendTextAsync(
+                    ControlChannelCodec.EncodeControlFrame(presenceSync),
+                    ctx.RequestAborted).ConfigureAwait(false);
+            }
+
+            if (screen is null)
+            {
+                await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(screen), ctx.RequestAborted).ConfigureAwait(false);
+            }
+
+            try
+            {
+                await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
+                    .ConfigureAwait(false);
+            }
+            catch (BrowserRegistrationException ex)
+            {
+                await conn.CloseOutputAsync((WebSocketCloseStatus)ex.CloseCode, ex.Message).ConfigureAwait(false);
+                return;
+            }
+
             await _deps.Hub.ShowPendingApprovalsAsync(workerId, conn, role, ctx.RequestAborted).ConfigureAwait(false);
 
             // One budget per connection, built here rather than on the hub: the
@@ -160,14 +176,18 @@ public sealed partial class UtermServer
             while (ws.State == WebSocketState.Open)
             {
                 WebSocketMessage message;
+                var reading = WebSocketMessageReader.ReadAsync(
+                    ws, _deps.Hub.MaxWsMessageBytes, ctx.RequestAborted, _browserFragmentObserved);
                 try
                 {
-                    message = await WebSocketMessageReader.ReadAsync(
-                        ws,
-                        _deps.Hub.MaxWsMessageBytes,
-                        ctx.RequestAborted,
-                        _browserFragmentObserved)
-                        .ConfigureAwait(false);
+                    message = await reading.WaitAsync(_deps.Hub.WsIdleTimeout).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    _deps.Hub.Log("info", $"ws_browser_idle_timeout worker_id={workerId}");
+                    _ = reading.ContinueWith(static read => _ = read.Exception, TaskScheduler.Default);
+                    await conn.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "").ConfigureAwait(false);
+                    break;
                 }
                 catch (WebSocketMessageException ex)
                 {
@@ -206,6 +226,9 @@ public sealed partial class UtermServer
         }
         finally
         {
+            await PutAwayAsync(workerId, conn).ConfigureAwait(false);
+            // A session is idle from when the last one left, however long nothing was said.
+            _deps.Hub.State.TouchActivity(workerId);
             var ownershipVersion = _deps.Hub.Conn.CleanupBrowser(workerId, conn);
             // Make the single-use token reclaimable before the worker resume
             // can block. A matching reclaim coordinates with that in-flight
@@ -299,6 +322,7 @@ public sealed partial class UtermServer
             }
         }
 
+        if (mtype is "input" or "hijack_request" or "hijack_release") _deps.Hub.State.TouchActivity(workerId);
         switch (mtype)
         {
             case "input" when message.GetValueOrDefault("data")?.ToString() is { Length: > 0 } typed:
@@ -360,6 +384,7 @@ public sealed partial class UtermServer
             case "presence_update":
             case "control_request":
             case "queued_input":
+                // Whoever only watches is not among the people there, and so is not heard.
                 await _deckMux.HandleMessageAsync(workerId, conn, message, ct)
                     .ConfigureAwait(false);
                 break;
@@ -538,6 +563,10 @@ public sealed partial class UtermServer
 
         public string SubjectId => Principal.SubjectId;
 
+        public string? TenantId => Principal.TenantId;
+
+        public bool OnlyWatches { get; init; }
+
         public IReadOnlyList<string> Roles => Principal.Roles.ToList();
 
         /// <summary>
@@ -546,9 +575,16 @@ public sealed partial class UtermServer
         /// close frame is a send. Never throws: a socket already going away has
         /// nothing left to tell.
         /// </summary>
-        public async Task CloseOutputAsync(WebSocketCloseStatus status, string reason)
+        public virtual async Task CloseOutputAsync(WebSocketCloseStatus status, string reason)
         {
-            await _sendGate.WaitAsync().ConfigureAwait(false);
+            if (!await _sendGate.WaitAsync(BrowserOutbox.LastWords).ConfigureAwait(false))
+            {
+                // A frame is on its way that the peer does not read, and a close would have
+                // to wait behind it.
+                _ws.Abort();
+                return;
+            }
+
             try
             {
                 if (_ws.State == WebSocketState.Open)

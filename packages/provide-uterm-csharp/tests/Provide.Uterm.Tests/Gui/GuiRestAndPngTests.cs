@@ -440,6 +440,7 @@ public class GuiRestAndPngTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            TenantId = tenant,
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",

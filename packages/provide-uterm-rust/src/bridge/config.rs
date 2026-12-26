@@ -24,7 +24,8 @@ type Object = Map<String, Value>;
 /// Called by a [`Session`] on each screen update, with the screen state and
 /// the raw output that led to it. It never blocks.
 ///
-/// Empty output with `"resized": true` in the state reports a size change.
+/// Empty output with `"resized": true` in the state reports a size change, and
+/// with an `"input_mode"` that the session's own program chose who may type.
 pub type Watch = Arc<dyn Fn(&Object, &[u8]) + Send + Sync>;
 
 /// Handles an application's own control messages.

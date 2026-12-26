@@ -9,11 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, call
 
 import pytest
 
-from provide.uterm.server.app.open_doors import OpenDoors, _door, route_path
+from provide.uterm.server.app.open_doors import OpenDoors, _door, route_path, somebody_came
 from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, VISIT, End, Visit, Visits
 
 
@@ -327,6 +329,16 @@ async def test_a_request_that_waits_is_judged_when_something_changes(visits: Vis
     wire = Wire()
     await _through(visits, app, _get(), wire)
     assert _read(wire) == (404, b'{"detail": "unknown session: s1"}', False)
+
+
+@pytest.mark.parametrize(("kind", "watched"), [("http", True), ("websocket", False), ("http", False)])
+async def test_a_request_is_looked_at_in_time_once_it_is_known_who_asks(kind: str, watched: bool) -> None:
+    # A socket is looked at from its first word on, and most requests are not watched at all.
+    visit, looks = object(), MagicMock()
+    state = SimpleNamespace() if kind == "http" and not watched else SimpleNamespace(**{VISIT: visit})
+    app = SimpleNamespace(state=SimpleNamespace(uterm_visits=looks))
+    await somebody_came(SimpleNamespace(state=state, scope={"type": kind}, app=app))  # type: ignore[arg-type]
+    assert looks.look_again_in_time.mock_calls == ([call(visit)] if watched else [])
 
 
 async def test_a_refused_request_that_has_gone_need_not_be_told(visits: Visits) -> None:

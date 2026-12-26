@@ -150,8 +150,8 @@ public sealed class Coverage100TelnetUpstreamTests
     {
         var (up, peer, listener) = await ConnectAsync();
         var pending = up.ReceiveAsync();
-        peer.LingerState = new LingerOption(true, 0);
-        peer.Close();
+        // Closed as a whole, TcpClient says goodbye first, and the read may end with that.
+        peer.Client.Close(0);
         Assert.Empty(await pending.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.False(up.IsConnected);
         await up.DisposeAsync();

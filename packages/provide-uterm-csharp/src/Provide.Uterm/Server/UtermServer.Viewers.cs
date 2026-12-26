@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Unicode;
@@ -16,48 +15,13 @@ namespace Provide.Uterm.Server;
 /// <summary>
 /// POST /api/sessions/{sessionId}/viewers/revoke (Python routes/viewers.py, Go
 /// routes_viewers.go): record a share-viewer cutoff for the session, or for one
-/// share subject of it when the body names one, and close every live browser
-/// socket held by a share viewer it now refuses.
+/// share subject of it when the body names one, and end whatever a share viewer
+/// has open that it now refuses.
 /// </summary>
 public sealed partial class UtermServer
 {
-    /// <summary>
-    /// Close code for a revoked share viewer: an application code (4000-4999) so
-    /// a client can tell "access was taken away" from a drop or a policy refusal
-    /// and stop reconnecting. 4410 echoes HTTP 410 Gone.
-    /// </summary>
-    internal const int ViewerRevokedCloseCode = 4410;
-
-    /// <summary>Deliberately generic: the embedder knows why, and says so in its own words.</summary>
-    internal const string ViewerRevokedReason = "viewer access revoked";
-
-    /// <summary>Open share-viewer event streams, ended by a revoke.</summary>
-    private readonly ShareViewerStreams _viewerStreams = new();
-
-    /// <summary>
-    /// Runs just before a browser registers with the hub: a test seam for a
-    /// revoke landing between the read decision and registration.
-    /// </summary>
-    internal static Action<string> BrowserPreRegisterHook { get; set; } = static _ => { };
-
-    /// <summary>
-    /// Runs after a share viewer's event stream registers and before its cutoff
-    /// is checked: a test seam for the same race on the stream.
-    /// </summary>
-    internal static Action<string> SseOpenHook { get; set; } = static _ => { };
-
-    /// <summary>
-    /// How long a revoked socket gets to complete the close handshake before it
-    /// is aborted, so a client that ignores the close neither stays registered
-    /// nor holds a quota slot.
-    /// </summary>
-    internal static TimeSpan ViewerCloseGrace { get; set; } = TimeSpan.FromSeconds(2);
-
     /// <summary>How many browsers the hub holds for a session (tests).</summary>
     internal int HubBrowserCount(string sessionId) => _deps.Hub.Conn.BrowsersOf(sessionId).Count;
-
-    /// <summary>The open share-viewer streams on a session (tests).</summary>
-    internal int ViewerStreamCount(string sessionId) => _viewerStreams.Count(sessionId);
 
     private void MapViewerRoutes(WebApplication app) =>
         app.MapPost("/api/sessions/{sessionId}/viewers/revoke", (Delegate)HandleRevokeViewers);
@@ -128,7 +92,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleRevokeViewers(HttpContext ctx, string sessionId)
     {
-        var (p, _, err) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
+        var (p, def, err) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
         if (err is not null) return err;
         var (subject, refused) = await RequestedSubject(ctx, sessionId).ConfigureAwait(false);
         if (refused is not null) return refused;
@@ -165,27 +129,19 @@ public sealed partial class UtermServer
 
         // By principal alone: a provider can resolve a share viewer to a role
         // other than viewer, and what is revoked is the token, not the role. The
-        // predicate is the same either way: a subject cutoff refuses that
-        // subject's sockets and nobody else's.
-        var targets = _deps.Hub.Conn.BrowsersOf(sessionId)
-            .Where(b => b.Ws is BrowserWsConn conn && _deps.Authz.ShareViewerRevoked(conn.Principal, sessionId))
-            .Select(b => (BrowserWsConn)b.Ws)
-            .ToList();
-        await Task.WhenAll(targets.Select(conn =>
-            conn.CloseOutputAsync((WebSocketCloseStatus)ViewerRevokedCloseCode, ViewerRevokedReason))).ConfigureAwait(false);
-        // Live event streams opened with a revoked token end too, and count.
-        var streams = _viewerStreams.Revoke(_deps.Authz, sessionId);
-        var closed = targets.Count + streams;
+        // predicate is the same either way: a subject cutoff ends what that
+        // subject has open and nobody else's.
+        var closed = _visits.ViewersRevoked(sessionId);
         var detail = new Dictionary<string, object?> { ["closed"] = closed, ["revoked_at"] = revokedAt };
         if (subject is not null) detail["subject"] = subject;
-        Audit(ctx, "session.viewers.revoke", p!, sessionId, detail);
+        Audit(ctx, "session.viewers.revoke", p!, sessionId, def!.TenantId, detail);
         var answer = new Dictionary<string, object?>
         {
             ["session_id"] = sessionId,
             ["revoked_at"] = revokedAt,
             ["closed"] = closed,
-            ["close_code"] = ViewerRevokedCloseCode,
-            ["close_reason"] = ViewerRevokedReason,
+            ["close_code"] = End.Link.Code,
+            ["close_reason"] = End.Link.Reason,
         };
         // The subject that was applied, so a caller can see its body was honoured.
         // Absent for a whole-session revoke, whose answer keeps its original shape.
@@ -199,15 +155,15 @@ public sealed partial class UtermServer
     /// </summary>
     private double? RevokeSession(HttpContext ctx, Principal p, string sessionId)
     {
-        // The embedder's service token is a global admin and revokes for
-        // everyone, so only other callers are held to a per-principal share.
-        var revoker = _deps.Authz.IsAdmin(p) ? null : p.SubjectId;
+        // The embedder's service token is an admin of the whole server and revokes for
+        // everyone, so only other callers are held to a share of their own.
+        var revoker = _deps.Authz.IsSystemAdmin(p) ? null : p.Identity;
         try
         {
             // The cap made room by dropping this principal's oldest cutoff, so
             // that session's earlier share tokens are admitted again: say so.
             return _deps.Authz.RevokeShareViewers(sessionId, _clock.Wall(), revoker, evicted =>
-                Audit(ctx, "session.viewers.cutoff_evicted", p, evicted, new() { ["revoked_session_id"] = sessionId }));
+                Audit(ctx, "session.viewers.cutoff_evicted", p, evicted, TenantOf(evicted), new() { ["revoked_session_id"] = sessionId }));
         }
         catch (ShareViewerRevocationsFullException)
         {

@@ -223,26 +223,8 @@ public class CoveragePush90Tests
             await Task.Delay(30);
         }
 
-        var p3 = FreePort();
-        await using var ssh = new SshGateway
-        {
-            OnAccept = (client, _) =>
-            {
-                client.Dispose();
-                return Task.CompletedTask;
-            },
-        };
-        await ssh.StartAsync("127.0.0.1", p3);
-        Assert.Equal(p3, ssh.Port);
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(30);
-        }
-
         await gw.StopAsync();
         await gw2.StopAsync();
-        await ssh.StopAsync();
         Assert.True(accepted >= 1);
     }
 

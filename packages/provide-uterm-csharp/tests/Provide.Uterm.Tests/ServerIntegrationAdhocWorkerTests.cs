@@ -43,7 +43,7 @@ public sealed class ServerIntegrationAdhocWorkerTests
             Assert.Equal(
                 (row.GetRawText(), expected),
                 (row.GetRawText(), s.Server.ResolvePrincipalRole(
-                    new Principal { SubjectId = "alice", Roles = StringSet.Of(role), AdminSessionScope = scope }, "w1")));
+                    new Principal { SubjectId = "alice", Roles = StringSet.Of(role), AdminSessionScope = scope }, "w1").Role));
         }
     }
 }

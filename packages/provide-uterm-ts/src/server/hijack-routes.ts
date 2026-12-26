@@ -80,11 +80,11 @@
  */
 
 import { identityOf } from "../auth/tenancy.ts";
-import { parseJson } from "../control-channel/index.ts";
-import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
+import { extractPromptId, type HijackSession, type InputMode, TUNNEL_NOT_STEPPED } from "../hub/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import { inputContext } from "./browser-input.ts";
 import { typedKeys } from "./event-log.ts";
+import { type Acquire, acquireOf, heartbeatOf, inputModeOf, type Send, sendOf } from "./lease-bodies.ts";
 import { endLease } from "./lease-end.ts";
 import { LEASE_READS } from "./lease-reads.ts";
 import { QueryReader } from "./query-params.ts";
@@ -115,23 +115,6 @@ export const WORKER_MODE_NO_WORKER_ERROR = "No worker registered.";
 export const WORKER_MODE_ACTIVE_HIJACK_ERROR = "Cannot switch to open while hijack is active.";
 
 /**
- * What this port substitutes for the reference's per-field validation list.
- *
- * The reference validates this route's body with its framework's model, so an
- * `input_mode` outside the two permitted values is refused with a list of
- * per-field errors rather than a sentence. Reproducing that envelope is a unit
- * of its own and no scenario reads it, so the status is held exactly and the
- * body is this port's own one-string `detail` — the same divergence the path
- * parameters and the query validators already carry.
- *
- * Note that the *session* route's 422 is a real sentence in the reference too
- * (`session-routes.ts`'s `INPUT_MODE_DETAIL`), because that one is hand-written rather
- * than generated. Two routes onto one field, refused in two envelopes, and
- * both are the reference's.
- */
-export const WORKER_MODE_INVALID_BODY_DETAIL = "invalid request body parameters";
-
-/**
  * The bucket a caller with no address of its own is charged to.
  *
  * One shared bucket rather than one apiece: a caller the runtime could not
@@ -139,11 +122,12 @@ export const WORKER_MODE_INVALID_BODY_DETAIL = "invalid request body parameters"
  */
 export const UNKNOWN_CLIENT = "unknown";
 
-/** How long a guarded send waits for its prompt, in milliseconds. */
-const SEND_GUARD_TIMEOUT_MS = 1500;
-
-/** How often a guarded send re-reads the screen, in milliseconds. */
-const SEND_GUARD_INTERVAL_MS = 100;
+/** What the verbs that take a body read from it. */
+const ASKED: ReadonlyMap<string, (request: Request) => Promise<unknown>> = new Map([
+  ["acquire", acquireOf],
+  ["heartbeat", heartbeatOf],
+  ["send", sendOf],
+] as [string, (request: Request) => Promise<unknown>][]);
 
 /** As much of a caller as a lease decision reads. */
 export interface HijackPrincipal {
@@ -177,8 +161,8 @@ export interface HijackRouteOptions {
   clientAddress?: string | undefined;
   /** Told of a lease that the caller has just been given, before they are. */
   taken?: ((workerId: string, hijackId: string) => Promise<void>) | undefined;
-  /** Told that the caller does something with a lease that is there. */
-  used?: ((hijackId: string) => void) | undefined;
+  /** Told that the caller has done something with a lease that is there. */
+  used?: (() => void) | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
@@ -330,19 +314,6 @@ function overBudget({ workerId, verb }: HijackPath, options: HijackRouteOptions)
   return leaseError(429, RATE_LIMITED_ERROR);
 }
 
-/** The body of a request, or an empty object when there is not one. */
-export async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const parsed = parseJson(await request.text());
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    // A body that is absent or malformed is the same as one that said
-    // nothing: every field below has a default, and the reference's model
-    // validates an empty payload for exactly that reason.
-    return {};
-  }
-}
-
 /**
  * Answer a `/worker/...` request, or hand the path back untouched.
  *
@@ -419,11 +390,12 @@ async function answerControl(
  * a padded `" open"` is refused here and obeyed there.
  */
 async function setWorkerInputMode(request: Request, workerId: string, hub: SessionHub): Promise<Response> {
-  const mode = (await readJsonBody(request)).input_mode;
-  if (typeof mode !== "string" || !INPUT_MODES.has(mode)) {
-    return detail(422, WORKER_MODE_INVALID_BODY_DETAIL);
+  const asked = await inputModeOf(request);
+  if (asked instanceof Response) {
+    return asked;
   }
-  const result = await hub.setInputMode(workerId, mode as InputMode);
+  const { mode } = asked;
+  const result = await hub.setInputMode(workerId, mode);
   if (!result.ok) {
     // The session registry and the hub's worker table are not the same table:
     // a configured session whose connector never came up is past the gate and
@@ -489,6 +461,12 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
     return denied(options, parsed.workerId, reads ? "read_denied" : "mutate_denied");
   }
 
+  // A request that cannot be meant costs nothing, and hears nothing of the lease.
+  const asked = await ASKED.get(parsed.verb)?.(request);
+  if (asked instanceof Response) {
+    return asked;
+  }
+
   // After the gate and before anything is looked up: a caller who cannot get
   // past the gate never spends a token, and a caller who is over the budget
   // is told so rather than told whether the lease they named exists.
@@ -498,7 +476,7 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   }
 
   if (parsed.hijackId === undefined) {
-    return await acquire(request, parsed.workerId, options);
+    return await acquire(asked as Acquire, parsed.workerId, options);
   }
   const { workerId, hijackId, verb } = parsed;
   const read = LEASE_READS.get(verb);
@@ -506,17 +484,13 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
     const query = new QueryReader(new URL(request.url).searchParams);
     return await read({ hub: options.hub, workerId, hijackId, query, reader: options });
   }
-  return await throughLease(request, workerId, hijackId, verb, options);
+  return await throughLease(asked, workerId, hijackId, verb, options);
 }
 
 /** Take the lease. */
-async function acquire(request: Request, workerId: string, options: HijackRouteOptions): Promise<Response> {
+async function acquire({ owner, leaseS }: Acquire, workerId: string, options: HijackRouteOptions): Promise<Response> {
   const hub = options.hub;
-  const body = await readJsonBody(request);
-  // The reference's model defaults: a caller that names neither is an
-  // `operator` holding the lease for ninety seconds.
-  const owner = String(body.owner ?? "operator");
-  const leaseSeconds = hub.clampLease(Number(body.lease_s ?? 90));
+  const leaseSeconds = hub.clampLease(leaseS);
 
   await hub.lease.cleanupExpired(workerId);
   const hijackId = crypto.randomUUID();
@@ -576,7 +550,7 @@ function refusalFor(reason?: string): string {
 
 /** Every route that acts through a lease somebody already holds. */
 async function throughLease(
-  request: Request,
+  asked: unknown,
   workerId: string,
   hijackId: string,
   verb: string,
@@ -587,31 +561,44 @@ async function throughLease(
   if (held === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
-  if (verb !== "release") {
-    options.used?.(hijackId);
+  if (verb === "release") {
+    return await release(workerId, hijackId, held, options);
   }
-  if (verb === "heartbeat") {
-    return await heartbeat(request, workerId, hijackId, held.owner, hub);
+  const answer = await use(asked, workerId, held, verb, options);
+  // Not when it was refused, or waits for somebody's decision.
+  if (answer.status === 200) {
+    options.used?.();
   }
-  if (verb === "send") {
-    return await send(request, workerId, hijackId, held.leaseExpiresAt, options);
+  return answer;
+}
+
+/** Do what `verb` says through a lease that is `held`. */
+function use(
+  asked: unknown,
+  workerId: string,
+  { hijackId, owner, leaseExpiresAt }: HijackSession,
+  verb: string,
+  options: HijackRouteOptions,
+): Promise<Response> {
+  switch (verb) {
+    case "heartbeat":
+      return heartbeat(asked as Acquire, workerId, hijackId, owner, options.hub);
+    case "send":
+      return send(asked as Send, workerId, hijackId, leaseExpiresAt, options);
+    default:
+      return step(workerId, hijackId, owner, leaseExpiresAt, options.hub);
   }
-  if (verb === "step") {
-    return await step(workerId, hijackId, held.owner, held.leaseExpiresAt, hub);
-  }
-  return await release(workerId, hijackId, held, options);
 }
 
 /** Keep the lease alive. */
 async function heartbeat(
-  request: Request,
+  { leaseS }: Pick<Acquire, "leaseS">,
   workerId: string,
   hijackId: string,
   owner: string,
   hub: SessionHub,
 ): Promise<Response> {
-  const body = await readJsonBody(request);
-  const leaseSeconds = hub.clampLease(Number(body.lease_s ?? 90));
+  const leaseSeconds = hub.clampLease(leaseS);
   const expires = await hub.lease.extendLease(workerId, hijackId, owner, leaseSeconds, hub.monotonic());
   if (expires === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
@@ -628,14 +615,13 @@ async function heartbeat(
 
 /** Type through the lease. */
 async function send(
-  request: Request,
+  { keys: typed, expectPromptId, expectRegex, timeoutMs, pollIntervalMs }: Send,
   workerId: string,
   hijackId: string,
   fallbackExpires: number,
   { hub, principal }: HijackRouteOptions,
 ): Promise<Response> {
-  const body = await readJsonBody(request);
-  let keys = String(body.keys ?? "");
+  let keys = typed;
   if (keys === "") {
     return leaseError(400, "keys must not be empty.");
   }
@@ -643,10 +629,10 @@ async function send(
     return leaseError(400, `keys too long: ${keys.length} > ${hub.maxInputChars}`);
   }
   const guard = await hub.polling.waitForGuard(workerId, {
-    ...(typeof body.expect_prompt_id === "string" ? { expectPromptId: body.expect_prompt_id } : {}),
-    ...(typeof body.expect_regex === "string" ? { expectRegex: body.expect_regex } : {}),
-    timeoutMs: Number(body.timeout_ms ?? SEND_GUARD_TIMEOUT_MS),
-    pollIntervalMs: Number(body.poll_interval_ms ?? SEND_GUARD_INTERVAL_MS),
+    ...(expectPromptId !== undefined && { expectPromptId }),
+    ...(expectRegex !== undefined && { expectRegex }),
+    timeoutMs,
+    pollIntervalMs,
   });
   if (!guard.matched) {
     return Response.json(
@@ -695,6 +681,9 @@ async function step(
 ): Promise<Response> {
   if (!(await hub.lease.checkValid(workerId, hijackId))) {
     return leaseError(404, INVALID_LEASE_ERROR);
+  }
+  if (hub.registry.get(workerId)?.isTunnelWorker) {
+    return leaseError(409, TUNNEL_NOT_STEPPED);
   }
   const sent = await hub.sendWorker(workerId, {
     type: "control",

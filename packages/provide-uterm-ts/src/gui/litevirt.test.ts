@@ -17,10 +17,10 @@ import {
   ATTACH_EGRESS_REFUSED,
   ATTACH_HANDSHAKE_FAILED,
   ATTACH_LITEVIRT_FAILED,
+  ATTACH_TIMEOUT_S,
   dialConsole,
   type GraphicalSession,
   guiAttach,
-  HANDSHAKE_TIMEOUT_S,
   LITEVIRT_TIMEOUT_S,
 } from "./index.ts";
 import { decodeVncData, encodeVncData, MAX_MESSAGE } from "./proxy-vnc.ts";
@@ -446,7 +446,7 @@ describe("attaching the console of a litevirt host", () => {
     const attached = attach(endpoint);
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
-    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_S * 1000);
+    await vi.advanceTimersByTimeAsync(ATTACH_TIMEOUT_S * 1000);
     expect((await attached).answer).toEqual({ status: 502, body: { error: ATTACH_HANDSHAKE_FAILED } });
     await vi.waitFor(() => expect(sessions.size).toBe(0));
   });

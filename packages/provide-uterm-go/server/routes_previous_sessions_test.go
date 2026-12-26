@@ -136,7 +136,7 @@ func TestAListingCarriesTheSummaryFieldsOnly(t *testing.T) {
 	entry := body.Sessions[1]
 	ended, _ := entry["ended_at"].(float64)
 	delete(entry, "ended_at")
-	want := map[string]any{"id": bobPrivate, "display_name": "bob (pts/1) [live]", "owner": "bob", "cols": float64(90), "rows": float64(30)}
+	want := map[string]any{"id": bobPrivate, "display_name": "bob (pts/1) [live]", "owner": "bob", "tenant_id": nil, "cols": float64(90), "rows": float64(30)}
 	if !reflect.DeepEqual(entry, want) || ended <= 0 {
 		t.Fatalf("entry %v ended %v", entry, ended)
 	}
@@ -150,7 +150,7 @@ func TestTheOwnerReadsTheScreenAndScrollback(t *testing.T) {
 	}
 	body := decode(t, rec.Body.Bytes())
 	if body["id"] != alicePrivate || body["screen"] != "alice's private screen" ||
-		!reflect.DeepEqual(body["scrollback"], []any{"one", "two"}) || len(body) != 8 {
+		!reflect.DeepEqual(body["scrollback"], []any{"one", "two"}) || body["tenant_id"] != nil || len(body) != 9 {
 		t.Fatalf("body %v", body)
 	}
 	rec = ts.do("GET", "/api/previous-sessions/"+aliceOperator, "", as("carol", "operator"))

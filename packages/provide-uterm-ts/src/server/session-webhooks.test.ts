@@ -246,6 +246,20 @@ describe("what a webhook is sent", () => {
     expect(blocked()).toEqual(count === 0 ? ["unsafe_destination"] : []);
   });
 
+  it("is what happens from the answer to its registration on", async () => {
+    const { server } = await build();
+    const request = new Request(`http://127.0.0.1${HOOKS}`, {
+      method: "POST",
+      headers: { ...ADMIN, "content-type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    const answer = await server.app.handle(request);
+    // In the same turn: nobody has had the time to begin anything.
+    void server.hub.appendEvent("s1", "snapshot", { screen: "at once" });
+    expect(answer.status).toBe(200);
+    expect(await delivered(1)).toEqual(["at once"]);
+  });
+
   it("is not signed without a secret", async () => {
     const { server, worker } = await build();
     await ask(server, "POST", HOOKS, { url, secret: "" });

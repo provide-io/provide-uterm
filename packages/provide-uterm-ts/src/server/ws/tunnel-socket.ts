@@ -13,7 +13,6 @@
  */
 
 import { ControlFrameDecoder, encodeControlFrame } from "../../control-channel/index.ts";
-import { makeTermFrame } from "../../frames/index.ts";
 import type { WorkerSocket } from "../../hub/index.ts";
 import { pyJsonDumps } from "../../pycompat/index.ts";
 import {
@@ -27,7 +26,7 @@ import {
   type TunnelFrame,
 } from "../../tunnel/index.ts";
 import type { SessionHub } from "../session-hub.ts";
-import { InvalidWorkerFrameError, sendable, workerSnapshotFrame } from "../worker-inbound.ts";
+import { acceptWorkerOutput, InvalidWorkerFrameError, sendable, workerSnapshotFrame } from "../worker-inbound.ts";
 import { type SocketConnection, WS_IDLE_TIMEOUT_S } from "./connection.ts";
 import { attachWorker } from "./worker-socket.ts";
 
@@ -36,6 +35,7 @@ const HTTP_CONTROLS: ReadonlySet<unknown> = new Set(["http_action", "http_interc
 
 /** The program at the other end, as the hub writes to it. */
 class TunnelAgent implements WorkerSocket {
+  readonly isTunnel = true;
   readonly #connection: SocketConnection;
   readonly #decoder = new ControlFrameDecoder();
 
@@ -109,7 +109,7 @@ async function converse(
   const decoders = new Map<number, TextDecoder>();
   const show = async (data: string) => {
     if (data !== "") {
-      await hub.tell(workerId, makeTermFrame(data, { ts: hub.wallNow() }));
+      await acceptWorkerOutput({ hub, workerId, socket: agent, now: hub.wallNow() }, data);
     }
   };
   /** Give out what a channel has begun and will not end. */
@@ -142,7 +142,6 @@ async function converse(
     } else if (frame.channel === CHANNEL_HTTP) {
       await acceptHttp(hub, workerId, frame);
     } else {
-      hub.store.touchActivity(workerId);
       const decoder = decoders.get(frame.channel) ?? new TextDecoder("utf-8", { ignoreBOM: true });
       decoders.set(frame.channel, decoder);
       await show(decoder.decode(frame.payload, { stream: true }));

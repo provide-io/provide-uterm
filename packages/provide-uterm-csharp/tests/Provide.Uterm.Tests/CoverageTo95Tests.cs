@@ -834,11 +834,11 @@ public class CoverageTo95Tests
     }
 
     [Fact]
-    public async Task Connectors_Shell_Start_IfPtyAvailable()
+    public async Task Connectors_Pty_Start_IfPtyAvailable()
     {
         try
         {
-            var sh = new ShellConnector("/bin/sh");
+            var sh = new PtyConnector("/bin/sh");
             await sh.StartAsync();
             Assert.True(sh.IsConnected() || !sh.IsConnected());
             if (sh.IsConnected())
@@ -938,37 +938,6 @@ public class CoverageTo95Tests
         h.RequestStep(3);
         await h.AwaitIfHijacked(); // consumes token
         h.SetHijacked(false);
-    }
-
-    // ---------- Gateway accept-loop residual ----------
-
-    [Fact]
-    public async Task Gateway_Ssh_NoHandler_AcceptsAndCloses()
-    {
-        var port = FreePort();
-        await using var ssh = new SshGateway();
-        await ssh.StartAsync("127.0.0.1", port);
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(40);
-        }
-
-        // OnAccept throws → dispose client
-        var port2 = FreePort();
-        await using var ssh2 = new SshGateway
-        {
-            OnAccept = (_, _) => throw new InvalidOperationException("boom"),
-        };
-        await ssh2.StartAsync("127.0.0.1", port2);
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh2.Port);
-            await Task.Delay(40);
-        }
-
-        await ssh.StopAsync();
-        await ssh2.StopAsync();
     }
 
     // ---------- Audit residual ----------
