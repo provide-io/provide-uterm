@@ -15,11 +15,47 @@ const STRING_OR_WORD = /("(?:[^"\\]|\\.)*")|\bNaN\b|\bInfinity\b/g;
 /** What JSON reads as a number past the largest there is. */
 const NOT_FINITE = "1e999";
 
-/** What a request carries as JSON, or undefined when that is what it does not carry. */
+const readJson = (text: string): unknown =>
+  parseJson(text.replace(STRING_OR_WORD, (_found, text) => text ?? NOT_FINITE));
+
+/** The types of content that are JSON. */
+const JSON_TYPE = /^application\/(?:[^;]+\+)?json$/i;
+
+const NO_OBJECT = "request body must be a JSON object";
+
+/**
+ * What a request carries as JSON: undefined without a body, and the refusal for
+ * one that is of another type, or of none, or cannot be read.
+ *
+ * A page elsewhere can send a form or plain text without asking, so what is not
+ * called JSON is not taken for it.
+ */
+export async function sentJson(request: Request): Promise<unknown> {
+  const sent = await request.arrayBuffer();
+  if (sent.byteLength === 0) {
+    return undefined;
+  }
+  const [type] = (request.headers.get("content-type") ?? "").split(";") as [string];
+  if (!JSON_TYPE.test(type.trim())) {
+    return refusal(422, NO_OBJECT);
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(sent);
+  } catch {
+    return refusal(400, "There was an error parsing the body");
+  }
+  try {
+    return readJson(text);
+  } catch {
+    return refusal(422, NO_OBJECT);
+  }
+}
+
+/** What a request carries as JSON whatever it calls it, or undefined when that is what it does not carry. */
 export async function jsonBody(request: Request): Promise<unknown> {
   try {
-    const text = await request.text();
-    return parseJson(text.replace(STRING_OR_WORD, (_found, text) => text ?? NOT_FINITE));
+    return readJson(await request.text());
   } catch {
     return undefined;
   }
@@ -32,10 +68,13 @@ export async function jsonBody(request: Request): Promise<unknown> {
  * a number that is not finite. A field that wants one that is can say so then.
  */
 export async function jsonObject(request: Request): Promise<Record<string, unknown> | Response> {
-  const body = await jsonBody(request);
+  const body = await sentJson(request);
+  if (body instanceof Response) {
+    return body;
+  }
   return typeof body === "object" && body !== null && !Array.isArray(body)
     ? (body as Record<string, unknown>)
-    : refusal(422, "request body must be a JSON object");
+    : refusal(422, NO_OBJECT);
 }
 
 /** An optional number, which may be written as text, or the refusal when it is not one or not finite. */
