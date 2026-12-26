@@ -152,8 +152,17 @@ public sealed class CaptureStateStoreTests : IDisposable
             Ignored("pam-ada-capture-5-10", "too large"),
             $"info capture_state_keys_ignored path={FileOf("pam-ada-capture-6-10")} keys=aim,zeal",
         };
-        // The superuser reads what nobody may.
-        said.Add(Ignored("pam-ada-capture-7-10", UnixFiles.User == 0 ? "session id is not the file's name" : "cannot open: EACCES"));
+        // Root inside an unprivileged container can lack permission to read mode 000.
+        const string restricted = "pam-ada-capture-7-10";
+        try
+        {
+            using var readable = File.OpenRead(FileOf(restricted));
+            said.Add(Ignored(restricted, "session id is not the file's name"));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            said.Add(Ignored(restricted, "cannot open: EACCES"));
+        }
         Assert.Equal(said, _log);
         Assert.False(File.Exists(Path.Combine(Previous, ".tmp-left")));
         Assert.True(File.Exists(Path.Combine(Previous, "notes.txt")));
