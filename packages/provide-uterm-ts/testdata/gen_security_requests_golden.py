@@ -445,8 +445,9 @@ async def _cloudflare_tunnel_case(name: str, body: str) -> dict[str, Any]:
     from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
 
     kv = mock.Mock(put=mock.AsyncMock())
-    text = mock.AsyncMock(return_value=body)
-    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, text=text)
+    parts = [mock.Mock(done=False, value=mock.Mock(to_py=body.encode)), mock.Mock(done=True)]
+    stream = mock.Mock(getReader=lambda: mock.Mock(read=mock.AsyncMock(side_effect=parts)))
+    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, body=stream)
     response: Any = await handle_tunnels(request, mock.Mock(SESSION_REGISTRY=kv))
     return {
         "name": name,

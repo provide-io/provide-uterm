@@ -281,12 +281,16 @@ class _LifecycleMixin:
         await self._leave(ws, "error")
 
     async def _leave(self, ws: CFWebSocket, state: str) -> None:
-        """Let a socket go, and tell everybody else. *state* is the session's if that was its worker."""
-        self._restore_worker_id_from_socket(ws)
+        """Let a socket go that closed or failed. *state* is the session's if that was its worker."""
         if self.ws_key(ws) in self._ended_sockets:
             # The object let it go itself, and hears now that it is closed.
             self._ended_sockets.discard(self.ws_key(ws))
             return
+        await self._part_with(ws, state)
+
+    async def _part_with(self, ws: CFWebSocket, state: str) -> None:
+        """Have a socket gone, and tell everybody else."""
+        self._restore_worker_id_from_socket(ws)
         deleted = self._deleted_at is not None
         # By the attachment and the generation, for a runtime that did not see
         # the socket arrive does not have it as its worker_ws.

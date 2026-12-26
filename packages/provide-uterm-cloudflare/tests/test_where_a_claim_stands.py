@@ -48,6 +48,25 @@ async def test_a_tenant_below_another_claim() -> None:
         await _who({"custom": {"tenant_id": "a/b"}}, JWT_TENANT_CLAIM="custom.tenant_id")
 
 
+async def test_the_one_session_of_an_admin_below_another_claim() -> None:
+    claims = {"roles": ["admin"], "custom": {"only": "s1"}, "admin_session_scope": "s2"}
+    below = await _who(claims, JWT_ADMIN_SESSION_SCOPE_CLAIM="custom.only")
+    assert (below.admin_session_scope, below.roles) == ("s1", frozenset())
+    assert (await _who(claims)).admin_session_scope == "s2"
+
+
+@pytest.mark.parametrize("said", ["a/b", "", None, 1])
+async def test_a_confinement_below_another_claim_that_cannot_be_read(said: object) -> None:
+    with pytest.raises(JwtValidationError, match=r"invalid custom\.only claim"):
+        await _who({"roles": ["admin"], "custom": {"only": said}}, JWT_ADMIN_SESSION_SCOPE_CLAIM="custom.only")
+
+
+@pytest.mark.parametrize("custom", [None, "only", {}, {"other": "s1"}])
+async def test_an_admin_whom_nothing_confines_there(custom: object) -> None:
+    who = await _who({"roles": ["admin"], "custom": custom}, JWT_ADMIN_SESSION_SCOPE_CLAIM="custom.only")
+    assert (who.admin_session_scope, who.roles) == (None, {"admin"})
+
+
 @pytest.mark.parametrize("whole", ["globex", None])
 async def test_a_claim_whose_name_has_the_dot_comes_first(whole: str | None) -> None:
     claims = {"custom.tenant_id": whole, "custom": {"tenant_id": "acme"}}
