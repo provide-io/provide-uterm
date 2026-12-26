@@ -185,7 +185,7 @@ describe("a server with a policy engine", () => {
     ["GET", "/api/sessions/s1", undefined],
     ["PATCH", "/api/sessions/s1", { display_name: "x" }],
     ["DELETE", "/api/sessions/s1", undefined],
-    ["DELETE", "/api/sessions", {}],
+    ["DELETE", "/api/sessions", { filter: {} }],
     ["POST", "/api/sessions", { session_id: "s2" }],
     ["GET", "/api/sessions/s1/recording", undefined],
     ["GET", "/api/approvals", undefined],
