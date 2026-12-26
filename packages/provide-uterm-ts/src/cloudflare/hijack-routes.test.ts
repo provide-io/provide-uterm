@@ -89,12 +89,11 @@ describe("whoever is no admin", () => {
     ["POST", `hijack/${NOWHERE}/send`],
     ["GET", `hijack/${NOWHERE}/snapshot`],
     ["GET", `hijack/${NOWHERE}/events`],
-    ["POST", "input_mode"],
   ])("is refused %s %s", async (method, path) => {
     const { app, worker } = await session();
     // Even whose session it is.
     for (const [subject, role] of [
-      ["ann", "viewer"],
+      ["ann", "operator"],
       ["carl", "operator"],
     ] as const) {
       const caller = new Caller(app, await tokenFor(subject, [role]));
@@ -243,6 +242,7 @@ describe("acquire", () => {
   });
 });
 
+describe("whoever holds the hijack", () => {
   it("ends a lease that has run out by asking for more of it, and everybody is told", async () => {
     const { ann, app, browser, worker } = await session();
     const id = await ann.acquire({ lease_s: 10 });
@@ -261,7 +261,6 @@ describe("acquire", () => {
     expect((await app.browser()).take()[1]).toMatchObject({ type: "hijack_state", hijacked: false });
   });
 
-describe("whoever holds the hijack", () => {
   it("extends the lease", async () => {
     const { ann, app, browser } = await session();
     const id = await ann.acquire({ lease_s: 10 });
@@ -341,7 +340,7 @@ describe("whoever holds the hijack", () => {
     // What a caller took is theirs to give up, by whatever they came in.
     const own = (await carl.post("hijack/acquire", {}, cookie))[1].hijack_id;
     expect((await carl.post(`hijack/${own}/release`, undefined, cookie))[0]).toBe(200);
-    const theOwner = new Caller(app, await tokenFor("ann", ["viewer"]));
+    const theOwner = new Caller(app, await tokenFor("ann", ["operator"]));
     expect((await theOwner.post(`hijack/${await bob.acquire()}/release`, undefined, cookie))[0]).toBe(200);
   });
 
@@ -545,6 +544,29 @@ describe("the input mode", () => {
     expect((await ann.post("input_mode", { input_mode: "hijack" }))[1]).toMatchObject({ input_mode: "hijack" });
   });
 
+  it("is for the session's owner, for admins, and for who holds a link to type with", async () => {
+    const app = new Deployment();
+    app.register({
+      ...{ owner: "ann", visibility: "public" },
+      ...{ control_token_hash: hashToken("drive"), share_token_hash: hashToken("look") },
+    });
+    const holding = (link: string) => ({ headers: { Cookie: `uterm_tunnel_s1=${link}` } });
+    const told = async (path: string, [subject, role]: readonly [string, string], more: Asked = {}) => {
+      const asked = { method: "POST", token: await tokenFor(subject, [role]), body: { input_mode: "open" }, ...more };
+      const response = await app.ask(path, asked);
+      return [response.status, ((await response.json()) as { error?: string }).error];
+    };
+    const refused = [403, "owner or admin role required"];
+    for (const path of ["/worker/s1/input_mode", "/api/sessions/s1/mode"]) {
+      expect(await told(path, ["ann", "operator"])).toEqual([200, undefined]);
+      expect(await told(path, ["root", "admin"])).toEqual([200, undefined]);
+      expect(await told(path, ["carl", "operator"], holding("drive"))).toEqual([200, undefined]);
+      expect(await told(path, ["ann", "viewer"])).toEqual(refused);
+      expect(await told(path, ["carl", "operator"])).toEqual(refused);
+      expect(await told(path, ["carl", "operator"], holding("look"))).toEqual(refused);
+    }
+  });
+
   it.each([{}, { input_mode: "" }, { input_mode: "closed" }, { input_mode: 3 }])("is not %o", async (body) => {
     const { ann } = await session();
     expect(await ann.post("input_mode", body)).toEqual([400, { error: "input_mode must be 'hijack' or 'open'" }]);
@@ -571,7 +593,9 @@ describe("disconnect_worker", () => {
     expect(await (await as("carl", "operator")).post("disconnect_worker")).toEqual(refused);
     expect(await (await as("carl", "operator")).post("disconnect_worker", {}, { headers })).toEqual(refused);
     expect(worker.closed).toEqual([]);
-    expect((await (await as("ann", "viewer")).post("disconnect_worker", {}, { headers }))[0]).toBe(200);
+    expect(await (await as("ann", "viewer")).post("disconnect_worker")).toEqual(refused);
+    expect(worker.closed).toEqual([]);
+    expect((await (await as("ann", "operator")).post("disconnect_worker", {}, { headers }))[0]).toBe(200);
   });
 
   it("lets the worker go, and says so", async () => {

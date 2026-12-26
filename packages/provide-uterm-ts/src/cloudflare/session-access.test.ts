@@ -48,12 +48,15 @@ const callerWith = async (context: SessionAuthContext, ...who: Parameters<typeof
 describe("a session's owner", () => {
   it("is nobody else, and no guest of a session that has none", async () => {
     await stubWorkerd();
-    const ann = await callerWith(contextOf("ann"), "ann", ["viewer"]);
+    const ann = await callerWith(contextOf("ann"), "ann", ["operator"]);
     expect(ann).toEqual({ ...NOBODY, role: "operator", name: "/ann", owner: true });
     expect([mayRead(ann, { visibility: "private" }), mayChange(ann)]).toEqual([true, true]);
+    // Of whom a viewer was made since, and who only watches now.
+    const watching = await callerWith(contextOf("ann"), "ann", ["viewer"]);
+    expect([mayRead(watching, { visibility: "private" }), mayChange(watching)]).toEqual([true, false]);
     for (const caller of [
-      await callerWith(contextOf("ann"), "bob", ["viewer"]),
-      await callerWith(contextOf(), "ann", ["viewer"]),
+      await callerWith(contextOf("ann"), "bob", ["operator"]),
+      await callerWith(contextOf(), "ann", ["operator"]),
       await callerOf(request("/"), () => contextOf("ann")),
     ]) {
       expect([mayRead(caller, { visibility: "private" }), mayChange(caller)]).toEqual([false, false]);
@@ -94,7 +97,7 @@ describe("a session's owner", () => {
     await stubWorkerd();
     const context = contextOf("ann", "acme");
     const own = { tenant_id: "acme" };
-    expect(await callerWith(context, "ann", ["viewer"], own)).toEqual({
+    expect(await callerWith(context, "ann", ["operator"], own)).toEqual({
       ...NOBODY,
       role: "operator",
       name: "acme/ann",

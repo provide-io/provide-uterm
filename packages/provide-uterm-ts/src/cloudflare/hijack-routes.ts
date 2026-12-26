@@ -35,6 +35,7 @@ import {
   readPayload,
   requireAdmin,
   requireChange,
+  requireDriver,
   type SessionRequest,
   textField,
 } from "./session-access.ts";
@@ -170,20 +171,20 @@ const heartbeat: HijackHandler = async (asked) => {
   const { session, payload, caller, hijackId } = asked;
   const leaseS = leaseSeconds(payload);
   const expiresAt = await session.exclusive(async () => {
-    requireOwn(session, caller);
     if (await endLapsedLease(session)) {
       return undefined;
     }
+    requireOwn(session, caller);
     const lease = granted(session.state.hijack.heartbeat(hijackId, leaseS));
     session.state.persistLease(lease);
     carryOver(session, caller);
     return lease.leaseExpiresAt;
   });
   await session.broadcastHijackState();
-  return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
   if (expiresAt === undefined) {
     throw new Refusal(409, "not_hijacked");
   }
+  return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
 };
 
 /** Give the hijack up, also when its time is over and nobody noticed yet. */
@@ -321,6 +322,8 @@ export async function setInputMode(session: Session, { input_mode: mode }: Paylo
   return { ok: true, input_mode: mode, worker_id: state.workerId };
 }
 
+const changeMode: HijackHandler = ({ session, payload }) => setInputMode(session, payload);
+
 /** Let the worker go. Not for the holder of a control link, which is for the terminal. */
 const disconnectWorker: HijackHandler = async ({ session }) => {
   if (!(await session.dropWorker("disconnected by operator"))) {
@@ -338,7 +341,7 @@ const HANDLERS: Readonly<Record<string, HijackHandler>> = {
   "POST send": send,
   "GET snapshot": snapshot,
   "GET events": events,
-  "POST input_mode": ({ session, payload }) => setInputMode(session, payload),
+  "POST input_mode": changeMode,
   "POST disconnect_worker": disconnectWorker,
 };
 
@@ -352,6 +355,8 @@ export async function handleHijackRequest(asked: SessionRequest): Promise<Respon
   }
   if (handler === disconnectWorker) {
     requireChange(asked);
+  } else if (handler === changeMode) {
+    requireDriver(asked);
   } else {
     requireAdmin(caller);
   }

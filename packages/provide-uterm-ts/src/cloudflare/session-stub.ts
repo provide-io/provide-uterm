@@ -6,7 +6,7 @@
 /** How the Worker asks the Durable Object that a session lives in. */
 
 import { jsonResponse } from "./http.ts";
-import { isAdminOf, isOwnerOf, type Principal } from "./jwt.ts";
+import { isAdminOf, type Principal, runsOwn } from "./jwt.ts";
 import { deleteKvSession, readIfEntry } from "./registry.ts";
 import {
   INVITE_REDEEM_HEADER,
@@ -75,5 +75,5 @@ export async function deleteSession(
 /** Whether the session that the registry has under an id is somebody's to delete. */
 async function mayDeleteEntry(env: WorkerEnv, sessionId: string, principal: Principal): Promise<boolean> {
   const session = { ...(await readIfEntry(env.SESSION_REGISTRY, sessionId)), session_id: sessionId };
-  return isOwnerOf(principal, session) || isAdminOf(principal, session);
+  return runsOwn(principal, session) || isAdminOf(principal, session);
 }

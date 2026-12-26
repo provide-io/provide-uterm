@@ -25,8 +25,8 @@ import {
   mayRead,
   Refusal,
   readPayload,
-  requireAdmin,
   requireChange,
+  requireDriver,
   type SessionHandler,
   type SessionRequest,
 } from "./session-access.ts";
@@ -165,9 +165,9 @@ const restart: SessionHandler = async (asked) => {
 };
 
 /** Say who may type. */
-const setMode: SessionHandler = async ({ session, request, caller }) => {
-  requireAdmin(caller);
-  return jsonResponse(await setInputMode(session, await readPayload(request)));
+const setMode: SessionHandler = async (asked) => {
+  requireDriver(asked);
+  return jsonResponse(await setInputMode(asked.session, await readPayload(asked.request)));
 };
 
 /** Forget the screen, and ask for a new one. */

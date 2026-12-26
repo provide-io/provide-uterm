@@ -161,7 +161,7 @@ describe("an invitation", () => {
 
   it("is refused to a session that is deleted, also while it is looked up", async () => {
     const app = tunnel();
-    const token = await tokenFor("ann", ["viewer"]);
+    const token = await tokenFor("ann", ["operator"]);
     const read = app.kv.get.bind(app.kv);
     vi.spyOn(app.kv, "get").mockImplementationOnce(async (key) => {
       const entry = await read(key);
@@ -208,8 +208,10 @@ describe("what is on its way to the registry", () => {
     ["another login has the id", (app: Deployment) => tell(app, "login", { owner: "ann", visibility: "private" })],
     [
       "somebody deletes the session",
-      async (app: Deployment) =>
-        app.ask("/api/sessions/s1", { method: "DELETE", token: await tokenFor("ann", ["viewer"]) }),
+      async (app: Deployment) => {
+        const asked = { method: "DELETE", token: await tokenFor("ann", ["operator"]) };
+        expect((await app.ask("/api/sessions/s1", asked)).status).toBe(200);
+      },
     ],
   ])("arrives before the Worker writes there because %s", async (_name, ask) => {
     const app = tunnel();

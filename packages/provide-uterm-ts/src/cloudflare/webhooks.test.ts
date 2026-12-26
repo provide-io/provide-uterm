@@ -67,7 +67,7 @@ function session(settings: Record<string, unknown> = {}): Deployment {
   return app;
 }
 
-const ANN = "ann/viewer";
+const ANN = "ann/operator";
 
 /** Register a webhook. @returns Its id. */
 async function register(app: Deployment, body: Record<string, unknown> = {}): Promise<string> {
@@ -105,7 +105,7 @@ describe("a webhook", () => {
   it("is for the session's owner and for admins", async () => {
     const app = session();
     const id = await register(app);
-    for (const who of ["bob/viewer", "bob/operator"]) {
+    for (const who of ["bob/viewer", "bob/operator", "ann/viewer"]) {
       expect(await as(app, who, "POST", "", { url: HOOK })).toEqual([403, { error: "forbidden" }]);
       expect(await as(app, who, "DELETE", `/${id}`)).toEqual([403, { error: "forbidden" }]);
       // Not even to know of, for it says where the session's output goes.
@@ -118,7 +118,7 @@ describe("a webhook", () => {
 
   it("is not made for a session that is deleted meanwhile", async () => {
     const app = session();
-    const token = await tokenFor("ann", ["viewer"]);
+    const token = await tokenFor("ann", ["operator"]);
     let say: (text: string) => void = () => undefined;
     let body: ReadableStream | undefined;
     const reading = new Promise<void>((resolve) => {
