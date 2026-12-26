@@ -33,13 +33,18 @@ function install({ hub, testMode, clock }: AppServices): void {
 
   hub.offers.presence_enabled = true;
   hub.browserJoinHooks.push(async ({ workerId, peer }, role) => {
+    if (peer.onlyWatches) {
+      return;
+    }
     await peer.tell(await presence.onBrowserConnect(workerId, peer, role, shownAs(peer)));
   });
   hub.browserMessageHooks.push(async ({ workerId, peer }, message) => {
     if (!PRESENCE_MESSAGES.has(message.type)) {
       return false;
     }
-    await presence.handleMessage(workerId, peer, message, shownAs(peer));
+    if (!peer.onlyWatches) {
+      await presence.handleMessage(workerId, peer, message, shownAs(peer));
+    }
     return true;
   });
   hub.browserLeaveHooks.push(({ workerId, peer }) => presence.onBrowserDisconnect(workerId, peer));

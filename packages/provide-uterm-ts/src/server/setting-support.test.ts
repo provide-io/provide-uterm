@@ -62,6 +62,7 @@ const PARTICULAR: Readonly<Record<string, Document>> = {
   "session_persistence.previous_keep_days": { previous_keep_days: 1, state_dir: "/telltale" },
   "session_persistence.state_dir": { state_dir: "/telltale" },
   "audit.chain_enabled": { chain_enabled: true, chain_file: TELLTALE },
+  "pam.tenant_id": { tenant_id: "telltale" },
   "pam.capture_owner": { capture_owner: "none" },
   "pam.capture_socket_mode": { capture_socket_mode: 0o660 },
 };

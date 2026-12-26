@@ -156,6 +156,7 @@ export interface Joining {
   role?: BrowserRole;
   principal?: ServerPrincipal;
   dismissed?: () => Dismissal | undefined;
+  onlyWatches?: boolean;
   broken?: boolean;
 }
 
@@ -167,8 +168,10 @@ export async function joinBrowser(hub: SessionHub, joining: Joining = {}): Promi
   const { workerId = "w1", role = "admin", principal = known("alice", [role]) } = joining;
   const socket = new FakeSocket();
   socket.broken = joining.broken ?? false;
-  const { dismissed = () => undefined } = joining;
-  socket.serve((connection) => serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS));
+  const { dismissed = () => undefined, onlyWatches } = joining;
+  socket.serve((connection) =>
+    serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS, onlyWatches),
+  );
   await settled();
   return socket;
 }

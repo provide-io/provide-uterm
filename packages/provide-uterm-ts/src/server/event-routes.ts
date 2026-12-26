@@ -22,7 +22,7 @@ import {
 } from "./event-subscription.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { QueryReader, validationFailure } from "./query-params.ts";
-import { INSUFFICIENT_PRIVILEGES, readableSession } from "./session-access.ts";
+import { INSUFFICIENT_PRIVILEGES, readableSession, readerOf, type SessionReader } from "./session-access.ts";
 import { VIEWER_REVOKED_REASON } from "./viewer-revocation.ts";
 
 /** How long a stream is silent before it says that it is still there, in milliseconds. */
@@ -36,7 +36,7 @@ const ACCESS_REVOKED = { type: "viewer_access_revoked", reason: VIEWER_REVOKED_R
 /** The subscription a request asks for, on behalf of its caller, or the refusal. */
 function subscribed(
   app: AppServices,
-  call: RouteCall,
+  reader: SessionReader,
   sessionId: string,
   types: readonly string[] | undefined,
   pattern: string | undefined,
@@ -50,12 +50,12 @@ function subscribed(
       return refusal(422, `invalid pattern: ${(error as PatternError).message}`);
     }
   }
-  const open = app.streams.open(call.principal, sessionId, kind);
+  const open = app.streams.open(reader.principal, sessionId, kind);
   if (open === undefined) {
     return refusal(429, "too many open event streams");
   }
   try {
-    return { events: new EventSubscription(app.hub, sessionId, call, filter), open };
+    return { events: new EventSubscription(app.hub, sessionId, reader, filter), open };
   } catch (error) {
     open.close();
     return refusal(429, (error as TooManyWatchersError).message);
@@ -70,9 +70,10 @@ async function recent(app: AppServices, call: RouteCall): Promise<Response> {
     return validationFailure(query.errors);
   }
   const session = await readableSession(app, call);
-  return session instanceof Response
-    ? session
-    : Response.json(await app.hub.recentEvents(session.session_id, limit, call));
+  if (session instanceof Response) {
+    return session;
+  }
+  return Response.json(await app.hub.recentEvents(session.session_id, limit, await readerOf(app, call, session)));
 }
 
 /** `GET /api/sessions/{session_id}/events/watch`: the next events, as many as come in the time given. */
@@ -90,7 +91,7 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
     return session;
   }
   const { session_id: sessionId } = session;
-  const subscription = subscribed(app, call, sessionId, types, pattern, "poll");
+  const subscription = subscribed(app, await readerOf(app, call, session), sessionId, types, pattern, "poll");
   if (subscription instanceof Response) {
     return subscription;
   }
@@ -137,7 +138,14 @@ async function stream(app: AppServices, call: RouteCall): Promise<Response> {
   if (session instanceof Response) {
     return session;
   }
-  const subscription = subscribed(app, call, session.session_id, types, pattern, "stream");
+  const subscription = subscribed(
+    app,
+    await readerOf(app, call, session),
+    session.session_id,
+    types,
+    pattern,
+    "stream",
+  );
   if (subscription instanceof Response) {
     return subscription;
   }

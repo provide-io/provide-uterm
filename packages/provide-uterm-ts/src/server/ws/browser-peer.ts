@@ -16,14 +16,17 @@ export class BrowserPeer {
   /** Where it connected from, when the runtime can tell. */
   readonly clientAddress: string | undefined;
   /** Where the hub reads whose connections it counts. */
-  readonly state: { readonly utermPrincipal: { readonly subjectId: string } };
+  readonly state: { readonly utermPrincipal: { readonly subjectId: string; readonly tenantId: string | null } };
+  /** Whether it is there to watch a public session of a tenant that its person is not of. */
+  readonly onlyWatches: boolean;
   readonly #connection: BrowserConnection;
 
-  constructor(connection: BrowserConnection, principal: ServerPrincipal, clientAddress?: string) {
+  constructor(connection: BrowserConnection, principal: ServerPrincipal, clientAddress?: string, onlyWatches = false) {
     this.#connection = connection;
     this.principal = principal;
     this.clientAddress = clientAddress;
-    this.state = { utermPrincipal: { subjectId: principal.subject_id } };
+    this.state = { utermPrincipal: { subjectId: principal.subject_id, tenantId: principal.tenant_id } };
+    this.onlyWatches = onlyWatches;
   }
 
   /** Write one encoded message. */

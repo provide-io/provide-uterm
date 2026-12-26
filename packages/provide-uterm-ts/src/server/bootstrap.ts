@@ -320,6 +320,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     telemetry: fleet && new TelemetryWebhook(fleet, options.logger ?? getLogger("provide.uterm.server.telemetry")),
     delegateRoles: section(config, "auth").delegate_roles as boolean,
     allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
+    sessionOf: (workerId) => registry.definition(workerId),
     mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
     onMetric: (name, value) => {

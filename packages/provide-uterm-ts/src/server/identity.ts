@@ -11,13 +11,13 @@
  * just as somebody without any: why is for the log and the audit chain.
  */
 
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import type { OutboundWay } from "../egress/index.ts";
 import { ipAddress, ipToString, ipv4Mapped, pyStrip } from "../pycompat/index.ts";
 import {
   type ApiKeyStore,
   type AuthSettings,
   anonymousPrincipal,
-  canonicalTenantId,
   extractBearerToken,
   type HeaderAuthSettings,
   KNOWN_ROLES,

@@ -297,7 +297,7 @@ describe("ConnectionManager browser quota", () => {
     } else {
       await expect(attempt).rejects.toThrow(record.reason ?? "");
     }
-    expect(manager.principalConnectionCount("alice")).toBe(record.after);
+    expect(manager.principalConnectionCount("/alice")).toBe(record.after);
   });
 
   it.each(Object.entries(golden.quota_exemptions))("counts %s correctly", async (label, outcome) => {
@@ -341,7 +341,7 @@ describe("ConnectionManager browser quota", () => {
       "resume store unavailable",
     );
     expect(expected.raised).toBe(true);
-    expect(failing.principalConnectionCount("alice")).toBe(expected.count_after);
+    expect(failing.principalConnectionCount("/alice")).toBe(expected.count_after);
   });
 });
 
@@ -528,7 +528,7 @@ describe("ConnectionManager.cleanupBrowserDisconnect", () => {
       restStillActive: record.rest_still_active,
       resumeWithoutOwner: record.resume_without_owner,
     });
-    expect(manager.principalConnectionCount("alice")).toBe(record.count_after);
+    expect(manager.principalConnectionCount("/alice")).toBe(record.count_after);
     expect(state.browsers.size).toBe(record.browsers_left);
   });
 
@@ -543,9 +543,9 @@ describe("ConnectionManager.cleanupBrowserDisconnect", () => {
     await manager.registerBrowser("w1", first, "viewer");
     await manager.registerBrowser("w1", second, "viewer");
     manager.cleanupBrowserDisconnect("w1", first, false);
-    expect(manager.principalConnectionCount("alice")).toBe(1);
+    expect(manager.principalConnectionCount("/alice")).toBe(1);
     manager.cleanupBrowserDisconnect("w1", second, false);
-    expect(manager.principalConnectionCount("alice")).toBe(0);
+    expect(manager.principalConnectionCount("/alice")).toBe(0);
   });
 
   it("defaults to the monotonic clock", () => {

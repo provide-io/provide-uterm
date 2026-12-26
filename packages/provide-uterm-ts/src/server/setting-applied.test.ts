@@ -119,12 +119,12 @@ const second =
     return (await again()).status === 429;
   };
 
-const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): string => {
+const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"], tenant?: string): string => {
   const now = Math.trunc(Date.now() / 1000);
   const claims = {
     sub,
     roles,
-    tenant_id: "acme",
+    tenant_id: tenant,
     iss: "provide-uterm",
     aud: "provide-uterm-server",
     iat: now,
@@ -132,8 +132,8 @@ const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): s
   };
   return encodeJwt(claims, server.auth.jwt_public_key_pem as string);
 };
-const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
-  authorization: `Bearer ${tokenFor(server, sub, roles)}`,
+const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[], tenant?: string) => ({
+  authorization: `Bearer ${tokenFor(server, sub, roles, tenant)}`,
 });
 
 /** Connect to the session as a worker or a browser, and stay until the test is over. */
@@ -364,7 +364,9 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   graphical_targets: () => ({
     given: JWT,
     set: { graphical_targets: [{ target_id: "t", tenant_id: "acme", protocol: "memory" }] },
-    ask: async (server) => (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server))).body.total,
+    ask: async (server) =>
+      (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server, "alice", ["admin"], "acme"))).body
+        .total,
     answers: [0, 1],
   }),
 
@@ -470,6 +472,12 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     set: session({ visibility: "private", owner: "alice" }),
     ask: asking({ roles: ["viewer"] }),
     answers: [403, 200],
+  }),
+  "sessions.tenant_id": () => ({
+    given: over(JWT, session({ visibility: "operator" })),
+    set: session({ visibility: "operator", tenant_id: "globex" }),
+    ask: asking({ roles: ["operator"] }),
+    answers: [200, 404],
   }),
   "sessions.ephemeral": () => ({
     given: session({ auto_start: false }),

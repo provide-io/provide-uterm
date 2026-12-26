@@ -27,6 +27,7 @@
  */
 
 import type { Duplex } from "node:stream";
+import { identityIn } from "../auth/tenancy.ts";
 import { assertConnectorTargetAllowed, type Resolver } from "../egress/index.ts";
 import {
   type GraphicalTarget,
@@ -320,14 +321,14 @@ async function requireSession(
 }
 
 /**
- * Who is asking, or nobody.
+ * Who is asking, among the people of every tenant, or nobody.
  *
  * A principal that never arrived and one carrying no subject are the same
  * thing here — neither may inherit somebody else's lease.
  */
 function principalSubject(request: GuiRequest): string | null {
-  const subject = request.principal?.subjectId ?? null;
-  return subject === null ? null : pyStr(subject);
+  const { subjectId = null, tenantId = null } = request.principal ?? {};
+  return subjectId === null ? null : identityIn(tenantId === null ? null : pyStr(tenantId), pyStr(subjectId));
 }
 
 /** Whether a resolution came back as a refusal. */

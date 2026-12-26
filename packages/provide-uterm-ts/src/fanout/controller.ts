@@ -14,6 +14,7 @@
  * once at the door, including again when a held command is finally released.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import { compileExpectRegex, MAX_EXPECT_REGEX_LEN } from "../hub/index.ts";
 import { compileBounded } from "../patterns/index.ts";
 import { pyTake } from "../pycompat/index.ts";
@@ -409,10 +410,8 @@ export class FanOutController {
       return { error: this.#errorResult(groupId, data, "fan-out authorization failed") };
     }
     const group = await this.#store.get(groupId);
-    if (group === undefined) {
-      return { error: this.#errorResult(groupId, data, "fan-out group not found") };
-    }
-    if (group.createdBy !== principal.subject_id && !group.grants.includes(principal.subject_id)) {
+    const person = identityOf(principal);
+    if (group === undefined || (group.createdBy !== person && !group.grants.includes(person))) {
       return { error: this.#errorResult(groupId, data, "fan-out group not found") };
     }
     const [allowed, refused] = await this.validateMembers(group.workerIds, principal);

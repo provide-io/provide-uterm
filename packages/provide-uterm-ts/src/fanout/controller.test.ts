@@ -123,7 +123,7 @@ function group(workerIds: string[], overrides: Partial<FanOutGroup> = {}): FanOu
       groupId: "g1",
       name: "fleet",
       workerIds,
-      createdBy: "alice",
+      createdBy: "/alice",
       createdAt: NOW,
     }),
     ...overrides,
@@ -194,23 +194,23 @@ describe("FanOutController group management", () => {
     // the authenticated principal, or anyone could create groups as anyone.
     const { controller, store } = build();
     const created = group(["w1"], { createdBy: "not-really-alice" });
-    expect(await controller.createGroup(created, "alice")).toBe("g1");
-    expect((await store.get("g1"))?.createdBy).toBe("alice");
+    expect(await controller.createGroup(created, "/alice")).toBe("g1");
+    expect((await store.get("g1"))?.createdBy).toBe("/alice");
   });
 
   it("refuses a group larger than the cap", async () => {
     // Every member is a session the hub drives on one keystroke; the cap is
     // what stops one request fanning out to the whole estate.
     const { controller } = build({ maxGroupSize: 2 });
-    await expect(controller.createGroup(group(["w1", "w2", "w3"]), "alice")).rejects.toThrow(FanOutGroupRejectedError);
-    await expect(controller.createGroup(group(["w1", "w2", "w3"]), "alice")).rejects.toThrow(
+    await expect(controller.createGroup(group(["w1", "w2", "w3"]), "/alice")).rejects.toThrow(FanOutGroupRejectedError);
+    await expect(controller.createGroup(group(["w1", "w2", "w3"]), "/alice")).rejects.toThrow(
       "Group size 3 exceeds max 2",
     );
   });
 
   it("accepts a group exactly at the cap", async () => {
     const { controller } = build({ maxGroupSize: 2 });
-    await expect(controller.createGroup(group(["w1", "w2"]), "alice")).resolves.toBe("g1");
+    await expect(controller.createGroup(group(["w1", "w2"]), "/alice")).resolves.toBe("g1");
   });
 
   it("refuses an error pattern that could backtrack catastrophically", async () => {
@@ -218,36 +218,36 @@ describe("FanOutController group management", () => {
     // one is a denial of service against the whole fan-out. It is validated
     // at creation rather than on the hot path.
     const { controller } = build();
-    await expect(controller.createGroup(group(["w1"], { errorPattern: "(a+)+" }), "alice")).rejects.toThrow(
+    await expect(controller.createGroup(group(["w1"], { errorPattern: "(a+)+" }), "/alice")).rejects.toThrow(
       PromptRegexError,
     );
   });
 
   it("refuses an over-long error pattern", async () => {
     const { controller } = build();
-    await expect(controller.createGroup(group(["w1"], { errorPattern: "a".repeat(201) }), "alice")).rejects.toThrow(
+    await expect(controller.createGroup(group(["w1"], { errorPattern: "a".repeat(201) }), "/alice")).rejects.toThrow(
       PromptRegexError,
     );
   });
 
   it("accepts a sane error pattern", async () => {
     const { controller } = build();
-    await expect(controller.createGroup(group(["w1"], { errorPattern: "ERROR" }), "alice")).resolves.toBe("g1");
+    await expect(controller.createGroup(group(["w1"], { errorPattern: "ERROR" }), "/alice")).resolves.toBe("g1");
   });
 
   it("shows a group to its creator and its grantees", async () => {
     const { controller } = build();
-    await controller.createGroup(group(["w1"], { grants: ["bob"] }), "alice");
-    expect((await controller.getGroup("g1", "alice"))?.groupId).toBe("g1");
-    expect((await controller.getGroup("g1", "bob"))?.groupId).toBe("g1");
+    await controller.createGroup(group(["w1"], { grants: ["/bob"] }), "/alice");
+    expect((await controller.getGroup("g1", "/alice"))?.groupId).toBe("g1");
+    expect((await controller.getGroup("g1", "/bob"))?.groupId).toBe("g1");
     expect(await controller.getGroup("g1", "eve")).toBeUndefined();
-    expect(await controller.getGroup("nope", "alice")).toBeUndefined();
+    expect(await controller.getGroup("nope", "/alice")).toBeUndefined();
   });
 
   it("lists only what a principal may see", async () => {
     const { controller } = build();
-    await controller.createGroup(group(["w1"]), "alice");
-    expect((await controller.listGroups("alice")).map((entry) => entry.groupId)).toStrictEqual(["g1"]);
+    await controller.createGroup(group(["w1"]), "/alice");
+    expect((await controller.listGroups("/alice")).map((entry) => entry.groupId)).toStrictEqual(["g1"]);
     expect(await controller.listGroups("eve")).toStrictEqual([]);
   });
 
@@ -255,10 +255,10 @@ describe("FanOutController group management", () => {
     // Reading a group is not permission to destroy it, so delete checks the
     // same authorization and then simply does nothing for a stranger.
     const { controller, store } = build();
-    await controller.createGroup(group(["w1"], { grants: ["bob"] }), "alice");
+    await controller.createGroup(group(["w1"], { grants: ["/bob"] }), "/alice");
     await controller.deleteGroup("g1", "eve");
     expect(await store.get("g1")).toBeDefined();
-    await controller.deleteGroup("g1", "alice");
+    await controller.deleteGroup("g1", "/alice");
     expect(await store.get("g1")).toBeUndefined();
   });
 
@@ -266,23 +266,23 @@ describe("FanOutController group management", () => {
     // A grantee sharing the group onwards would let access spread without
     // the owner ever seeing it.
     const { controller, store } = build();
-    await controller.createGroup(group(["w1"], { grants: ["bob"] }), "alice");
-    await controller.grantAccess("g1", "eve", "bob");
-    expect((await store.get("g1"))?.grants).toStrictEqual(["bob"]);
-    await controller.grantAccess("g1", "carol", "alice");
-    expect((await store.get("g1"))?.grants).toStrictEqual(["bob", "carol"]);
+    await controller.createGroup(group(["w1"], { grants: ["/bob"] }), "/alice");
+    await controller.grantAccess("g1", "eve", "/bob");
+    expect((await store.get("g1"))?.grants).toStrictEqual(["/bob"]);
+    await controller.grantAccess("g1", "/carol", "/alice");
+    expect((await store.get("g1"))?.grants).toStrictEqual(["/bob", "/carol"]);
   });
 
   it("does not duplicate an existing grant", async () => {
     const { controller, store } = build();
-    await controller.createGroup(group(["w1"], { grants: ["bob"] }), "alice");
-    await controller.grantAccess("g1", "bob", "alice");
-    expect((await store.get("g1"))?.grants).toStrictEqual(["bob"]);
+    await controller.createGroup(group(["w1"], { grants: ["/bob"] }), "/alice");
+    await controller.grantAccess("g1", "/bob", "/alice");
+    expect((await store.get("g1"))?.grants).toStrictEqual(["/bob"]);
   });
 
   it("ignores a grant on a group that does not exist", async () => {
     const { controller } = build();
-    await expect(controller.grantAccess("nope", "bob", "alice")).resolves.toBeUndefined();
+    await expect(controller.grantAccess("nope", "/bob", "/alice")).resolves.toBeUndefined();
   });
 });
 
@@ -293,7 +293,7 @@ describe("FanOutController send authorization", () => {
         throw new Error("authorizer unavailable");
       },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
 
     const result = await controller.send("g1", "uptime", actor("alice"));
 
@@ -307,7 +307,7 @@ describe("FanOutController send authorization", () => {
         throw new Error("registry unavailable");
       },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
 
     const result = await controller.send("g1", "uptime", actor("alice"));
 
@@ -321,7 +321,7 @@ describe("FanOutController send authorization", () => {
       resolveSession: async (workerId) => (++resolution === 1 ? undefined : { workerId }),
     });
     hub.refusing.add("w1");
-    await controller.createGroup(group(["w1", "w1"]), "alice");
+    await controller.createGroup(group(["w1", "w1"]), "/alice");
 
     const result = await controller.send("g1", "uptime", actor("alice"));
 
@@ -333,7 +333,7 @@ describe("FanOutController send authorization", () => {
     // A stranger asking about someone else's group learns nothing from the
     // shape of the answer.
     const { controller, hub } = build();
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const result = await controller.send("g1", "uptime", actor("eve", ["viewer"]));
     expect(result.results).toStrictEqual([]);
     expect(result.failedSessions).toStrictEqual([]);
@@ -349,7 +349,7 @@ describe("FanOutController send authorization", () => {
 
   it("refuses a global admin who guesses a group they were not granted", async () => {
     const { controller, hub } = build();
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
 
     const result = await controller.send("g1", "uptime", actor("mallory"));
 
@@ -371,7 +371,7 @@ describe("FanOutController policy", () => {
         },
       },
     });
-    await controller.createGroup(group(["w1"]), "service-account");
+    await controller.createGroup(group(["w1"]), "/service-account");
 
     await controller.send("g1", "id", actor("service-account", []));
 
@@ -389,7 +389,7 @@ describe("FanOutController policy", () => {
         },
       },
     });
-    await controller.createGroup(group(["w1"]), "operator");
+    await controller.createGroup(group(["w1"]), "/operator");
 
     await controller.send("g1", "id", actor("operator", ["operator", "viewer"]));
 
@@ -400,7 +400,7 @@ describe("FanOutController policy", () => {
     const { controller, hub } = build({
       policyGate: { interceptFanout: async () => ({ action: "deny", reason: "no rm -rf" }) },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const result = await controller.send("g1", "rm -rf /", actor("alice"));
     expect(result.error).toBe("no rm -rf");
     expect(hub.sent).toStrictEqual([]);
@@ -408,13 +408,13 @@ describe("FanOutController policy", () => {
 
   it("supplies a reason when the gate gives none", async () => {
     const { controller } = build({ policyGate: { interceptFanout: async () => ({ action: "deny" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     expect((await controller.send("g1", "x", actor("alice"))).error).toBe("Command blocked by fan-out policy");
   });
 
   it("holds a command for approval instead of running it", async () => {
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const result = await controller.send("g1", "reboot", actor("alice"));
     expect(result.approvalRequired).toBe(true);
     expect(result.approvalId).toBe(result.sendId);
@@ -433,7 +433,10 @@ describe("FanOutController policy", () => {
     });
     // The member it cannot type in comes first, so that skipping it is seen.
     const members = Object.keys(hold.events);
-    await controller.createGroup(group(members, { groupId: hold.group_id, createdBy: hold.principal }), hold.principal);
+    await controller.createGroup(
+      group(members, { groupId: hold.group_id, createdBy: `/${hold.principal}` }),
+      `/${hold.principal}`,
+    );
     const held = await controller.send(hold.group_id, hold.command, actor(hold.principal));
     expect(hub.events).toStrictEqual(
       members.flatMap((workerId) =>
@@ -451,7 +454,7 @@ describe("FanOutController policy", () => {
     // The audit log is not a transcript store; an unbounded command would
     // let a caller write as much as they like into it.
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     // Characters are counted, so none is cut in two.
     await controller.send("g1", "\u{1F600}".repeat(900), actor("alice"));
     expect(hub.events[0]?.data?.command).toBe("\u{1F600}".repeat(500));
@@ -462,7 +465,7 @@ describe("FanOutController policy", () => {
       newId: () => "audit-failed",
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     hub.appendEvent = async () => {
       throw new Error("audit unavailable");
     };
@@ -480,7 +483,7 @@ describe("FanOutController policy", () => {
       newId: () => "approval-failed",
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     hub.addApproval = () => {
       throw new Error("approval unavailable");
     };
@@ -496,7 +499,7 @@ describe("FanOutController policy", () => {
 
   it("runs a held command once it is approved", async () => {
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     hub.outputs.set("w1", "ok");
     const held = await controller.send("g1", "reboot", actor("alice"));
     const released = await controller.releaseApprovedCommand(
@@ -532,7 +535,7 @@ describe("FanOutController policy", () => {
           },
         },
       });
-      await controller.createGroup(group(["w1"]), "alice");
+      await controller.createGroup(group(["w1"]), "/alice");
       const held = await controller.send("g1", command, actor("alice"));
       decision = { action: now.action, ...(now.reason === null ? {} : { reason: now.reason }) };
       const released = await controller.releaseApprovedCommand(
@@ -550,7 +553,7 @@ describe("FanOutController policy", () => {
 
   it("fails closed when release authority omits the revision", async () => {
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const held = await controller.send("g1", "reboot", actor("alice"));
 
     expect(await controller.releaseApprovedCommand(held.approvalId ?? "", undefined as never)).toBeUndefined();
@@ -567,7 +570,7 @@ describe("FanOutController policy", () => {
       newId: () => "collision",
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const first = await controller.send("g1", "first", actor("alice"));
     const revision = approvalRevision(hub, first.approvalId);
 
@@ -584,7 +587,7 @@ describe("FanOutController policy", () => {
     // The pending record is consumed on release, so a replayed approval id
     // cannot run the command again.
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const held = await controller.send("g1", "reboot", actor("alice"));
     const revision = approvalRevision(hub, held.approvalId);
     await controller.releaseApprovedCommand(held.approvalId ?? "", revision);
@@ -612,7 +615,7 @@ describe("FanOutController policy", () => {
       ...security(),
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
-    await controller.createGroup(group(["w1"], { quiesceMs: 1, maxResponseMs: 2 }), "alice");
+    await controller.createGroup(group(["w1"], { quiesceMs: 1, maxResponseMs: 2 }), "/alice");
     const held = await controller.send("g1", "reboot", actor("alice"), { quiesceMs: 111, maxResponseMs: 222 });
     await controller.releaseApprovedCommand(held.approvalId ?? "", approvalRevision(hub, held.approvalId));
     expect(seen).toMatchObject({ quiesceMs: 111, maxMs: 222 });
@@ -625,7 +628,7 @@ describe("FanOutController policy", () => {
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
     const principal = actor("alice");
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const held = await controller.send("g1", "reboot", principal);
 
     isAdmin = false;
@@ -645,7 +648,7 @@ describe("FanOutController policy", () => {
       resolveSession: async (workerId) => ({ workerId }),
       canReadSession: async () => readable,
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const held = await controller.send("g1", "reboot", actor("alice"));
 
     readable = false;
@@ -662,7 +665,7 @@ describe("FanOutController policy", () => {
     const { controller, hub, store } = build({
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
-    await controller.createGroup(group(["w1"], { grants: ["grantee"] }), "alice");
+    await controller.createGroup(group(["w1"], { grants: ["/grantee"] }), "/alice");
     const held = await controller.send("g1", "reboot", actor("grantee"));
     const stored = await store.get("g1");
     expect(stored).toBeDefined();
@@ -684,7 +687,7 @@ describe("FanOutController policy", () => {
     // Otherwise a held command lingers in memory for the life of the process
     // and could still be released long after the window closed.
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     const held = await controller.send("g1", "reboot", actor("alice"));
     const approval = { id: held.approvalId ?? "", revision: approvalRevision(hub, held.approvalId) };
     hub.onApprovalExpired?.(approval);
@@ -696,7 +699,7 @@ describe("FanOutController policy", () => {
       newId: () => "reused",
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
     });
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
 
     const first = await controller.send("g1", "first", actor("alice"));
     const revisionOne = Number(hub.approvals.at(-1)?.revision);
@@ -721,8 +724,8 @@ describe("FanOutController policy", () => {
     const hub = new FakeHub();
     const controller = new FanOutController({ hub, ...security() });
     await controller.createGroup(
-      fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "alice", createdAt: NOW }),
-      "alice",
+      fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "/alice", createdAt: NOW }),
+      "/alice",
     );
     const result = await controller.send("g1", "uptime", actor("alice"));
     expect(result.sendId).toMatch(/^[0-9a-f]{32}$/);
@@ -731,7 +734,7 @@ describe("FanOutController policy", () => {
 
   it("allows by default when no gate is configured", async () => {
     const { controller, hub } = build();
-    await controller.createGroup(group(["w1"]), "alice");
+    await controller.createGroup(group(["w1"]), "/alice");
     await controller.send("g1", "uptime", actor("alice"));
     expect(hub.sent.map((entry) => entry.workerId)).toStrictEqual(["w1"]);
   });
@@ -743,7 +746,7 @@ describe("FanOutController sequential delivery failures", () => {
     hub.openOutputCapture = async () => {
       throw new Error("capture unavailable");
     };
-    await controller.createGroup(group(["w1"], { mode: "sequential" }), "alice");
+    await controller.createGroup(group(["w1"], { mode: "sequential" }), "/alice");
 
     const result = await controller.send("g1", "uptime", actor("alice"));
 
@@ -754,7 +757,7 @@ describe("FanOutController sequential delivery failures", () => {
   it("reports a sequential collection failure after closing its capture", async () => {
     const { controller, hub } = build();
     hub.exploding.add("w1");
-    await controller.createGroup(group(["w1"], { mode: "sequential" }), "alice");
+    await controller.createGroup(group(["w1"], { mode: "sequential" }), "/alice");
 
     const result = await controller.send("g1", "uptime", actor("alice"));
 

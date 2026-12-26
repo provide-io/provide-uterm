@@ -24,7 +24,10 @@ import {
   INSUFFICIENT_PRIVILEGES,
   mayRead,
   readableSession,
+  readerOf,
   sessionFor,
+  shownTo,
+  tenantNamed,
 } from "./session-access.ts";
 import { filterSessions, type SessionListQuery } from "./session-registry.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
@@ -73,8 +76,8 @@ export function parseListQuery(parameters: URLSearchParams): SessionListQuery | 
   };
 }
 
-async function list(app: AppServices, { principal, url }: RouteCall): Promise<Response> {
-  const query = parseListQuery(url.searchParams);
+async function list(app: AppServices, call: RouteCall): Promise<Response> {
+  const query = parseListQuery(call.url.searchParams);
   if (query === undefined) {
     return refusal(422, "invalid query parameters");
   }
@@ -82,8 +85,8 @@ async function list(app: AppServices, { principal, url }: RouteCall): Promise<Re
   // paged list never spends its page on sessions it then hides.
   const visible: SessionRuntimeStatus[] = [];
   for (const status of app.registry.statuses()) {
-    if (await mayRead(app, principal, status)) {
-      visible.push(status);
+    if (await mayRead(app, call.principal, status)) {
+      visible.push(shownTo(await readerOf(app, call, status), status));
     }
   }
   return Response.json(filterSessions(visible, query));
@@ -91,7 +94,11 @@ async function list(app: AppServices, { principal, url }: RouteCall): Promise<Re
 
 async function get(app: AppServices, call: RouteCall): Promise<Response> {
   const session = await readableSession(app, call);
-  return session instanceof Response ? session : Response.json(app.registry.status(session.session_id));
+  if (session instanceof Response) {
+    return session;
+  }
+  const status = app.registry.status(session.session_id) as SessionRuntimeStatus;
+  return Response.json(shownTo(await readerOf(app, call, session), status));
 }
 
 async function create(app: AppServices, call: RouteCall): Promise<Response> {
@@ -106,6 +113,10 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
   if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
+  const named = tenantNamed(body);
+  if (named !== undefined) {
+    return named;
+  }
   if (!(await app.hub.authorization.isAdmin(principal))) {
     if ((body.owner ?? principal.subject_id) !== principal.subject_id) {
       return refusal(403, "owner must match authenticated subject");
@@ -113,7 +124,7 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
     body.owner = principal.subject_id;
   }
   return answered(async () => {
-    const status = await app.sessions.create(body);
+    const status = await app.sessions.create({ ...body, tenant_id: principal.tenant_id });
     auditEvent(app, call, "session.create", status.session_id);
     return status;
   });
@@ -127,6 +138,10 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
   const body = await jsonObject(call.request);
   if (body instanceof Response) {
     return body;
+  }
+  const named = tenantNamed(body);
+  if (named !== undefined) {
+    return named;
   }
   const allowOwnerChange = "owner" in body;
   if (allowOwnerChange && !(await app.hub.authorization.isAdmin(call.principal))) {
@@ -207,8 +222,13 @@ async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> 
     return olderThanS;
   }
   const now = app.clock();
-  const chosen = app.registry
-    .statuses()
+  const within: SessionRuntimeStatus[] = [];
+  for (const status of app.registry.statuses()) {
+    if (await app.hub.authorization.canMutateSession(call.principal, status, "session.control.delete")) {
+      within.push(status);
+    }
+  }
+  const chosen = within
     .filter((status) => state === undefined || status.lifecycle_state === state)
     .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS))
     .map((status) => status.session_id);
@@ -275,9 +295,15 @@ async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function analyze(app: AppServices, call: RouteCall): Promise<Response> {
-  // Not by a tunnel link, which is for the terminal and nothing beside it.
-  const session = await sessionFor(app, call, (one) =>
-    app.hub.authorization.canReadSession(call.principal, one, { byLink: false }),
+  // Not by a tunnel link, which is for the terminal and nothing beside it. And
+  // it gives the session's worker something to do, which is more than watching.
+  const { authorization } = app.hub;
+  const session = await sessionFor(
+    app,
+    call,
+    async (one) =>
+      (await authorization.belongs(call.principal, one)) &&
+      authorization.canReadSession(call.principal, one, { byLink: false }),
   );
   if (session instanceof Response) {
     return session;

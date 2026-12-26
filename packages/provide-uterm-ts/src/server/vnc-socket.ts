@@ -13,6 +13,7 @@
  */
 
 import type { Duplex } from "node:stream";
+import { identityOf } from "../auth/tenancy.ts";
 import { CAP_GRAPHICAL_ATTACH, dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
@@ -84,7 +85,7 @@ async function refused(
   if (lease === undefined) {
     return "invalid or expired hijack session";
   }
-  if (lease.acquiredBy !== undefined && lease.acquiredBy !== principal.subject_id) {
+  if (lease.acquiredBy !== undefined && lease.acquiredBy !== identityOf(principal)) {
     return "hijack lease not owned by caller";
   }
   // The lease does not stand for the rights: it outlives the one that it was taken by.

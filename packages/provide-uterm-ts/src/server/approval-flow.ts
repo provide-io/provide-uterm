@@ -19,8 +19,9 @@
 
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
 import type { FanOutResult } from "../fanout/index.ts";
-import type { BrowserRole, Connection, StoredApprovalRequest } from "../hub/index.ts";
+import { type BrowserRole, type Connection, onlyWatches, type StoredApprovalRequest } from "../hub/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
+import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type InputOutcome, typeFromBrowser } from "./browser-input.ts";
 import { withoutSecrets } from "./event-log.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -68,21 +69,25 @@ export class ApprovalFlow {
       return;
     }
     const redacted = pendingFrame(request, withoutSecrets(request.command));
-    await this.#hub.router.sendEach(request.workerId, async (ws, role) =>
-      (await this.#decides(ws, role)) ? whole : redacted,
-    );
+    await this.#hub.router.sendEach(request.workerId, async (ws, role) => {
+      if (onlyWatches(ws)) {
+        return undefined;
+      }
+      return (await this.#decides(ws, role, request)) ? whole : redacted;
+    });
   }
 
   /** Show a browser that has just connected what waits there, if it can decide. */
   async show(workerId: string, peer: BrowserPeer, role: BrowserRole): Promise<void> {
-    if (!(await this.#decides(peer, role))) {
-      return;
-    }
     for (const listed of this.#hub.approvals.pending()) {
       // It may have been decided while the one before it was sent, and the
       // admin was told so then.
       const concerned = listed.workerId === workerId || listed.workerIds?.includes(workerId);
-      if (concerned && this.#hub.approvals.get(listed.id)?.status === "pending") {
+      if (
+        concerned &&
+        (await this.#decides(peer, role, listed)) &&
+        this.#hub.approvals.get(listed.id)?.status === "pending"
+      ) {
         await peer.sendText(pendingFrame(listed, listed.command));
       }
     }
@@ -114,7 +119,7 @@ export class ApprovalFlow {
       this.#letGo(request);
       if (!request.isFanout) {
         const line = encodeTerminalData(rejection(request.command, reason));
-        await this.#hub.router.sendEach(workerId, () => line);
+        await this.#hub.router.sendEach(workerId, (ws) => (onlyWatches(ws) ? undefined : line));
       }
       await this.#publish(request, "rejected");
       return { delivered: true };
@@ -225,7 +230,7 @@ export class ApprovalFlow {
     if (request.isFanout) {
       await this.#tellDeciders(request, frame);
     } else {
-      await this.#hub.router.sendEach(request.workerId, () => frame);
+      await this.#hub.router.sendEach(request.workerId, (ws) => (onlyWatches(ws) ? undefined : frame));
     }
     for (const workerId of request.isFanout ? sessionsOf(request) : [request.workerId]) {
       await this.#hub.appendEvent(workerId, "approval_resolved", told);
@@ -233,19 +238,41 @@ export class ApprovalFlow {
   }
 
   /**
-   * Whether a browser may decide about held commands, in the role it has in its session.
+   * Whether a command waits for `admin`: the sessions it is for are of their tenant.
+   *
+   * A session that is gone counts for nothing, and when none is left only an
+   * admin of the whole server decides.
+   */
+  async isForAdmin(admin: ServerPrincipal, request: StoredApprovalRequest): Promise<boolean> {
+    const named = request.isFanout ? sessionsOf(request) : [request.workerId];
+    const there = named.map((workerId) => this.#hub.sessionOf(workerId)).filter((one) => one !== undefined);
+    for (const session of there) {
+      if (!(await this.#hub.authorization.belongs(admin, session))) {
+        return false;
+      }
+    }
+    return there.length > 0 || admin.tenant_id === null;
+  }
+
+  /**
+   * Whether a browser may decide about a held command, in the role it has in its session.
    *
    * As the approval routes have it: an admin of the one session, by a share
    * link say, is not one of them.
    */
-  async #decides(ws: Connection, role: BrowserRole): Promise<boolean> {
-    return role === "admin" && (await this.#hub.authorization.isAdmin((ws as BrowserPeer).principal));
+  async #decides(ws: Connection, role: BrowserRole, request: StoredApprovalRequest): Promise<boolean> {
+    const { principal } = ws as BrowserPeer;
+    return (
+      role === "admin" &&
+      (await this.#hub.authorization.isAdmin(principal)) &&
+      (await this.isForAdmin(principal, request))
+    );
   }
 
   async #tellDeciders(request: StoredApprovalRequest, frame: string): Promise<void> {
     for (const workerId of sessionsOf(request)) {
       await this.#hub.router.sendEach(workerId, async (ws, role) =>
-        (await this.#decides(ws, role)) ? frame : undefined,
+        (await this.#decides(ws, role, request)) ? frame : undefined,
       );
     }
   }

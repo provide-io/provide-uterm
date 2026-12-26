@@ -79,6 +79,7 @@
  * than approximated.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
@@ -146,6 +147,7 @@ const SEND_GUARD_INTERVAL_MS = 100;
 /** As much of a caller as a lease decision reads. */
 export interface HijackPrincipal {
   subject_id: string;
+  tenant_id?: string | null | undefined;
   roles: ReadonlySet<string>;
   scopes: ReadonlySet<string>;
   admin_session_scope?: string | null | undefined;
@@ -384,15 +386,15 @@ async function answerControl(
   if (!options.authenticated) {
     return detail(401, HIJACK_UNAUTHENTICATED_DETAIL);
   }
+  const { hub, principal } = options;
   const session = options.registry.definition(workerId);
-  if (session === undefined) {
+  if (session === undefined || !(await hub.authorization.canKnowOf(principal, session))) {
     return denied(options, workerId, "unknown_session");
   }
   // Present, because `parseWorkerControlPath` only returns verbs it is keyed
   // by. Nothing is charged against the rate limiter here: the reference meters
   // acquires, sends and steps, and metering a mode change would let a flood of
   // them throttle the routes that drive a held terminal.
-  const { hub, principal } = options;
   if (!(await hub.authorization.canDriveSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
     return denied(options, workerId, "mutate_denied");
   }
@@ -469,11 +471,11 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   if (!options.authenticated) {
     return detail(401, HIJACK_UNAUTHENTICATED_DETAIL);
   }
+  const { hub, principal } = options;
   const session = options.registry.definition(parsed.workerId);
-  if (session === undefined) {
+  if (session === undefined || !(await hub.authorization.canKnowOf(principal, session))) {
     return denied(options, parsed.workerId, "unknown_session");
   }
-  const { hub, principal } = options;
   const reads = READ_VERBS.has(parsed.verb);
   const allowed = reads
     ? await hub.authorization.canReadSession(principal, session)
@@ -521,7 +523,7 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
     now: hub.monotonic(),
     // The *authenticated* subject, which is not the self-declared `owner`
     // label: release checks ownership against this one.
-    acquiredBy: options.principal.subject_id,
+    acquiredBy: identityOf(options.principal),
   });
   if (!result.ok) {
     if (result.reason !== "already_hijacked") {
@@ -719,7 +721,8 @@ async function step(
 
 /**
  * Whether a caller may drop a lease: whoever took it, the session's owner, or
- * a global administrator. A lease with no acquirer recorded keeps the older
+ * an administrator, but by a link nobody of another tenant is either of the
+ * last two. A lease with no acquirer recorded keeps the older
  * model: possession of the unguessable id is the capability.
  */
 async function mayRelease(
@@ -729,9 +732,9 @@ async function mayRelease(
 ): Promise<boolean> {
   return (
     held.acquiredBy === undefined ||
-    held.acquiredBy === principal.subject_id ||
-    (await hub.authorization.isOwner(principal, session)) ||
-    (await hub.authorization.isAdmin(principal))
+    held.acquiredBy === identityOf(principal) ||
+    ((await hub.authorization.belongs(principal, session)) &&
+      ((await hub.authorization.isOwner(principal, session)) || (await hub.authorization.isAdmin(principal))))
   );
 }
 

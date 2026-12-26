@@ -111,10 +111,10 @@ async function seed(
   overrides: Partial<FanOutGroup> = {},
 ): Promise<FanOutGroup> {
   const record = {
-    ...fanOutGroup({ groupId: "g1", name: "fleet", workerIds, createdBy: "alice", createdAt: NOW }),
+    ...fanOutGroup({ groupId: "g1", name: "fleet", workerIds, createdBy: "/alice", createdAt: NOW }),
     ...overrides,
   };
-  await controller.createGroup(record, "alice");
+  await controller.createGroup(record, "/alice");
   return record;
 }
 
@@ -286,7 +286,7 @@ describe("FanOutController parallel send", () => {
       resolveSession: async (workerId) => ({ workerId }),
       canReadSession: async () => false,
     });
-    await seed(controller, ["w1"], { grants: ["bob"] });
+    await seed(controller, ["w1"], { grants: ["/bob"] });
 
     const result = await controller.send("g1", "uptime", actor("bob"));
 
@@ -482,8 +482,8 @@ describe("FanOutController parallel send", () => {
       newId: () => "id",
     });
     await spy.createGroup(
-      { ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "alice", createdAt: NOW }) },
-      "alice",
+      { ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "/alice", createdAt: NOW }) },
+      "/alice",
     );
     await spy.send("g1", "x", actor("alice"), { quiesceMs: 11, maxResponseMs: 22 });
     expect(seen).toMatchObject({ quiesceMs: 11, maxMs: 22 });
@@ -513,11 +513,11 @@ describe("FanOutController parallel send", () => {
     });
     await controller.createGroup(
       {
-        ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "alice", createdAt: NOW }),
+        ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "/alice", createdAt: NOW }),
         quiesceMs: 33,
         maxResponseMs: 44,
       },
-      "alice",
+      "/alice",
     );
     await controller.send("g1", "x", actor("alice"));
     expect(seen).toMatchObject({ quiesceMs: 33, maxMs: 44 });

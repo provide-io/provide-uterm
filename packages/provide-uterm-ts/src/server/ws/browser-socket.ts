@@ -65,6 +65,7 @@ export async function serveBrowser(
   role: BrowserRole,
   dismissed: () => Dismissal | undefined,
   clientAddress?: string,
+  onlyWatches = false,
 ): Promise<void> {
   const pace = hub.browserPaces.get(workerId) ?? new SessionPace();
   hub.browserPaces.set(workerId, pace);
@@ -77,7 +78,7 @@ export async function serveBrowser(
     askForScreen: () => hub.presence.requestSnapshot(workerId),
     logger: hub.logger,
   });
-  const peer = new BrowserPeer(outbox, principal, clientAddress);
+  const peer = new BrowserPeer(outbox, principal, clientAddress, onlyWatches);
   try {
     await visit({ hub, workerId, peer, tookOver: false }, outbox, role, dismissed);
   } finally {
@@ -120,7 +121,7 @@ async function visit(
     const hello = sessionHello(session, role, joined.resumeToken as string);
     await peer.tell({
       ...hello,
-      ...hub.offers,
+      ...(peer.onlyWatches ? {} : hub.offers),
       protocol_version: PREFERRED_PROTOCOL_VERSION,
       protocol: {
         selected: PREFERRED_PROTOCOL_VERSION,

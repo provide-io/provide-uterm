@@ -276,13 +276,13 @@ async function buildController(input: ScenarioInput): Promise<{ controller: FanO
     groupId: input.group.id,
     name: "fixture-group",
     workerIds: [...input.group.members],
-    createdBy: input.group.creator,
+    createdBy: `/${input.group.creator}`,
     createdAt: 1,
-    grants: [...input.group.grants],
+    grants: input.group.grants.map((grantee) => `/${grantee}`),
     maxResponseMs: input.max_response_ms ?? DEFAULT_MAX_RESPONSE_MS,
     quiesceMs: 1,
   });
-  await controller.createGroup(group, input.group.creator);
+  await controller.createGroup(group, `/${input.group.creator}`);
   return { controller, hub };
 }
 
