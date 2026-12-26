@@ -5,6 +5,7 @@
 
 import { DeckMuxControlPanel } from "./control-panel.js";
 import { DeckMuxCursorOverlay } from "./cursor-overlay.js";
+import { bringDeckMuxStyles } from "./deckmux-styles.js";
 import { DeckMuxEdgeIndicators } from "./edge-indicators.js";
 import { DeckMuxGhostOverlay } from "./ghost-overlay.js";
 import { DeckMuxPresenceBar } from "./presence-bar.js";
@@ -46,6 +47,7 @@ export class DeckMux {
     if (this._enabled) return;
     this._enabled = true;
     this._config = config;
+    bringDeckMuxStyles(this._terminalContainer);
 
     // Build a bar container above the terminal
     const barContainer = document.createElement("div");
