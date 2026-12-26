@@ -16,13 +16,14 @@ from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
+from provide.uterm.identity import identity_in
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
 from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.bridge.hub.ext import PolicyContext, PolicyDecision
-from provide.uterm.server.bridge.identity import Principal, identity_in
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config_schema_session import SessionDefinition
 
 ROOT = Path(__file__).resolve().parents[4]

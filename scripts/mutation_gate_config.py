@@ -195,6 +195,7 @@ BRIDGE_HUB_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
         "src/provide/uterm/server/bridge/hub/approvals.py",
         "src/provide/uterm/server/bridge/hub/router_broadcast.py",
         "src/provide/uterm/deckmux/_service.py",
+        "src/provide/uterm/identity.py",
         "src/provide/uterm/bridge/schemas.py",
         *BRIDGE_COORDINATOR_SOURCE_PATHS,
     }
@@ -302,6 +303,8 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm/tests/deckmux/test_names.py",
     "packages/provide-uterm/tests/deckmux/test_edge.py",
     "packages/provide-uterm/tests/deckmux/test_service_mutants.py",
+    "packages/provide-uterm/tests/deckmux/test_connections.py",
+    "packages/provide-uterm/tests/test_identity.py",
     "packages/provide-uterm-server/tests/bridge/test_presence_protocol.py",
     "packages/provide-uterm/tests/bridge/test_coordinator_units.py",
     "packages/provide-uterm-server/tests/bridge/test_hub_polling_coverage.py",

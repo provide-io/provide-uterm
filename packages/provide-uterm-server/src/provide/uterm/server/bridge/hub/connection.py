@@ -58,13 +58,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger, get_tracer
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub import connection_hijack
 from provide.uterm.server.bridge.hub.ext import (
     EVENT_RATE_LIMIT_TRIGGERED,
     EVENT_SESSION_DISCONNECTED,
     EVENT_SESSION_REGISTERED,
 )
-from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:

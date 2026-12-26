@@ -628,6 +628,7 @@ class TermHub:
         resume_store: ResumeTokenStore | None = None,
         resume_ttl_s: float = 300,
         on_resume: ResumeCallback | None = None,
+        session_tenant: Callable[[str], str | None] | None = None,
         allow_stale_owner_role_resume: bool = False,
         event_bus: EventBus | None = None,
         ws_idle_timeout_s: float = 14400.0,
@@ -676,6 +677,7 @@ class TermHub:
         self._resume_store = resume_store
         self._resume_ttl_s = max(1.0, float(resume_ttl_s))
         self._on_resume = on_resume
+        self.session_tenant = session_tenant or (lambda _worker_id: None)
         self.allow_stale_owner_role_resume = bool(allow_stale_owner_role_resume)
         self._ws_to_resume_token: dict[WebSocket, str] = {}
         # token -> latch set once the socket holding it has committed its

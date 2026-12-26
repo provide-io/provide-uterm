@@ -132,6 +132,11 @@ class ApiKeyStore:
             return True
         return False
 
+    def tenant_of(self, key_id: str) -> str | None:
+        """The tenant that a key was made in."""
+        record = self._keys.get(key_id)
+        return None if record is None else record.tenant_id
+
     def list_keys(self) -> list[ApiKey]:
         """List all keys (never exposes the raw key or full hash)."""
         return list(self._keys.values())

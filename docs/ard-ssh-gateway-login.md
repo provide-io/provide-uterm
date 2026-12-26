@@ -224,8 +224,8 @@ role, when it was added and by whom, when it was last used, an optional expiry.
   link, an API key, a role confined to one session and a gateway cannot. The key
   takes subject, tenant and role from that sign-in.
   What makes a sign-in an ordinary one is the section `sign_ins` of the corpus: a
-  token narrowed to some scopes is none either. No tenant is a tenant of its own,
-  also for an admin.
+  token narrowed to some scopes is none either. The key of somebody without a
+  tenant is one without a tenant.
 - **The role follows the person.** Each later ordinary sign-in of the same
   subject and tenant, which is any request they make while signed in, updates role
   and `last_seen` of their keys: a new role at once, `last_seen` once a minute at
@@ -256,9 +256,9 @@ role, when it was added and by whom, when it was last used, an optional expiry.
 
 | Route | Who | |
 |---|---|---|
-| `GET /api/ssh-keys` | signed in | their own; an admin with `?all=true` those of the tenant |
+| `GET /api/ssh-keys` | signed in | their own; an admin with `?all=true` those of the tenant or, without one, of the whole server |
 | `POST /api/ssh-keys` | signed in | `public_key`, `name`; an admin also `subject`, `role`, `expires_in_s` |
-| `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant | ends its connections; 404 for anybody else |
+| `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant, an admin without a tenant | ends its connections; 404 for anybody else |
 
 The page `/app/ssh-keys` shows a person their own keys, adds one and removes one;
 keys for others are given with `uterm ssh-key`. It is there when the server has a

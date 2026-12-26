@@ -13,7 +13,10 @@ file. Each record carries:
 
 - a **monotonic sequence number** (`seq`, strictly +1 per record),
 - a wall-clock and a monotonic timestamp,
-- the action plus principal / session / source-IP / detail, and
+- the action plus principal / session / source-IP / detail,
+- the tenant that the principal is of (`tenant_id`) and the one that the session
+  is of (`session_tenant_id`), `null` for none: a name means somebody within a
+  tenant, and the same one in another tenant is somebody else, and
 - a **`prev_hash`** linking it to the previous record's `record_hash`
   (sha256 over the record's canonical payload).
 

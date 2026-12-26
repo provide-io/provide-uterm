@@ -85,7 +85,7 @@ def _request(
         uterm_tunnel_tokens=tokens if tokens is not None else {},
         uterm_tunnel_invites=invites if invites is not None else {},
     )
-    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id=None, subject_id=subject_id))
+    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id="globex", subject_id=subject_id))
     req.base_url = base_url
     req.client = SimpleNamespace(host=client_host) if client_host is not None else None
     return req
@@ -431,7 +431,7 @@ class TestCreateTunnelSession:
             "auto_start": False,
             "ephemeral": True,
             "owner": "carol",
-            "tenant_id": None,
+            "tenant_id": "globex",
             "visibility": "private",
             "recording_enabled": True,
         }
@@ -500,7 +500,9 @@ class TestCreateTunnelAudit:
         env.audit.assert_called_once_with(
             "tunnel.create",
             principal="dana",
+            tenant_id="globex",
             session_id=_FIXED_TID,
+            session_tenant_id="globex",
             source_ip="10.0.0.9",
             detail={"tunnel_type": "http", "ttl_s": 900},
         )

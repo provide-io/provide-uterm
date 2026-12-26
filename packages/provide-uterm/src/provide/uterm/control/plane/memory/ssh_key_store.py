@@ -8,6 +8,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from provide.uterm.control.plane.memory.transaction import MemoryState, MemoryTransaction
     from provide.uterm.control.plane.ssh_key.types import SshKeyRecord
 
@@ -41,10 +43,17 @@ class MemorySshKeyStore:
             for record in self._state.ssh_keys.values()
             if record.tenant_id == tenant_id and subject_id in (None, record.subject_id)
         ]
-        return sorted(found, key=lambda record: (record.created_at, record.fingerprint))
+        return _oldest_first(found)
+
+    async def list_every_ssh_key(self) -> list[SshKeyRecord]:
+        return _oldest_first(self._state.ssh_keys.values())
 
     async def count_ssh_keys(self) -> int:
         return len(self._state.ssh_keys)
 
     async def delete_ssh_key(self, fingerprint: str) -> bool:
         return self._state.ssh_keys.pop(fingerprint, None) is not None
+
+
+def _oldest_first(records: Iterable[SshKeyRecord]) -> list[SshKeyRecord]:
+    return sorted(records, key=lambda record: (record.created_at, record.fingerprint))

@@ -295,7 +295,7 @@
         },
         {
           "shown": [],
-          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
+          "terminal": "",
           "who": "outsider"
         },
         {

@@ -179,7 +179,7 @@ class Scenario:
         build = mock.patch.object(
             factory_impl,
             "_build_gateway_logins",
-            lambda config, plane: _build_gateway_logins(config, plane, clock=lambda: float(self.now)),
+            lambda *wired: _build_gateway_logins(*wired, clock=lambda: float(self.now)),
         )
         with build:
             app = create_server_app(config, api_only=True)
@@ -529,13 +529,16 @@ def seeing() -> dict[str, Any]:
             person("alice", tenant="globex"),
             person("alice", tenant=None),
             person("root", "admin", "globex"),
-            nowhere,
         ):
             at.remove(who, "a", f"{who['subject']} of {who['tenant']} removes the key a")
         at.remove(person("share:public:guest"), "a")
         at.remove(ALICE, "never registered")
         at.remove(ROOT, "a")
         at.remove(ROOT, "a", "once more")
+        at.remove(person("bob", tenant=None), "b", "bob of None removes the key b")
+        for key in "bcd":
+            at.remove(nowhere, key, f"root of None removes the key {key}")
+        at.list(nowhere, everybody=True)
         return at.said
 
 

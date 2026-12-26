@@ -56,9 +56,9 @@ logger = get_logger(__name__)
 #: out the buffer's cap.
 _DECKMUX_STATE_FRAME_TYPES = frozenset({MSG_PRESENCE_SYNC, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER})
 
-#: All that says who is in the session: for the people of its tenant, and not
-#: for whoever only watches it.
-_DECKMUX_FRAME_TYPES = _DECKMUX_STATE_FRAME_TYPES | {MSG_PRESENCE_UPDATE}
+#: All that says who is in the session, or who types in it from elsewhere: for
+#: the people of its tenant, and not for whoever only watches it.
+_FRAMES_OF_THE_PEOPLE = _DECKMUX_STATE_FRAME_TYPES | {MSG_PRESENCE_UPDATE, "fanout_input"}
 
 #: What the hello says as well, as of the browser's registration.
 _SESSION_STATE_FRAME_TYPES = frozenset({"worker_connected", "worker_disconnected", "input_mode_changed"})
@@ -132,7 +132,7 @@ _STARTUP_BUFFER_MAX_FRAMES = 256
 
 def _is_for(ws: Any, msg: dict[str, Any]) -> bool:
     """Whether the browser is one that *msg* is for."""
-    return msg.get("type") not in _DECKMUX_FRAME_TYPES or not only_watches(ws)
+    return msg.get("type") not in _FRAMES_OF_THE_PEOPLE or not only_watches(ws)
 
 
 def _buffer_for_startup_browsers(hub: Any, st: Any, msg: dict[str, Any], worker_id: str) -> None:

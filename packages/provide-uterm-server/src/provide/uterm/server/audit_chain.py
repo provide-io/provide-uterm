@@ -50,7 +50,9 @@ _RECORD_KEYS = (
     "mono_ns",
     "action",
     "principal",
+    "tenant_id",
     "session_id",
+    "session_tenant_id",
     "source_ip",
     "detail",
     "prev_hash",
@@ -70,7 +72,9 @@ def _canonical_payload(
     mono_ns: int,
     action: str,
     principal: str,
+    tenant_id: str | None,
     session_id: str,
+    session_tenant_id: str | None,
     source_ip: str,
     detail: dict[str, Any],
     prev_hash: str,
@@ -92,7 +96,9 @@ def _canonical_payload(
             "mono_ns": mono_ns,
             "action": action,
             "principal": principal,
+            "tenant_id": tenant_id,
             "session_id": session_id,
+            "session_tenant_id": session_tenant_id,
             "source_ip": source_ip,
             "detail": detail,
             "prev_hash": prev_hash,
@@ -122,7 +128,9 @@ class AuditRecord:
     mono_ns: int
     action: str
     principal: str
+    tenant_id: str | None
     session_id: str
+    session_tenant_id: str | None
     source_ip: str
     detail: dict[str, Any]
     prev_hash: str
@@ -136,7 +144,9 @@ class AuditRecord:
             "mono_ns": self.mono_ns,
             "action": self.action,
             "principal": self.principal,
+            "tenant_id": self.tenant_id,
             "session_id": self.session_id,
+            "session_tenant_id": self.session_tenant_id,
             "source_ip": self.source_ip,
             "detail": self.detail,
             "prev_hash": self.prev_hash,
@@ -152,7 +162,9 @@ class AuditRecord:
             mono_ns=d["mono_ns"],
             action=d["action"],
             principal=d["principal"],
+            tenant_id=d["tenant_id"],
             session_id=d["session_id"],
+            session_tenant_id=d["session_tenant_id"],
             source_ip=d["source_ip"],
             detail=d["detail"],
             prev_hash=d["prev_hash"],
@@ -253,7 +265,9 @@ class AuditChain:
         action: str,
         *,
         principal: str = "",
+        tenant_id: str | None = None,
         session_id: str = "",
+        session_tenant_id: str | None = None,
         source_ip: str = "",
         detail: dict[str, Any] | None = None,
     ) -> AuditRecord:
@@ -274,7 +288,9 @@ class AuditChain:
                     "mono_ns": mono_ns,
                     "action": action,
                     "principal": principal,
+                    "tenant_id": tenant_id,
                     "session_id": session_id,
+                    "session_tenant_id": session_tenant_id,
                     "source_ip": source_ip,
                     "detail": detail_d,
                     "prev_hash": self._last_hash,
@@ -374,7 +390,9 @@ def verify_records(
                 mono_ns=record["mono_ns"],
                 action=record["action"],
                 principal=record["principal"],
+                tenant_id=record["tenant_id"],
                 session_id=record["session_id"],
+                session_tenant_id=record["session_tenant_id"],
                 source_ip=record["source_ip"],
                 detail=record["detail"],
                 prev_hash=record["prev_hash"],

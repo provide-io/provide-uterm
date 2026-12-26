@@ -6,7 +6,8 @@
         "name": ""
       },
       "event": "fanout.create_group",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
@@ -14,7 +15,8 @@
         "name": "prod fleet"
       },
       "event": "fanout.create_group",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
@@ -23,7 +25,8 @@
         "send_id": "send-1"
       },
       "event": "fanout.send",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
@@ -32,7 +35,8 @@
         "send_id": "send-1"
       },
       "event": "fanout.send",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
@@ -40,7 +44,8 @@
         "group_id": "<uuid>"
       },
       "event": "fanout.grant_access",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
@@ -48,14 +53,16 @@
         "group_id": "<uuid>"
       },
       "event": "fanout.grant_access",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
         "group_id": "<uuid>"
       },
       "event": "fanout.delete_group",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     },
     {
       "detail": {
@@ -64,7 +71,8 @@
         "send_id": "send-1"
       },
       "event": "fanout.send",
-      "principal": "operator@example.org"
+      "principal": "operator@example.org",
+      "tenant_id": "acme"
     }
   ],
   "audit_command_length": 120,
@@ -104,7 +112,8 @@
           "send_id": "send-1"
         },
         "event": "fanout.send",
-        "principal": "operator@example.org"
+        "principal": "operator@example.org",
+        "tenant_id": "acme"
       }
     ]
   },
@@ -249,9 +258,9 @@
     },
     "grant": {
       "body": {
-        "error": "only the group creator can grant access"
+        "detail": "request body must be a JSON object"
       },
-      "status": 403
+      "status": 422
     },
     "send": {
       "body": {

@@ -598,6 +598,11 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
 Real-time collaborative presence for terminal sessions. Enabled per session with `presence: true`.
 
+On the server, `user_id` is the tenant, a slash and the subject of whoever signed in
+(`acme/alice`; `/alice` for somebody without a tenant), and `name` is what to show. It
+is one person however many tabs they have. A browser without an identity gets an id of
+its own. The Worker names connections, not people.
+
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
 | Session config: `presence` | `SessionDefinition.presence` | KV session entry |
