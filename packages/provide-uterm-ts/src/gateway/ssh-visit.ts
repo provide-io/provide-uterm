@@ -26,6 +26,7 @@ import {
   NoAnswerError,
   NoSshLoginError,
   NotLetInError,
+  NotOpenedError,
   type Person,
   type ServerClient,
   type SocketEnd,
@@ -311,6 +312,10 @@ async function onOneSocket(
   try {
     socket = await open();
   } catch (error) {
+    if (error instanceof NotOpenedError) {
+      // Said before there is a socket; what a full server says comes after it.
+      return { code: POLICY_VIOLATION, reason: "" };
+    }
     if (error instanceof NoAnswerError) {
       return undefined;
     }
