@@ -174,6 +174,11 @@ module = ["provide.telemetry", "provide.telemetry.*", "provide.uterm.deckmux", "
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# gRPC has no py.typed. Only provide/uterm/litevirt uses it, for one call.
+module = ["grpc"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # A C extension with no stubs or py.typed: the pinned Unicode database the
 # emulator composes with (provide/uterm/_unicode.py). Only `unidata_version` is
 # read, and the module is handed to pyte as a drop-in for unicodedata.
