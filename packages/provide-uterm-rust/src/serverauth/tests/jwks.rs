@@ -173,3 +173,18 @@ async fn a_caller_that_leaves_does_not_end_the_fetch() {
         _ = listener.accept() => panic!("fetched again"),
     }
 }
+
+#[tokio::test]
+async fn a_key_set_that_nests_too_deep_is_none() {
+    // The key of the rows is one that no token here may be signed with.
+    let golden = document("security_identity_golden.json");
+    let good = golden["jwks_fetch"]["cases"][0]["body"].as_str().unwrap();
+    let good = serde_json::from_str::<Value>(good).unwrap()["keys"].to_string();
+    for (body, want) in crate::pycompat::nestingcorpus::door("jwks") {
+        let (_, rest) = body.split_once(']').unwrap();
+        let body = format!("{{\"keys\":{good}{rest}");
+        let url = serve(move |_, _| plain(200, &body)).await;
+        let client = JwksClient::new(url, loopback(), clock());
+        assert_eq!(client.key(Some("k1")).await.is_ok(), want == 1);
+    }
+}

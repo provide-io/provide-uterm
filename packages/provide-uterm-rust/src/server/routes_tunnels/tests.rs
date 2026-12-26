@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::frame::http;
 use super::share::shared_session;
-use super::sweep_once;
+use super::{sweep_once, TunnelMessage};
 use crate::hub::ManualClock;
+use crate::pycompat::nestingcorpus;
 use crate::server::{MemoryRegistry, ServerBuilder, ServerCore};
 use crate::serverconfig::UtermServerConfig;
 use crate::tunnel::TokenRecord;
@@ -59,5 +61,16 @@ fn share_paths_golden() {
         let config = UtermServerConfig::from_value(&(&config).into()).unwrap();
         let found = shared_session(&config.ui.app_path, row["path"].as_str().unwrap());
         assert_eq!(json!(found), row["session"], "{row}");
+    }
+}
+
+#[test]
+fn an_http_message_nests_as_deep_as_a_frame_may() {
+    for (text, want) in nestingcorpus::door("tunnel_http") {
+        let got = match http(text.as_bytes()) {
+            TunnelMessage::Http(message) => json!({"type": message["type"]}),
+            _ => Value::Null,
+        };
+        assert_eq!(got, want);
     }
 }

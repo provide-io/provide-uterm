@@ -90,7 +90,7 @@ fn control(message: &Map<String, Value>, now: f64, garbled: bool) -> TunnelMessa
 
 /// The message as it goes to the viewers. One they could not read is refused:
 /// it would end their connections.
-fn http(payload: &[u8]) -> TunnelMessage {
+pub(super) fn http(payload: &[u8]) -> TunnelMessage {
     let text = std::str::from_utf8(payload).ok();
     let Some(Value::Object(mut message)) = text.and_then(|text| loads(text).ok()) else {
         return TunnelMessage::Unusable("tunnel_bad_http_frame");
