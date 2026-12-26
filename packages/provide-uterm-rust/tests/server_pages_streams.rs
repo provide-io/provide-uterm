@@ -376,7 +376,9 @@ async fn a_long_poll_ends_by_itself_and_with_the_server() {
 async fn revoking_viewers_over_http_ends_their_streams() {
     let server = server(config());
     connect_worker(&server, "s1").await;
-    let mut bob = EventStream::open(&server, STREAM, &shared("bob"))
+    // One that is issued in the second after the revocation is a new sign-in.
+    let signed_in = shared("bob");
+    let mut bob = EventStream::open(&server, STREAM, &signed_in)
         .await
         .ok()
         .unwrap();
@@ -401,7 +403,7 @@ async fn revoking_viewers_over_http_ends_their_streams() {
     publish(&server, "term", "still here");
     assert_eq!(other.soon().await.unwrap()["data"]["data"], "still here");
     // And no new one is opened.
-    let refusal = EventStream::open(&server, STREAM, &shared("bob"))
+    let refusal = EventStream::open(&server, STREAM, &signed_in)
         .await
         .err()
         .unwrap();
