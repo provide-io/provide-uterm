@@ -22,7 +22,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         (Path(__file__).parents[3] / "provide-uterm-ts" / "testdata" / "gatewaylogin_golden.json").read_text("utf-8")
     )["scenarios"]
 }
-STEPS = [step for scenario in SCENARIOS.values() for step in scenario["steps"] if "answer" in step]
+STEPS = [step for scenario in SCENARIOS.values() for step in scenario["steps"] if "answer" in step and "path" in step]
 
 
 def _passed(step: dict[str, Any]) -> bool:

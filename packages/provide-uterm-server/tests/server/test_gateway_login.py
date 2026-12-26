@@ -194,6 +194,23 @@ def test_an_admin_is_one_only_where_the_operator_allowed_it(server: Server, gate
         assert (greeting["role"], greeting["can_hijack"]) == (role, role == "admin")
 
 
+def test_an_admin_reaches_no_other_session_through_the_one_they_opened(server: Server) -> None:
+    server.add_key(ROOT)
+    fan_out = encode_control_frame({"type": "fanout_send", "group_id": "g", "data": "x"})
+    with server.open("public", gateway="branch") as ws:
+        hello(ws)
+        ws.send_text(fan_out)
+        assert frames(ws, "error")[-1]["message"] == "global admin role required"
+    # At the web page they may.
+    with server.client.websocket_connect("/ws/browser/public/term", headers=ROOT) as ws:
+        hello(ws)
+        ws.send_text(fan_out)
+        ws.send_text(encode_control_frame({"type": "fanout_send", "group_id": 5}))
+        assert [frame["message"] for frame in frames(ws, "error") if frame["type"] == "error"] == [
+            "group_id must be a string"
+        ]
+
+
 def test_a_ushell_is_for_admins_alone() -> None:
     with Server(sessions=[session("box", "public", connector_type="ushell")]) as server:
         server.add_key(ROOT)

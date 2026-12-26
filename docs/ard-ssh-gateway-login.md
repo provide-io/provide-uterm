@@ -166,6 +166,8 @@ What the corpus `gatewaylogin` holds every port to, step by step:
   refusal like any other. The doors do not open to an ordinary login: 401.
 - A session the person may not open and one that does not exist end the socket in
   the same way, as they do for anybody who is signed in.
+- The socket is good for the session in `sid` and nothing beside it: `fanout_send`,
+  which types into a group of sessions, is refused there to an admin as well.
 - 429 has the body `{"detail":"too many requests"}`; on the socket it comes before
   the upgrade, like 401.
 

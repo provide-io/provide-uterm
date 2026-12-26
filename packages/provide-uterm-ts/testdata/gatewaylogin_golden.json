@@ -7796,6 +7796,22 @@
      ]
     },
     {
+     "what": "an admin asks for more sessions than the one",
+     "at": 1800000000,
+     "socket": "fourth",
+     "says": {
+      "type": "fanout_send",
+      "group_id": "all",
+      "data": "x"
+     },
+     "answer": {
+      "type": "error",
+      "message": "global admin role required"
+     },
+     "closed": [],
+     "audit": []
+    },
+    {
      "what": "operator again",
      "at": 1800000000,
      "person": {

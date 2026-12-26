@@ -22,7 +22,8 @@ The design is ``docs/ard-ssh-gateway-login.md``.
   ``answer`` is ``status`` and ``body``; for ``WS`` it is the ``role`` in ``hello`` when
   the socket opens, ``refused``, the status before it opened, or ``code`` and
   ``reason`` of its close when the person may not open that session. Whatever is named by
-  ``keep`` stays open. After each step the server looks at the keys of the open sockets
+  ``keep`` stays open; ``says`` is a control frame sent to the one that ``socket``
+  names, and ``answer`` the ``error`` it gets. After each step the server looks at the keys of the open sockets
   again, and ``closed`` says which it ended and how. ``audit`` is what was written down,
   without the address of the TCP peer.
 
@@ -48,7 +49,7 @@ import httpx2
 from gen_gatewaypass_golden import claims, token
 from starlette.testclient import TestClient, WebSocketDenialResponse
 
-from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
 from provide.uterm.server import gateway_login
 from provide.uterm.server.app import create_server_app, factory_impl
 from provide.uterm.server.app.gateways import _build_gateway_logins, _validate_gateways
@@ -224,6 +225,8 @@ class Scenario:
         if "method" in request:
             socket = request["method"] == "WS"
             row["answer"] = self._open(request) if socket else self._ask(request)
+        if "says" in request:
+            row["answer"] = self._say(request["socket"], request["says"])
         row["closed"] = self._closed()
         row["audit"] = list(self._audit)
         self.steps.append(row)
@@ -262,6 +265,15 @@ class Scenario:
         else:
             ws.__exit__(None, None, None)
         return {"role": chunks[0].control["role"]}
+
+    def _say(self, socket: str, frame: dict[str, Any]) -> dict[str, Any]:
+        ws, _login = self._kept[socket]
+        ws.send_text(encode_control_frame(frame))
+        decoder = ControlFrameDecoder()
+        while True:
+            for chunk in decoder.feed(ws.receive_text()):
+                if isinstance(chunk, ControlChunk) and chunk.control["type"] == "error":
+                    return dict(chunk.control)
 
     def _closed(self) -> list[dict[str, Any]]:
         if self._logins is None:
@@ -520,6 +532,8 @@ def closing() -> dict[str, Any]:
         at.remove(ALICE)
         at.sign_in(person("alice", "admin"), "a rise that this gateway caps anyway")
         at.open("public", "other", gateway="branch", keep="fourth")
+        said = {"type": "fanout_send", "group_id": "all", "data": "x"}
+        at.step("an admin asks for more sessions than the one", socket="fourth", says=said)
         at.sign_in(ALICE, "operator again")
         at.sign_in(person("alice", "viewer"), "a viewer")
         at.open("public", "other", keep="fifth")
