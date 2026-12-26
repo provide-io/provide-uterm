@@ -11,14 +11,8 @@ namespace Provide.Uterm.Connectors;
 /// </summary>
 public interface IHostedConnector
 {
-    /// <summary>
-    /// Where frames go that answer nothing: a program's output, the pictures of an
-    /// animation. It answers whether the session still has a use for them.
-    /// </summary>
-    Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
-
-    /// <summary>Begin, and return the frames to begin with. One that connects to something may take its time.</summary>
-    Task<IReadOnlyList<Dictionary<string, object?>>> OpenAsync(CancellationToken ct);
+    /// <summary>Begin. One that connects to something may take its time.</summary>
+    Task OpenAsync(CancellationToken ct);
 
     /// <summary>End, with everything that was started.</summary>
     Task EndAsync();
@@ -40,8 +34,9 @@ public interface IHostedConnector
 }
 
 /// <summary>
-/// A connector with another side, which speaks of itself: a server, a program. When it is
-/// not connected any more and has nothing left to say, its session has ended.
+/// A connector that speaks of itself: it has another side, a server or a program, or
+/// something that moves. When it is not connected any more and has nothing left to say, its
+/// session has ended.
 /// </summary>
 internal interface IPolledConnector : IHostedConnector
 {

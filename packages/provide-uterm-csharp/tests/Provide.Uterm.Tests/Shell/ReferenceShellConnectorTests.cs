@@ -34,7 +34,7 @@ public sealed class ReferenceShellConnectorTests
     public async Task It_answers_a_conversation_as_the_reference_does()
     {
         var connector = Connector();
-        Assert.Empty(connector.Open());
+        await connector.OpenAsync(default);
         foreach (var step in Rows(Corpus, "script", 22))
         {
             var (name, payload) = (Text(step, "name")!, Text(step, "payload")!);
@@ -47,14 +47,14 @@ public sealed class ReferenceShellConnectorTests
     }
 
     [Fact]
-    public void It_begins_and_ends_as_the_reference_does()
+    public async Task It_begins_and_ends_as_the_reference_does()
     {
         var row = Golden(Corpus, "lifecycle");
         var connector = Connector();
         Assert.Equal(row.GetProperty("connected_before_start").GetBoolean(), connector.IsConnected());
-        connector.Open();
+        await connector.OpenAsync(default);
         Assert.Equal(row.GetProperty("connected_after_start").GetBoolean(), connector.IsConnected());
-        connector.Stop();
+        await connector.EndAsync();
         Assert.Equal(row.GetProperty("connected_after_stop").GetBoolean(), connector.IsConnected());
         Same("initial_snapshot", row.GetProperty("initial_snapshot"), Stable(connector.GetSnapshot()));
         Assert.Equal(Text(row, "initial_analysis"), connector.GetAnalysis());

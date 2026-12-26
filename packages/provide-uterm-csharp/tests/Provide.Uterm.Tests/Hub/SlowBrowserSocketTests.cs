@@ -60,7 +60,7 @@ public sealed class SlowBrowserSocketTests
         var got = await ReadToAsync(await server.BrowserAsync(server.AdminToken), message => message == "and more");
         Assert.Contains("$ ls", Assert.Single(got, IsScreen), StringComparison.Ordinal);
         Assert.True(got.FindIndex(IsScreen) == got.Count - 2);
-        Assert.Equal(0, worker.Requests);
+        Assert.True(SpinWait.SpinUntil(() => worker.Requests == 1, TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
@@ -87,6 +87,11 @@ public sealed class SlowBrowserSocketTests
         Shows(server, "$ ls");
         var slow = await GreetedAsync(server, server.AdminToken, smallWindow: true);
         var quick = await GreetedAsync(server, server.AdminToken);
+        // They were shown a screen that may be old, and the worker answers with the present one.
+        Assert.True(await server.Hub.Screens.ShowAsync(Session, worker, new() { ["type"] = "snapshot", ["screen"] = "$ ls -l" }, default));
+        await ReadToAsync(slow, IsScreen);
+        await ReadToAsync(quick, IsScreen);
+        var asked = worker.Requests;
         var line = new string('.', 1 << 16);
         // The session prints no faster than the quick one reads, which is never as much behind as is dropped.
         using var room = new SemaphoreSlim(WaitingFrames<string>.MaxChars / line.Length / 2);
@@ -111,7 +116,8 @@ public sealed class SlowBrowserSocketTests
         var late = await ReadToAsync(slow, IsScreen);
         Assert.InRange(late.Count, 1, 399);
         Assert.Contains("$ the last", late[^1], StringComparison.Ordinal);
-        Assert.True(SpinWait.SpinUntil(() => worker.Requests == 1, TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => worker.Requests == asked + 1, TimeSpan.FromSeconds(10)));
+        Assert.Single(server.Hub.Registry.Get(Session)!.AwaitingScreen);
         Assert.Equal(2, server.Hub.Conn.BrowsersOf(Session).Count);
     }
 

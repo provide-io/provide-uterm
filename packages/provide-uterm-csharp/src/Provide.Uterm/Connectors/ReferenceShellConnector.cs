@@ -45,9 +45,6 @@ public sealed class ReferenceShellConnector : IHostedConnector
         Reset();
     }
 
-    /// <inheritdoc/>
-    public Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
-
     public string InputMode
     {
         get { lock (_gate) return _inputMode; }
@@ -73,23 +70,16 @@ public sealed class ReferenceShellConnector : IHostedConnector
         if (_transcript.Count > TranscriptLimit) _transcript.Dequeue();
     }
 
-    public IReadOnlyList<Dictionary<string, object?>> Open()
+    public Task OpenAsync(CancellationToken ct)
     {
         lock (_gate) _connected = true;
-        return [];
-    }
-
-    Task<IReadOnlyList<Dictionary<string, object?>>> IHostedConnector.OpenAsync(CancellationToken ct) => Task.FromResult(Open());
-
-    Task IHostedConnector.EndAsync()
-    {
-        Stop();
         return Task.CompletedTask;
     }
 
-    public void Stop()
+    public Task EndAsync()
     {
         lock (_gate) _connected = false;
+        return Task.CompletedTask;
     }
 
     public bool IsConnected()

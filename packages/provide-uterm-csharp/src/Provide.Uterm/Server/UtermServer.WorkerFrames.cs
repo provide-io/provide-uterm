@@ -114,6 +114,11 @@ public sealed partial class UtermServer
 
         if (frame["type"] is WorkerFrame.Snapshot)
         {
+            if (Hub.ScreenForOne.IsForThoseWhoWait(sent.GetValueOrDefault("req_id")))
+            {
+                return await _deps.Hub.Screens.ShowAsync(workerId, worker, frame, cancellationToken).ConfigureAwait(false);
+            }
+
             if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, frame) is not { } committed) return false;
             frame = committed;
         }

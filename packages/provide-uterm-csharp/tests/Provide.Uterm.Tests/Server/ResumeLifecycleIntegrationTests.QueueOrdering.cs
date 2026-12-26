@@ -349,11 +349,8 @@ public sealed partial class ResumeLifecycleIntegrationTests
         GatedResumeFailureWorker? websocketWorker = null;
         if (transport == "local")
         {
-            connector = new UshellConnector(workerId, new UshellConnectorConfig
-            {
-                PollSleep = _ => { },
-            });
-            connector.Start();
+            connector = new UshellConnector(workerId);
+            await connector.OpenAsync(default);
             var localWorker = new LocalWorkerLink(hub, workerId, connector);
             Assert.True(await localWorker.AttachAsync(InputModes.Hijack));
             worker = localWorker;
@@ -424,7 +421,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         }
         finally
         {
-            connector?.Stop();
+            if (connector is not null) await connector.EndAsync();
         }
 
         async Task EndOwnershipAsync()

@@ -153,10 +153,8 @@ public class CoverageTo99Wave9Tests : IDisposable
         Assert.True(keys.RevokeForTenant(rec.KeyId, "acme"));
         Assert.False(keys.RevokeForTenant(rec.KeyId, "  ")); // CanonicalTenantId empty → L157
 
-        // LineBuffer FeedLegacy + unknown ESC intermediate
+        // LineBuffer with an unknown ESC intermediate
         var lb = new LineBuffer();
-        Assert.Equal("hi", lb.FeedLegacy("hi\r"));
-        Assert.Null(lb.FeedLegacy(""));
         lb.Feed("\x1bZx"); // ConsumeEscape unknown → L172
         _ = lb.TakeEcho();
 

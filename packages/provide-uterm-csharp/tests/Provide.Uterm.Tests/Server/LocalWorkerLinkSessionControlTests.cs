@@ -53,8 +53,8 @@ public sealed class LocalWorkerLinkSessionControlTests
     private static async Task<(LocalWorkerLink Link, CapturingBrowser Browser)> AttachAsync()
     {
         var hub = new TermHub(new TermHubConfig());
-        var connector = new UshellConnector(WorkerId, new UshellConnectorConfig { PollSleep = _ => { } });
-        connector.Start();
+        var connector = new UshellConnector(WorkerId);
+        await connector.OpenAsync(default);
         var link = new LocalWorkerLink(hub, WorkerId, connector, null);
         Assert.True(await link.AttachAsync(InputModes.Open));
         var browser = new CapturingBrowser();
@@ -116,9 +116,11 @@ public sealed class LocalWorkerLinkSessionControlTests
     {
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = cfg => (cfg.Sessions[^1].ConnectorType, cfg.Sessions[^1].AutoStart, cfg.Sessions[^1].InputMode) = ("ushell", true, "hijack"),
+            Configure = cfg => (cfg.Sessions[^1].ConnectorType, cfg.Sessions[^1].AutoStart) = ("ushell", true),
         });
         using var http = s.Http(s.AdminToken);
+        // A shell says of itself that it is open; that it is not is for an operator to say.
+        Assert.Equal(200, (await SecurityCorpus.SendAsync(http, "POST", $"/worker/{C100Server.Session}/input_mode", """{"input_mode":"hijack"}""")).Status);
         var lease = $"/worker/{C100Server.Session}/hijack";
         var (acquired, held) = await SecurityCorpus.SendAsync(http, "POST", lease + "/acquire", "{}");
         Assert.True(acquired == 200, held.ToString());

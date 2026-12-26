@@ -138,6 +138,12 @@ public sealed class WorkerTermState
     /// </remarks>
     public bool InputModeSetByOperator { get; set; }
     public Dictionary<string, object?>? LastSnapshot { get; set; }
+
+    /// <summary>The browsers for which the worker was asked for its present screen; see <see cref="ScreenForOne"/>.</summary>
+    internal HashSet<object> AwaitingScreen { get; } = [];
+
+    /// <summary>When (monotonic) it was asked last, if it has not answered yet.</summary>
+    internal double? ScreenAskedAt { get; set; }
     public List<Dictionary<string, object?>> Events { get; } = new();
     public int EventSeq { get; set; }
     public int MinEventSeq { get; set; }

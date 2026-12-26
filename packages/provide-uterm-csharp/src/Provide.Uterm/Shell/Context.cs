@@ -14,12 +14,6 @@ public interface IKvStore
     Task DeleteAsync(string key, CancellationToken ct = default);
 }
 
-/// <summary>Durable-Object namespace for sessions kill. Port of Go shell.DONamespace.</summary>
-public interface IDoNamespace
-{
-    Task KillAsync(string sessionId, CancellationToken ct = default);
-}
-
 /// <summary>DO storage handle. Port of Go shell.Storage.</summary>
 public interface IShellStorage
 {
@@ -31,13 +25,15 @@ public interface IShellStorage
 public interface IShellEnv
 {
     IKvStore? Registry();
-    IDoNamespace? Runtime();
     IReadOnlyDictionary<string, string> Attrs();
 }
 
 /// <summary>Lists sessions from the KV registry. Port of Go shell.SessionLister.</summary>
 public delegate Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> SessionLister(
     CancellationToken ct = default);
+
+/// <summary>Ends a session for good, and says whether there was one.</summary>
+public delegate Task<bool> SessionEnder(string sessionId, CancellationToken ct = default);
 
 /// <summary>Runtime context for CommandDispatcher. Port of Go shell.Context.</summary>
 public sealed class ShellContext
@@ -46,6 +42,7 @@ public sealed class ShellContext
     public IShellEnv? Env { get; init; }
     public IShellStorage? Storage { get; init; }
     public SessionLister? ListKvSessions { get; init; }
+    public SessionEnder? EndSession { get; init; }
 }
 
 /// <summary>In-memory KV for tests and standalone ushell.</summary>
@@ -93,31 +90,16 @@ public sealed class MemoryShellStorage : IShellStorage
 public sealed class MemoryShellEnv : IShellEnv
 {
     private readonly IKvStore? _registry;
-    private readonly IDoNamespace? _runtime;
     private readonly Dictionary<string, string> _attrs;
 
-    public MemoryShellEnv(IKvStore? registry = null, IDoNamespace? runtime = null, IReadOnlyDictionary<string, string>? attrs = null)
+    public MemoryShellEnv(IKvStore? registry = null, IReadOnlyDictionary<string, string>? attrs = null)
     {
         _registry = registry;
-        _runtime = runtime;
         _attrs = attrs is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(attrs, StringComparer.Ordinal);
     }
 
     public IKvStore? Registry() => _registry;
-    public IDoNamespace? Runtime() => _runtime;
     public IReadOnlyDictionary<string, string> Attrs() => _attrs;
-}
-
-/// <summary>Recording DO namespace for tests.</summary>
-public sealed class MemoryDoNamespace : IDoNamespace
-{
-    public List<string> Killed { get; } = new();
-
-    public Task KillAsync(string sessionId, CancellationToken ct = default)
-    {
-        Killed.Add(sessionId);
-        return Task.CompletedTask;
-    }
 }

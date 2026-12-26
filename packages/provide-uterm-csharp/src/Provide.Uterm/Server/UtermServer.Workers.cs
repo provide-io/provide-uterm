@@ -48,7 +48,7 @@ public sealed partial class UtermServer
 
     private HostedSession HostedSessionFor(string sessionId, SessionDefinition def) => new(
         () => ConnectorFor(sessionId, def),
-        (connector, opening) => PresentAsWorker(sessionId, def, connector, opening),
+        (connector, isNew) => PresentAsWorker(sessionId, def, connector, isNew),
         () => _deps.Registry.TryGetDefinition(sessionId, out var now) ? now.InputMode : def.InputMode,
         change => _deps.Registry.Report(sessionId, change),
         _clock,
@@ -86,17 +86,17 @@ public sealed partial class UtermServer
     }
 
     /// <summary>
-    /// The worker that a connector is to the hub. What it began with, which is null for one
-    /// that is only presented again, goes among the session's events.
+    /// The worker that a connector is to the hub. That one began, and was not only presented
+    /// again, goes among the session's events.
     /// </summary>
     private LocalWorkerLink PresentAsWorker(
-        string sessionId, SessionDefinition def, IHostedConnector connector, IReadOnlyList<Dictionary<string, object?>>? opening)
+        string sessionId, SessionDefinition def, IHostedConnector connector, bool isNew)
     {
         // The state this creates carries the session's own input mode: a fresh one says
         // "hijack", which an unknown worker is assumed to be. A worker already registered here
         // keeps the mode it reported.
         _deps.Hub.Registry.SetDefault(sessionId, new Hub.WorkerTermState { InputMode = def.InputMode });
-        if (opening is not null)
+        if (isNew)
         {
             _deps.Hub.AppendEventData(sessionId, "session_started", new Dictionary<string, object?>
             {
@@ -105,10 +105,6 @@ public sealed partial class UtermServer
                 ["shell"] = !SessionDefinition.ConnectsElsewhere(def.ConnectorType),
                 ["live"] = true,
             });
-            foreach (var frame in opening)
-            {
-                _deps.Hub.AppendEventData(sessionId, frame.TryGetValue("type", out var type) ? type?.ToString() ?? "term" : "term", frame);
-            }
         }
 
         var annotator = new SessionAnnotator(

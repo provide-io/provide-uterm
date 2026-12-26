@@ -69,10 +69,9 @@ public class LocalWorkerLinkCommandTests
         var hub = new TermHub(new TermHubConfig { BrowserSendTimeout = TimeSpan.FromSeconds(1) });
         var connector = new UshellConnector(WorkerId, new UshellConnectorConfig
         {
-            PollDelay = TimeSpan.FromMilliseconds(1),
             HttpClient = new HttpClient(web),
         });
-        connector.Start();
+        await connector.OpenAsync(default);
         var link = new LocalWorkerLink(hub, WorkerId, connector);
         Assert.True(await link.AttachAsync(InputModes.Hijack));
         var viewer = new Viewer();
@@ -137,8 +136,8 @@ public class LocalWorkerLinkCommandTests
     public async Task What_two_commands_answer_is_shown_in_their_order()
     {
         var hub = new TermHub(new TermHubConfig { BrowserSendTimeout = Soon });
-        var connector = new UshellConnector(WorkerId, new UshellConnectorConfig { PollDelay = TimeSpan.FromMilliseconds(1) });
-        connector.Start();
+        var connector = new UshellConnector(WorkerId);
+        await connector.OpenAsync(default);
         var link = new LocalWorkerLink(hub, WorkerId, connector);
         Assert.True(await link.AttachAsync(InputModes.Hijack));
         var viewer = new SlowViewer("first_thing");
@@ -194,12 +193,16 @@ public class LocalWorkerLinkCommandTests
         var web = new Web();
         web.Answer.SetResult("{\"version\":2}\n[0,\"o\",\"one \"]\n[0.01,\"o\",\"two \"]\n");
         var (hub, link, viewer) = await AttachAsync(web);
+        using var over = new CancellationTokenSource();
+        var served = link.ServeAsync(over.Token);
 
         await link.SendTextAsync("cast --fps 100 http://example.test/\r");
         await SeenAsync(viewer, "one two " + ShellOutput.Prompt);
 
         await link.SendTextAsync("cast --loop --fps 100 http://example.test/\r");
         await SeenAsync(viewer, "one two " + ShellOutput.ClearScreen + "one two " + ShellOutput.ClearScreen);
+        await over.CancelAsync();
+        Assert.Equal(LinkEnd.Stopped, await served.WaitAsync(Soon));
         await link.DetachAsync();
         await Task.Delay(50);
         var last = viewer.Shown;

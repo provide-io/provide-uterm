@@ -98,7 +98,6 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     public async Task<bool> AttachAsync(string inputMode, CancellationToken cancellationToken = default)
     {
         _isActive = true;
-        _connector.Show = frame => PublishAsync([frame], CancellationToken.None);
         if (!await _hub.Conn.RegisterWorkerAsync(_workerId, this, cancellationToken)
                 .ConfigureAwait(false))
         {
@@ -310,7 +309,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         var type = message.TryGetValue("type", out var t) ? t?.ToString() : null;
         return type switch
         {
-            "snapshot_req" => [_connector.GetSnapshot()],
+            "snapshot_req" => [AnswerTo(message, _connector.GetSnapshot())],
             "analyze_req" =>
             [
                 new Dictionary<string, object?>
@@ -324,6 +323,14 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
                 message.TryGetValue("action", out var action) ? action?.ToString() ?? "" : ""),
             _ => [],
         };
+    }
+
+    /// <summary>A screen as the answer to a question: with its id, if it has one.</summary>
+    private static Dictionary<string, object?> AnswerTo(Dictionary<string, object?> question, Dictionary<string, object?> screen)
+    {
+        return question.GetValueOrDefault("req_id") is { } id
+            ? new Dictionary<string, object?>(screen) { ["req_id"] = id }
+            : screen;
     }
 
     /// <summary>
@@ -350,12 +357,16 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
             }
 
             var shown = frame;
+            var isForOne = false;
             bool accepted;
             if (type == "snapshot")
             {
-                var committed = _hub.Conn.CommitSnapshot(_workerId, this, frame);
-                accepted = committed is not null;
-                shown = committed ?? frame;
+                // The id of the question is for the hub, and for no browser.
+                shown = new Dictionary<string, object?>(frame);
+                isForOne = shown.Remove("req_id", out var id) && ScreenForOne.IsForThoseWhoWait(id);
+                var committed = isForOne ? null : _hub.Conn.CommitSnapshot(_workerId, this, shown);
+                accepted = isForOne ? _hub.Conn.TryAcceptWorkerFrame(_workerId, this) : committed is not null;
+                shown = committed ?? shown;
             }
             else if (type == "term")
             {
@@ -370,7 +381,8 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
             // Before anybody sees the frame: the answer to a password prompt in it is recorded masked.
             var entries = new List<Event>();
             _recorder?.Sent(type, frame, entries);
-            await _hub.Conn.BroadcastToBrowsersAsync(_workerId, shown, cancellationToken).ConfigureAwait(false);
+            if (isForOne) await _hub.Screens.ShowAsync(_workerId, this, shown, cancellationToken).ConfigureAwait(false);
+            else await _hub.Conn.BroadcastToBrowsersAsync(_workerId, shown, cancellationToken).ConfigureAwait(false);
             if (_recorder is not null) await _recorder.WriteAsync(entries).ConfigureAwait(false);
         }
 

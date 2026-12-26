@@ -207,9 +207,7 @@ public sealed partial class UtermServer
     internal static bool IsSessionId(string id) =>
         id.Length > 0
         && System.Text.Encoding.UTF8.GetByteCount(id) <= MaxSessionIdBytes
-        && id.EnumerateRunes().All(rune => rune.Value is '_' or '-' || System.Text.Rune.IsLetter(rune)
-            // Not a number that is no digit, such as a half.
-            || System.Text.Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.DecimalDigitNumber or System.Globalization.UnicodeCategory.LetterNumber);
+        && id.EnumerateRunes().All(Provide.Uterm.Shell.StrUtil.IsOfSessionId);
 
     private async Task<IResult> HandleFanoutCreate(HttpContext ctx)
     {

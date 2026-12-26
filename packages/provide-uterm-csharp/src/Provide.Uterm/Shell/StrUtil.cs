@@ -3,12 +3,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Globalization;
+using System.Text;
+
 namespace Provide.Uterm.Shell;
 
 /// <summary>Python-compatible string helpers. Port of Go shell/strutil.go.</summary>
 internal static class StrUtil
 {
     public static bool IsPyWs(char b) => b is ' ' or '\t' or '\n' or '\r' or '\f' or '\v';
+
+    /// <summary>Whether the id of a session may hold this: a letter or digit of any script, <c>_</c> or <c>-</c>.</summary>
+    public static bool IsOfSessionId(Rune rune) => rune.Value is '_' or '-' || Rune.IsLetter(rune)
+        // Not a number that is no digit, such as a half.
+        || Rune.GetUnicodeCategory(rune) is UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber;
 
     public static string[]? PySplit1(string s)
     {

@@ -134,14 +134,13 @@ public sealed partial class UtermServer
                     ctx.RequestAborted).ConfigureAwait(false);
             }
 
-            if (screen is null)
-            {
-                await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
-            }
-            else
+            if (screen is not null)
             {
                 await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(screen), ctx.RequestAborted).ConfigureAwait(false);
             }
+
+            // That one may be old, and there may be none.
+            await _deps.Hub.Screens.RequestAsync(workerId, conn, ctx.RequestAborted).ConfigureAwait(false);
 
             try
             {
