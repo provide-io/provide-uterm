@@ -1709,7 +1709,7 @@ and only ever read as `if not session_committed:` in the finally block, and
 cases."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_acquire__mutmut_149"
+mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_acquire__mutmut_156"
 reason = """`error_msgs.get(err or "", str(err))` -> `err or "XXXX"`. The fallback key is
 used only when err is falsy, and neither "" nor "XXXX" is a key of error_msgs
 (no_worker / already_hijacked / open_mode), so both lookups miss and return the
