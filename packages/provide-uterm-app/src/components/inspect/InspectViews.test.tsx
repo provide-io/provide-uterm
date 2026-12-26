@@ -104,4 +104,14 @@ describe("inspect operational views", () => {
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByText("1 request")).toBeInTheDocument();
   });
+
+  it.each([
+    ["connecting", "Connecting…"],
+    ["disconnected", "Disconnected"],
+    ["signed out", "Your sign-in has ended. Sign in again."],
+  ] as const)("says what it is when it is %s", (wsStatus, label) => {
+    useInspectStore.setState({ wsStatus });
+    render(<InspectToolbar onToggleInspect={vi.fn()} onToggleIntercept={vi.fn()} filteredCount={0} />);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
 });

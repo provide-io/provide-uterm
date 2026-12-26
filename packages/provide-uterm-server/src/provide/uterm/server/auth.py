@@ -68,6 +68,9 @@ _JWKS_CLIENT_CACHE_MAX = 16
 _JWKS_CLIENT_CACHE_LOCK = threading.Lock()
 
 
+#: Seconds since 1970; a token may name an end that no float can hold.
+_NO_END_IN_SIGHT = 2**53
+
 _ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 
@@ -257,13 +260,14 @@ class LocalIdentityProvider(IdentityProvider):
 
         check_token(token)
         key = self._resolve_jwt_key(token)
+        leeway = max(0, int(self.auth.clock_skew_seconds))
         claims = jwt.decode(
             token,
             key=key,
             algorithms=algorithms_for_key(key, self.auth.jwt_algorithms),
             issuer=self.auth.jwt_issuer,
             audience=self.auth.jwt_audience,
-            leeway=max(0, int(self.auth.clock_skew_seconds)),
+            leeway=leeway,
             options={"require": ["sub", "exp"]},
         )
         subject = str(claims["sub"]).strip()
@@ -281,6 +285,8 @@ class LocalIdentityProvider(IdentityProvider):
             scopes=self._scopes_from_claims(claims),
             claims=claims,
             admin_session_scope=_admin_session_scope_from_claims(claims),
+            # To the second when ``jwt.decode`` takes it no more.
+            signed_in_until=float(min(int(claims["exp"]) + leeway, _NO_END_IN_SIGHT)),
         )
 
     def _anonymous_principal(self) -> Principal:

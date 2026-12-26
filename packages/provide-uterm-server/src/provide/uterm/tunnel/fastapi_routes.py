@@ -37,6 +37,8 @@ from provide.uterm.server.bridge.hub.connection import (
 )
 from provide.uterm.server.bridge.routes.departure import see_through
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
+from provide.uterm.server.withdrawal import VISIT
+from provide.uterm.server.withdrawal_judge import AGENT_TOKEN, good_until
 from provide.uterm.tunnel.protocol import (
     CHANNEL_HTTP,
     decode_control,
@@ -70,19 +72,21 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
         # Per-session tokens are stored as BLAKE2b hashes; verify_token
         # compares the caller-supplied plain against the stored hash in
         # constant time. See ``tunnel/token_hash.py`` for the rationale.
-        from provide.uterm.tunnel.token_hash import verify_token
-
         auth_header = websocket.headers.get("authorization", "")
         provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
         app = cast("Any", websocket.scope.get("app"))
         tunnel_tokens = cast(
-            "dict[str, dict[str, str]]", getattr(getattr(app, "state", object()), "uterm_tunnel_tokens", {})
+            "dict[str, dict[str, object]]", getattr(getattr(app, "state", object()), "uterm_tunnel_tokens", {})
         )
-        session_token_hash = str(tunnel_tokens.get(worker_id, {}).get("worker_token_hash", ""))
-        if session_token_hash:
-            valid = hub.is_worker_token(provided) or verify_token(provided, session_token_hash)
+        tokens = tunnel_tokens.get(worker_id, {})
+        runs_all = hub.is_worker_token(provided)
+        if runs_all or not tokens.get("worker_token_hash"):
+            valid = runs_all or hub.admits_worker(provided)
+            _none_of_the_tunnels_right(websocket)
         else:
-            valid = hub.admits_worker(provided)
+            valid = _is_the_tunnels_agent(websocket, provided, tokens)
+            if valid:
+                setattr(websocket.state, AGENT_TOKEN, provided)
         if not valid:
             await websocket.accept()
             await websocket.close(code=1008, reason="authentication required")
@@ -152,6 +156,19 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
 async def _show(hub: TermHub, worker_id: str, text: str) -> None:
     if text:
         await hub.broadcast(worker_id, cast("dict[str, Any]", make_term_frame(text, ts=time.time())))
+
+
+def _is_the_tunnels_agent(websocket: WebSocket, provided: str, tokens: dict[str, object]) -> bool:
+    """Whether *provided* is the tunnel's token still, from the address it was given to if it is bound to that."""
+    address = websocket.client.host if websocket.client is not None else "unknown"
+    return tokens.get("issued_ip") in (None, address) and good_until(provided, "worker", tokens) > time.time()
+
+
+def _none_of_the_tunnels_right(websocket: WebSocket) -> None:
+    """Nothing that becomes of the tunnel's token is about this agent."""
+    visits = getattr(getattr(websocket.scope.get("app"), "state", None), "uterm_visits", None)
+    if visits is not None:
+        visits.close(getattr(websocket.state, VISIT))
 
 
 async def _agent_left(

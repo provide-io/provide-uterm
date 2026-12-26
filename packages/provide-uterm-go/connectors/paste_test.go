@@ -24,8 +24,7 @@ func TestALongPasteArrivesWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 	for kind, config := range map[string]map[string]any{
-		"pty":   {"command": "/bin/sh", "args": []any{"-c", readsLate}},
-		"shell": {"command": []string{"/bin/sh", "-c", readsLate}},
+		"pty": {"command": "/bin/sh", "args": []any{"-c", readsLate}},
 	} {
 		t.Run(kind, func(t *testing.T) {
 			c, err := Build("s1", "Session", kind, config)
@@ -54,8 +53,7 @@ func TestALongPasteArrivesWhole(t *testing.T) {
 // Who types to a program that reads nothing can still be told to stop.
 func TestASessionThatReadsNothingCanBeStopped(t *testing.T) {
 	for kind, config := range map[string]map[string]any{
-		"pty":   {"command": "/bin/sh", "args": []any{"-c", "stty raw -echo; echo ready; sleep 60"}},
-		"shell": {"command": []string{"/bin/sh", "-c", "stty raw -echo; echo ready; sleep 60"}},
+		"pty": {"command": "/bin/sh", "args": []any{"-c", "stty raw -echo; echo ready; sleep 60"}},
 	} {
 		c, err := Build("s1", "Session", kind, config)
 		if err != nil {

@@ -252,6 +252,13 @@ func (b *TermBridge) dispatchControl(ctx context.Context, msg map[string]any) {
 // Repaint sends the screen as it is: for a change that no output made.
 func (b *TermBridge) Repaint() { b.sendSnapshot() }
 
+// Say sends control frames of the worker's own, in their order.
+func (b *TermBridge) Say(frames []map[string]any) {
+	for _, frame := range frames {
+		b.enqueue(queuedFrame{control: frame})
+	}
+}
+
 // sendSnapshot queues a snapshot frame from the live emulator or the cached
 // latest snapshot. Port of _send_snapshot (routed through the send queue).
 func (b *TermBridge) sendSnapshot() {

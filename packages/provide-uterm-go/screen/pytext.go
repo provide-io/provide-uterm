@@ -71,9 +71,9 @@ func isPyDigit(r rune) bool {
 	return unicode.IsDigit(r)
 }
 
-// pyStrip mirrors Python's str.strip() with no arguments (trims the
+// PyStrip mirrors Python's str.strip() with no arguments (trims the
 // str.isspace character set from both ends).
-func pyStrip(s string) string {
+func PyStrip(s string) string {
 	return strings.TrimFunc(s, isPySpace)
 }
 
@@ -87,11 +87,11 @@ func isPyLineTerminator(r rune) bool {
 	return false
 }
 
-// pySplitLines mirrors Python's str.splitlines(): it splits on the full set
+// PySplitLines mirrors Python's str.splitlines(): it splits on the full set
 // of Python line boundaries (treating "\r\n" as a single boundary), drops
 // the terminators, and yields no trailing empty line. An empty string
 // yields an empty slice.
-func pySplitLines(s string) []string {
+func PySplitLines(s string) []string {
 	rs := []rune(s)
 	lines := []string{}
 	start := 0

@@ -16,6 +16,8 @@ import {
   LINK_ENDED,
   Patience,
   RECHECK_EVERY_S,
+  SIGNED_OUT,
+  TUNNEL_ENDED,
   UNANSWERED,
   Visit,
   Visits,
@@ -32,12 +34,21 @@ afterEach(() => {
 
 it("is told of its end as by the reference", () => {
   const said = ({ code, reason }: End) => ({ code, reason });
-  const names = { link: LINK_ENDED, changed: CHANGED, unanswered: UNANSWERED };
+  const names = {
+    link: LINK_ENDED,
+    changed: CHANGED,
+    unanswered: UNANSWERED,
+    "signed out": SIGNED_OUT,
+    tunnel: TUNNEL_ENDED,
+  };
   expect(Object.fromEntries(Object.entries(names).map(([name, end]) => [name, said(end)]))).toEqual(
     Object.fromEntries(Object.entries(ends).map(([name, { code, reason }]) => [name, { code, reason }])),
   );
-  for (const { status, detail } of Object.values(names)) {
-    expect({ status, detail }).toEqual({ status: 403, detail: "insufficient privileges" });
+  for (const end of Object.values(names)) {
+    const { status, detail } = end;
+    expect([status, detail]).toEqual(
+      end === SIGNED_OUT ? [401, "authentication required"] : [403, "insufficient privileges"],
+    );
   }
 });
 

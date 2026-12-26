@@ -243,6 +243,15 @@ func (s *AuthorizationService) CanUseConnector(p *Principal, connectorType strin
 	return !adminsOnly || !p.IsOnlyALink() && s.IsAdmin(p)
 }
 
+// CanSetUpConnector reports whether p may make a session of this kind or change what it
+// connects to. Those that reach the machine of the server are for an admin of the whole
+// server: by their own role, since no policy engine can let anybody else in, and not by a
+// link.
+func (s *AuthorizationService) CanSetUpConnector(p *Principal, connectorType string) bool {
+	_, host := serverconfig.HostConnectorTypes[strings.TrimSpace(connectorType)]
+	return !host || !p.IsOnlyALink() && LocalAuthorizationProvider{}.IsAdmin(p)
+}
+
 // IsOwner delegates.
 func (s *AuthorizationService) IsOwner(p *Principal, session *serverconfig.SessionDefinition) bool {
 	return s.CanUseConnector(p, session.ConnectorType) && s.judgeOf(p).IsOwner(p, session)

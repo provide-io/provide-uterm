@@ -108,6 +108,16 @@ describe("watching", () => {
     expect(drawn().endsWith(LEFT)).toBe(true);
   });
 
+  it("says why the server has ended it", async () => {
+    const { url, sockets } = await watchedServer();
+    const { terminal, now } = screen();
+    const { stop } = startCommand(["watch", "t1", "--server", url, "--token", "x"], {}, terminal);
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.close(4401, "your sign-in has ended");
+    await vi.waitFor(() => expect(now()).toContain(" t1  Disconnected (your sign-in has ended)  0 requests"));
+    expect(await stop()).toBe(0);
+  });
+
   it("says why it cannot see one, and never the token", async () => {
     const http = createServer((_, response) => response.writeHead(403).end());
     http.listen(0, "127.0.0.1");

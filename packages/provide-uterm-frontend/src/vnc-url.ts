@@ -4,6 +4,8 @@
 //
 /** Pure URL/status helpers for the VNC console (no RFB client import). */
 
+import { isFinalCloseCode, SIGN_IN_ENDED_CLOSE_CODE, SIGN_IN_ENDED_TEXT } from "./connection-events.js";
+
 export type VncStatusState =
   | "idle"
   | "connecting"
@@ -76,6 +78,15 @@ export function buildVncWsUrl(
 export function statusFromCloseCode(code: number | undefined): VncStatusInfo {
   if (code === 1008) {
     return { state: "denied", message: "Denied (authz / lease)" };
+  }
+  if (code === SIGN_IN_ENDED_CLOSE_CODE) {
+    return { state: "denied", message: SIGN_IN_ENDED_TEXT };
+  }
+  if (code === 4403) {
+    return { state: "denied", message: "Your access has changed" };
+  }
+  if (isFinalCloseCode(code ?? 0)) {
+    return { state: "denied", message: "Access revoked" };
   }
   if (code === 1013) {
     return { state: "unavailable", message: "Upstream unavailable (1013)" };
