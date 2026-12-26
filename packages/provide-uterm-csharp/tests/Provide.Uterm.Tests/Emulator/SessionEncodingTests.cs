@@ -114,7 +114,26 @@ public class SessionEncodingTests
             return Array.Empty<byte>();
         }
 
-        public bool IsConnected() => true;
+        public Func<bool> Connected { get; init; } = () => true;
+
+        public bool IsConnected() => Connected();
+    }
+
+    [Fact]
+    public async Task FailureCheckingAnIdleTransportIsRecordedBeforeDisposal()
+    {
+        var checkedState = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new Reads(Array.Empty<byte>()) { Connected = () =>
+        {
+            checkedState.SetResult();
+            throw new IOException("status unavailable");
+        } };
+        await using var session = new TransportSession(transport, _ => Task.CompletedTask, new TransportSessionOptions());
+        await session.ConnectAsync();
+        await checkedState.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await session.CloseAsync();
+        Assert.Equal(CloseInitiator.Unknown, session.CloseInfo?.Initiator);
+        Assert.Contains("status unavailable", session.CloseInfo!.Detail, StringComparison.Ordinal);
     }
 
     private static async Task<string> ScreenOnceItShows(TransportSessionOptions options, string expected, params byte[][] reads)
