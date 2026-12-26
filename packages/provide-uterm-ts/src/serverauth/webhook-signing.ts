@@ -15,6 +15,7 @@
  */
 
 import { createHmac } from "node:crypto";
+import { parseJson } from "../control-channel/index.ts";
 import { pyFloat } from "../pycompat/index.ts";
 import { digestsMatch } from "./digests.ts";
 
@@ -123,7 +124,7 @@ export function responseSignatureOk(
  */
 export function webhookAllows(body: string): boolean {
   try {
-    return (JSON.parse(body) as { allow?: unknown } | null)?.allow === true;
+    return (parseJson(body) as { allow?: unknown } | null)?.allow === true;
   } catch {
     return false;
   }
