@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from collections.abc import Callable

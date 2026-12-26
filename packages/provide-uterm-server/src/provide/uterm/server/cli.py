@@ -61,7 +61,7 @@ def _cmd_server(args: argparse.Namespace) -> None:
         config.server.port = int(args.port)
     if args.host or args.port:
         scheme = "https" if config.server.public_base_url.startswith("https://") else "http"
-        config.server.public_base_url = f"{scheme}://{config.server.host}:{config.server.port}"
+        config.server.assume_public_base_url(f"{scheme}://{config.server.host}:{config.server.port}")
 
     # A server with the websocket auth gate switched off must say so, before it
     # starts accepting connections.

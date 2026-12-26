@@ -16,7 +16,7 @@ use super::config::POLICY_WEBHOOK_TIMEOUT_S;
 use super::models::{object, Object};
 use super::{log, BoxFuture};
 use crate::hub::{new_real_clock, SharedClock};
-use crate::pycompat::{display_url, dumps_map, DumpsOptions};
+use crate::pycompat::{display_url, dumps_map, loads_strict, DumpsOptions};
 use crate::serverauth::{Egress, HttpClient, WebhookError};
 use crate::serverconfig::Secret;
 
@@ -136,7 +136,7 @@ impl WebhookSpawnPolicyGate {
             return Err(WebhookError::Status(answer.status));
         }
         answer.require_signature(Some(&self.secret), &self.clock)?;
-        let answer: Value = serde_json::from_slice(&answer.body)
+        let answer = loads_strict(&answer.body)
             .map_err(|_| WebhookError::Response("the answer is not JSON"))?;
         Ok(answer.get("allow") == Some(&Value::Bool(true)))
     }

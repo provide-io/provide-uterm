@@ -17,7 +17,6 @@ import {
   MSG_QUEUED_INPUT,
 } from "../deckmux/index.ts";
 import type { AppServices, ServerFeature } from "./feature.ts";
-import type { BrowserSession } from "./ws/browser-messages.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 
 /** The messages that are about whoever sends them, and not about the terminal. */
@@ -26,15 +25,11 @@ const PRESENCE_MESSAGES: ReadonlySet<unknown> = new Set([MSG_PRESENCE_UPDATE, MS
 function install({ hub, testMode, clock }: AppServices): void {
   const presence = new DeckMuxPresence(
     { broadcast: (workerId, message) => hub.router.broadcast(workerId, message) },
-    // Every browser that is gone is taken off below. One that only watches is not gone.
-    { now: clock, reconnectDebrisS: Number.POSITIVE_INFINITY },
+    { now: clock },
   );
   /** Who a browser is to the others. On a test server everybody is the same admin, so there each is somebody else. */
   const shownAs = ({ principal }: BrowserPeer): DeckMuxPrincipal | undefined =>
     testMode === true ? undefined : { subjectId: principal.subject_id };
-  /** The browsers that are left in a session. */
-  const left = ({ workerId }: BrowserSession) =>
-    [...(hub.registry.get(workerId)?.browsers.keys() ?? [])] as BrowserPeer[];
 
   hub.offers.presence_enabled = true;
   hub.browserJoinHooks.push(async ({ workerId, peer }, role) => {
@@ -47,17 +42,7 @@ function install({ hub, testMode, clock }: AppServices): void {
     await presence.handleMessage(workerId, peer, message, shownAs(peer));
     return true;
   });
-  hub.browserLeaveHooks.push(async (session) => {
-    const { workerId, peer } = session;
-    const others = left(session);
-    // Whoever has another tab here is still here.
-    if (testMode === true || !others.some(({ principal }) => principal.subject_id === peer.principal.subject_id)) {
-      await presence.onBrowserDisconnect(workerId, peer, shownAs(peer));
-    }
-    if (others.length === 0) {
-      presence.cleanup(workerId);
-    }
-  });
+  hub.browserLeaveHooks.push(({ workerId, peer }) => presence.onBrowserDisconnect(workerId, peer));
 }
 
 export const PRESENCE: ServerFeature = { install };

@@ -158,7 +158,7 @@ impl Peer {
             for chunk in self.chunks().await.expect("gateway hung up") {
                 match chunk {
                     Chunk::Data(text) => got.extend(channel_str_to_bytes(&text)),
-                    Chunk::Control(frame) => panic!("unexpected {frame:?}"),
+                    Chunk::Control(frame) | Chunk::Garbled(frame) => panic!("unexpected {frame:?}"),
                 }
             }
         }

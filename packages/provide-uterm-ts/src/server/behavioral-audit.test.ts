@@ -52,8 +52,10 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-/** A server that audits, with one worker. */
+/** A server that audits, with one worker, in place of the one before. */
 async function audited(settings: Record<string, unknown> = {}, now = NOW) {
+  // Its audits would be counted among those of the new one.
+  await stop?.();
   const log = recording();
   const governance = { behavioral_audit_url: "https://audit.example/typing?key=hunter2", ...settings };
   const auth = { worker_bearer_token: WORKER_TOKEN };

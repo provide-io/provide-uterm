@@ -4,8 +4,7 @@
 //! `ushell`: an interactive command shell inside the terminal, and the session
 //! connector that serves it.
 //!
-//! Port of `provide.uterm.shell` / the Go `shell` package. The Python sandbox
-//! behind the `py` command is not ported: the command says so.
+//! Port of `provide.uterm.shell` / the Go `shell` package.
 //!
 //! Like the reference, `fetch`, `cast` and `render` ask any web address: this
 //! is a single-tenant shell, to be offered only to a user who may do that
@@ -20,6 +19,7 @@ mod linebuffer;
 mod media;
 mod output;
 mod registry;
+mod web;
 
 #[cfg(test)]
 mod tests;
@@ -37,3 +37,5 @@ pub use output::{
     error_msg, fmt_kv, fmt_table, heading, info_msg, success_msg, BANNER, BLUE, BOLD, CLEAR_SCREEN,
     CYAN, DEFAULT_KV_WIDTH, DIM, GREEN, MAGENTA, PROMPT, RED, RESET, YELLOW,
 };
+pub(crate) use web::Guard;
+pub use web::Web;

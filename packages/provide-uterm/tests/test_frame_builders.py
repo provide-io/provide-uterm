@@ -11,7 +11,6 @@ from provide.uterm.bridge import schemas
 
 
 def test_all_core_builders_validate_against_schema() -> None:
-    schemas.IdentityFrame.model_validate(frames.make_identity("user:alice"))
     schemas.SessionTokenFrame.model_validate(frames.make_session_token("tok", player_id=1))
     schemas.ResumeFrame.model_validate(frames.make_resume("resume", player_id=2))
     schemas.ResumeOkFrame.model_validate(frames.make_resume_ok())
@@ -22,7 +21,6 @@ def test_all_core_builders_validate_against_schema() -> None:
 
 def test_builder_facade_exposes_full_core_set() -> None:
     for name in (
-        "make_identity",
         "make_link_patterns",
         "make_presence_update",
         "make_resume",

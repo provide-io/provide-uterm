@@ -82,12 +82,10 @@ async def _requested_subject(request: Request, session_id: str) -> str | None:
     # Decoded as strict UTF-8 first: ``json.loads`` given bytes would also take
     # UTF-16 and a byte-order mark, which the other ports refuse. UTF-8 is the
     # default codec; naming it would only give mutmut a case mutant that
-    # decodes the same. A deeply nested body can exhaust json's recursion (on
-    # Python 3.11 past 1000 levels, well inside the cap), which is as malformed
-    # as any other.
+    # decodes the same.
     try:
         body = json.loads(raw.decode())
-    except (ValueError, RecursionError):
+    except ValueError:
         raise _invalid_body() from None
     if body is None:
         return None

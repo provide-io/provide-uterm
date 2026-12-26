@@ -161,6 +161,9 @@ function isShared({ shareEnds, clock }: AppServices, sessionId: string): boolean
 /** The webhooks of an application. */
 export const webhooksOf = perApp((app) => new SessionWebhooks(app));
 
+const areEventTypes = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length > 0 && value.every((type) => typeof type === "string" && type !== "");
+
 /** The webhook a request asks for, or the refusal. */
 async function requested(app: AppServices, call: RouteCall): Promise<WebhookRequest | Response> {
   const body = await jsonObject(call.request);
@@ -179,15 +182,9 @@ async function requested(app: AppServices, call: RouteCall): Promise<WebhookRequ
   } catch (error) {
     return refusal(422, (error as Error).message);
   }
-  if (eventTypes !== null && !Array.isArray(eventTypes)) {
-    return refusal(422, "event_types must be a list");
-  }
-  // One that names no type would never be called, and what is no text is no type.
-  if (eventTypes?.length === 0) {
-    return refusal(422, "event_types must not be empty");
-  }
-  if (eventTypes?.some((type) => typeof type !== "string")) {
-    return refusal(422, "event_types must be a list of strings");
+  // An empty list, too: no event would ever reach the webhook.
+  if (eventTypes !== null && !areEventTypes(eventTypes)) {
+    return refusal(422, "event_types must be a list of event types");
   }
   if (pattern !== null) {
     if (typeof pattern !== "string") {
@@ -204,7 +201,7 @@ async function requested(app: AppServices, call: RouteCall): Promise<WebhookRequ
   }
   return {
     url,
-    eventTypes: eventTypes === null ? undefined : [...new Set(eventTypes as string[])],
+    eventTypes: eventTypes === null ? undefined : [...new Set(eventTypes)],
     pattern: pattern ?? undefined,
     secret: (secret as string | null) ?? undefined,
   };

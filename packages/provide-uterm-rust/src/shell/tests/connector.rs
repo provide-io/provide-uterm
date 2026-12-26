@@ -102,14 +102,13 @@ async fn extra_context_is_listed() {
     assert!(data(&c.handle_input("env\r").await)[1].contains("MY_KEY"));
     assert_eq!(
         c.analysis(),
-        "[ushell analysis — session: s1]\nconnected: False\ncurrent_line: ''\n\
-         context_names: ['MY_KEY']"
+        "[ushell analysis — session: s1]\nconnected: False\ncurrent_line: ''"
     );
     c.start();
     c.handle_input("it's").await;
     let analysis = c.analysis();
     assert!(
-        analysis.contains("connected: True\ncurrent_line: \"it's\"\n"),
+        analysis.contains("connected: True\ncurrent_line: \"it's\""),
         "{analysis}"
     );
 }

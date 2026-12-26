@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Logger } from "../telemetry/index.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
+import { built } from "../testing/sharing.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
+import { SessionValidationError } from "./session-body.ts";
 
 type Document = Record<string, unknown>;
 
@@ -284,10 +286,12 @@ describe("a session from a profile", () => {
   });
 
   it("is refused like any other that could not be", async () => {
-    const server = build();
-    const { profile_id: id } = await saved(server, { connector_type: "ushell" }, ADMIN);
-    const { status, body } = await ask(server, "POST", `${PROFILES}/${id}/connect`, {});
-    expect(status).toBe(422);
-    expect(body.detail).toMatch(/^connector_type must be one of /);
+    const { server, app } = built(() => build());
+    const { profile_id: id } = await saved(server, {});
+    vi.spyOn(app.sessions, "create").mockRejectedValueOnce(new SessionValidationError("it cannot be"));
+    expect(await ask(server, "POST", `${PROFILES}/${id}/connect`, {})).toEqual({
+      status: 422,
+      body: { detail: "it cannot be" },
+    });
   });
 });

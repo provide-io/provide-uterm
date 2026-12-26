@@ -101,16 +101,6 @@ PATH_CASES: list[tuple[str, Any, str]] = [
 AUTH_CASES: list[tuple[str, dict[str, Any]]] = [
     ("defaults", {}),
     (
-        "a proxy secret that is required and present",
-        {"require_upstream_proxy_secret": True, "upstream_proxy_secret": "s"},
-    ),
-    ("a proxy secret that is required and missing", {"require_upstream_proxy_secret": True}),
-    (
-        "a proxy secret that is required and blank",
-        {"require_upstream_proxy_secret": True, "upstream_proxy_secret": "  "},
-    ),
-    ("a proxy secret nobody required", {"upstream_proxy_secret": "s"}),
-    (
         "a webhook idp that must sign, with a secret",
         {"identity_provider": "webhook", "webhook_idp_secret": "s"},
     ),

@@ -54,10 +54,46 @@ public sealed partial class UtermServer
         }
     }
 
+    /// <summary>How long a console may take to end its side of the connection.</summary>
+    internal TimeSpan ConsoleEndTimeout { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// End the connection to a console in order. Closed while there is still picture to read,
+    /// it is reset, and a reset takes with it what was written last: the releases of the keys
+    /// and buttons that were held down.
+    /// </summary>
+    private async Task EndConsoleAsync(TcpClient console)
+    {
+        using (console)
+        {
+            using var limit = new CancellationTokenSource(ConsoleEndTimeout);
+            try
+            {
+                console.Client.Shutdown(SocketShutdown.Send);
+                var rest = new byte[64 * 1024];
+                while (await console.Client.ReceiveAsync(rest, limit.Token).ConfigureAwait(false) > 0)
+                {
+                    // Nobody looks at it any more.
+                }
+            }
+            catch (Exception error) when (error is SocketException or OperationCanceledException)
+            {
+                // It is gone already, or goes on drawing for ever.
+            }
+        }
+    }
+
     private void MapHumanVncRoutes(WebApplication app)
     {
         app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc);
     }
+
+    /// <summary>
+    /// Whether one more key, click or paste goes through: the role is right and the lease is
+    /// still held. Whoever's lease has ended goes on watching.
+    /// </summary>
+    private bool MayInject(string workerId, string leaseId, string principalId, string role) =>
+        _deps.Hub.GetRestSession(workerId, leaseId) is not null && HumanVncPolicy.CanInject(workerId, leaseId, role) is null;
 
     private async Task HandleHumanVnc(HttpContext ctx, string workerId, string hijackId)
     {
@@ -67,10 +103,18 @@ public sealed partial class UtermServer
             return;
         }
 
+        using var life = _deps.Hub.Registry.WatchSession(workerId);
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!AuthorizeHub(p, workerId, "session.control.hijack", out err))
         {
             await err!.ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
+        // As for attaching to a console by request (HandleGuiAttach).
+        if (!_deps.Authz.HasCapability(p, "graphical.session.attach"))
+        {
+            await DetailError(403, "insufficient privileges").ExecuteAsync(ctx).ConfigureAwait(false);
             return;
         }
 
@@ -123,7 +167,7 @@ public sealed partial class UtermServer
 
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
             await RunHumanVncRelayAsync(
-                    ws, upstream!, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted)
+                    ws, upstream!, MayInject, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted, life.Ended)
                 .ConfigureAwait(false);
         }
         finally
@@ -135,8 +179,7 @@ public sealed partial class UtermServer
             }
             else if (tcp is not null)
             {
-                // TcpClient.Dispose also closes the NetworkStream, and never throws.
-                tcp.Dispose();
+                await EndConsoleAsync(tcp).ConfigureAwait(false);
             }
             else
             {
@@ -246,16 +289,16 @@ public sealed partial class UtermServer
     internal static async Task RunHumanVncRelayAsync(
         WebSocket ws,
         Stream upstream,
+        RfbInputFilter.CanInject? canInject,
         string sessionId,
         string leaseId,
         string principalId,
         string principalRole,
-        CancellationToken requestAborted)
+        CancellationToken requestAborted,
+        CancellationToken sessionEnded = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         var token = linked.Token;
-        RfbInputFilter.CanInject canInject =
-            static (sid, lid, _, role) => HumanVncPolicy.CanInject(sid, lid, role) is null;
 
         using var clientSrc = new WsBinaryReadStream(ws, token);
         using var clientDst = new WsBinaryWriteStream(ws, token);
@@ -270,8 +313,11 @@ public sealed partial class UtermServer
                     // close frame instead of being aborted out from under it.
                     onFirstCompletion: () => ws.State is WebSocketState.Open
                         ? ws.CloseOutputAsync(
-                            WebSocketCloseStatus.NormalClosure, "relay closed", CancellationToken.None)
-                        : Task.CompletedTask)
+                            WebSocketCloseStatus.NormalClosure,
+                            sessionEnded.IsCancellationRequested ? "session ended" : "relay closed",
+                            CancellationToken.None)
+                        : Task.CompletedTask,
+                    ended: sessionEnded)
                 .ConfigureAwait(false);
         }
         catch (Exception)

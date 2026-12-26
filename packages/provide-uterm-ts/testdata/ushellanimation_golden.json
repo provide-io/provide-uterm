@@ -1,0 +1,266 @@
+{
+  "prompt": "\u001b[32m❯\u001b[0m ",
+  "fps": 40,
+  "pages": {
+    "http://web.example/ab": "{\"version\": 2, \"width\": 4, \"height\": 1}\n[0.0, \"o\", \"a\"]\n[0.025, \"o\", \"b\"]\n",
+    "http://web.example/long": "{\"version\": 2, \"width\": 4, \"height\": 1}\n[0.0, \"o\", \"0\"]\n[0.025, \"o\", \"1\"]\n[0.05, \"o\", \"2\"]\n[0.075, \"o\", \"3\"]\n[0.1, \"o\", \"4\"]\n[0.125, \"o\", \"5\"]\n[0.15, \"o\", \"6\"]\n[0.175, \"o\", \"7\"]\n[0.2, \"o\", \"8\"]\n[0.225, \"o\", \"9\"]\n",
+    "http://web.example/xy": "{\"version\": 2, \"width\": 4, \"height\": 1}\n[0.0, \"o\", \"x\"]\n[0.025, \"o\", \"y\"]\n"
+  },
+  "rows": [
+    {
+      "name": "one that repeats",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "watch": 5,
+          "saw": [
+            "\u001b[2J\u001b[H",
+            "a",
+            "b",
+            "\u001b[2J\u001b[H",
+            "a"
+          ]
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    },
+    {
+      "name": "one that does not",
+      "steps": [
+        {
+          "type": "cast --fps 40 http://web.example/long\r",
+          "wrote": "cast --fps 40 http://web.example/long\r\n"
+        },
+        {
+          "watch": 2,
+          "saw": [
+            "\u001b[2J\u001b[H",
+            "0"
+          ]
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    },
+    {
+      "name": "before the first frame",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    },
+    {
+      "name": "together with the command",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r\u0003",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    },
+    {
+      "name": "with a line half typed",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "watch": 1,
+          "saw": [
+            "\u001b[2J\u001b[H"
+          ]
+        },
+        {
+          "type": "hel",
+          "wrote": "hel"
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "type": "p x\r",
+          "wrote": "p x\r\n\u001b[31merror:\u001b[0m unknown command: 'p' — type \u001b[1mhelp\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+        }
+      ]
+    },
+    {
+      "name": "held back",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "watch": 1,
+          "saw": [
+            "\u001b[2J\u001b[H"
+          ]
+        },
+        {
+          "hold": true
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "release": true
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    },
+    {
+      "name": "twice",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "watch": 1,
+          "saw": [
+            "\u001b[2J\u001b[H"
+          ]
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    },
+    {
+      "name": "and then another",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "watch": 1,
+          "saw": [
+            "\u001b[2J\u001b[H"
+          ]
+        },
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "type": "cast --fps 40 http://web.example/xy\r",
+          "wrote": "cast --fps 40 http://web.example/xy\r\n"
+        },
+        {
+          "rest": true,
+          "saw": [
+            "\u001b[2J\u001b[H",
+            "x",
+            "y",
+            "\u001b[32m❯\u001b[0m "
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another in its place",
+      "steps": [
+        {
+          "type": "cast --fps 40 --loop http://web.example/ab\r",
+          "wrote": "cast --fps 40 --loop http://web.example/ab\r\n"
+        },
+        {
+          "watch": 1,
+          "saw": [
+            "\u001b[2J\u001b[H"
+          ]
+        },
+        {
+          "type": "cast --fps 40 http://web.example/xy\r",
+          "wrote": "cast --fps 40 http://web.example/xy\r\n"
+        },
+        {
+          "rest": true,
+          "saw": [
+            "\u001b[2J\u001b[H",
+            "x",
+            "y",
+            "\u001b[32m❯\u001b[0m "
+          ]
+        }
+      ]
+    },
+    {
+      "name": "left to its end",
+      "steps": [
+        {
+          "type": "cast --fps 40 http://web.example/xy\r",
+          "wrote": "cast --fps 40 http://web.example/xy\r\n"
+        },
+        {
+          "rest": true,
+          "saw": [
+            "\u001b[2J\u001b[H",
+            "x",
+            "y",
+            "\u001b[32m❯\u001b[0m "
+          ]
+        }
+      ]
+    },
+    {
+      "name": "none",
+      "steps": [
+        {
+          "type": "\u0003",
+          "wrote": "^C\r\n\u001b[32m❯\u001b[0m "
+        },
+        {
+          "rest": true,
+          "saw": []
+        }
+      ]
+    }
+  ]
+}

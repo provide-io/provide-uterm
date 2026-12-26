@@ -9,17 +9,11 @@
 
 Writes builder_golden.json next to this script. golden_test.go asserts Go's
 builders emit the same message for every case, so a divergence in either fails
-CI. The 544-row HMAC corpus beside it, signature_corpus.json, is written by
-gen_signature_corpus.py.
+CI.
 
 golden_test.go used to point at a `<scratch>/gen_ctrlmsg_golden.py` that was
 never committed, which is exactly why this corpus went unchecked: the drift
 check can only verify a corpus it can re-derive.
-
-The identity signatures are the sharp edge. They HMAC the compact JSON array
-[version,subject,fingerprint,transport,claims], with object keys sorted, so the
-order of the claims below does not matter but the order inside a list does. Three different secrets appear across the four signed
-cases; they are synthetic test vectors, not credentials.
 """
 
 from __future__ import annotations
@@ -28,7 +22,6 @@ import json
 import pathlib
 
 from provide.uterm.control_channel_builders import (
-    make_identity,
     make_link_patterns,
     make_presence_update,
     make_resume,
@@ -37,47 +30,9 @@ from provide.uterm.control_channel_builders import (
     make_session_token,
 )
 
-PROXY_SECRET = "proxy-secret"  # noqa: S105
-
 
 def build() -> dict[str, object]:
     return {
-        # --- identity: unsigned, signed, and the encoding edges -------------
-        "identity_default": make_identity("user:alice", transport="ssh"),
-        "identity_empty_claims_signed": make_identity(
-            "user:x",
-            claims={},
-            transport="ssh",
-            secret="k",  # noqa: S106
-        ),
-        "identity_full": make_identity(
-            "user:bob",
-            claims={"org": "acme", "role": "admin"},
-            fingerprint="SHA256:abc123",
-            transport="ws",
-        ),
-        "identity_signed": make_identity(
-            "user:alice",
-            # scope is deliberately NOT sorted: list order is signed too.
-            claims={"role": "admin", "scope": ["write", "read"]},
-            fingerprint="SHA256:abc",
-            transport="ws",
-            secret=PROXY_SECRET,
-        ),
-        "identity_signed_no_claims": make_identity(
-            "user:alice",
-            fingerprint="fp",
-            transport="ssh",
-            secret=PROXY_SECRET,
-        ),
-        "identity_unicode_claims": make_identity(
-            # Astral-free but non-ASCII on both sides: subject, a claim value,
-            # and a bare arrow, so any UTF-8/escaping difference moves the HMAC.
-            "üser",
-            claims={"arrow": "→", "n": 3, "name": "José"},
-            transport="ssh",
-            secret="s",  # noqa: S106
-        ),
         # --- link patterns: empty, single, multi, and every optional field --
         "link_all_optional": make_link_patterns(
             [

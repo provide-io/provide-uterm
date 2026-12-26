@@ -33,29 +33,23 @@ Definition of done for a module:
 
 ## Integrated runtime status
 
-The package has many completed, differential-tested libraries, including the
-foundation, wire-format, terminal, policy, hub, connector, gateway,
-authentication, and configuration layers listed below. The running Node server
-currently exposes only seven capabilities from the shared HTTP registry:
+`uterm-ts server` serves what the reference serves, but for the list below;
+[`protocol-matrix.md`](./protocol-matrix.md#typescript-runtime-status) enumerates
+its routes and sockets, and the package README says how to run it. `uterm-ts` has
+every command of `uterm`. Every setting of the shared configuration is applied,
+refused at startup, or warned about there (`src/server/setting-support-table.ts`);
+the package README lists the refused ones.
 
-| Capability | Route |
-|---|---|
-| `sessions.list` | `GET /api/sessions` |
-| `sessions.get` | `GET /api/sessions/{session_id}` |
-| `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
-| `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
-| `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
-| `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
-| `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
+Not served, whether or not a library for it is listed below:
 
-Operational probes (`/api/health`, `/healthz`, `/readyz`) and the REST hijack
-lease actions with their per-address rate limits, viewer revocation, and the
-approval routes are also served. That does not close the server port: session
-writes and remaining lifecycle/data routes, the hijack events poll, and
-browser/worker WebSockets remain outstanding. Every setting of the shared
-configuration is applied, refused at startup, or warned about there
-(`src/server/setting-support-table.ts`); the package README lists the refused
-ones.
+- PAM logins and their capture;
+- the SQLite control plane, session persistence and previous sessions: state
+  other than the recordings, the audit log and the profiles is in memory;
+- recordings delivered to a webhook, their retention, and idle timeouts;
+- litevirt consoles;
+- the External Management Tier (`uterm-manager`);
+- the SSH listener of `listen`, whose login
+  [is being rebuilt](./ard-ssh-gateway-login.md) for every language.
 
 ## Runtime dependencies
 
@@ -142,13 +136,6 @@ module; the Go column names the sibling package for cross-checking.
 | `recording` | `recording` | `recording` | **done** |
 | `session-logger` | `session_logger` | `sessionlogger` | **done** |
 
-`ctrlmsg` carries the HMAC identity signature, which is taken over
-CPython-canonical JSON, so the float divergence recorded in the
-control-channel corpus is not acceptable there. `pycompat/json.ts` supplies
-the exact serialisation; the signed identity frames in the `ctrlmsg` corpus must
-match CPython byte for byte. The signed text is defined in
-[`docs/protocol-matrix.md`](./protocol-matrix.md#identity-frame-signature).
-
 ### Terminal
 
 | Module | Python | Go | Status |
@@ -157,7 +144,7 @@ match CPython byte for byte. The signed text is defined in
 | `emulator` | `emulator` | `emulator` | **done** |
 | `render` | `render` | `render` | **done** — SGR row rendering, the colour palettes with their quantisers, the structured segment stream, and image-to-terminal-art rendering. It reads PNG, APNG and GIF itself and scales them as Pillow does, pixel for pixel (`pictures_golden.json`); JPEG, WebP, BMP and TIFF, which the reference takes from Pillow, are refused as no picture |
 | `detection` | `detection` | `detection` | **done** — screen buffer, input-type heuristic, prompt detector (compilation, two-pass matching, exclusions, the cursor heuristic and its fallback, fingerprinting), rule schema, key-value extractor, flow controller, rule loader, engine and screen saver |
-| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry, SSH identity bridge and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._presence_stores` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` is exactly the same seven modules — so a hub composes `DeckMuxPresence` directly |
+| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry, SSH identity bridge and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._transfer_managers` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` is exactly the same seven modules — so a hub composes `DeckMuxPresence` directly |
 | `annotation` | `provide-uterm-annotation` | `annotation` | **done** — the 20 built-in rules, the detector and the streaming boundary carry |
 
 ### Session and transport
@@ -176,32 +163,32 @@ match CPython byte for byte. The signed text is defined in
 
 | Module | Python | Go | Status |
 |---|---|---|---|
-| `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints, the authorized_keys grammar, and both reference resolvers |
-| `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **partial** — webhook signing, the RBAC allow-list, the API-key store, the tunnel token hash, and now the whole `jwt`-mode identity path: the HS256 verifier written out rather than taken from a library (because the *refusals* are the contract — expired, signed by somebody else, minted for another audience, carrying an algorithm the deployment did not allow, and each of the ways a segment can be malformed, in the order PyJWT reaches them), the bearer-header grammar, roles and scopes read off a claim set through the allow-list, and the `dev_token` stub IdP — which mints an HS256 secret and a real JWT and then rewrites the config to `jwt`, so a port cannot pass the live matrix by recognising its own token instead of verifying it. The `header`, `api_key` and `webhook` modes outstanding |
+| `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints |
+| `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **partial** — webhook signing, the RBAC allow-list, the API-key store, the tunnel token hash, and now the whole `jwt`-mode identity path: the HS256 verifier written out rather than taken from a library (because the *refusals* are the contract — expired, signed by somebody else, minted for another audience, carrying an algorithm the deployment did not allow, and each of the ways a segment can be malformed, in the order PyJWT reaches them), the bearer-header grammar, roles and scopes read off a claim set through the allow-list, and the `dev_token` stub IdP — which mints an HS256 secret and a real JWT and then rewrites the config to `jwt`, so a port cannot pass the live matrix by recognising its own token instead of verifying it. The other modes and their key sets are in `src/server` |
 | `serverconfig` | server `config*`, `profiles` | `serverconfig` | **partial** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold — **complete** apart from date-time parsing (see the divergences below) |
 | `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **partial** — the record types, the in-memory backend with its optimistic concurrency, the reaper, the audit head and the bootstrap; the SQLite backend outstanding |
 | `hub` | server `bridge/hub` (nine services) | `hub` | **done** — all nine services, plus the state model, frame encoders and builders, float coercion, prompt guards and the regex-safety validator |
 | `bridge` | `bridge` worker side | `bridge` | **done** — authorization matrix, hijack coordinator, protocol contract, hijackable primitives, the worker link and the hello protocol-range reader |
 | `fanout` | server `bridge/fanout` | `fanout` | **done** — divergence detection, group records, the in-memory store, the output collector, the controller and the REST routes |
 | `graphical` | graphical target registry | `graphical` | **done** — the definition and its validation, both endpoint grammars, the tenant scope, secret stripping, the wire shape and the whole in-memory registry |
-| `gui` | `vnc`, GUI ops | `gui` | **done** — the framebuffer with its dimension cap, the in-memory console, the PNG encoder byte-for-byte, and all six `/gui/` handlers with their capability, tenant-scope and lease-ownership gates; a target that asks for TLS is dialled over TLS, verified unless the target says otherwise. The Node server mounts none of them |
+| `gui` | `vnc`, GUI ops | `gui` | **done** — the framebuffer with its dimension cap, the in-memory console, the PNG encoder byte-for-byte, and all six `/gui/` handlers with their capability, tenant-scope and lease-ownership gates; a target that asks for TLS is dialled over TLS, verified unless the target says otherwise |
 
 ### Server and edge
 
 | Module | Python | Go | Status |
 |---|---|---|---|
 | `api-routes` | `api_routes` (the shared HTTP contract) | — | **done** — the whole table, template validation, shadowing detection, matching and the capability check |
-| `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **partial** — binding the shared contract to a backend's handlers, with its capability and role-guard validation and a framework-neutral dispatcher; and a **runnable server**: the health, liveness and readiness endpoints with their two 503s and CPython's own rounding of the uptime, the RBAC decisions (`ROLE_CAPABILITIES`, the scope narrowing, the session-scoped admin grant that is deliberately not a global one, `can_read_session` and `can_mutate_session` — which is deliberately *not* symmetric with the read, because visibility says who may watch and never who may change), the session store with its list narrowing, ordering and paging, the session status object field for field, the bootstrap that stands the stub IdP up and refuses `dev_token` on anything but loopback, and the whole request path — route before authenticate, authenticate before existence, one refusal for both ways of failing to authenticate. Held to `serverhttp_golden`, which is what the reference FastAPI server answered on a real socket. **The hub is now composed** (`session-hub.ts`: all nine services wired to each other, plus the `append_event` / `send_worker` / `set_input_mode` / `update_last_snapshot` / `prune_if_idle` / `force_release_hijack` methods the reference keeps on the composed hub) and **a started session attaches to it as a real worker** (`worker-attach.ts`: the ported `WorkerLink` on one side, a `ControlFrameDecoder` on the other, joined in-process where the reference loops back over its own WebSocket) — so `connected` now means what it means there. On top of that: `GET /api/sessions/{id}/snapshot`, `POST /api/sessions/{id}/mode`, and the whole REST lease family — `acquire`, `heartbeat`, `snapshot`, `send`, `step`, `release` — behind the `hub_authz` gate, with **both** refusal envelopes kept apart (`detail` from the gate, `error` from the lease). Held to `serverhijack_golden`, a 29-probe *sequence* recorded in order off the running reference with its worker attached. The write half of the session family (`create`, `update`, `delete`, `bulk_delete`), the remaining lifecycle and data sub-routes, the hijack events poll and the WebSocket surfaces are outstanding |
+| `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **partial** — binding the shared contract to a backend's handlers, with its capability and role-guard validation and a framework-neutral dispatcher; and a **runnable server**: the health, liveness and readiness endpoints with their two 503s and CPython's own rounding of the uptime, the RBAC decisions (`ROLE_CAPABILITIES`, the scope narrowing, the session-scoped admin grant that is deliberately not a global one, `can_read_session` and `can_mutate_session` — which is deliberately *not* symmetric with the read, because visibility says who may watch and never who may change), the session store with its list narrowing, ordering and paging, the session status object field for field, the bootstrap that stands the stub IdP up and refuses `dev_token` on anything but loopback, and the whole request path — route before authenticate, authenticate before existence, one refusal for both ways of failing to authenticate. Held to `serverhttp_golden`, which is what the reference FastAPI server answered on a real socket. **The hub is now composed** (`session-hub.ts`: all nine services wired to each other, plus the `append_event` / `send_worker` / `set_input_mode` / `update_last_snapshot` / `prune_if_idle` / `force_release_hijack` methods the reference keeps on the composed hub) and **a started session attaches to it as a real worker** (`worker-attach.ts`: the ported `WorkerLink` on one side, a `ControlFrameDecoder` on the other, joined in-process where the reference loops back over its own WebSocket) — so `connected` now means what it means there. On top of that: `GET /api/sessions/{id}/snapshot`, `POST /api/sessions/{id}/mode`, and the whole REST lease family — `acquire`, `heartbeat`, `snapshot`, `send`, `step`, `release` — behind the `hub_authz` gate, with **both** refusal envelopes kept apart (`detail` from the gate, `error` from the lease). Held to `serverhijack_golden`, a 29-probe *sequence* recorded in order off the running reference with its worker attached. Everything else it serves is a feature of its own in `src/server/features.ts` |
 | `client` | client `hijack`, `control_ws` | `client` | **done** — the control-channel socket (which of terminal bytes and control frames a payload becomes, the name bytes get back depending on which end is listening, the refusal of a bare JSON object, of a binary payload, and of a truncated frame) and the hijack client: its two guards — an identifier is one safe path segment or it is refused, and nothing whose key looks like a secret is ever written to a log — and its whole request surface, every method, path and body driven against the reference with the transport replaced by a recorder |
 | `gateway` | server `gateway` | `gateway` | **done** — the SSH server's security policy (loopback bind test, host-key permissions, per-IP limits, permissive-auth refusal), the host-key store (including an OpenSSH ed25519 encoder written from the format, because Node emits only PKCS#8), the SSH server, the WebSocket server, the telnet gateway's IAC negotiation, and the telnet listener itself with its refusal to bind anywhere but loopback without an explicit opt-in. All three servers are stood up on an ephemeral port and connected to for real |
-| `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **partial** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The tunnel transport itself and `pam_tunnel` outstanding |
-| `tunnelclient` | share/inspect client | `tunnelclient` | **partial** — HTTP request interception: the denylist that stops an operator's rewrite touching hop-by-hop, framing or identity headers (matched without regard to case), the decision parser with its fall back to forwarding and its refusal of a body it would have to guess at, and the gate — a paused request released the configured way rather than left hanging, the first decision standing against a second, and everything released at once on shutdown. The proxy's reporting: a body carried only when it is worth reading — something binary reported by size alone, since a megabyte of base64 nobody can read is a megabyte spent, and something too large marked truncated — with the content type read as the type alone, and the one-line log with its direction, its round-to-even duration and its mark on a failure at the far end. and the tunnel transport itself: the frames a worker puts on the wire — an `open` naming the terminal's size, data on a channel, a resize, an end-of-file — the token carried as a bearer header rather than in the address, a refusal to send anything before there is a connection, and a reconnect that waits before each attempt on a schedule that saturates |
+| `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **partial** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The server's end is `src/server/ws/tunnel-socket.ts`, the agent's `tunnelclient`; `pam_tunnel` outstanding |
+| `tunnelclient` | share/inspect client | `tunnelclient` | **done** — HTTP request interception: the denylist that stops an operator's rewrite touching hop-by-hop, framing or identity headers (matched without regard to case), the decision parser with its fall back to forwarding and its refusal of a body it would have to guess at, and the gate — a paused request released the configured way rather than left hanging, the first decision standing against a second, and everything released at once on shutdown. The proxy's reporting: a body carried only when it is worth reading — something binary reported by size alone, since a megabyte of base64 nobody can read is a megabyte spent, and something too large marked truncated — with the content type read as the type alone, and the one-line log with its direction, its round-to-even duration and its mark on a failure at the far end. and the tunnel transport itself: the frames a worker puts on the wire — an `open` naming the terminal's size, data on a channel, a resize, an end-of-file — the token carried as a bearer header rather than in the address, a refusal to send anything before there is a connection, and a reconnect that waits before each attempt on a schedule that saturates; and the Node side: registering a tunnel, its WebSocket, the forwarding of a TCP port and the inspecting proxy |
 | `vnc` | `vnc` | `vnc` | **done** — the RFB client-input filter, which is the boundary that stops a viewer typing into a session it may only watch, and the human relay with its four orderings: the update driver waits for the client's first request, every write upstream is serialised, teardown stops the driver first, and a shutdown race is reported rather than raised. A live session supplies an asynchronous input filter (and writes through the relay's own `write`); the bundled filter is synchronous and suits a buffered source |
 | `shell` | `shell` | `shell` | **done** — the terminal output formatting, the line buffer, the command dispatcher, the commands `fetch`, `render` and `cast`, and the `ushell` connector that the server runs them in. Their requests go through a sender that the host hands in, which is how `security.ushell_block_private_addresses` holds them to the internet; without one it is the platform's `fetch`. A command runs beside the input, so that what is typed meanwhile is echoed. `kv`, `sessions` and `storage` are about what only a Worker has: its host supplies them, and elsewhere they say that they are not available. No command evaluates code |
 | `manager` | External Management Tier | `manager` | **partial** — the token boundary: the operator/worker privilege split, the per-agent HMAC derivation that binds a worker's token to the agent id in its path (so one compromised worker cannot report as, or register over, any other), the fully-anchored self-report routes, the fleet-token backward-compatibility setting, token extraction from a bearer header, an api-token header or a WebSocket query, and the two refusal shapes. and the timeseries reader: where the current run starts (a sharp fall in turns, by a share *and* a floor, or the agents going from some to none) and what a malformed line does, which is nothing — a reader that failed on one bad line would lose every good one behind it. and the two supervision decisions that bound what a compromised worker can do: a worker never inherits the operator token — where a fleet secret is configured its environment gets one derived from that secret and bound to its own agent id, and the raw secret is stripped whether one is configured or not — and every agent gets a name nobody else holds, taken past the highest already known rather than into the first gap. The routes and the spawning itself outstanding |
 | `mcp` | client `ai`/MCP (28 tools) | `mcp` | **partial** — the role ladder and the per-tool policy table, `session_create`'s argument checks (connector allowlist, port range, vetted URL schemes, and the internal-host guard applied to the host *inside* a URL as well as beside it), what a model is shown (a snapshot's three shapes, two of which strip ANSI), and the authorization chokepoint every call passes through: judged on the best of several roles, a principal resolved from the request before the server's default, a lookup that fails treated as having said nothing, and a tool with no policy refused before a principal is even resolved. Also the input guards every tool funnels caller-supplied input through — the structural ReDoS denylist with its length cap, and the `invalid_pattern`/`invalid_id` refusal contracts — and all twenty-eight tool bodies (with `pycompat`'s `pyStr`, so a screen rendered before matching reads as the reference reads it) — the ten hijack and control tools, the eleven session, fan-out and annotation tools with their clamps and their pattern re-check, and the seven that reach a graphical console — each validating before it reaches and folding whatever the client says into one answer shape. The earlier "twenty-nine" was an off-by-one in this row's own sub-count, not a TypeScript-only extra tool: `callHijackTool` and `callSessionTool` (`src/mcp/hijack-tools.ts`, `src/mcp/session-tools.ts`) dispatch exactly the reference's 28 tool names, no more and no fewer |
 | `audit` | server `audit_chain` | — | **done** — the tamper-evident chain: the canonical form a record's hash is taken over, and a verifier that catches a record altered, removed, inserted or reordered, and — given the head somebody remembers — the end cut off, which nothing inside the log can show |
-| `cli` | server CLI (`uterm`) | `cli` | **partial** — `uterm share`'s decisions: where the bearer token comes from (flag, named file, default file, nothing), what the session is called, where the WebSocket is once the server's answer is resolved against the server it came from, what is printed, and the bridge that carries bytes both ways until either side closes. and `uterm audit verify`, which is the chain above with a usage rule: a head is a pair, so naming one half of it without the other is an error rather than half a check. and `uterm watch`'s argument, which takes a link or an identifier: the tunnel is read out of the path and never out of the query, so a link whose path names nothing and whose query names a tunnel is not followed to it. and `uterm inspect`'s decisions: where the WebSocket is, a session named after the port being inspected when nobody named it, the tunnel named by whichever field the server used, and what is printed — including that interception is on, since a proxy that pauses requests looks exactly like one that has hung. `uterm tunnel` outstanding |
+| `cli` | server CLI (`uterm`) | `cli` | **done**, but for the SSH listener of `listen` — `uterm share`'s decisions: where the bearer token comes from (flag, named file, default file, nothing), what the session is called, where the WebSocket is once the server's answer is resolved against the server it came from, what is printed, and the bridge that carries bytes both ways until either side closes. and `uterm audit verify`, which is the chain above with a usage rule: a head is a pair, so naming one half of it without the other is an error rather than half a check. and `uterm watch`'s argument, which takes a link or an identifier: the tunnel is read out of the path and never out of the query, so a link whose path names nothing and whose query names a tunnel is not followed to it. and `uterm inspect`'s decisions: where the WebSocket is, a session named after the port being inspected when nobody named it, the tunnel named by whichever field the server used, and what is printed — including that interception is on, since a proxy that pauses requests looks exactly like one that has hung. and the commands themselves, one file each beside those decisions |
 | `cloudflare` | `provide-uterm-cloudflare` (53 files, ~8.3k lines) | — | **partial** — the Worker configuration with its startup refusals, the KV session registry, and the whole Durable Object state store (schema, session metadata, invite state, lease state, snapshots, event log, recording view, webhooks and resume tokens); the session runtime's flow controller, its WebSocket attachment reading, webhook secret encryption, the polling server-sent-events endpoint, the whole JWT auth path (token splitting, JWKS key choice and its caching endpoint, standard-claim validation, RS256 signature verification, role derivation, principal derivation and token extraction), the session runtime's own auth (share-cookie roles with their expiry and address binding, and the owner elevation), its socket registry, and how it frames what it sends; the Worker entry, the rest of the session runtime, transport, auth and routes outstanding |
 
 #### Cloudflare Durable Objects
@@ -260,27 +247,10 @@ loading noVNC and the panel machinery into every page's bundle to serve two
 pages that are opened directly. They stay as they are unless the bootstrap
 starts routing to them.
 
-### Multi-backend Playwright eligibility
+### Browser suites
 
-TypeScript must not be added to the Python/Go/C# Playwright backend selector
-until the Node server can support the fixtures rather than merely start. The
-entry criteria are:
-
-1. Serve authenticated worker WebSockets at `/ws/worker/{worker_id}/term`,
-   including attachment to the hub, control-frame decoding, worker state, and
-   disconnect cleanup.
-2. Serve authenticated browser WebSockets at `/ws/browser/{worker_id}/term`,
-   including the `hello` capability frame, terminal/control broadcast,
-   browser identity, and disconnect cleanup.
-3. Implement the session lifecycle needed by the fixtures: create/configure,
-   start/attach, read status, stop/disconnect, and delete, with a test-mode
-   credential handoff equivalent to the existing backends.
-4. Pass focused live WebSocket and lifecycle integration tests before adding
-   `typescript` to `UTERM_TEST_BACKEND` and the multi-backend CI matrix.
-
-Until all four are true, Playwright coverage of the browser packages and the
-TypeScript unit/live-client coverage remain useful but are not evidence that
-the TypeScript server is backend-equivalent.
+`typescript` is a backend of the CI jobs `multi-backend-playwright` and
+`live-matrix`, as a server that runs from source.
 
 ## Traps for the modules still to be ported
 
@@ -374,16 +344,6 @@ All are recorded in `detector_golden.json`. Fixing them means agreeing on one
 behaviour — most likely "record a compile failure and skip" — across all four
 ports at once.
 
-### Identity-frame version accepts a boolean in Python only
-
-`parse_identity_frame` tests `version in frozenset({1})`. Python's `True == 1`,
-so a frame carrying `"version": true` is read as version 1 and accepted. Go's
-`identityVersion` (`deckmux/identity.go`) accepts it too; the TypeScript port
-refuses a bool. Recorded in `deckmux_identity_golden.json` as
-`python_boolean_version` so the divergence stays visible. Fixing it means
-tightening the Python check, which is a behaviour change in the reference and
-should land across all four ports together.
-
 Found while porting. Neither is a missing feature; both are worth settling.
 
 **Webhook signature ambiguity.** The signed material is
@@ -420,10 +380,10 @@ learn about a fourth implementation:
 | Artefact | Change needed | Status |
 |---|---|---|
 | `spec/behavior_vectors.json` | `policy_cases` consumed directly by the TS suite | **done** |
-| `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | todo — waits on the TS server, which has to *have* the capabilities before it can claim them |
-| `docs/security-language-parity.md` | add a TypeScript column | **partial** — the fan-out and session-lifecycle tables carry one; the top security-controls table does not, because every cell would read `unserved` |
-| `docs/protocol-matrix.md` | add a TypeScript column | **partial** — the fan-out table carries one and there is a TypeScript runtime-status section; the hijack/resume/tunnel/health tables stay two-column until the Node server serves those surfaces |
-| `conformance/live` | run the live scenarios against the TS server | **partial** — TypeScript is registered in both roles and its client drives complete backends. Its server announces no named hijack capability, so capability-gated hijack scenarios are skipped rather than evidence of full backend parity; complete server cells wait on the WebSocket and lifecycle prerequisites above |
+| `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | **done** |
+| `docs/security-language-parity.md` | add a TypeScript column | **partial** — the fan-out and session-lifecycle tables carry one; the top security-controls table says in words what the server has of it |
+| `docs/protocol-matrix.md` | add a TypeScript column | **partial** — the fan-out table carries one and a section enumerates what the server mounts |
+| `conformance/live` | run the live scenarios against the TS server | **done** — a leg of the `live-matrix` CI job |
 | `scripts/check_max_loc.py` | 777-line cap covers `.ts` | **done** |
 | `ci/quality_checks.sh` | golden-corpus drift gate | **done** |
 | `.github/workflows/ci.yml` | typecheck, emit build, lint and coverage in `npm-quality` | **done** |

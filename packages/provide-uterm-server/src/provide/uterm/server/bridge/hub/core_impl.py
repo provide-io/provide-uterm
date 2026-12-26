@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from fastapi import APIRouter
 
     from provide.uterm.bridge.contracts import InputMode
+    from provide.uterm.server.bridge.browser_outbox import SessionPace
     from provide.uterm.server.bridge.frames import HijackStateFrame
     from provide.uterm.server.bridge.hub.core_helpers import (
         BrowserRoleResolver,
@@ -681,6 +682,7 @@ class TermHub:
         # disconnect bookkeeping (see _bind_resume_token_locked).
         self._resume_token_detached: dict[str, asyncio.Event] = {}
         self._startup_pending_browsers: set[WebSocket] = set()
+        self.browser_paces: dict[str, SessionPace] = {}
         # Frames that arrived while a browser was still inside its startup
         # window, in arrival order, keyed by that browser's socket. Filled
         # and drained by router_broadcast; see _survives_startup_window for

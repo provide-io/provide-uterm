@@ -8,7 +8,8 @@
 //!   [`GraphicalSession`](crate::gui::GraphicalSession)s.
 //! - [`serve_human_relay`] joins a browser's WebSocket to a litevirt console,
 //!   and [`filter_rfb_input`] is the gate in it that stops a viewer without
-//!   the lease from typing.
+//!   the lease from typing. What he holds down when he loses it or leaves is
+//!   let go of ([`Pressed`]).
 //!
 //! An RFB server is untrusted: every size it sends is checked before anything
 //! is allocated, payload buffers grow only as bytes arrive, and a message that
@@ -22,6 +23,7 @@ mod filter;
 mod gen;
 mod human;
 mod litevirt;
+mod pressed;
 mod proxy;
 mod rfb;
 mod rfb_client;
@@ -34,11 +36,13 @@ mod tests;
 pub use auth::VncPassword;
 pub use error::VncError;
 pub use filter::{filter_rfb_input, RelayPrincipal, MAX_CUT_TEXT};
+pub(crate) use human::FAREWELL;
 pub use human::{
     relay_websocket_config, serve_human_relay, DEFAULT_UPDATE_DRIVE_INTERVAL, DRIVE_FBUR,
     DRIVE_HANDSHAKE_WAIT,
 };
 pub use litevirt::LitevirtAiClient;
+pub use pressed::Pressed;
 pub use proxy::{dial_litevirt, LitevirtSecurity};
 pub(crate) use proxy::{open_proxy_vnc, ProxyReader, ProxyWriter};
 pub use rfb::{encode_key_event, encode_pointer_event};

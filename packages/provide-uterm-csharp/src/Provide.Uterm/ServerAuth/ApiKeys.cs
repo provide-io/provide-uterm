@@ -146,7 +146,7 @@ public sealed class ApiKeyStore
     {
         lock (_gate)
         {
-            if (!_keys.TryGetValue(keyId, out var rec) || rec.Revoked) return false;
+            if (!_keys.TryGetValue(keyId, out var rec)) return false;
             rec.Revoked = true;
             return true;
         }

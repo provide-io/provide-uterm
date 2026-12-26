@@ -69,16 +69,24 @@ public sealed partial class FanoutExecutionTests
         Assert.Equal(["from w1", null], result.Results.Select(row => row.OutputDelta));
     }
 
-    /// <summary>A pattern that cannot be judged in time says nothing about the members after it.</summary>
-    [Fact]
-    public async Task A_Pattern_That_Takes_Too_Long_Fails_Its_Member_And_Stops_Nothing()
+    /// <summary>However long an output is, all of it is searched; where a piece of it ends is not where it ends.</summary>
+    [Theory]
+    [InlineData("ERR", "w2")]
+    [InlineData(@"ERR\.*$", "w2")]
+    [InlineData("ERR$", "")]
+    public async Task An_Error_Deep_In_A_Long_Output_Stops_The_Members_After_It(string pattern, string failed)
     {
-        var hub = new EventHub(new Dictionary<string, string> { ["w1"] = new string('a', 40) + "!", ["w2"] = "ok" });
-        var controller = NewController(hub, "sequential", ["w1", "w2"], stopOnError: true, errorPattern: "^(a+)+$");
+        var output = new string('.', 8189) + "ERR" + new string('.', 4000);
+        var hub = new EventHub(new Dictionary<string, string> { ["w1"] = output, ["w2"] = "ok" });
+        var controller = NewController(hub, "sequential", ["w1", "w2"], stopOnError: true, errorPattern: pattern);
 
         var result = await controller.SendAsync("g", "id", Admin("alice"), 1, 100).WaitAsync(TimeSpan.FromSeconds(30));
 
-        Assert.Equal(["w1"], result.FailedSessions);
-        Assert.Equal([null, "ok"], result.Results.Select(row => row.OutputDelta));
+        Assert.Equal(failed, string.Join(' ', result.FailedSessions));
     }
+
+    [Fact]
+    public void A_Pattern_That_May_Take_Too_Long_Is_Refused_With_Its_Group() =>
+        Assert.Equal("unsafe expect_regex: may take too long", Assert.Throws<FanoutGroupRejectedException>(
+            () => NewController(new EventHub(new Dictionary<string, string>()), "sequential", ["w1"], stopOnError: true, errorPattern: "^(a+)+$")).Message);
 }

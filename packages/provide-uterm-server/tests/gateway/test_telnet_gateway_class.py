@@ -2,11 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Tests for :class:`TelnetWsGateway` — the raw-TCP→WebSocket gateway.
-
-Split from :mod:`test_gateway_classes` to keep individual test files
-under the 500-LOC budget.
-"""
+"""Tests for :class:`TelnetWsGateway` — the raw-TCP→WebSocket gateway."""
 
 from __future__ import annotations
 
@@ -16,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from provide.uterm.gateway._telnet_gateway import TelnetWsGateway
+from provide.uterm.gateway._telnet_gateway import TelnetWsGateway, _is_loopback_bind_host
 
 # ---------------------------------------------------------------------------
 # TelnetWsGateway
@@ -317,3 +313,11 @@ class TestTelnetWsGateway:
         assert b"reconnecting" in written_data
         assert b"\x1b7" in written_data  # cursor save
         assert b"\x1b8" in written_data  # cursor restore
+
+
+@pytest.mark.parametrize(
+    ("host", "loopback"),
+    [("localhost", True), ("[::1]", True), ("127.0.0.1", True), ("0.0.0.0", False), ("example.invalid", False)],
+)
+def test_which_addresses_are_loopback(host: str, loopback: bool) -> None:
+    assert _is_loopback_bind_host(host) is loopback

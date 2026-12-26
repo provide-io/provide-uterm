@@ -61,7 +61,7 @@ step "mypy (strict)"      ci/typecheck.sh mypy
 step "ty"                 ci/typecheck.sh ty
 step "bandit"             uv run bandit -r packages/*/src/ -ll
 step "xenon"              uv run xenon --max-absolute D --max-modules D --max-average A packages/provide-uterm/src/
-step "vulture"            uv run vulture packages/provide-uterm/src/ packages/provide-uterm/tests/ --ignore-names "since,password,kw,exc_type,tb,interval_s,pubkey_blob,username"
+step "vulture"            uv run vulture packages/provide-uterm/src/ packages/provide-uterm/tests/ --ignore-names "since,password,kw,exc_type,tb,interval_s"
 # Ignored advisories (--ignore-vuln), the same list as in
 # scripts/release_governance_check.sh where the package is in both:
 # - CVE-2026-137940 (pillow): a crafted image crashes a program that divides
@@ -96,8 +96,9 @@ fi
 # still matching what the CPython reference produces. Four ports replay it.
 step "fuzz-corpus"        bash ci/check_fuzz_corpus.sh
 # Wire-contract guardrails. The protocol-version triple is declared six times
-# (Go and C# each declare it twice, for bridge and shell), signature_corpus.json
-# is committed twice, and neither duplication had anything holding it together.
+# (Go and C# each declare it twice, for bridge and shell), corpora like
+# builder_golden.json are committed twice, and neither duplication had anything
+# holding it together.
 step "protocol-drift"     uv run python scripts/check_protocol_drift.py
 # The two cross-language behaviour contracts. --validate-only checks the
 # contract's own shape -- category cardinality, exact backend cells, truthful

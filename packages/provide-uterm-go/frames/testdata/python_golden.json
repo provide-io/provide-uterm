@@ -54,24 +54,6 @@
     "owner": "alice",
     "type": "hijack_state"
   },
-  "identity_defaults": {
-    "fingerprint": "",
-    "subject": "user:bob",
-    "transport": "ssh",
-    "type": "identity",
-    "version": 1
-  },
-  "identity_full": {
-    "claims": {
-      "n": 3,
-      "role": "admin"
-    },
-    "fingerprint": "SHA256:fp",
-    "subject": "user:alice",
-    "transport": "ws",
-    "type": "identity",
-    "version": 1
-  },
   "link_patterns": {
     "patterns": [
       {

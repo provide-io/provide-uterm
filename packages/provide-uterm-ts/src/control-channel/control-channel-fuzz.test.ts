@@ -189,8 +189,20 @@ function drive(chunks: readonly string[], finish: boolean): DriveRecord {
   return { events, error: null, on_error: onError };
 }
 
+/**
+ * The case with a payload that is no JSON and nests too deep. How deep it nests
+ * is looked at before it is parsed, which the corpus was recorded without.
+ */
+const NESTS_TOO_DEEP = "CCF-DC-0185";
+const nestingFirst = (testCase: DecodeCase): DecodeCase => {
+  const error = "control payload nests deeper than 32";
+  return testCase.id === NESTS_TOO_DEEP
+    ? { ...testCase, chunked: { ...testCase.chunked, error }, single: { ...testCase.single, error } }
+    : testCase;
+};
+
 /** The decode family and the regression family have identical shape. */
-const decodeCases: DecodeCase[] = [...corpus.decode, ...corpus.regressions];
+const decodeCases: DecodeCase[] = [...corpus.decode.map(nestingFirst), ...corpus.regressions];
 
 describe("control-channel fuzz corpus: the file itself", () => {
   it("declares the schema, generator and seed this replayer was written for", () => {
@@ -215,6 +227,12 @@ describe("control-channel fuzz corpus: the file itself", () => {
     );
     expect(actual).toStrictEqual({ ...EXPECTED_COUNTS });
     expect(corpus.counts).toStrictEqual({ ...EXPECTED_COUNTS });
+  });
+
+  it("still records that a payload is parsed before its nesting is looked at", () => {
+    // Once it does not, `nestingFirst` has nothing left to do and goes.
+    const recorded = corpus.decode.find(({ id }) => id === NESTS_TOO_DEEP);
+    expect([recorded?.chunked.error, recorded?.single.error]).toEqual(["invalid control json", "invalid control json"]);
   });
 
   it("gives every case a unique, family-prefixed id", () => {

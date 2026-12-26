@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use provide_uterm::hub::DefaultRulesOutputPolicyGate;
+use provide_uterm::server::encode_message;
 use provide_uterm::serverconfig::InvalidFramePolicy;
 use serde_json::{json, Value};
-use server_support::{golden, WORKER_TOKEN};
+use server_support::{golden, object, WORKER_TOKEN};
 use server_ws_kit::{
     browser, events, eventually, hub, metric, worker, Censor, Peer, Setup, HIDDEN, SECRET,
 };
@@ -500,5 +501,23 @@ proptest! {
             eventually("the worker to go", || !hub(&server).has_worker_socket("s")).await;
             tokio::join!(watcher.end(), server.stop());
         });
+    }
+}
+
+#[tokio::test]
+async fn a_worker_that_was_told_goodbye_is_not_heard() {
+    let server = Setup::new().start().await;
+    let mut worker = worker(&server, "s").await;
+    let (mut viewer, _) = browser(&server, "s", &server.tokens.operator).await;
+    let hello = json!({"type": "worker_hello", "protocol": {"min": 99, "max": 99}});
+    let farewell = encode_message(&object(hello)) + "one last word";
+    worker.raw(&farewell).await;
+    assert_eq!(worker.end().await.map(|(code, _)| code), Some(1002));
+    loop {
+        let frame = viewer.next().await;
+        assert_ne!(frame["type"], "term");
+        if frame["type"] == "worker_disconnected" {
+            break;
+        }
     }
 }

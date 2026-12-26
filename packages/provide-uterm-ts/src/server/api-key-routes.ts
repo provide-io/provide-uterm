@@ -92,8 +92,11 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
     return refusal(422, `expires_in_s must be >= ${MIN_LIFETIME_S}`);
   }
   const { tenant_id: tenant } = call.principal;
-  const wanted = { scopes, expiresInS };
-  const [key, record] = tenant ? app.apiKeys.createForTenant(tenant, name, wanted) : app.apiKeys.create(name, wanted);
+  if (!tenant) {
+    // One without a tenant would log in nowhere.
+    return refusal(403, "an API key belongs to the tenant of whoever creates it, and this login has no tenant");
+  }
+  const [key, record] = app.apiKeys.createForTenant(tenant, name, { scopes, expiresInS });
   auditEvent(app, call, "api_key.create", "", { key_id: record.keyId, name, tenant_id: record.tenantId });
   return Response.json({ key, ...shown(record) });
 }

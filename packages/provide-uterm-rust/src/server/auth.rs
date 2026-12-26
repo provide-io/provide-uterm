@@ -161,13 +161,11 @@ pub(super) async fn require_http(
 ) -> Response {
     let credentials = auth_request(&request);
     let share = resolve_share_principal(&state, &decoded_path(&request), &credentials);
-    let principal = match share {
-        Some((principal, link)) => {
-            request.extensions_mut().insert(link);
-            Some(principal)
-        }
-        None => configured(&state, &credentials).await,
-    };
+    let mut principal = configured(&state, &credentials).await;
+    if let Some((held, link)) = share {
+        request.extensions_mut().insert(link);
+        principal = Some(Principal::with_link(principal, held));
+    }
     let Some(principal) = principal else {
         state.metrics.inc("auth_failures_http_total", 1);
         super::log_info("authn_denied surface=http");
@@ -178,9 +176,10 @@ pub(super) async fn require_http(
     next.run(request).await
 }
 
-/// The same for a WebSocket route: test mode, a share cookie, a tunnel token,
-/// the worker token and the identity provider, in that order. A request that
-/// is no handshake gets the 404 of a path that does not exist.
+/// The same for a WebSocket route: test mode, a share cookie beside the
+/// identity provider, a tunnel token, the worker token and the identity provider
+/// alone, in that order. A request that is no handshake gets the 404 of a path
+/// that does not exist.
 pub(super) async fn require_websocket(
     State(state): State<AppState>,
     mut request: Request,
@@ -191,17 +190,18 @@ pub(super) async fn require_websocket(
     }
     let credentials = auth_request(&request);
     let path = decoded_path(&request);
-    let known = if state.test_mode {
+    let principal = if state.test_mode {
         Some(testmode::principal())
+    } else if let Some((held, _)) = resolve_share_principal(&state, &path, &credentials) {
+        let own = configured(&state, &credentials).await;
+        Some(Principal::with_link(own, held))
     } else {
-        resolve_share_principal(&state, &path, &credentials)
-            .map(|(principal, _)| principal)
-            .or_else(|| resolve_tunnel_worker(&state, &path, &credentials))
-            .or_else(|| worker(&state, &path, &credentials))
-    };
-    let principal = match known {
-        Some(principal) => Some(principal),
-        None => configured(&state, &credentials).await,
+        let worker = resolve_tunnel_worker(&state, &path, &credentials)
+            .or_else(|| worker(&state, &path, &credentials));
+        match worker {
+            Some(worker) => Some(worker),
+            None => configured(&state, &credentials).await,
+        }
     };
     let Some(principal) = principal else {
         state.metrics.inc("auth_failures_ws_total", 1);
@@ -261,7 +261,7 @@ async fn worker_access(
             } else {
                 Capability::SessionHijack
             };
-            let session = state.mutable_session(&principal, worker_id, capability);
+            let session = state.drivable_session(&principal, worker_id, capability);
             match session.await {
                 Ok(_) => return Ok(()),
                 Err(denied) => (denied, "mutate_denied"),

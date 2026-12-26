@@ -33,7 +33,7 @@ public class HumanRelayTests
         using var src = new MemoryStream(Handshake().Concat(KeyEvent()).ToArray());
         using var dst = new MemoryStream();
         var policy = new StrictPolicyEngine();
-        await HumanRelay.PumpClientToServer(
+        await RfbInputFilter.FilterClientInputAsync(
             dst,
             src,
             (sid, lid, pid, role) => policy.CanInject(sid, lid, role) is null,
@@ -51,7 +51,7 @@ public class HumanRelayTests
         using var dst = new MemoryStream();
         var policy = new StrictPolicyEngine();
         // Empty lease → fail closed.
-        await HumanRelay.PumpClientToServer(
+        await RfbInputFilter.FilterClientInputAsync(
             dst,
             src,
             (sid, lid, pid, role) => policy.CanInject(sid, lid, role) is null,
@@ -71,7 +71,7 @@ public class HumanRelayTests
         using var src = new MemoryStream(raw);
         using var dst = new MemoryStream();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await HumanRelay.PumpClientToServer(dst, src, null, "s", "l", "p", "admin"));
+            await RfbInputFilter.FilterClientInputAsync(dst, src, null, "s", "l", "p", "admin"));
         Assert.Contains("unsupported security type", ex.Message, StringComparison.Ordinal);
     }
 

@@ -32,17 +32,12 @@ public class UshellDispatcherTests
     }
 
     [Fact]
-    public void Clear_Exit_PyStub_EmptyCtrlC()
+    public void Clear_Exit_EmptyCtrlC()
     {
         var d = new CommandDispatcher();
         Assert.Contains("\x1b[2J", Join(d.Dispatch("clear")), StringComparison.Ordinal);
         Assert.Contains("Goodbye", Join(d.Dispatch("exit")), StringComparison.Ordinal);
         Assert.Contains("Goodbye", Join(d.Dispatch("quit")), StringComparison.Ordinal);
-
-        var pyEmpty = Join(d.Dispatch("py"));
-        Assert.Contains("usage: py <expr>", pyEmpty, StringComparison.Ordinal);
-        var pyStub = Join(d.Dispatch("py 1+1"));
-        Assert.Contains("unavailable in the Go build", pyStub, StringComparison.Ordinal);
 
         Assert.Equal(ShellOutput.Prompt, Join(d.Dispatch("")));
         Assert.Equal(ShellOutput.Prompt, Join(d.Dispatch("\x03")));

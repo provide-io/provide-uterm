@@ -9,6 +9,7 @@
  * Port of `provide.uterm.shell.commands.cast`.
  */
 
+import { MAX_JSON_DEPTH, nestsDeeperThan } from "../control-channel/index.ts";
 import { PyFloat, PyInt, pyFloat, pyJsonLoads, pyStr, pyStrip } from "../pycompat/index.ts";
 import { type Pause, pauses } from "../render/pauses.ts";
 import type { CommandResult } from "./dispatcher.ts";
@@ -40,11 +41,19 @@ function seconds(value: unknown): number | undefined {
   return Number.isFinite(said) ? said : undefined;
 }
 
+/** What a line of a recording says. */
+function readLine(line: string): unknown {
+  if (nestsDeeperThan(line, MAX_JSON_DEPTH)) {
+    throw new SyntaxError(`JSON nests deeper than ${MAX_JSON_DEPTH}`);
+  }
+  return pyJsonLoads(line);
+}
+
 /** The time and the text of a line that records output. */
 function outputEvent(line: string): [number, string] | undefined {
   let event: unknown;
   try {
-    event = pyJsonLoads(line);
+    event = readLine(line);
   } catch {
     return undefined; // no event: skipped like any other line that is not output
   }
@@ -64,7 +73,7 @@ function isVersion2(version: unknown): boolean {
 function checkHeader(line: string): void {
   let header: unknown;
   try {
-    header = pyJsonLoads(line);
+    header = readLine(line);
   } catch (error) {
     throw new CommandError(`invalid cast header: ${(error as Error).message}`);
   }

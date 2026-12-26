@@ -15,8 +15,12 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::{SinkExt as _, StreamExt as _};
 use provide_uterm::graphical::InMemoryRegistry;
-use provide_uterm::hub::{RestHijackRequest, SocketError, WorkerConn, WorkerSocket};
-use provide_uterm::server::seed_graphical_targets;
+use provide_uterm::hub::{
+    new_real_clock, ManualClock, RestHijackRequest, SharedClock, SocketError, WorkerConn,
+    WorkerSocket,
+};
+use provide_uterm::server::{seed_graphical_targets, MemoryRegistry, ServerBuilder, ServerCore};
+use provide_uterm::serverauth::{validate_startup, DevIdpOptions};
 use provide_uterm::serverconfig::{ConnectorConfig, GraphicalTargetConfig, UtermServerConfig};
 use provide_uterm::vnc::DRIVE_FBUR;
 use serde_json::{json, Value};
@@ -24,6 +28,7 @@ use server_support::{config, object, token, within, TestServer, WORKER_TOKEN};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
@@ -58,9 +63,9 @@ fn target(id: &str, protocol: &str, address: &str, settings: Value) -> Graphical
     }
 }
 
-/// `oper1` of the tenant `acme`, who owns the session.
+/// `oper1` of the tenant `acme`, an admin, for only one takes a session over.
 fn owner() -> String {
-    token("oper1", "operator", json!({"tenant_id": "acme"}))
+    token("oper1", "admin", json!({"tenant_id": "acme"}))
 }
 
 /// A server with a session that `holder` has the lease of.
@@ -69,22 +74,43 @@ async fn leased(
     targets: &[GraphicalTargetConfig],
     holder: Option<&str>,
 ) -> TestServer {
-    let registry = InMemoryRegistry::new();
-    seed_graphical_targets(targets, &registry).unwrap();
-    let server = TestServer::start_with(config, |builder| builder.graphical(Arc::new(registry)));
-    let server = server.await;
+    leased_by(new_real_clock(), config, targets, holder).await
+}
+
+/// [`leased`] by the time of `clock`.
+async fn leased_by(
+    clock: SharedClock,
+    mut config: UtermServerConfig,
+    targets: &[GraphicalTargetConfig],
+    holder: Option<&str>,
+) -> TestServer {
+    let consoles = InMemoryRegistry::new();
+    seed_graphical_targets(targets, &consoles).unwrap();
+    validate_startup(&mut config, &DevIdpOptions::default()).unwrap();
+    let core = ServerCore::new(&config, clock, |_| {}).unwrap();
+    let registry = Arc::new(MemoryRegistry::new());
+    let server = ServerBuilder::new(config, core, registry.clone())
+        .graphical(Arc::new(consoles))
+        .test_mode(false)
+        .build();
+    let server = TestServer::run(server, registry).await;
     server.add_session(SESSION, Some("oper1"), "private");
     let hub = &server.server.state().hub;
     let worker = WorkerConn::new(Silent);
     assert!(hub.register_worker(SESSION, &worker, false).await.is_ok());
+    acquire(&server, LEASE, holder).await;
+    server
+}
+
+async fn acquire(server: &TestServer, lease: &str, holder: Option<&str>) {
     let request = RestHijackRequest {
         owner: "test".to_owned(),
         lease_s: 60,
-        hijack_id: LEASE.to_owned(),
+        hijack_id: lease.to_owned(),
         acquired_by: holder.map(str::to_owned),
     };
+    let hub = &server.server.state().hub;
     assert!(hub.try_acquire_rest_hijack(SESSION, request).await.is_ok());
-    server
 }
 
 fn path(target: &str) -> String {
@@ -130,17 +156,20 @@ async fn only_the_holder_of_the_lease_gets_near() {
     let viewer = token("oper1", "viewer", json!({"tenant_id": "acme"}));
     let denied = refusal(&server, &path("x"), &viewer).await;
     assert_eq!(denied, policy("insufficient privileges"));
-    for wrong in [
-        "/worker/vm/hijack/ffff/gui/vnc",
-        "/worker/else/hijack/abc123/gui/vnc",
+    for (wrong, why) in [
+        ("vm/hijack/ffff", "invalid or expired hijack session"),
+        ("else/hijack/abc123", "insufficient privileges"),
     ] {
-        let denied = refusal(&server, wrong, &owner()).await;
-        assert_eq!(denied, policy("invalid or expired hijack session"));
+        let denied = refusal(&server, &format!("/worker/{wrong}/gui/vnc"), &owner()).await;
+        assert_eq!(denied, policy(why));
     }
-    for role in ["operator", "admin"] {
+    for (role, why) in [
+        ("operator", "insufficient privileges"),
+        ("admin", "hijack lease not owned by caller"),
+    ] {
         let other = token("oper2", role, json!({"tenant_id": "acme"}));
         let denied = refusal(&server, &path("x"), &other).await;
-        assert_eq!(denied, policy("hijack lease not owned by caller"));
+        assert_eq!(denied, policy(why));
     }
     for bad in [
         "/worker/a%20b/hijack/abc/gui/vnc",
@@ -210,7 +239,7 @@ async fn consoles_out_of_reach_all_look_alike() {
         assert_eq!(refused, unavailable(), "{id}");
     }
     // A caller without a tenant has no targets.
-    let alone = token("oper1", "operator", json!({}));
+    let alone = token("oper1", "admin", json!({}));
     assert_eq!(refusal(&server, &path("dead"), &alone).await, unavailable());
     let none = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
     assert!(none.is_err(), "another tenant's console was dialled");
@@ -249,9 +278,14 @@ async fn binary(socket: &mut Socket) -> Vec<u8> {
 
 /// A viewer at a console, past the handshake.
 async fn watching() -> (TestServer, Socket, TcpStream) {
+    watching_by(new_real_clock()).await
+}
+
+/// [`watching`] by the time of `clock`.
+async fn watching_by(clock: SharedClock) -> (TestServer, Socket, TcpStream) {
     let (listener, address) = console().await;
     let targets = [target("x", "rfb", &address, json!({}))];
-    let server = leased(config(), &targets, Some("oper1")).await;
+    let server = leased_by(clock, config(), &targets, Some("oper1")).await;
     let mut socket = server.websocket(&path("x"), &owner()).await.unwrap();
     let (mut console, _) = within(listener.accept()).await.unwrap();
     console.write_all(b"RFB 003.008\n").await.unwrap();
@@ -297,14 +331,29 @@ async fn a_console_is_relayed_both_ways() {
     assert_eq!(close_of(&mut socket).await, (1000, "eof".to_owned()));
 }
 
-#[tokio::test]
-async fn a_viewer_who_leaves_ends_the_connection() {
-    let (_server, socket, mut console) = watching().await;
-    drop(socket);
+/// A console whose picture stands still is dropped at once, not when it next has
+/// something to show.
+async fn dropped(console: &mut TcpStream) {
     let mut rest = Vec::new();
     // An end or a reset; not silence.
-    let _ = within(console.read_to_end(&mut rest)).await;
-    assert!(rest.is_empty());
+    let ended = timeout(Duration::from_secs(3), console.read_to_end(&mut rest)).await;
+    assert!(ended.is_ok(), "the connection is still there");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[tokio::test]
+async fn a_viewer_who_leaves_ends_the_connection() {
+    for politely in [true, false] {
+        let (server, mut socket, mut console) = watching().await;
+        if politely {
+            assert!(socket.close(None).await.is_ok());
+        }
+        drop(socket);
+        dropped(&mut console).await;
+        // Nothing of it holds up the server either.
+        let stopped = timeout(Duration::from_secs(3), server.stop()).await;
+        assert!(stopped.is_ok(), "politely: {politely}");
+    }
 }
 
 #[tokio::test]
@@ -317,22 +366,122 @@ async fn a_message_that_cannot_be_followed_ends_the_relay() {
     assert_eq!(close_of(&mut socket).await.0, 1000);
 }
 
+async fn say(socket: &mut Socket, message: &[u8]) {
+    let message = Message::Binary(message.to_vec().into());
+    socket.send(message).await.unwrap();
+}
+
+/// Each key, click and paste is asked about, not once a while.
 #[tokio::test]
-async fn input_ends_with_the_lease() {
+async fn nobody_types_once_the_lease_has_ended() {
+    let click = [5, 1, 0, 3, 0, 4];
+    let paste = [6, 0, 0, 0, 0, 0, 0, 2, b'h', b'i'];
+    for ending in ["released", "expired", "taken over", "worker gone"] {
+        for input in [&KEY[..], &click, &paste] {
+            let clock = Arc::new(ManualClock::new(new_real_clock().wall()));
+            clock.set_step(0.0);
+            let shared = Arc::<ManualClock>::clone(&clock);
+            let (server, mut socket, mut console) = watching_by(shared).await;
+            let hub = &server.server.state().hub;
+            match ending {
+                "released" => {
+                    assert!(hub.release_rest_hijack(SESSION, LEASE).await.is_ok());
+                }
+                "expired" => clock.set_monotonic(1e6),
+                "taken over" => {
+                    assert!(hub.release_rest_hijack(SESSION, LEASE).await.is_ok());
+                    acquire(&server, "def456", Some("oper2")).await;
+                }
+                _ => assert!(hub.disconnect_worker(SESSION).await.unwrap()),
+            }
+            say(&mut socket, input).await;
+            say(&mut socket, &REQUEST).await;
+            // The input was dropped, and looking still works.
+            let heard = hear(&mut console, 10).await;
+            assert_eq!(heard, REQUEST, "{ending}: {input:?}");
+            console.write_all(b"pixels").await.unwrap();
+            assert_eq!(binary(&mut socket).await, b"pixels", "{ending}");
+        }
+    }
+}
+
+/// Presses `a`, shift and a button, and lets go of `b`.
+async fn press(socket: &mut Socket, console: &mut TcpStream) {
+    let shift = [4, 1, 0, 0, 0, 0, 0xFF, 0xE1];
+    let b = [[4, 1, 0, 0, 0, 0, 0, 0x62], [4, 0, 0, 0, 0, 0, 0, 0x62]].concat();
+    let pressed = [&KEY[..], &shift, &b, &[5, 1, 0, 9, 0, 9, 5, 5, 0, 3, 1, 4]].concat();
+    say(socket, &pressed).await;
+    assert_eq!(hear(console, pressed.len()).await, pressed);
+}
+
+/// What lets go of all that [`press`] pressed, the pointer where it was.
+const LET_GO: [u8; 22] = [
+    4, 0, 0, 0, 0, 0, 0, 0x61, 4, 0, 0, 0, 0, 0, 0xFF, 0xE1, 5, 0, 0, 3, 1, 4,
+];
+
+#[tokio::test]
+async fn what_was_pressed_is_let_go_of_when_the_lease_ends() {
     let (server, mut socket, mut console) = watching().await;
+    press(&mut socket, &mut console).await;
     let hub = &server.server.state().hub;
     assert!(hub.release_rest_hijack(SESSION, LEASE).await.is_ok());
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    socket
-        .send(Message::Binary(KEY.to_vec().into()))
-        .await
-        .unwrap();
-    socket
-        .send(Message::Binary(REQUEST.to_vec().into()))
-        .await
-        .unwrap();
-    // The key was dropped; looking still works.
+    // The viewer says nothing more.
+    assert_eq!(hear(&mut console, LET_GO.len()).await, LET_GO);
+    // His own letting go comes too late, and the relay does so once.
+    say(&mut socket, &LET_GO).await;
+    say(&mut socket, &REQUEST).await;
     assert_eq!(hear(&mut console, 10).await, REQUEST);
+}
+
+#[tokio::test]
+async fn what_was_pressed_is_let_go_of_when_the_viewer_leaves() {
+    for politely in [true, false] {
+        let (_server, mut socket, mut console) = watching().await;
+        press(&mut socket, &mut console).await;
+        if politely {
+            socket.close(None).await.unwrap();
+        }
+        drop(socket);
+        assert_eq!(hear(&mut console, LET_GO.len()).await, LET_GO);
+        dropped(&mut console).await;
+    }
+}
+
+/// A console that is still drawing hears all that the viewer did last, and then
+/// an orderly end: a reset would throw away what it has not read yet.
+#[tokio::test]
+async fn a_console_that_is_drawing_hears_the_last_of_it() {
+    let up = [4, 0, 0, 0, 0, 0, 0, 0x61];
+    for (lets_go_himself, politely) in [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let (_server, mut socket, console) = watching().await;
+        let (mut console, mut picture) = console.into_split();
+        let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+        let pixels = vec![7; 65_536];
+        let drawing = tokio::spawn(async move {
+            // To the very end it draws, faster than it reads.
+            while stopped.try_recv().is_err() && picture.write_all(&pixels).await.is_ok() {}
+        });
+        // The picture is on its way, and more than fits.
+        assert!(!binary(&mut socket).await.is_empty());
+        say(&mut socket, &KEY).await;
+        let mut heard = vec![0; KEY.len()];
+        within(console.read_exact(&mut heard)).await.unwrap();
+        if lets_go_himself {
+            say(&mut socket, &up).await;
+        }
+        if politely {
+            let _ = socket.close(None).await;
+        }
+        drop(socket);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let ended = timeout(Duration::from_secs(3), console.read_to_end(&mut heard)).await;
+        assert!(ended.is_ok_and(|ended| ended.is_ok()), "{politely}");
+        assert_eq!(heard, [KEY, up].concat(), "{lets_go_himself}, {politely}");
+        let _ = stop.send(());
+        drop(console);
+        within(drawing).await.unwrap();
+    }
 }
 
 #[tokio::test]

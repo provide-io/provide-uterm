@@ -170,7 +170,7 @@ impl LogicalFrameDecoder {
         chunks
             .into_iter()
             .map(|chunk| match chunk {
-                Chunk::Control(payload) => payload,
+                Chunk::Control(payload) | Chunk::Garbled(payload) => payload,
                 Chunk::Data(data) => Map::from_iter([
                     ("type".to_owned(), self.role.data_type().into()),
                     ("data".to_owned(), data.into()),

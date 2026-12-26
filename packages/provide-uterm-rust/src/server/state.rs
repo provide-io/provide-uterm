@@ -187,7 +187,51 @@ impl ServerState {
         }
     }
 
-    /// The definition of a session the caller may do `capability` to.
+    /// The definition of a session at whose terminal the caller may do
+    /// `capability`, by who they are or by a tunnel's control link.
+    ///
+    /// # Errors
+    ///
+    /// As [`ServerState::readable_session`].
+    pub async fn drivable_session(
+        &self,
+        principal: &Principal,
+        session_id: &str,
+        capability: Capability,
+    ) -> Result<Arc<SessionDefinition>, ApiError> {
+        let definition = self.session(session_id).await?;
+        let authz = &self.authz;
+        let allowed = authz.can_drive_session(principal, &definition, capability);
+        if allowed.await {
+            Ok(definition)
+        } else {
+            Err(ApiError::insufficient())
+        }
+    }
+
+    /// The definition of a session the caller may watch by who they are,
+    /// whatever tunnel link they hold.
+    ///
+    /// # Errors
+    ///
+    /// As [`ServerState::readable_session`].
+    pub async fn readable_session_without_link(
+        &self,
+        principal: &Principal,
+        session_id: &str,
+    ) -> Result<Arc<SessionDefinition>, ApiError> {
+        let definition = self.session(session_id).await?;
+        let authz = &self.authz;
+        let allowed = authz.can_read_session_without_link(principal, &definition);
+        if allowed.await {
+            Ok(definition)
+        } else {
+            Err(ApiError::insufficient())
+        }
+    }
+
+    /// The definition of a session the caller may do `capability` to, by who
+    /// they are.
     ///
     /// # Errors
     ///

@@ -11,6 +11,7 @@ use super::help::{command_help, help_text};
 use super::output::{
     error_msg, fmt_kv, heading, info_msg, BOLD, CLEAR_SCREEN, DEFAULT_KV_WIDTH, RESET,
 };
+use super::web::Web;
 use super::{media, registry};
 use crate::pycompat::{split_word, str_repr, strip};
 
@@ -22,18 +23,19 @@ pub struct CommandDispatcher {
 }
 
 impl CommandDispatcher {
-    /// A dispatcher over a context.
+    /// A dispatcher over a context, whose commands go anywhere.
     #[must_use]
     pub fn new(ctx: ShellContext) -> Self {
-        Self {
-            ctx,
-            downloader: Arc::default(),
-        }
+        Self::with_web(ctx, Web::default())
     }
 
-    /// The context commands run in.
-    pub(super) const fn context(&self) -> &ShellContext {
-        &self.ctx
+    /// A dispatcher whose commands go where `web` lets them.
+    #[must_use]
+    pub fn with_web(ctx: ShellContext, web: Web) -> Self {
+        Self {
+            ctx,
+            downloader: Arc::new(Downloader::new(web)),
+        }
     }
 
     /// Runs a completed line. A failure is output too: a red `error:` line.
@@ -56,8 +58,6 @@ impl CommandDispatcher {
                 None => error(&format!("no help for {}", str_repr(arg))),
             },
             "clear" => CommandOutput::text(CLEAR_SCREEN),
-            "py" if arg.is_empty() => error("usage: py <expr>"),
-            "py" => error("py: unavailable in the Rust build (Python sandbox not ported)"),
             "sessions" => match arg.strip_prefix("kill ") {
                 Some(id) => registry::sessions_kill(&self.ctx, strip(id)).await,
                 None if arg == "kill" => registry::sessions_kill(&self.ctx, "").await,

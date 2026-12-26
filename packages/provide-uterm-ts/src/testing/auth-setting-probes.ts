@@ -42,7 +42,7 @@ const status =
   async (server: BootstrappedServer) =>
     (await ask(server, "GET", path, undefined, headers)).status;
 
-/** The tenant of a key that a caller with these headers asks for. */
+/** The tenant of a key that a caller with these headers asks for. Without a tenant there is no key. */
 const tenant = (headers: Headers_) => async (server: BootstrappedServer) =>
   (await ask(server, "POST", "/api/keys", { name: "k", scopes: ["viewer"] }, headers)).body.tenant_id;
 
@@ -91,10 +91,10 @@ export function authProbes(
     }),
     "auth.principal_header": renamed("principal_header", status(ada), [200, 401]),
     "auth.role_header": renamed("role_header", status(ada, "/api/approvals"), [200, 403]),
-    "auth.tenant_header": renamed("tenant_header", tenant(ada), ["acme", ""]),
+    "auth.tenant_header": renamed("tenant_header", tenant(ada), ["acme", undefined]),
     "auth.principal_cookie": renamed("principal_cookie", status(cookies), [200, 401]),
     "auth.role_cookie": renamed("role_cookie", status(cookies, "/api/approvals"), [200, 403]),
-    "auth.tenant_cookie": renamed("tenant_cookie", tenant(cookies), ["acme", ""]),
+    "auth.tenant_cookie": renamed("tenant_cookie", tenant(cookies), ["acme", undefined]),
     "auth.header_mode_acknowledged": () => ({
       given: auth({ ...JWT_AUTH, mode: "header" }),
       set: auth({ header_mode_acknowledged: true }),
@@ -124,7 +124,7 @@ export function authProbes(
       given: auth({ ...JWT_AUTH, api_keys_enabled: true }),
       set: auth({ jwt_tenant_claim: "org" }),
       ask: (server) => tenant({ Authorization: `Bearer ${token({ roles: ["admin"], org: "acme" })}` })(server),
-      answers: ["", "acme"],
+      answers: [undefined, "acme"],
     }),
     "auth.api_keys_enabled": () => ({
       given: auth(JWT_AUTH),

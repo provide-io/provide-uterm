@@ -10,6 +10,7 @@ import { InspectPage } from "./components/inspect/InspectPage";
 import { OperatorPage } from "./components/operator/OperatorPage";
 import { ReplayPage } from "./components/replay/ReplayPage";
 import { SessionPage } from "./components/session/SessionPage";
+import { SshKeysPage } from "./components/ssh-keys/SshKeysPage";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import type { UtermExtensionRegistry } from "./extensions";
 
@@ -44,6 +45,8 @@ export function App({ bootstrap, extensions }: AppProps) {
             return <ReplayPage bootstrap={bootstrap} />;
           case "inspect":
             return <InspectPage bootstrap={bootstrap} />;
+          case "ssh-keys":
+            return <SshKeysPage bootstrap={bootstrap} />;
           default:
             return <UnknownPageKind kind={bootstrap.page_kind} />;
         }

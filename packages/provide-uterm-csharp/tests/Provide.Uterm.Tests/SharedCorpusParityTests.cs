@@ -35,7 +35,8 @@ public class SharedCorpusParityTests
             var localRelative = Normalize(Path.GetRelativePath(localRoot, localPath));
             var hasDirectory = localRelative.Contains('/');
 
-            var localNode = JsonNode.Parse(File.ReadAllText(localPath));
+            var localText = File.ReadAllText(localPath);
+            var localNode = JsonNode.Parse(localText);
             Assert.NotNull(localNode);
 
             var references = FindReferences(localPath, localRelative, hasDirectory, sourceRoots, tsRoot);
@@ -43,7 +44,11 @@ public class SharedCorpusParityTests
 
             foreach (var reference in references)
             {
-                var referenceNode = JsonNode.Parse(File.ReadAllText(reference));
+                // The same text says the same, half a character included, which no JsonNode compares.
+                var referenceText = File.ReadAllText(reference);
+                if (referenceText == localText) continue;
+
+                var referenceNode = JsonNode.Parse(referenceText);
                 Assert.True(
                     JsonNode.DeepEquals(localNode, referenceNode),
                     $"golden mismatch: {localRelative} vs {reference}");
