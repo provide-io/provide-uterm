@@ -158,6 +158,9 @@ VALID: list[tuple[str, dict[str, str]]] = [
         (f"where a shell may go, read from {word}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
         for word in ("1", "true", " Yes ", "y", "ON", "0", "False", "no", "n", "off")
     ),
+    ("an admin by address", {**BASE_ENV, "JWT_ADMIN_EMAILS": "alice@example.com"}),
+    ("admins by address", {**BASE_ENV, "JWT_ADMIN_EMAILS": " Alice@Example.COM ,,o'neil+uterm@mail.example.com, "}),
+    ("an empty list of admins", {**BASE_ENV, "JWT_ADMIN_EMAILS": " "}),
     ("a boolean with padding and case", {**BASE_ENV, "RESUME_ENABLED": "  NO  "}),
 ]
 
@@ -222,6 +225,22 @@ INVALID: list[tuple[str, dict[str, str]]] = [
         (f"where a shell may go, read from {word!r}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
         for word in ("", " ", "maybe", "yess", "2")
     ),
+    # Somebody would wonder why they are no admin, or somebody else would be one.
+    *(
+        (f"an admin by address, which is {name}", {**BASE_ENV, "JWT_ADMIN_EMAILS": entries})
+        for name, entries in (
+            ("a name", "alice"),
+            ("a domain", "@example.com"),
+            ("a wildcard", "bob@example.com,*@example.com"),
+            ("a wildcard for a domain", "alice@*"),
+            ("cut off", "alice@"),
+            ("two without a comma", "alice@example.com bob@example.com"),
+            ("written with a name", "Alice <alice@example.com>"),
+            ("one with two signs", "alice@@example.com"),
+            ("one with an empty label", "alice@example..com"),
+            ("in another script", "bob@example.com, ,\u212aim@example.com"),
+        )
+    ),
     ("a grace period that is not a number", {**BASE_ENV, "BACKPRESSURE_ACK_GRACE_S": "soon"}),
 ]
 
@@ -229,7 +248,8 @@ INVALID: list[tuple[str, dict[str, str]]] = [
 def _dump(config: CloudflareConfig) -> dict[str, Any]:
     """The config as plain data, with tuples as lists."""
     data = asdict(config)
-    data["jwt"]["algorithms"] = list(data["jwt"]["algorithms"])
+    for name in ("algorithms", "jwt_admin_emails"):
+        data["jwt"][name] = list(data["jwt"][name])
     return data
 
 

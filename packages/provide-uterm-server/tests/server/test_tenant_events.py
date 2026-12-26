@@ -101,7 +101,12 @@ async def _streamed(client: TestClient, who: dict[str, str]) -> list[tuple[str, 
     app: Any = client.app
     done, events = asyncio.Event(), list[dict[str, Any]]()
 
+    # As a server does it: the request is there at once, and its end when somebody goes.
+    request = [{"type": "http.request", "body": b"", "more_body": False}]
+
     async def receive() -> Any:
+        if request:
+            return request.pop()
         await done.wait()
         return {"type": "http.disconnect"}
 

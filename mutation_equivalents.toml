@@ -446,10 +446,10 @@ mutant = "provide.uterm.server.routes.pages.x__is_secure_request__mutmut_10"
 reason = "forwarded_proto default mutation: the default is read only when the x-forwarded-proto header is absent, and its sole consumer (a substring-of-https test) treats empty / str-of-None / xxxx identically -- all fall through to the url.scheme check. Equivalent."
 
 # ---------------------------------------------------------------------------
-# manager/process_impl.py (AgentProcessManager) — 12 documented equivalents.
-# Residual after the test_process_*.py + test_coverage_*.py suites + the dedicated
-# test_process_kill_part0*.py kill-suite (each <500 LOC). All NON-equivalent mutants
-# are killed (664/664). On CI exactly one of these equivalents may surface as a
+# manager/process_impl.py (AgentProcessManager) — 9 documented equivalents.
+# Residual after the test_process_*.py + test_coverage_*.py suites, the suites of the
+# fleet as a whole and the dedicated test_process_kill_part0*.py kill-suite. All
+# NON-equivalent mutants are killed. On CI exactly one of these equivalents may surface as a
 # wall-clock `timeout` rather than `survived` (excused either way — see the header
 # note above). See pyproject [tool.mutmut] note.
 # ---------------------------------------------------------------------------
@@ -471,7 +471,7 @@ mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁ_scope_work
 reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig always defines auth_worker_token_env_var (Pydantic field, config.py:44), so the getattr default is never reached; mutating or dropping it is dead code."
 
 [[equivalent]]
-mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_12"
+mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_8"
 reason = "_monitor_iter += 1 -> -= 1: _monitor_iter is consumed ONLY by `_monitor_iter % 360 == 0`; -360 % 360 == 0 just like 360 % 360, so the hourly log cleanup still fires every 360 iterations of the infinite loop — observably identical."
 
 # allocate_agent_id defensive-bound equivalents (added 2026-06-03 with the

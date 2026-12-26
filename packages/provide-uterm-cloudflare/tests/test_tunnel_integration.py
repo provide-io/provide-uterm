@@ -253,12 +253,12 @@ class TestHandleTunnelsTTL:
         stored = json.loads(env.SESSION_REGISTRY.put.call_args[0][1])
         assert before + 86400 <= stored["expires_at"] <= after + 86400
 
-    @pytest.mark.parametrize("ttl", ["soon", [], True, float("inf")])
-    async def test_unreadable_ttl_is_refused(self, ttl: object) -> None:
+    @pytest.mark.parametrize("ttl", ['"soon"', "[]", "true", "1e999"])
+    async def test_unreadable_ttl_is_refused(self, ttl: str) -> None:
         """A TTL that is not a number is the caller's error, not a 500."""
         env = _mock_env()
         req = MagicMock(method="POST", url="https://example.com/api/tunnels")
-        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": ttl}))
+        req.text = AsyncMock(return_value=f'{{"tunnel_type": "terminal", "ttl_s": {ttl}}}')
 
         response = await handle_tunnels(req, env)
 

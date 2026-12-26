@@ -255,6 +255,8 @@ uterm-manager --host 127.0.0.1 --port 2272
 
 By itself it watches the agents that register with it. To start agents as well, build the manager with `create_manager_app` and a `worker_registry` that names your worker modules.
 
+It wants the token in `UTERM_MANAGER_API_TOKEN`, if there is one. Without it, it listens on this machine only, and answers what is asked for under a name of this machine. A web page has to be its own or of a site in `UTERM_CORS_ORIGINS`. A manager that stops ends its workers.
+
 Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-platform).
 
 ---
