@@ -244,7 +244,8 @@ def test_a_profile_that_is_there_already_is_no_way_in(client: TestClient, monkey
 
 def test_a_profile_of_every_other_kind_is_its_owners(client: TestClient) -> None:
     owner = _signed_in(OWNER)
-    made = client.post("/api/profiles", json={"name": "mine", "connector_type": "ushell"}, headers=owner)
+    made = client.post("/api/profiles", json={"name": "mine", "connector_type": "shell"}, headers=owner)
+    assert made.status_code == 200, made.text
     path = f"/api/profiles/{made.json()['profile_id']}"
     assert client.put(path, json={"name": "still mine"}, headers=owner).json()["name"] == "still mine"
     assert client.post(f"{path}/connect", json={}, headers=owner).status_code == 200
