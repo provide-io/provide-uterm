@@ -27,4 +27,16 @@ internal static class CodePoints
 
         return text[..end];
     }
+
+    /// <summary>The last <paramref name="count"/> code points of <paramref name="text"/>, or all of them.</summary>
+    internal static string Last(string text, int count)
+    {
+        var start = text.Length;
+        for (; count > 0 && start > 0; count--)
+        {
+            start -= start > 1 && char.IsSurrogatePair(text, start - 2) ? 2 : 1;
+        }
+
+        return text[start..];
+    }
 }

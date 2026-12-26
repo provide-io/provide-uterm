@@ -78,7 +78,7 @@ public static class EgressGuard
         host = host.Trim().Trim('[', ']');
         if (IPAddress.TryParse(host, out var literal))
         {
-            CheckIp(literal, host, blockPrivate);
+            CheckIp(literal, $"connector target '{host}' resolves to", blockPrivate);
             return [literal];
         }
 
@@ -99,11 +99,18 @@ public static class EgressGuard
 
         foreach (var ip in addrs)
         {
-            CheckIp(ip, host, blockPrivate);
+            CheckIp(ip, $"connector target '{host}' resolves to", blockPrivate);
         }
 
         return addrs;
     }
+
+    /// <summary>
+    /// Refuse the address that a connector reached. It dials only what was judged before, so
+    /// this finds something only where that was gone around.
+    /// </summary>
+    internal static void AssertPeerAllowed(IPAddress peer, bool blockPrivate) =>
+        CheckIp(peer, $"connector peer '{peer}' is", blockPrivate);
 
     /// <summary>
     /// Refuse a webhook the operator configured (a policy engine) unless its URL
@@ -189,7 +196,7 @@ public static class EgressGuard
         return EgressAddressPolicy.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any);
     }
 
-    private static void CheckIp(IPAddress ip, string host, bool blockPrivate)
+    private static void CheckIp(IPAddress ip, string what, bool blockPrivate)
     {
         // Decode first, classify second: an IPv6 wrapper carrying a metadata or
         // private IPv4 has to be judged on what it actually reaches, not on the
@@ -198,8 +205,7 @@ public static class EgressGuard
 
         if (EgressAddressPolicy.IsMetadata(target))
         {
-            throw new InvalidOperationException(
-                $"connector target '{host}' resolves to a blocked metadata address");
+            throw new EgressBlockedException($"{what} a blocked metadata address");
         }
 
         if (!blockPrivate)
@@ -215,8 +221,7 @@ public static class EgressGuard
         if (EgressAddressPolicy.IsLoopback(target)
             || EgressAddressPolicy.IsBlockedPrivate(target))
         {
-            throw new InvalidOperationException(
-                $"connector target '{host}' resolves to a blocked internal address");
+            throw new EgressBlockedException($"{what} a blocked internal address");
         }
     }
 
@@ -228,3 +233,6 @@ public static class EgressGuard
     // what makes the webhook path refuse it too. Keeping a private copy here
     // would have left the two paths disagreeing again, one range at a time.
 }
+
+/// <summary>A target that a session may not go to, however often it asks.</summary>
+internal sealed class EgressBlockedException(string message) : InvalidOperationException(message);

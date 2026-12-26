@@ -37,6 +37,12 @@ internal sealed partial class SessionRecorder(
         if (recording()) entries.Add(Entry("runtime_started", Payload(new() { ["session_id"] = sessionId })));
     }
 
+    /// <summary>What ended a connection of the session, which goes on.</summary>
+    public void Failed(string error, List<Event> entries)
+    {
+        if (recording()) entries.Add(Entry("runtime_error", Payload(new() { ["error"] = error })));
+    }
+
     /// <summary>Something came for the connector, as it was sent.</summary>
     public void Received(string payload, List<Event> entries)
     {
