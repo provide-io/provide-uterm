@@ -17,8 +17,7 @@ import type { IPty } from "node-pty";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { PtyBackend } from "./connector.ts";
 import { childEnvironment } from "./environment.ts";
-import { keepLastOutput } from "./last-output.ts";
-import { nodePty } from "./spawn-helper.ts";
+import { spawnInTerminal } from "./spawn.ts";
 
 /** How much unread output is kept before the oldest is dropped. */
 export const QUEUE_CAP = 1 << 20;
@@ -139,17 +138,14 @@ export class TerminalInput {
  * @throws {Error} If a terminal cannot be allocated.
  */
 export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & { pid: number }> {
-  const pty = await nodePty();
-
   const { command, args = [], echo = true } = options;
-  const child: IPty = pty.spawn(echo ? command : SHELL, echo ? [...args] : [...WITHOUT_ECHO, command, ...args], {
+  const child = await spawnInTerminal(echo ? command : SHELL, echo ? [...args] : [...WITHOUT_ECHO, command, ...args], {
     cols: options.cols ?? 80,
     rows: options.rows ?? 24,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env: options.env ?? childEnvironment(process.env),
   });
 
-  keepLastOutput(child);
   const input = new TerminalInput(child, options.logger ?? getLogger("provide.uterm.pty"));
   let queue = new Uint8Array();
   let alive = true;

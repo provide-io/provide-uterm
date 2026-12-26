@@ -63,6 +63,10 @@ _ENDED = {
 }
 
 _OPEN_DOOR = re.compile(r"/ws/browser/([\w\-]+)/term")
+_DOORS: dict[tuple[str | None, str], tuple[str, None]] = {
+    ("POST", "/api/gateway/key"): (ACT_KEY, None),
+    ("GET", "/api/gateway/sessions"): (ACT_SESSIONS, None),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +86,6 @@ class KnockRefusedError(Exception):
     """Nothing is opened. Whoever asked is told no more than the status."""
 
     def __init__(self, status: int) -> None:
-        super().__init__(status)
         self.status = status
 
 
@@ -106,15 +109,12 @@ class GatewayLogin:
         )
 
 
-def door_of(kind: str, method: str, path: str) -> tuple[str, str | None] | None:
+def door_of(kind: str, method: str | None, path: str) -> tuple[str, str | None] | None:
     """The door a request is at, if it is at one. *kind* is ``http`` or ``websocket``."""
     if kind == "websocket":
         match = _OPEN_DOOR.fullmatch(path)
         return None if match is None else (ACT_OPEN, match[1])
-    return {
-        ("POST", "/api/gateway/key"): (ACT_KEY, None),
-        ("GET", "/api/gateway/sessions"): (ACT_SESSIONS, None),
-    }.get((method, path))
+    return _DOORS.get((method, path))
 
 
 class GatewayLogins:
@@ -214,21 +214,17 @@ class GatewayLogins:
     def _closed(self, login: GatewayLogin) -> None:
         self._open.pop(login, None)
 
-    async def recheck(self, fingerprints: Iterable[str] | None = None) -> int:
-        """End what was opened with keys that would not open it now; how many ended."""
+    async def recheck(self, fingerprints: Iterable[str] | None = None) -> None:
+        """End what was opened with keys that would not open it now."""
         only = None if fingerprints is None else set(fingerprints)
         logins = [login for login in self._open if only is None or login.record.fingerprint in only]
         if not logins:
-            return 0
+            return
         records = await self.keys.look_up_all({login.record.fingerprint for login in logins})
-        ended = 0
         for login in logins:
             why = self._why_ended(login, records[login.record.fingerprint])
-            if why is None or login not in self._open:
-                continue
-            self._end(login, why)
-            ended += 1
-        return ended
+            if why is not None and login in self._open:
+                self._end(login, why)
 
     def _end(self, login: GatewayLogin, why: str) -> None:
         self._open.pop(login).finish(End(KEY_ENDED_CLOSE_CODE, _ENDED[why]))

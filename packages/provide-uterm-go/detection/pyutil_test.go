@@ -48,7 +48,7 @@ func TestAsStringAndPatternHelpers(t *testing.T) {
 	if asString(nil) != "" {
 		t.Error("asString(nil)")
 	}
-	if asString(42) != "" {
+	if asString(42) != "42" || asString(7.0) != "7" {
 		t.Error("asString(non-string)")
 	}
 	if asString("hi") != "hi" {

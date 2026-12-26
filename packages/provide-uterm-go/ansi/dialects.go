@@ -8,7 +8,8 @@ package ansi
 import (
 	"fmt"
 	"regexp"
-	"unicode"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // previewColorMap maps color characters to base SGR foreground codes.
@@ -98,25 +99,12 @@ func emitColor(polarity, colorChar string) string {
 var extTokenRE = regexp.MustCompile(`\{([FBPT])(\p{Nd}{1,3})\}`)
 
 // tokenNumber reads a run of Unicode decimal digits as Python's int() does.
-// Every block in unicode.Nd is a whole number of 0-9 runs, so a digit's value
-// is its offset into the block modulo ten.
 func tokenNumber(digits string) int {
 	n := 0
 	for _, r := range digits {
-		n = n*10 + digitValue(r)
+		n = n*10 + pynumber.DigitValue(r)
 	}
 	return n
-}
-
-func digitValue(r rune) int {
-	if r <= '9' {
-		return int(r - '0')
-	}
-	zero := r
-	for unicode.Is(unicode.Nd, zero-1) {
-		zero--
-	}
-	return int(r-zero) % 10
 }
 
 // extPCode returns the SGR foreground code for a {P#} palette index 0-15.

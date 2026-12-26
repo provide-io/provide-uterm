@@ -110,6 +110,8 @@ tokio-util = { version = "0.7", features = ["io"] }
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen"] }
 tonic-prost = "0.14"
 uuid = { version = "1", features = ["v4"] }
+# The LZW of a TIFF. `tiff` has it as well, but reads fewer kinds than Pillow.
+weezl = "0.1"
 zeroize = "1"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std", "preserve_order"] }
 indexmap = "2"

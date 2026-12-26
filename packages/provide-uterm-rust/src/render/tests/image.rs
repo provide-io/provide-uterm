@@ -7,7 +7,8 @@ use ::image::codecs::gif::GifEncoder;
 use ::image::{Delay, Frame, ImageFormat, Rgba, RgbaImage};
 use serde_json::json;
 
-use crate::render::image::{resample, Renderer};
+use crate::render::image::Renderer;
+use crate::render::resample::resample;
 use crate::render::*;
 
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -210,7 +211,7 @@ fn gradient() {
 
 /// Pillow 13's `resize((4, 4), LANCZOS)` of the same image, recorded.
 #[test]
-fn resampling_is_close_to_pillow() {
+fn resampling_is_that_of_pillow() {
     let image = RgbaImage::from_fn(16, 8, |x, y| {
         let channel = |n: u32| u8::try_from(n % 256).unwrap();
         Rgba([channel(x * 16), channel(y * 32), channel(x * y * 5), 255])
@@ -234,9 +235,7 @@ fn resampling_is_close_to_pillow() {
         [216, 208, 137],
     ];
     for (got, want) in resample(&image, 4, 4).pixels().zip(want) {
-        for (g, w) in got.0.iter().zip(want) {
-            assert!(g.abs_diff(w) <= 1, "{got:?} {want:?}");
-        }
+        assert_eq!(got.0[..3], want);
     }
 }
 
@@ -254,7 +253,7 @@ fn a_transparent_pixel_does_not_bleed() {
 }
 
 /// The two colours of every cell of a frame.
-fn cells(frame: &str) -> Vec<Vec<u8>> {
+pub(super) fn cells(frame: &str) -> Vec<Vec<u8>> {
     let (mut cells, mut colours) = (Vec::new(), Vec::new());
     for part in frame.split_inclusive(['m', '\u{2584}']) {
         if let Some((_, sgr)) = part.split_once("\x1b[38;2;") {

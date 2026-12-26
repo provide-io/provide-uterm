@@ -19,6 +19,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -158,7 +159,7 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 		event := map[string]any{
 			"type": "http_res", "id": fr.rid, "ts": nowUnix(),
 			"status": upstream.StatusCode, "status_text": statusText(upstream.StatusCode),
-			"headers": respHeaders, "duration_ms": round1(durationMs),
+			"headers": respHeaders, "duration_ms": pynumber.Round(durationMs, 1),
 		}
 		for k, v := range tunnelclient.EncodeBody(respBody, upstream.Header.Get("Content-Type")) {
 			event[k] = v
@@ -320,8 +321,6 @@ func boolOf(v any, def bool) bool {
 }
 
 func nowUnix() float64 { return float64(time.Now().UnixNano()) / 1e9 }
-
-func round1(v float64) float64 { return float64(int64(v*10+0.5)) / 10 }
 
 // statusText returns the reason phrase for a status code (upstream.reason_phrase
 // analogue).

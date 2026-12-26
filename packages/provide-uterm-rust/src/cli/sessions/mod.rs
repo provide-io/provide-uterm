@@ -46,7 +46,7 @@ use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
 use crate::server::{
-    RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionListener,
+    ushell_web, RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionListener,
     SessionRegistry, SessionStatus, WatchParams, WebhookManager,
 };
 use crate::serverauth::{assert_session_egress_allowed, CachingResolver, Resolver, SystemResolver};
@@ -192,8 +192,12 @@ impl HostedSessions {
     /// When a session cannot be recorded: there is no randomness to name its
     /// recording by, or no Tokio runtime is running.
     pub fn new(config: &UtermServerConfig, parts: SessionParts) -> Result<Self, RecorderError> {
-        let build: BuildFn = Arc::new(|definition, settings| {
+        let web = ushell_web(&config.security);
+        let build: BuildFn = Arc::new(move |definition, settings| {
             let (id, name) = (&definition.session_id, &definition.display_name);
+            if definition.connector_type == "ushell" {
+                return Ok(Arc::new(connectors::ushell(id, name, web.clone())));
+            }
             connectors::build(id, name, &definition.connector_type, settings).map(Arc::from)
         });
         let resolver = Arc::new(CachingResolver::new(

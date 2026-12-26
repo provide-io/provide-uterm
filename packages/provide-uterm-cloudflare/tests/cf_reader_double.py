@@ -13,7 +13,10 @@ from provide.uterm.server.bridge.identity import Principal
 
 
 class Comer:
-    """Somebody whose right to what they have open nobody takes back."""
+    """Somebody whose right to what they have open nobody takes back, in a session that is no shell."""
+
+    _ushell = None
+    _worker_generation: str | None = None
 
     async def visitor_of(self, request: object) -> Visitor:
         who = getattr(self, "_who_signed_in", None)

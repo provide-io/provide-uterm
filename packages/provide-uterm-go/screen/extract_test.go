@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 func TestExtractMenuOptionsDefault(t *testing.T) {
@@ -237,7 +239,7 @@ func backtrackMenuOptions(screen string) []MenuOption {
 	n := len(rs)
 	lookahead := func(p int) bool {
 		q := p
-		for q < n && isPySpace(rs[q]) {
+		for q < n && pynumber.IsSpace(rs[q]) {
 			q++
 		}
 		return (q < n && isMenuOpener(rs[q])) || p == n || (p == n-1 && rs[p] == '\n')
@@ -264,7 +266,7 @@ func backtrackMenuOptions(screen string) []MenuOption {
 			continue
 		}
 		wsEnd := i + 3
-		for wsEnd < n && isPySpace(rs[wsEnd]) {
+		for wsEnd < n && pynumber.IsSpace(rs[wsEnd]) {
 			wsEnd++
 		}
 		i = match(i, i+3, wsEnd)

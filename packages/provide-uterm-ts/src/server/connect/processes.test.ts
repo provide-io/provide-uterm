@@ -8,7 +8,7 @@
 import * as processes from "node:child_process";
 import { beforeEach, expect, it, vi } from "vitest";
 import { registeredTypes } from "../../connectors/index.ts";
-import { nodePty } from "../../pty/spawn-helper.ts";
+import { spawnInTerminal } from "../../pty/spawn.ts";
 import { noopLogger } from "../../telemetry/index.ts";
 import { ADMIN, ask, serve } from "../../testing/served.ts";
 import { registerHostedConnectors } from "./index.ts";
@@ -16,15 +16,15 @@ import { registerHostedConnectors } from "./index.ts";
 vi.mock("node:child_process", async (original) =>
   Object.fromEntries(Object.entries(await original<object>()).map(([name, it]) => [name, vi.fn(it as () => void)])),
 );
-vi.mock("../../pty/spawn-helper.ts", () => ({ nodePty: vi.fn(() => Promise.reject(new Error("a program"))) }));
+vi.mock("../../pty/spawn.ts", () => ({ spawnInTerminal: vi.fn(() => Promise.reject(new Error("a program"))) }));
 
 registerHostedConnectors(noopLogger);
 beforeEach(() => void vi.clearAllMocks());
 
 /** How many programs were asked for. */
 const started = () =>
-  [nodePty, processes.spawn, processes.exec, processes.execFile, processes.fork, processes.spawnSync].flatMap(
-    (one) => vi.mocked(one as () => void).mock.calls,
+  [spawnInTerminal, processes.spawn, processes.exec, processes.execFile, processes.fork, processes.spawnSync].flatMap(
+    (one) => vi.mocked(one as unknown as () => void).mock.calls,
   ).length;
 
 /** Have a session of a kind, which says what to run, and start it. */

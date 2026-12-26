@@ -14,15 +14,19 @@
 //! assert_eq!(buffer.render_lines(4, 1), ["\x1b[0;31mhi\x1b[0m  \x1b[0m"]);
 //! ```
 
+mod bmp;
 mod buffer;
 mod gif;
 mod image;
+mod packed;
 mod palette;
+mod resample;
 mod rows;
 mod segments;
 mod sgr;
 mod style;
 mod terminal_state;
+mod tiff;
 
 #[cfg(test)]
 mod tests;

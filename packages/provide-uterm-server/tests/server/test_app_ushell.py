@@ -17,7 +17,14 @@ import httpx2
 import pytest
 import websockets
 
-from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk, encode_terminal_data
+from provide.uterm.control_channel import (
+    ControlChunk,
+    ControlFrameDecoder,
+    DataChunk,
+    encode_control_frame,
+    encode_terminal_data,
+)
+from provide.uterm.emulator import TerminalEmulator
 from provide.uterm.server import create_server_app, default_server_config
 
 
@@ -26,6 +33,7 @@ def _ws_url(base_url: str, path: str) -> str:
 
 
 _WS_DECODERS: WeakKeyDictionary[Any, ControlFrameDecoder] = WeakKeyDictionary()
+_WS_SHOWN: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
 _WS_PENDING: WeakKeyDictionary[Any, list[dict[str, Any]]] = WeakKeyDictionary()
 
 
@@ -152,3 +160,48 @@ class TestUshellE2E:
             await ws.send(encode_terminal_data("py 1 + 1\n"))
             output = await _drain_term_until(ws, "unknown command", timeout=5.0)
         assert "unknown command: 'py'" in output
+
+    async def test_a_late_browser_sees_what_the_first_one_sees(self, ushell_server: str) -> None:
+        session_id = "ushell-late"
+        await self._create_ushell(ushell_server, session_id)
+        await self._wait_connected(ushell_server, session_id)
+        url = _ws_url(ushell_server, f"/ws/browser/{session_id}/term")
+        async with websockets.connect(url) as first:
+            assert "Type" in await _painted_until(first, "for available commands")
+            await first.send(encode_terminal_data("help clear\r"))
+            await _painted_until(first, "erase the terminal")
+            await first.send(encode_terminal_data("half"))
+            screen = await _painted_until(first, "half")
+            async with websockets.connect(url) as late:
+                await late.send(encode_control_frame({"type": "snapshot_req"}))  # as the page does
+                assert await _painted_until(late, "half") == screen
+            async with httpx2.AsyncClient(base_url=ushell_server) as http:
+                assert (await http.post(f"/api/sessions/{session_id}/clear")).status_code == 200
+            await first.send(encode_terminal_data("new"))
+            screen = await _painted_until(first, "new", without="half")
+            async with websockets.connect(url) as late:
+                await late.send(encode_control_frame({"type": "snapshot_req"}))  # as the page does
+                assert await _painted_until(late, "new") == screen
+
+
+async def _painted_until(ws: Any, needle: str, *, without: str = "\x00", timeout: float = 5.0) -> str:
+    """The screen of a browser once *needle* is on it: a snapshot is painted anew, output goes on from there."""
+    shown = _WS_SHOWN.get(ws, "")
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        try:
+            raw = await asyncio.wait_for(ws.recv(), 0.3)
+        except TimeoutError:
+            continue
+        for event in _WS_DECODERS.setdefault(ws, ControlFrameDecoder()).feed(raw):
+            if isinstance(event, DataChunk):
+                shown += event.data
+            elif event.control.get("type") == "snapshot":
+                shown = event.control["screen"]
+            _WS_SHOWN[ws] = shown
+            terminal = TerminalEmulator(cols=80, rows=24, receive_encoding="utf-8")
+            terminal.process(shown.encode())
+            screen = str(terminal.get_snapshot()["screen"])
+            if needle in screen and without not in screen:
+                return screen
+    raise AssertionError(f"{needle!r} never came: {shown!r}")
