@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 // dleWatch/stxWatch are the control-channel magic bytes the watch parser scans
@@ -240,7 +242,7 @@ func parseOneHTTPFrame(raw string, idx int) (map[string]any, int, bool) {
 	payload := raw[start:end]
 	next := start + length
 	var obj map[string]any
-	if json.Unmarshal([]byte(payload), &obj) == nil && frameStr(obj, "_channel") == "http" {
+	if boundedjson.Unmarshal([]byte(payload), &obj) == nil && frameStr(obj, "_channel") == "http" {
 		return obj, next, true
 	}
 	return nil, next, true

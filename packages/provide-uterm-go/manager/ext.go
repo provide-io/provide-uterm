@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
@@ -111,7 +112,7 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 		return false
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(answer.Body, &decoded); err != nil {
+	if err := boundedjson.Unmarshal(answer.Body, &decoded); err != nil {
 		g.failed(err)
 		return false
 	}

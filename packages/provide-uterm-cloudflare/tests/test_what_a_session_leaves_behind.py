@@ -22,7 +22,7 @@ from provide.uterm.cloudflare.do.session_runtime import runtime as session_runti
 from provide.uterm.tunnel.token_hash import hash_token
 
 AGENT, SHARE, CONTROL = "the-token-of-the-agent", "the-token-of-the-share-link", "the-token-of-the-control-link"
-ADMIN = Principal("an-admin", ("admin",))
+ADMIN = Principal("an-admin", roles=frozenset({"admin"}))
 
 
 @pytest.fixture

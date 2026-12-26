@@ -8,6 +8,7 @@ package vnc
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -108,7 +109,7 @@ func TestARelayDoesNotWaitForeverForItsConsole(t *testing.T) {
 		console.recv = make(chan []byte, 1)
 		opened := make(chan context.Context, 1)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ServeHumanRelay(w, r, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+			ServeHumanRelay(w, r, nil, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 		}))
 		defer server.Close()
 		viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
@@ -125,8 +126,48 @@ func TestARelayDoesNotWaitForeverForItsConsole(t *testing.T) {
 		}
 		select {
 		case <-(<-opened).Done():
-		case <-time.After(2 * relayGrace):
+		case <-time.After(3 * relayGrace): // one for each end, and some
 			t.Errorf("%s: the relay still waits", name)
 		}
+	}
+}
+
+// The end of the session ends the page of its console: what is pressed is let go of,
+// nothing more gets in, and the viewer is told, whether the picture moves or not.
+func TestARelayEndsWithItsSession(t *testing.T) {
+	console := &fakeClientStream{recv: make(chan []byte)}
+	defer close(console.recv)
+	over, opened := make(chan struct{}), make(chan context.Context, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ServeHumanRelay(w, r, over, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+	}))
+	defer server.Close()
+	viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := func() []byte {
+		console.mu.Lock()
+		defer console.mu.Unlock()
+		return bytes.Join(console.sent, nil)
+	}
+	pressed := join(rfbHandshake(), key(1, 'a'))
+	_ = viewer.Write(t.Context(), websocket.MessageBinary, pressed)
+	for deadline := time.Now().Add(relayGrace); !bytes.Equal(sent(), pressed) && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	close(over)
+	_ = viewer.Write(t.Context(), websocket.MessageBinary, key(1, 'b'))
+	_, _, err = viewer.Read(t.Context())
+	if ended := (websocket.CloseError{}); !errors.As(err, &ended) || ended.Code != websocket.StatusNormalClosure || ended.Reason != "session ended" {
+		t.Errorf("the viewer is told %v", err)
+	}
+	select {
+	case <-(<-opened).Done():
+	case <-time.After(3 * relayGrace):
+		t.Error("the console is still held")
+	}
+	if want := join(pressed, key(0, 'a')); !bytes.Equal(sent(), want) {
+		t.Errorf("%v, want %v", sent(), want)
 	}
 }

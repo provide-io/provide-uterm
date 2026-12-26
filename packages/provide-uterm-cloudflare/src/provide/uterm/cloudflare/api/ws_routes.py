@@ -288,9 +288,10 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
 
     The DO acts as a message router only — browser-side coordinators own state.
     Presence messages are silently dropped when the session has not been
-    configured with ``presence: true`` in its KV metadata.
+    configured with ``presence: true`` in its KV metadata, and those of whoever
+    only watches a session of another tenant always are.
     """
-    if not runtime.meta.get("presence"):
+    if not runtime._meets_people(ws):
         return
     frame_type = frame.get("type")
     sender_key = runtime.ws_key(ws)
@@ -317,7 +318,7 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
     for other_ws in all_ws:
         if runtime._socket_role(other_ws) != "browser":  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             continue
-        if runtime.ws_key(other_ws) == sender_key:
+        if runtime.ws_key(other_ws) == sender_key or not runtime._meets_people(other_ws):
             continue
         try:
             await runtime.send_ws(other_ws, frame)
@@ -421,7 +422,9 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
         await runtime.broadcast_hijack_state()
 
     # Send updated hello with resumed=True
-    await runtime.send_ws(ws, hello_frame(runtime, effective_role, new_token, resumed=True))
+    await runtime.send_ws(
+        ws, hello_frame(runtime, effective_role, new_token, presence=runtime._meets_people(ws), resumed=True)
+    )
     await runtime.send_hijack_state(ws)
     if runtime.last_snapshot is not None:
         await runtime.send_ws(ws, runtime.last_snapshot)

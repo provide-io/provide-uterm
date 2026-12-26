@@ -117,6 +117,7 @@ class SessionRuntime(
             "created_at": 0.0,
             "tags": [],
             "owner": None,
+            "tenant_id": None,
         }
         self._meta_stored = False
         # When the Worker last changed the tunnel's tokens, as it said itself.
@@ -194,6 +195,9 @@ class SessionRuntime(
             # What a worker's connection left there says nothing of the session.
             self._entry_due_at = now + _ENTRY_RETRY_S
             return
+        self._learn_what_it_is(entry)
+
+    def _learn_what_it_is(self, entry: dict[str, Any]) -> None:
         self.meta = {
             "display_name": entry.get("display_name") or self.worker_id,
             "connector_type": entry.get("connector_type") or "unknown",
@@ -201,6 +205,7 @@ class SessionRuntime(
             "tags": entry.get("tags") or [],
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
+            "tenant_id": entry.get("tenant_id"),
         }
 
     def _learn_credentials(self, entry: dict[str, Any]) -> None:
@@ -214,9 +219,15 @@ class SessionRuntime(
     def _admit(self) -> None:
         """Put away what only counts for whoever was let in.
 
-        Not earlier: whoever is turned away leaves nothing behind.
+        Not earlier: whoever is turned away leaves nothing behind. Nor does
+        whoever was let in to delete the session.
         """
+        if self._deleted_at is not None:
+            return
         self._record_runtime_activation()
+        self._store_what_it_is()
+
+    def _store_what_it_is(self) -> None:
         if is_described(self.meta) and not self._meta_stored:
             self.store.save_session_meta(self.worker_id, self.meta)
             self._meta_stored = True

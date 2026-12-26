@@ -20,7 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from cf_session_doubles import WORKER_BEARER, Edge, Registry, bearer, request, signed_in
+from cf_session_doubles import WORKER_BEARER, Edge, Fleet, Registry, bearer, request, signed_in
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.config import CloudflareConfig
@@ -407,3 +407,32 @@ async def test_edge_refuses_to_create_a_session(role: str) -> None:
         {"error": "session_create_unsupported", "supported": False},
     )
     assert registry.data == {}
+
+
+# ---------------------------------------------------------------------------
+# Rows: a shell, the pages and the terminal of a session, by tenant
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("tenant", "status"), [(None, 200), ("acme", 403)])
+async def test_edge_has_a_shell_for_an_admin_of_everything_only(tenant: str | None, status: int) -> None:
+    answer = await Fleet().ask("/api/connect", signed_in("admin", "ann", tenant), "POST", {"connector_type": "ushell"})
+    assert answer.status == status
+
+
+async def test_edge_has_the_same_page_for_every_session_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It asks no object, and tells nobody whether there is such a session."""
+    monkeypatch.setattr("provide.uterm.cloudflare.entry.handlers._spa_response", lambda _kind, **about: about)
+    fleet = Fleet()
+    fleet.registry.say("theirs", tenant_id="globex", visibility="private")
+    pages = [await fleet.ask(f"/app/session/{name}", signed_in("viewer", "bob", "acme")) for name in ("theirs", "none")]
+    assert pages[0] == {**pages[1], "session_id": "theirs"}
+    assert fleet.objects == {}
+
+
+async def test_edge_refuses_a_terminal_before_it_opens() -> None:
+    registry = Registry({"s1": {"session_id": "s1", "owner": "ann", "tenant_id": "acme", "visibility": "private"}})
+    edge = Edge(registry=registry)
+    for tenant, status in (("globex", 404), ("acme", 403)):
+        assert (await edge.knock("/ws/browser/s1/term", signed_in("viewer", "bob", tenant)))[0] == status
+    assert edge.sockets == []

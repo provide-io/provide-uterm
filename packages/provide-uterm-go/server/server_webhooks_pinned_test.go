@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"net"
@@ -241,6 +242,34 @@ func TestAWebhooksPatternIsRefusedInWords(t *testing.T) {
 		said, _ := decodeBody(t, rec.Body.String()).(map[string]any)["detail"].(string)
 		if said != want || (rec.Code == http.StatusOK) != (want == "") {
 			t.Errorf("%.40s: %d %s", more, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestWebhookEventTypesCorpus replays sessionwebhooks_golden § event_types: a list that
+// no event can match is refused, and its webhook not registered.
+func TestWebhookEventTypesCorpus(t *testing.T) {
+	var rows []struct {
+		EventTypes json.RawMessage `json:"event_types"`
+		Status     int
+		Detail     string
+		Listed     int
+	}
+	decodeCorpus(t, "sessionwebhooks", "event_types", &rows)
+	if len(rows) == 0 {
+		t.Fatal("there are no rows")
+	}
+	for _, row := range rows {
+		ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+			deps.Webhooks = NewWebhookRegistry(WebhookOptions{Logger: quietLogger()})
+		})
+		ts.reg.add("s1", "admin1", "public")
+		rec := ts.do("POST", "/api/sessions/s1/webhooks",
+			`{"url":"https://93.184.216.34/hook","event_types":`+string(row.EventTypes)+`}`, adminHeaders())
+		said, _ := decodeBody(t, rec.Body.String()).(map[string]any)["detail"].(string)
+		listed := len(ts.srv.deps.Webhooks.ListWebhooks("s1"))
+		if rec.Code != row.Status || said != row.Detail || listed != row.Listed {
+			t.Errorf("%s: %d %q, %d listed, want %+v", row.EventTypes, rec.Code, said, listed, row)
 		}
 	}
 }

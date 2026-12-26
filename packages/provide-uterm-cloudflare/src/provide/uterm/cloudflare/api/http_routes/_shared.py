@@ -163,6 +163,7 @@ def _session_status_item(runtime: RuntimeProtocol) -> dict[str, object]:
         "recording_enabled": True,
         "recording_available": runtime.store.current_event_seq(runtime.worker_id) > 0,
         "owner": meta.get("owner"),
+        "tenant_id": meta.get("tenant_id"),
         "visibility": meta.get("visibility") or "private",
         "last_error": None,
         "hijacked": runtime.hijack.session is not None,

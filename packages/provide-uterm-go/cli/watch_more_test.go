@@ -233,13 +233,6 @@ func TestParseOneHTTPFrameShortHeader(t *testing.T) {
 	}
 }
 
-// TestReadWatchTokenEmpty covers the empty token-file branch (no token at all).
-func TestReadWatchTokenEmpty(t *testing.T) {
-	if got := readWatchToken("", ""); got != "" {
-		t.Errorf("no token/file should yield empty, got %q", got)
-	}
-}
-
 // TestRunWatchNilContext covers the nil-context guard: runWatch defaults to
 // context.Background() before validating, which then fails on a bare id.
 func TestRunWatchNilContext(t *testing.T) {

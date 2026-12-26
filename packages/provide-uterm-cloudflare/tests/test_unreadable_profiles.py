@@ -14,6 +14,8 @@ import pytest
 from cf_session_doubles import Registry, request
 from provide.uterm.cloudflare.api._profiles import route_profiles
 
+from provide.uterm.server.bridge.identity import Principal
+
 BROKEN = ["{", "[]", "7", "null", '"text"']
 
 
@@ -22,7 +24,7 @@ async def _ask(entry: str, path: str, method: str = "GET") -> tuple[int, Any]:
     registry.data["profile:good"] = json.dumps({"profile_id": "good", "owner": "alice"})
     registry.data["profile:bad"] = entry
     env = SimpleNamespace(SESSION_REGISTRY=registry)
-    answer: Any = await route_profiles(request(path, method=method, body={}), env, path, method, "alice", is_admin=True)
+    answer: Any = await route_profiles(request(path, method=method, body={}), env, path, method, Principal("alice"))
     return answer.status, json.loads(answer.body)
 
 

@@ -40,7 +40,7 @@ func TestGetSessionStatusMissing(t *testing.T) {
 	}
 }
 
-// TestBulkDeleteFilterMisses covers the no-filter, state
+// TestBulkDeleteFilterMisses covers the empty filter, state
 // mismatch, and older_than-skip branches of bulk delete.
 func TestBulkDeleteFilterMisses(t *testing.T) {
 	ts := newTestServer(t, nil)
@@ -53,10 +53,10 @@ func TestBulkDeleteFilterMisses(t *testing.T) {
 	ts.reg.statuses["recent"].LifecycleState = "stopped"
 	ts.reg.statuses["recent"].StoppedAt = &recent
 
-	// No filter key: every session goes.
-	rec := ts.do("DELETE", "/api/sessions", `{}`, adminHeaders())
+	// An empty filter: every session goes.
+	rec := ts.do("DELETE", "/api/sessions", `{"filter":{}}`, adminHeaders())
 	if rec.Code != http.StatusOK || decode(t, rec.Body.Bytes())["deleted"] != float64(2) {
-		t.Fatalf("no-filter bulk delete: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("empty-filter bulk delete: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Re-populate and apply an older_than that the recent/running sessions miss.

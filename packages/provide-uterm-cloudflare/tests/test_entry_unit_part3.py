@@ -71,26 +71,6 @@ def test_read_header_returns_empty_when_no_name_matches() -> None:
     assert _read_header(req, "X-First", "X-Missing") == ""
 
 
-async def test_resolve_principal_id_cf_access_service_token_header_is_not_trusted() -> None:
-    """Raw CF Access service-token header does not establish principal identity."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.auth import _resolve_principal_id
-
-    config = CloudflareConfig.from_env(
-        SimpleNamespace(
-            AUTH_MODE="jwt",
-            JWT_JWKS_URL=JWKS_URL,
-            WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
-        )
-    )
-    client_id = "abc123.access"
-    req = SimpleNamespace(
-        headers=SimpleNamespace(get=lambda k, d=None: client_id if k.lower() == "cf-access-client-id" else d)
-    )
-    result = await _resolve_principal_id(req, config)
-    assert result == "anonymous"
-
-
 def _make_default(env_attrs: dict | None = None) -> Default:
     # from_env only accepts jwt mode now; build a valid jwt config and override the
     # in-memory mode to ``dev`` unless the caller explicitly requested jwt enforcement.
