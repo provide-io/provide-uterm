@@ -127,13 +127,11 @@ async def test_a_listing_and_an_order_to_delete_everything_stay_within_the_tenan
     fleet, expected = fleet_of_all(), CORPUS["lists"][person]
     listed = json.loads((await fleet.ask("/api/sessions", WHO[person])).body)
     assert sorted(row["session_id"] for row in listed) == expected["listed"]
-    assert {row["session_id"]: row["tenant_id"] for row in listed} == {
-        session_id: SESSIONS[session_id]["tenant_id"] for session_id in expected["listed"]
-    }
+    assert {row["session_id"]: row["tenant_id"] for row in listed} == expected["tenants"]
     assert {row["session_id"]: row["owner"] for row in listed} == expected["owners"]
     for session_id, owner in expected["owners"].items():
         record = json.loads((await fleet.ask(f"/api/sessions/{session_id}", WHO[person])).body)
-        assert (record["owner"], record["tenant_id"]) == (owner, SESSIONS[session_id]["tenant_id"])
+        assert (record["owner"], record["tenant_id"]) == (owner, expected["tenants"][session_id])
     answer = await fleet.ask("/api/sessions", WHO[person], "DELETE", {"filter": {}})
     assert answer.status == expected["bulk_delete"]
     left = {key.removeprefix("session:") for key in fleet.registry.data}
