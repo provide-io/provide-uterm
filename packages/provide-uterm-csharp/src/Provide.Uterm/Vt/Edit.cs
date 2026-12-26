@@ -91,11 +91,14 @@ public partial class Screen
         line[x] = VtHelpers.WithData(last, Normalize.NfcNormalize(last.Data + mark));
     }
 
+    internal Action<string>? OnScroll { get; set; }
+
     public void Index()
     {
         var (top, bottom) = MarginsOrScreen();
         if (_cursor.Y == bottom)
         {
+            if (top == 0 && bottom == _lines - 1) OnScroll?.Invoke(DisplayLine(0).TrimEnd());
             for (var y = top; y < bottom; y++)
             {
                 if (_buffer.TryGetValue(y + 1, out var src))

@@ -42,7 +42,11 @@ internal sealed class CaptureConnector : IPolledConnector
     private long _typed;
     private volatile bool _connected;
 
-    internal CaptureConnector(string id, IReadOnlyDictionary<string, object?> config)
+    private readonly CaptureStateStore? _state;
+    private readonly Queue<string> _scrollback = new();
+    private bool _dirty;
+
+    internal CaptureConnector(string id, IReadOnlyDictionary<string, object?> config, CaptureStateStore? state = null)
     {
         _id = id;
         var settings = Options(config, 80, 24);
@@ -52,6 +56,41 @@ internal sealed class CaptureConnector : IPolledConnector
         _configuredSize = (_cols, _rows) = (settings.Cols, settings.Rows);
         _inputPath = _configuredInput = settings.Input;
         _screen = new TerminalEmulator(_cols, _rows, encoding: ReceiveEncoding.Utf8);
+        if (state?.Current(id) is not { } record) return;
+        _state = state;
+        if (record.Screen is { } ansi && record.Cols is >= 1 and <= 1000 && record.Rows is >= 1 and <= 1000)
+        {
+            // Snapshot rows are LF-separated. A terminal needs CR too, even for a full row.
+            var painted = ansi.Replace("\n", "\r\n", StringComparison.Ordinal);
+            _buffer = CodePoints.Last(painted, 65536);
+            _replay = CodePoints.Last(painted, ReplayLimit);
+            (_cols, _rows) = ((int)record.Cols, (int)record.Rows);
+            _screen = new TerminalEmulator(_cols, _rows, encoding: ReceiveEncoding.Utf8);
+            _screen.Process(Encoding.UTF8.GetBytes(painted));
+        }
+        foreach (var line in record.Scrollback.TakeLast(state.ScrollbackLines)) _scrollback.Enqueue(line);
+        AttachScrollback();
+    }
+
+    private void AttachScrollback()
+    {
+        if (_state is not { ScrollbackLines: > 0 } state) return;
+        _screen.Screen.OnScroll = line =>
+        {
+            if (_scrollback.Count >= state.ScrollbackLines) _scrollback.Dequeue();
+            _scrollback.Enqueue(line);
+        };
+    }
+
+    internal Task SaveAsync()
+    {
+        lock (_gate)
+        {
+            if (!_dirty || _state is null) return Task.CompletedTask;
+            _state.KeepScreen(_id, _screen.AnsiScreen(), _cols, _rows, [.. _scrollback]);
+            _dirty = false;
+            return _state.SaveAsync(_id);
+        }
     }
 
     private static (string Path, int Mode, int Cols, int Rows, string? Input) Options(
@@ -112,6 +151,7 @@ internal sealed class CaptureConnector : IPolledConnector
         _connected = false;
         lock (_gate) ChangeInput(null);
         await _socket.EndAsync().ConfigureAwait(false);
+        await SaveAsync().ConfigureAwait(false);
     }
 
     public bool IsConnected() => _connected;
@@ -168,6 +208,7 @@ internal sealed class CaptureConnector : IPolledConnector
             }
 
             if (Resize(cols, rows)) result.Add(GetSnapshot());
+            _dirty |= result.Count != 0;
             return result;
         }
     }
@@ -178,6 +219,7 @@ internal sealed class CaptureConnector : IPolledConnector
         (_cols, _rows) = (cols, rows);
         _screen = new TerminalEmulator(cols, rows, encoding: ReceiveEncoding.Utf8);
         _screen.Process(Encoding.UTF8.GetBytes(_replay));
+        AttachScrollback();
         return true;
     }
 
@@ -252,6 +294,7 @@ internal sealed class CaptureConnector : IPolledConnector
         lock (_gate)
         {
             _screen.Reset();
+            _dirty = true;
             _buffer = _replay = "";
             return [new() { ["type"] = "term", ["data"] = "" }];
         }

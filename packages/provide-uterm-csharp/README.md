@@ -115,9 +115,15 @@ includes SSH key fingerprints. Only a signed reply with the same nonce can
 set the owner or restrict visibility to private. A failed request leaves
 the capture ownerless with operator visibility.
 
+For restart recovery set `session_persistence.persist_capture` and supply
+an absolute, private `session_persistence.state_dir`. Linux restores the
+screen when the login still has the recorded process start time and the
+socket is still confined. With `previous_keep_days` above zero, the last
+screen and up to `previous_scrollback_lines` are available as a previous
+session after logout. Treat these files as sensitive terminal recordings.
+
 The server accepts inbound relay events on `POST /api/pam-events`.
-Outbound forwarding, account switching, and persistent capture restore
-remain unimplemented.
+Outbound forwarding and account switching remain unimplemented.
 
 ### LiteVirt consoles
 
@@ -144,8 +150,8 @@ says of each setting in it what this server does:
   the server does not start when it is set to anything but its default. Those are
   `auth.delegate_roles` off,
   the recording store `webhook`,
-  `recording.screen_interval_s`, the persistence of PAM capture sessions,
-  `pam.auto_session`, `pam.relay_url`, `pam.capture_owner = "hook"`, the registry, behavioral audit and telemetry webhooks and
+  `recording.screen_interval_s`,
+  `pam.auto_session`, `pam.relay_url`, the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

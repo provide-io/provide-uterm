@@ -74,6 +74,7 @@ public sealed partial class UtermServer
     private async Task AdoptAtStartupAsync()
     {
         var pam = _deps.Config.Pam;
+        await RestoreCapturesAsync(CaptureAdopt.StartTicks).ConfigureAwait(false);
         if (pam.Mode != "capture" || CaptureDirectory is not { Length: > 0 } directory) return;
         try
         {
@@ -121,18 +122,54 @@ public sealed partial class UtermServer
             ConnectorType = "pty_capture",
             ConnectorConfig = new() { ["socket_path"] = login.CaptureSocket, ["socket_mode"] = pam.CaptureSocketMode },
         };
+        return await StartCaptureAsync(login, def, adopted, null).ConfigureAwait(false);
+    }
+
+    internal async Task RestoreCapturesAsync(Func<int, long?> ticks)
+    {
+        if (_captureState is null) return;
+        foreach (var record in _captureState.LoadLive())
+        {
+            var id = record.SessionId;
+            if (_deps.Config.Pam.Mode != "capture" || CaptureDirectory is not { Length: > 0 } dir
+                || !CaptureAdopt.TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)
+                || !record.Definition.ConnectorConfig.TryGetValue("socket_path", out var socket)
+                || socket is not string path || !Path.IsPathFullyQualified(path) || path.Contains('\0')
+                || Path.GetDirectoryName(path) != Path.TrimEndingDirectorySeparator(dir)
+                || CaptureRecord.LoginOf(id) is not { Pid: > 0 and <= int.MaxValue, StartTicks: > 0 } process
+                || ticks((int)process.Pid) != process.StartTicks)
+            {
+                await _captureState.FinishAsync(record, record.SavedAt).ConfigureAwait(false);
+                continue;
+            }
+
+            var login = new PamEvent("open", CaptureRecord.PamUser(id)!, "", (int)process.Pid, "capture", path, process.StartTicks);
+            await StartCaptureAsync(login, record.Definition, true, record).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> StartCaptureAsync(PamEvent login, SessionDefinition def, bool adopted, CaptureRecord? restored)
+    {
+        var id = def.SessionId;
         if (await ReserveForCreateAsync(id).ConfigureAwait(false) is not null) return false;
         try
         {
-            await RetireSessionRecordingAsync(id).ConfigureAwait(false);
+            if (_deps.Registry.TryGetDefinition(id, out _)) return false;
+            if (restored is null) await RetireSessionRecordingAsync(id).ConfigureAwait(false);
             if (InsertNewSession(def) is not null) return false;
+            if (_captureState is { } store && CaptureStateStore.Tracks(def))
+            {
+                if (restored is not null) store.Adopt(restored);
+                else store.Track(def, Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)));
+            }
         }
         finally { ReleaseId(id); }
 
         var status = await ActivateSessionAsync(id, def).ConfigureAwait(false);
         if (status?.Connected == true && _logins.TryAdd((login.Username, login.Pid), def))
         {
-            if (pam.CaptureOwner == "hook") _ = ResolveOwnerAsync(def, login, adopted);
+            if (_captureState is not null) await _captureState.SaveAsync(id).ConfigureAwait(false);
+            if (restored is null && _deps.Config.Pam.CaptureOwner == "hook") _ = ResolveOwnerAsync(def, login, adopted);
             return true;
         }
         await DeleteSessionAsync(id, def).ConfigureAwait(false);
@@ -156,6 +193,7 @@ public sealed partial class UtermServer
             });
         }
 
+        if (changed && _captureState is not null) await _captureState.SaveAsync(def.SessionId).ConfigureAwait(false);
         if (!changed) _deps.Hub.Log("warning", "pam_capture_owner_hook_failed");
         _deps.Metrics.Increment(changed ? "pam_capture_owner_hook_success_total" : "pam_capture_owner_hook_failed_total", 1);
     }

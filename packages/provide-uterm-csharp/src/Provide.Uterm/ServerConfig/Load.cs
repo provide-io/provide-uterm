@@ -101,6 +101,7 @@ public static class ConfigLoader
         });
         Take<TomlTable>(root, "session_persistence", t =>
         {
+            Take<bool>(t, "persist_capture", v => cfg.SessionPersistence.PersistCapture = v);
             Take<long>(t, "previous_keep_days", v => cfg.SessionPersistence.PreviousKeepDays = Clamped(v));
             Take<long>(t, "previous_scrollback_lines", v => cfg.SessionPersistence.PreviousScrollbackLines = Clamped(v));
             Take<string>(t, "state_dir", v => cfg.SessionPersistence.StateDir = v);

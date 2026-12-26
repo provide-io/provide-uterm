@@ -227,7 +227,7 @@ public sealed partial class UtermServer
 
             if (!started)
             {
-                var instance = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+                var instance = _captureState?.Current(sessionId)?.RecordingInstance ?? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
                 await _recording.StartSessionAsync(sessionId, new Dictionary<string, object?>
                 {
                     ["started_at"] = _clock.Wall(),
@@ -411,6 +411,7 @@ public sealed partial class UtermServer
             _deps.Hub.Registry.EndSession(sessionId);
             _visits.SessionChanged(sessionId);
             await StopHostedAsync(sessionId).ConfigureAwait(false);
+            if (_captureState?.Current(sessionId) is not null) await _captureState.EndAsync(sessionId).ConfigureAwait(false);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;
         }
