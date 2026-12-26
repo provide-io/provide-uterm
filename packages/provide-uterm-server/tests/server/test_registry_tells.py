@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import provide.uterm.server.connectors.shell  # noqa: F401  its import is what makes the type known
 from provide.uterm.server.capture_record import CaptureRecord
 from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.registry import SessionRegistry
