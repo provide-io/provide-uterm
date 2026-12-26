@@ -26,7 +26,7 @@ type ProxyURL string
 func (u ProxyURL) String() string {
 	value := string(u)
 	at := strings.LastIndex(value, "@")
-	if at < 0 {
+	if at == -1 {
 		return value
 	}
 	scheme, _, _ := strings.Cut(value, "://")
