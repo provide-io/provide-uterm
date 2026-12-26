@@ -555,7 +555,7 @@ mutant = "provide.uterm.tunnel.intercept.x_parse_action_message__mutmut_13"
 reason = "action validation tuple 'forward'->'FORWARD'; redundant with the reset-to-'forward' default (action 'forward' is reset to the same 'forward') — unobservable."
 # --- deckmux/_service.py
 [[equivalent]]
-mutant = "provide.uterm.deckmux._service.xǁDeckMuxPresenceǁhandle_message__mutmut_40"
+mutant = "provide.uterm.deckmux._service.xǁDeckMuxPresenceǁhandle_message__mutmut_35"
 reason = "except-ValueError fallback user = None -> ''; user is only consumed by the immediately-following `if user:` truthiness guard, and both None and '' are falsy → the broadcast is skipped identically — unobservable."
 # --- detection/engine.py (full-perimeter survivors) ---
 [[equivalent]]

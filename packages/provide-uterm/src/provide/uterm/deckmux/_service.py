@@ -33,8 +33,6 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from provide.uterm.identity import identity_of
-
 from provide.uterm.deckmux._names import (
     generate_color,
     generate_initials,
@@ -49,6 +47,7 @@ from provide.uterm.deckmux._protocol import (
     make_presence_leave,
 )
 from provide.uterm.deckmux._transfer import TransferManager
+from provide.uterm.identity import identity_of
 
 # Attribute name used to stash a stable per-connection anonymous identity on
 # the websocket object. Using a private dunder-ish name avoids clashing with
@@ -82,7 +81,7 @@ def _anon_user_id(ws: Any) -> str:
 
 def _user_id(ws: Any, principal: Any) -> str:
     """Who the browser is: a name means somebody within a tenant, so the tenant is part of it."""
-    return (identity_of(principal) if principal else None) or _anon_user_id(ws)
+    return identity_of(principal) or _anon_user_id(ws)
 
 
 class DeckMuxPresence:
