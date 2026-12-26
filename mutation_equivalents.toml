@@ -1047,7 +1047,7 @@ already documented for tunnel/token_hash x_hash_token__mutmut_9.\
 """
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_117"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_122"
 reason = """\
 zip strictness: `zip(browsers_with_roles, results, strict=True)` -> `strict=None`. \
 `results` is constructed from `browsers_with_roles` on both arms -- one append per browser \
@@ -1056,16 +1056,16 @@ sequences cannot differ in length and the strict check never fires. `strict=None
 and therefore identical to `strict=False`, which the two entries below also cover."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_120"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_125"
 reason = """\
 zip strictness: the `strict=True` keyword is dropped entirely. Same equivalence as \
-__mutmut_117 -- the two sequences are built from each other and cannot differ in length, \
+__mutmut_122 -- the two sequences are built from each other and cannot differ in length, \
 so nothing distinguishes a strict zip from a lenient one here."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_121"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_126"
 reason = """\
-zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_117."""
+zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_122."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_send_hijack_state_to__mutmut_16"
