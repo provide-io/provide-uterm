@@ -235,7 +235,7 @@ export function encodeAttachment(identity: SocketIdentity): string {
     resume_token: identity.resumeToken ?? null,
     worker_generation: identity.workerGeneration ?? null,
     hijack_id: identity.hijackId ?? null,
-    ...(identity.tunnel ? { transport: TUNNEL } : {}),
+    transport: identity.tunnel ? TUNNEL : null,
   };
   return ATTACHMENT_PREFIX + pyJsonDumps(value);
 }
