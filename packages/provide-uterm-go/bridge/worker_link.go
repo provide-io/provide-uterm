@@ -495,15 +495,13 @@ func (b *TermBridge) dialAndServe(
 	return 0, false, b.serveConnection(ctx, conn)
 }
 
-// dialOptions carries the worker bearer token on the handshake, or nil when
-// none is configured (the coder/websocket default).
+// dialOptions carries the worker bearer token on the handshake, if one is configured.
 func (b *TermBridge) dialOptions() *websocket.DialOptions {
-	if b.bearerToken == "" {
-		return nil
+	opts := &websocket.DialOptions{HTTPClient: egress.NamedClient(nil)}
+	if b.bearerToken != "" {
+		opts.HTTPHeader = http.Header{"Authorization": []string{"Bearer " + b.bearerToken}}
 	}
-	return &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + b.bearerToken}},
-	}
+	return opts
 }
 
 // isMalformedWSURL reports whether wsURL cannot be a WebSocket URL and so a

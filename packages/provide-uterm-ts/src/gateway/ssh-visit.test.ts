@@ -5,7 +5,8 @@
 
 /** What somebody sees who came in through an SSH gateway. */
 
-import { describe, expect, it, vi } from "vitest";
+import { getEventListeners } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ColorMode } from "../colors/index.ts";
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
 import { NoAnswerError, NotLetInError, type Person, type SocketEnd, type TerminalSocket } from "./server-client.ts";
@@ -21,6 +22,17 @@ import {
   type VisitorTerminal,
   visit,
 } from "./ssh-visit.ts";
+
+const logged = vi.hoisted(() => vi.fn());
+vi.mock("../telemetry/index.ts", async (original) => ({
+  ...(await original<typeof import("../telemetry/index.ts")>()),
+  getLogger: (name: string) => ({ info: (...line: unknown[]) => logged(name, ...line) }),
+}));
+
+afterEach(() => {
+  vi.useRealTimers();
+  logged.mockClear();
+});
 
 const VISITOR = { fingerprint: `SHA256:${"A".repeat(43)}`, address: "192.0.2.7" };
 const SESSIONS = [
@@ -64,6 +76,28 @@ class Terminal implements VisitorTerminal {
 
   get text(): string {
     return this.shown.toString("utf8");
+  }
+}
+
+/** Types what a test says, when it says it. It is asked for one piece after the other. */
+class Typist extends Terminal {
+  #typing: ((piece: Uint8Array) => void) | undefined;
+
+  override async read(): Promise<Uint8Array | undefined> {
+    if (this.#typing !== undefined) {
+      throw new Error("asked again before it has answered");
+    }
+    return new Promise((resolve) => {
+      this.#typing = resolve;
+    });
+  }
+
+  async type(piece: string): Promise<void> {
+    await vi.waitFor(() => expect(this.#typing).toBeDefined());
+    const typing = this.#typing;
+    this.#typing = undefined;
+    typing?.(Buffer.from(piece));
+    await tick();
   }
 }
 
@@ -206,6 +240,19 @@ describe("who comes in", () => {
   ])("chooses a session by its number: %j", async (typed, echo, expected) => {
     const { status, text, opened } = await visited(new Terminal(typed, false), serverWith([new Socket()]), "");
     expect([status, text, opened]).toEqual([0, `${GREETING}${LIST}${ASKED}${echo}`, expected]);
+  });
+
+  it.each(["\x03", "\x04"])("may leave instead: %j", async (key) => {
+    const { status, text } = await visited(new Terminal([key, "1\r"]), serverWith([new Socket()]), "");
+    expect([status, text]).toEqual([0, `${GREETING}${LIST}${ASKED}\r\n`]);
+  });
+
+  it("leaves nothing behind", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const terminal = new Terminal(["1\r"]);
+    expect((await visited(terminal, serverWith([new Socket()]), "")).status).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(terminal.gone, "abort")).toEqual([]);
   });
 
   it("and does not choose is not waited for", async () => {
@@ -371,7 +418,7 @@ describe("when a connection ends", () => {
   ])("goes nowhere what is typed after %s, until there is another", async (_what, lost) => {
     const socket = new Socket([], { hears: "y" });
     const server = serverWith([lost(), socket]);
-    class Typist extends Terminal {
+    class Early extends Terminal {
       override async read(): Promise<Uint8Array | undefined> {
         while (this.typed.length === 1 && server.opened.length < 2) {
           await tick();
@@ -380,15 +427,44 @@ describe("when a connection ends", () => {
       }
     }
     // The rest of the choice, half a character and a command, before there is a session again.
-    const typist = new Typist(["1\rls", new Uint8Array([0xc3]), "rm -rf /\r", "y"]);
+    const typist = new Early(["1\rls", new Uint8Array([0xc3]), "rm -rf /\r", "y"]);
     expect((await visited(typist, server, "", { ...TIMES, reconnectDelayMs: 100 })).status).toBe(0);
     expect(socket.heard).toBe("y");
   });
 
-  it.each([[["x\x03"]], [[]]])("may be left while there is none: %j", async (typed) => {
-    const times = { ...TIMES, reconnectDelayMs: 30_000 };
-    const visiting = visited(new Terminal(typed, false), serverWith([new NoAnswerError()]), "build", times);
+  it("goes on with every key that is typed, and with none of them in the old one", async () => {
+    const [first, second] = [new Socket([], { code: 1012 }), new Socket([], { hears: "abc" })];
+    const server = serverWith([first, second]);
+    const typist = new Typist();
+    const visiting = visited(typist, server);
+    await vi.waitFor(() => expect(server.opened).toHaveLength(2));
+    for (const key of "abc") {
+      await typist.type(key);
+    }
     expect((await visiting).status).toBe(0);
+    expect([first.sent, second.sent]).toEqual([[], ["a", "b", "c"]]);
+    expect(logged.mock.calls).toEqual([["provide.uterm.gateway", { code: 1012, attempt: 1 }, "gateway_reconnect"]]);
+  });
+
+  it.each([
+    [["x\x03"], true],
+    [[], false],
+  ])("may be left while there is none: %j", async (typed, stays) => {
+    const times = { ...TIMES, reconnectDelayMs: 30_000 };
+    const visiting = visited(new Terminal(typed, stays), serverWith([new NoAnswerError()]), "build", times);
+    expect((await visiting).status).toBe(0);
+  });
+
+  it("may be left by a key that it was too late for", async () => {
+    class Falling extends Socket {
+      override async send(): Promise<void> {
+        setTimeout(() => void super.send("over"), 20);
+        throw new Error("closed");
+      }
+    }
+    const socket = new Falling([], { hears: "over", code: 1012 });
+    const times = { ...TIMES, reconnectDelayMs: 30_000 };
+    expect((await visited(new Terminal(["x", "\x03"]), serverWith([socket]), "build", times)).status).toBe(0);
   });
 
   it("is over when the key is refused at the next", async () => {

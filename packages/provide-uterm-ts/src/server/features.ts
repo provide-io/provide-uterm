@@ -10,6 +10,7 @@ import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { AUDIT_CHAIN } from "./audit-log.ts";
 import { BEHAVIORAL_AUDIT } from "./behavioral-audit.ts";
+import { CAPTURE_STATE } from "./capture-state.ts";
 import { CONTROL_PLANE } from "./control-plane.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import { FANOUT } from "./fanout.ts";
@@ -19,9 +20,13 @@ import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
 import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
 import { NODE_REGISTRY } from "./node-registry.ts";
+import { OPEN_DOORS } from "./open-doors.ts";
 import { OPERATIONS } from "./operations.ts";
 import { PAGES_AND_FILES } from "./page-routes.ts";
+import { PAM_LOGINS } from "./pam/index.ts";
+import { PAM_EVENTS_OF_OTHERS } from "./pam-event-routes.ts";
 import { PRESENCE } from "./presence.ts";
+import { PREVIOUS_SESSIONS } from "./previous-session-routes.ts";
 import { PROFILES } from "./profile-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
@@ -54,6 +59,8 @@ export const FEATURES: readonly ServerFeature[] = [
   CONTROL_PLANE,
   TUNNEL_TOKENS,
   TUNNELS,
+  // After the tokens, which go with their session.
+  OPEN_DOORS,
   API_KEYS,
   BEHAVIORAL_AUDIT,
   TELEMETRY_WEBHOOK,
@@ -62,6 +69,11 @@ export const FEATURES: readonly ServerFeature[] = [
   FANOUT,
   PRESENCE,
   SESSION_WEBHOOKS,
+  CAPTURE_STATE,
+  PREVIOUS_SESSIONS,
+  // After those of before are back: one that is there is not taken up again.
+  PAM_LOGINS,
+  PAM_EVENTS_OF_OTHERS,
   SESSION_SWEEPS,
   PROFILES,
   GRAPHICAL_TARGETS,

@@ -423,7 +423,7 @@ describe("FanOutController policy", () => {
     expect(result.approvalRequired).toBe(true);
     expect(result.approvalId).toBe(result.sendId);
     expect(hub.sent).toStrictEqual([]);
-    expect(hub.approvals).toHaveLength(1);
+    expect(hub.approvals).toMatchObject([{ submitter_id: "alice", submitter_tenant_id: null }]);
   });
 
   it.each(FANOUT_HOLD)("audits the hold in the log of every session it would type in: $group_id", async (hold) => {

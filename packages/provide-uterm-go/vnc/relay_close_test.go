@@ -90,7 +90,7 @@ func TestADrawingConsoleIsNotCutOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ServeHumanRelay(w, r, nil, conn, "vm1", allowPolicy{}, "s", "l", "p", "op")
+			serveRelay(w, r, nil, conn, "vm1", allowPolicy{}, "s", "l", "p", "op")
 		}))
 		viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(pages.URL, "http"), nil)
 		if err != nil {
@@ -136,7 +136,7 @@ func TestADrawingConsoleIsNotCutOff(t *testing.T) {
 func TestAPageIsToldThatItsConsoleEnded(t *testing.T) {
 	console := &fakeClientStream{recv: make(chan []byte)}
 	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ServeHumanRelay(w, r, nil, &fakeClientConn{stream: console}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+		serveRelay(w, r, nil, &fakeClientConn{stream: console}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 	}))
 	defer pages.Close()
 	viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(pages.URL, "http"), nil)

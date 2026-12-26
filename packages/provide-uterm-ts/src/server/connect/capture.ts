@@ -19,6 +19,7 @@
 
 import { createHash } from "node:crypto";
 import { connect, type Socket } from "node:net";
+import type { KeepsScreen } from "../../capturestate/index.ts";
 import type { SessionConnector, WorkerMessage } from "../../connectors/index.ts";
 import { pyBool } from "../../connectors/index.ts";
 import { TerminalEmulator } from "../../emulator/index.ts";
@@ -129,16 +130,6 @@ function settingsOf(config: Readonly<Record<string, unknown>>, size: CaptureGeom
 /** The one keystroke socket that belongs to a capture socket. */
 function stdinPathFor(capturePath: string): string {
   return `${capturePath.replace(/\.sock$/, "")}.stdin.sock`;
-}
-
-/** What a capture session carries over a restart, of its connector or of the server. */
-export interface KeepsScreen {
-  /** Keep up to `lines` rows of scrollback, going on from `rows`, the newest kept so far. */
-  keepScrollback(lines: number, rows: readonly string[]): void;
-  /** The rows that scrolled off the top of the screen, oldest first. */
-  scrollback(): string[];
-  /** Start from a screen that this session has shown before. */
-  restoreScreen(screen: string, cols: number, rows: number): void;
 }
 
 /** The `pty_capture` connector. */
@@ -311,6 +302,11 @@ export class CaptureConnector implements SessionConnector, KeepsScreen {
   }
 
   restoreScreen(screen: string, cols: number, rows: number): void {
+    if (Math.max(cols, rows) > MAX_SIDE) {
+      // It was in a file, and is no size that a terminal here can have.
+      this.#logger.warn({ session_id: this.#sessionId, cols, rows }, "capture_state_screen_refused");
+      return;
+    }
     // Its rows are joined with a line feed, which moves a terminal down and not to the left.
     this.#redraw = screen.replaceAll("\n", "\r\n").slice(-REDRAW_MAX);
     this.#size = { cols, rows };

@@ -34,6 +34,7 @@
 
 import { setTimeout as delay } from "node:timers/promises";
 import type { PatternDetector } from "../annotation/index.ts";
+import { type CaptureStateStore, keeperOf, type ScreenKeeper } from "../capturestate/index.ts";
 import {
   buildConnector,
   ConnectorRefusedError,
@@ -43,7 +44,6 @@ import {
 } from "../connectors/index.ts";
 import { EgressBlockedError } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
-import { CAPTURE_SOCKET_MODE } from "../pty/capture.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import type { Send } from "../shell/web.ts";
@@ -101,6 +101,8 @@ export interface SessionRuntimeOptions {
   blockPrivateConnectorTargets?: boolean | undefined;
   /** `pam.capture_socket_mode`. Its owner alone unless supplied. */
   captureSocketMode?: number | undefined;
+  /** Where captured sessions are kept over a restart, if they are. */
+  captureState?: CaptureStateStore | undefined;
   /** What makes the requests of a shell's commands. The shell itself unless supplied. */
   ushellSend?: Send | undefined;
   /** How long to wait before each further attempt. */
@@ -136,7 +138,7 @@ export function connectorSettings(definition: SessionDefinition, rules: Connecto
     return { ...settings, send: rules.ushellSend };
   }
   if (definition.connector_type === "pty_capture") {
-    return { ...settings, socket_mode: rules.captureSocketMode ?? CAPTURE_SOCKET_MODE };
+    return { ...settings, socket_mode: rules.captureSocketMode };
   }
   return REMOTE_CONNECTOR_TYPES.has(definition.connector_type)
     ? {
@@ -163,6 +165,8 @@ interface Running {
   over: Promise<void>;
   connector: SessionConnector | undefined;
   attached: AttachedWorker | undefined;
+  /** What keeps its screen, while a connector of a kept session is up. */
+  keeper: ScreenKeeper | undefined;
   /** The first thing that failed as it was stopped. */
   failure: { error: unknown } | undefined;
 }
@@ -194,6 +198,7 @@ export class SessionRuntimes {
   readonly #recordingSettings: RecordingSettings;
   readonly #detector: PatternDetector | undefined;
   readonly #rules: ConnectorRules;
+  readonly #captureState: CaptureStateStore | undefined;
   readonly #backoffMs: readonly number[];
   readonly #logger: Logger;
 
@@ -208,6 +213,7 @@ export class SessionRuntimes {
     this.#detector = options.detector;
     const { blockPrivateConnectorTargets: blockPrivate = false, captureSocketMode, ushellSend } = options;
     this.#rules = { blockPrivate, captureSocketMode, ushellSend };
+    this.#captureState = options.captureState;
     this.#backoffMs = options.backoffMs ?? RETRY_BACKOFF_MS;
     this.#logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   }
@@ -244,6 +250,7 @@ export class SessionRuntimes {
     if (recording === undefined) {
       recording = new SessionRecording(sessionId, this.#recordingStore, this.#recordingSettings, {
         detector: this.#detector,
+        instance: this.#captureState?.recordingInstance(sessionId),
         logger: this.#logger,
       });
       this.#recordings.set(sessionId, recording);
@@ -326,6 +333,7 @@ export class SessionRuntimes {
       over: Promise.resolve(),
       connector: undefined,
       attached: undefined,
+      keeper: undefined,
       failure: undefined,
     };
     this.#running.set(sessionId, running);
@@ -408,7 +416,11 @@ export class SessionRuntimes {
     try {
       // Read each time: a change made since the last attempt counts.
       const definition = this.#registry.definition(sessionId) as SessionDefinition;
-      running.connector ??= await this.#startConnector(definition, signal);
+      if (running.connector === undefined) {
+        const [connector, keeper] = await this.#startConnector(definition, signal);
+        running.connector = connector;
+        running.keeper = keeper;
+      }
       // Opened once the connector is up and before the worker attaches: a
       // recording spans one worker connection. Whether it records is read off
       // the session's own status, so the `recording_enabled` a client is shown
@@ -418,6 +430,7 @@ export class SessionRuntimes {
       running.attached = await attachConnector(this.#hub, sessionId, running.connector, definition.input_mode, {
         now: this.#now,
         recording,
+        keeper: running.keeper,
         signal,
         logger: this.#logger,
         // A failure the attachment survives is kept as `last_error`: the
@@ -469,7 +482,10 @@ export class SessionRuntimes {
    * @throws {ConnectorRefusedError} When no connector can be made of what the
    *   session says.
    */
-  async #startConnector(definition: SessionDefinition, signal: AbortSignal): Promise<SessionConnector> {
+  async #startConnector(
+    definition: SessionDefinition,
+    signal: AbortSignal,
+  ): Promise<[SessionConnector, ScreenKeeper | undefined]> {
     let connector: SessionConnector;
     try {
       connector = this.#build(
@@ -481,6 +497,8 @@ export class SessionRuntimes {
     } catch (error) {
       throw new ConnectorRefusedError(errorText(error), { cause: error });
     }
+    // Before it starts, so that nothing the program sends is drawn on an older screen.
+    const keeper = keeperOf(this.#captureState, definition.session_id, connector, this.#logger);
     const starting = connector.start();
     try {
       await untilAborted(starting, signal);
@@ -495,15 +513,19 @@ export class SessionRuntimes {
       }
       throw error;
     }
-    return connector;
+    keeper?.started();
+    return [connector, keeper];
   }
 
   /** Let go of a connector. One that fails to stop is let go of all the same. */
   async #discardConnector(sessionId: string, running: Running): Promise<void> {
-    const { connector } = running;
+    const { connector, keeper } = running;
     running.connector = undefined;
+    running.keeper = undefined;
     // The next one is built from what is stored.
     this.#tell(sessionId, running, { config_pending_restart: false });
+    // What a restart draws again, or what the session leaves.
+    await keeper?.saveNow();
     await connector?.stop().catch(() => undefined);
   }
 

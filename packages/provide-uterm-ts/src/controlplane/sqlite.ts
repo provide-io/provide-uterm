@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
+import { keepPrivate } from "../file-io/index.ts";
 import { ControlPlaneConnectionError } from "./errors.ts";
 import { MIGRATIONS } from "./sqlite-schema.ts";
 import {
@@ -87,23 +88,25 @@ class SqliteTransaction implements Transaction {
   }
 
   async commit(): Promise<void> {
-    this.#end("COMMIT");
+    this.#end(true);
   }
 
   async rollback(): Promise<void> {
-    this.#end("ROLLBACK");
+    this.#end(false);
   }
 
-  #end(statement: "COMMIT" | "ROLLBACK"): void {
+  #end(stores: boolean): void {
     if (this.#closed) {
       return;
     }
     this.#closed = true;
     try {
-      this.#database.exec(statement);
+      if (stores) {
+        this.#database.exec("COMMIT");
+      }
     } finally {
-      // A commit that failed leaves the unit of work open, and SQLite ends one
-      // by itself after some errors.
+      // A commit that failed leaves it open, and SQLite ends one by itself
+      // after some errors.
       if (this.#database.isTransaction) {
         this.#database.exec("ROLLBACK");
       }
@@ -267,9 +270,12 @@ function connect(url: string): DatabaseSync {
   try {
     if (path !== IN_MEMORY) {
       mkdirSync(dirname(path), { recursive: true });
-      // It holds tokens, so a new one is nobody else's. The files beside it
-      // are given the mode it has.
+      // It holds tokens, so it is nobody else's. The files beside it are made
+      // with the mode it has, but some may be there from before.
       closeSync(openSync(path, "a", 0o600));
+      for (const beside of ["", "-wal", "-shm"]) {
+        keepPrivate(`${path}${beside}`);
+      }
     }
     // Nothing that waits for a lock may hold this process up, but here, where
     // it has just started.
@@ -288,7 +294,7 @@ function connect(url: string): DatabaseSync {
     const { version } = database.prepare("SELECT MAX(version) AS version FROM cp_schema_version").get() as {
       version: number | null;
     };
-    if (version !== null && version > MIGRATIONS.length) {
+    if ((version ?? 0) > MIGRATIONS.length) {
       throw new Error(`its schema is version ${version}, and this program knows ${MIGRATIONS.length}`);
     }
     database.exec("PRAGMA busy_timeout=0");

@@ -154,7 +154,8 @@ export default {
   ],
 
   vitest: {
-    configFile: "vitest.config.ts",
+    // Every test, with what a thread lacks and some of them need.
+    configFile: "vitest.mutation.config.ts",
   },
 
   // NOTE on the typescript-checker plugin: intentionally NOT enabled here.

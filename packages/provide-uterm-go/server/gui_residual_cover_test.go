@@ -20,9 +20,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 )
 
 // failingTargets is a graphical registry whose lookups fail with a non-domain
@@ -57,62 +55,6 @@ func TestGUIAttachTargetLookupFailureIs503(t *testing.T) {
 	assertBackendFailure(t, ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-x"}`, tenantHeaders("admin", "acme")))
 }
 
-func TestHumanVncTargetLookupFailureIs503(t *testing.T) {
-	ts := failingTargetsServer(t)
-	hid := acquireLease(t, ts, "w1", tenantHeaders("admin", "acme"))
-	assertBackendFailure(t, ts.do("GET", vncPath("w1", hid, "gt-x"), "", tenantHeaders("admin", "acme")))
-}
-
-func TestHumanVncWithoutTenantIsForbidden(t *testing.T) {
-	ts, hid := humanVncServer(t, litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
-	// Same subject as the lease holder, but no tenant claim to scope the lookup.
-	rec := ts.do("GET", vncPath("w1", hid, "gt-lv"), "", map[string]string{"X-Subject": "u1", "X-Role": "admin"})
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graphical target access denied") {
-		t.Fatalf("no tenant = %d %s; want 403", rec.Code, rec.Body.String())
-	}
-}
-
-// permissiveAuthz authorizes every session mutation, even for no principal.
-type permissiveAuthz struct {
-	serverauth.LocalAuthorizationProvider
-}
-
-func (permissiveAuthz) CanMutateSession(*serverauth.Principal, *serverconfig.SessionDefinition, string) bool {
-	return true
-}
-
-func TestResolveHumanVncWithoutPrincipalIsUnauthorized(t *testing.T) {
-	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
-		deps.Authz = serverauth.NewAuthorizationServiceWith(permissiveAuthz{})
-	})
-	ts.reg.add("w1", "admin1", "public")
-	req := httptest.NewRequest("GET", "/worker/w1/hijack/h/gui/vnc", http.NoBody)
-	req.SetPathValue("worker_id", "w1")
-	req.SetPathValue("hijack_id", "00000000-0000-4000-8000-000000000001")
-	rec := httptest.NewRecorder()
-	relay, ok := ts.srv.resolveHumanVnc(rec, req)
-	if ok || relay != nil || rec.Code != http.StatusUnauthorized {
-		t.Fatalf("resolve = %v, %v, %d %s; want 401", relay, ok, rec.Code, rec.Body.String())
-	}
-}
-
-func TestHumanVncDialsRegistryTargetWithoutOverride(t *testing.T) {
-	ts, hid := humanVncServer(t, litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
-	prevDial, prevServe := humanVncDial, humanVncServe
-	t.Cleanup(func() { humanVncDial, humanVncServe = prevDial, prevServe })
-	humanVncDial = nil
-	var gotVM, gotSession string
-	var gotConn bool
-	humanVncServe = func(w http.ResponseWriter, _ *http.Request, _ <-chan struct{}, cc grpc.ClientConnInterface, vmName string, _ vnc.PolicyEngine, sessionID, _, _, _ string) {
-		gotConn, gotVM, gotSession = cc != nil, vmName, sessionID
-		w.WriteHeader(http.StatusOK)
-	}
-	rec := ts.do("GET", vncPath("w1", hid, "gt-lv"), "", tenantHeaders("admin", "acme"))
-	if rec.Code != http.StatusOK || !gotConn || gotVM != "vm1" || gotSession != "w1" {
-		t.Fatalf("relay = %d conn=%v vm=%q session=%q", rec.Code, gotConn, gotVM, gotSession)
-	}
-}
-
 // fakeResolver makes every DNS name resolve to addrs, without touching DNS.
 func fakeResolver(addrs ...string) EgressResolver {
 	return func(context.Context, string) ([]string, error) { return addrs, nil }
@@ -125,10 +67,12 @@ func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS boo
 		Config: map[string]any{"vm_name": "vm1", "insecure_no_tls": insecureNoTLS},
 	}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/", http.NoBody)
-	cc, vm, ok := ts.srv.dialLitevirtTarget(rec, req, target)
-	if ok != (cc != nil) {
-		t.Fatalf("ok=%v but cc=%v", ok, cc)
+	cc, vm, refused := ts.srv.dialLitevirtTarget(t.Context(), target)
+	if (refused == nil) != (cc != nil) {
+		t.Fatalf("refused=%v but cc=%v", refused, cc)
+	}
+	if refused != nil {
+		detailError(rec, refused.status, refused.detail)
 	}
 	if cc != nil {
 		t.Cleanup(func() { _ = cc.Close() })

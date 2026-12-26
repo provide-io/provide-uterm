@@ -11,6 +11,7 @@
  * command is typed through the lease it was submitted under, or not at all.
  */
 
+import { identityIn, identityOf } from "../auth/tenancy.ts";
 import type { StoredApprovalRequest } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type FeatureRoute, refusal, type ServerFeature } from "./feature.ts";
@@ -77,6 +78,7 @@ export async function handleApprovalRequest(
         group_id: held.groupId ?? null,
         is_fanout: held.isFanout ?? false,
         submitter_id: held.submitterId,
+        submitter_tenant_id: held.submitterTenantId,
         command: held.command,
         status: held.status,
         created_at: held.createdAt,
@@ -91,7 +93,7 @@ export async function handleApprovalRequest(
   if (held === undefined || !(await hub.approvalFlow.isForAdmin(principal, held))) {
     return refusal(404, "Approval request not found");
   }
-  if (held.submitterId === principal.subject_id) {
+  if (identityOf(principal) === identityIn(held.submitterTenantId, held.submitterId)) {
     return refusal(403, `Cannot ${decision[2]} your own command`);
   }
   const { delivered, detail } = await hub.approvalFlow.resolve(held.workerId, requestId, approves, reason);

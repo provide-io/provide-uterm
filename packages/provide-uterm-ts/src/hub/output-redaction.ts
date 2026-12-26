@@ -80,18 +80,29 @@ export async function redactForRecipient(
   return rules.length === 0 ? message : redactFrameFields({ ...message, type }, rules);
 }
 
-/** The events that carry what the terminal showed, or somebody's words about it. */
-const CONTENT_EVENT_TYPES: ReadonlySet<unknown> = new Set([...OUTPUT_FRAME_TYPES, "annotation"]);
+/** `texts` as `recipient` may read them: what was on a screen, and is no frame any more. */
+export async function redactTextsForRecipient(
+  outputRules: OutputRules | undefined,
+  texts: readonly string[],
+  recipient: OutputRecipient,
+): Promise<readonly string[]> {
+  const rules = (await outputRules?.(recipient)) ?? [];
+  const { redact } = new StreamRedactor(rules);
+  return rules.length === 0 ? texts : texts.map(redact);
+}
 
-/** A copy of `event` with its content redacted, as the frame it records would be. */
+/**
+ * `event` with what the terminal showed redacted, as the frame it records would
+ * be, and somebody's words about it.
+ */
 function redactEvent(event: Record<string, unknown>, rules: readonly RedactionRule[]): Record<string, unknown> {
-  if (!CONTENT_EVENT_TYPES.has(event.type)) {
-    return event;
-  }
   const data = event.data as Record<string, unknown>;
   if (event.type === "annotation") {
     // No field of one is known to be harmless, so every string in it goes through.
     return { ...event, data: redactStructure(data, new StreamRedactor(rules).redact) };
+  }
+  if (!carriesOutput(event)) {
+    return event;
   }
   const redacted = redactFrameFields({ ...data, type: event.type }, rules);
   // Only what the event holds: a frame's absent fields come back empty.

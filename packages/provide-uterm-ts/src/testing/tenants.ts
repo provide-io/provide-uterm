@@ -49,6 +49,13 @@ export interface TenantCorpus {
     made: { by: string; members: string[]; status: number; error: string | null }[];
     seen: Record<string, { lists: boolean; sends: number; grants: number; deletes: number }>;
   };
+  /** The captured sessions that ended, and what everybody gets of them. */
+  previous: {
+    ended: { session_id: string; owner: string | null; tenant_id: string | null; visibility: string }[];
+    people: Record<string, { listed: string[]; answers: Record<string, Answers> }>;
+  };
+  /** What becomes of the login that alice of acme told of. */
+  logins: { by: string; event: "open" | "close"; status: number; there: boolean }[];
   leases: { held_by: string; released_by: string; link: boolean; status: number }[];
   connections: { first: string; second: string; refused: boolean }[];
   adhoc: Record<"true" | "false", Record<string, string | null>>;

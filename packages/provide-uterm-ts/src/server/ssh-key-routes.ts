@@ -118,12 +118,11 @@ function givenIn({ subject, role, expires_in_s: expiresInS }: Body): GivenKey | 
     return refusal(422, "role must be viewer, operator or admin");
   }
   const isLifetime =
-    typeof expiresInS === "number" &&
     Number.isInteger(expiresInS) &&
-    expiresInS >= MIN_KEY_LIFETIME_S &&
-    expiresInS <= MAX_KEY_LIFETIME_S;
+    (expiresInS as number) >= MIN_KEY_LIFETIME_S &&
+    (expiresInS as number) <= MAX_KEY_LIFETIME_S;
   return isLifetime
-    ? { subjectId: subject, role: role as string, expiresInS }
+    ? { subjectId: subject, role: role as string, expiresInS: expiresInS as number }
     : refusal(422, `expires_in_s must be a whole number from ${MIN_KEY_LIFETIME_S} to ${MAX_KEY_LIFETIME_S}`);
 }
 
@@ -184,7 +183,7 @@ async function remove(app: AppServices, call: RouteCall): Promise<Response> {
     return refusal(404, "unknown SSH key");
   }
   write(app, call, "ssh_key.remove", record);
-  await logins.recheck(fingerprint);
+  await logins.recheck();
   return Response.json({ ok: true, fingerprint });
 }
 
