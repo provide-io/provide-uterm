@@ -19,6 +19,7 @@ import (
 func newAuditCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "audit",
+		RunE:  needsAction,
 		Short: "verify a tamper-evident WORM audit log",
 		Long:  "Verify the integrity of a hash-chained append-only audit log.",
 	}
@@ -35,7 +36,7 @@ func newAuditCmd() *cobra.Command {
 			hashSet := f.Changed("expected-hash")
 			// A head is a (seq, hash) pair; one without the other is a usage error.
 			if seqSet != hashSet {
-				return fmt.Errorf("--expected-seq and --expected-hash must be given together")
+				return usageErrorf("--expected-seq and --expected-hash must be given together")
 			}
 			if seqSet {
 				seq, _ := f.GetInt("expected-seq")

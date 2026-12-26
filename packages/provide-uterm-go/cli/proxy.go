@@ -51,14 +51,14 @@ func newProxyCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bbsPort, err := strconv.Atoi(args[1])
 			if err != nil {
-				return fmt.Errorf("PORT must be an integer: %q", args[1])
+				return usageErrorf("PORT must be an integer: %q", args[1])
 			}
 			port, _ := cmd.Flags().GetInt("port")
 			bind, _ := cmd.Flags().GetString("bind")
 			path, _ := cmd.Flags().GetString("path")
 			transport, _ := cmd.Flags().GetString("transport")
 			if transport != "telnet" && transport != "ssh" {
-				return fmt.Errorf("--transport must be telnet or ssh, got %q", transport)
+				return usageErrorf("--transport must be telnet or ssh, got %q", transport)
 			}
 			if transport == "ssh" {
 				return fmt.Errorf("SSH proxy is unavailable without authentication and host key verification")

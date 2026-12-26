@@ -44,9 +44,9 @@ func newGatewayCmd() *cobra.Command {
 // needsAction is for a command that is only the name of others.
 func needsAction(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath())
+		return usageErrorf("unknown command %q for %q", args[0], cmd.CommandPath())
 	}
-	return errors.New("the following arguments are required: ACTION")
+	return usageErrorf("the following arguments are required: ACTION")
 }
 
 // runGatewayInit makes both keys, and says what the server and the clients have to know.
