@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.requests import HTTPConnection  # noqa: TC002 -- FastAPI reads the annotation
 
-from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE
+from provide.uterm.server.withdrawal import CHANGED_CLOSE_CODE, LINK_ENDED_CLOSE_CODE, SIGNED_OUT_CLOSE_CODE
 from provide.uterm.server.withdrawal_judge import CONSOLE, READER, TERMINAL
 
 if TYPE_CHECKING:
@@ -35,6 +35,11 @@ _SOCKETS = (
     (re.compile(r"/ws/browser/([\w\-]+)/term"), TERMINAL),
     (re.compile(r"/worker/([\w\-]+)/hijack/[0-9a-f\-]+/gui/vnc"), CONSOLE),
 )
+_LAST_EVENTS = {
+    LINK_ENDED_CLOSE_CODE: "viewer_access_revoked",
+    CHANGED_CLOSE_CODE: "access_changed",
+    SIGNED_OUT_CLOSE_CODE: "sign_in_ended",
+}
 # What is answered bit by bit, or only once something happens.
 _REQUESTS = (
     (re.compile(r"/api/sessions/([\w\-]+)/(?:events/stream|events/watch|snapshot)"), READER),
@@ -210,8 +215,7 @@ class _Answer:
 
 def last_event(end: End) -> bytes:
     """What an event stream says before it stops."""
-    revoked = end.code == LINK_ENDED_CLOSE_CODE
-    event = {"type": "viewer_access_revoked" if revoked else "access_changed", "reason": end.reason}
+    event = {"type": _LAST_EVENTS[end.code], "reason": end.reason}
     return f"data: {json.dumps(event)}\n\n".encode()
 
 

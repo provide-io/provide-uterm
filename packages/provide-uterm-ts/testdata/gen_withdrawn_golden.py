@@ -20,8 +20,11 @@ expires, and by the clock. The rules are in ``docs/security-considerations.md``.
   ``role`` at a terminal and whether they ``only_watch``, which is what they are judged by.
 * ``judged``: who of them has to go after one of the ``changes``; whoever is not listed in
   ``ended`` stays. ``as`` is one of the ``ends``, and ``status`` and ``detail`` are what a
-  request gets that is still waiting. The links and the API key have an expiry of their own
-  that is still to come unless the change says otherwise.
+  request gets that is still waiting. The links, the API key and the sign-in of everybody who
+  has a name have an expiry of their own that is still to come unless the change says otherwise.
+* ``sign_ins``: until when the sign-in with a JWT is good that has this ``exp``, on a server
+  with this ``clock_skew_seconds``, in seconds since 1970: at ``good_until`` it is over, both
+  for whoever comes and for what is open. Null is never.
 * ``engine``: the same with a policy engine, which says yes to everything when somebody is
   let in and then gives these ``answers`` by action, and ``otherwise`` to the rest. Null is
   no answer. ``end`` is null if it stays, and ``no answer`` if it has to be asked again.
@@ -49,7 +52,9 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
+import jwt
 from starlette.testclient import TestClient
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
@@ -58,25 +63,40 @@ from provide.uterm.server.api_keys import ApiKeyStore
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.app.factory_tunnel_auth import with_link
 from provide.uterm.server.app.open_doors import last_event
+from provide.uterm.server.auth import LocalIdentityProvider
 from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.policy import SessionPolicyResolver
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, UNANSWERED, End, NoAnswerError, Patience, Visit
+from provide.uterm.server.withdrawal import (
+    CHANGED,
+    LINK_ENDED,
+    SIGNED_OUT,
+    UNANSWERED,
+    End,
+    NoAnswerError,
+    Patience,
+    Visit,
+)
 from provide.uterm.server.withdrawal_judge import SessionJudge
 from provide.uterm.tunnel.token_hash import hash_token
 
 OUT = Path(__file__).resolve().parent / "withdrawn_golden.json"
 
-NAMES = {LINK_ENDED.reason: "link", CHANGED.reason: "changed", UNANSWERED.reason: "unanswered"}
+NAMES = {
+    LINK_ENDED.reason: "link",
+    CHANGED.reason: "changed",
+    UNANSWERED.reason: "unanswered",
+    SIGNED_OUT.reason: "signed out",
+}
 
 
 def ends() -> dict[str, Any]:
     return {
         NAMES[end.reason]: {"code": end.code, "reason": end.reason, "event": json.loads(last_event(end)[6:])}
-        for end in (LINK_ENDED, CHANGED, UNANSWERED)
+        for end in (LINK_ENDED, CHANGED, UNANSWERED, SIGNED_OUT)
     }
 
 
@@ -112,6 +132,9 @@ def patience() -> list[dict[str, Any]]:
 # -- judging ---------------------------------------------------------------------------
 
 NOW = 1_800_000_000.0
+JWT_KEY = "not-a-secret-only-for-this-corpus-xx"  # pragma: allowlist secret
+#: What refuses a token that has ended: here it is asked about long after.
+NO_EXPIRY = "jwt.PyJWT._validate_exp"
 
 
 def person(subject: str, role: str = "operator", tenant: str | None = "acme") -> dict[str, Any]:
@@ -153,6 +176,10 @@ CHANGES: dict[str, dict[str, Any]] = {
     "the viewers are revoked": {"viewers": "revoked"},
     "the session is deleted": {"deleted": True},
     "deleted with its links": {"deleted": True, "links": "revoked"},
+    "the sign-in ends": {"sign_in": "expired"},
+    "the sign-in and the links end": {"sign_in": "expired", "links": "expired"},
+    "the sign-in ends after the viewers are revoked": {"viewers": "revoked", "sign_in": "expired"},
+    "the sign-in ends after the session is deleted": {"deleted": True, "sign_in": "expired"},
 }
 LINKS = {
     "watch": Principal(
@@ -178,6 +205,7 @@ class World:
         self.authz = AuthorizationService(provider) if provider else AuthorizationService()
         self.policy = SessionPolicyResolver(AuthConfig(), self.authz)
         self.now = NOW
+        self.sign_in: Principal | None = None
         self.judge = SessionJudge(
             self.policy,
             definition=lambda _session_id: self.session,
@@ -195,6 +223,7 @@ class World:
             roles=frozenset({said["role"]}),
             scopes=frozenset({"*"}),
             claims={"iat": said["iat"]} if "iat" in said else {},
+            signed_in_until=None if said["subject"] in ("anonymous", "apikey") else NOW + 60,
         )
 
     async def let_in(self, door: str, who: str, link: str | None) -> Visit | None:
@@ -216,6 +245,7 @@ class World:
             state["uterm_only_watches"] = may.only_watches
         elif door == "reader":
             state["uterm_only_watches"] = not await self.authz.reaches(principal, self.session)
+        self.sign_in = principal
         visit = Visit("s1", door, state)
         return visit if await self.judge.judge(visit) is None else None
 
@@ -231,6 +261,8 @@ class World:
             self.keys.revoke(self.key.key_id)
         elif change.get("api_key") == "expired":
             self.key.expires_at = self.now
+        if "sign_in" in change and self.sign_in is not None and self.sign_in.signed_in_until is not None:
+            self.sign_in.signed_in_until = self.now
         if "viewers" in change:
             self.authz.revoke_share_viewers("s1", now=self.now)
         if change.get("deleted"):
@@ -243,7 +275,7 @@ def said(end: End | None) -> dict[str, Any] | None:
     if end is None:
         return None
     name = NAMES[end.reason]
-    assert end.code == (4410 if name == "link" else 4403)
+    assert end.code == {"link": 4410, "signed out": 4401}.get(name, 4403)
     return {"as": name, "status": end.status, "detail": end.detail}
 
 
@@ -288,6 +320,26 @@ async def judged(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return every
 
 
+def sign_ins() -> list[dict[str, Any]]:
+    rows = []
+    for exp, skew in ((NOW, 0), (NOW, 15), (NOW, 300), (NOW, -5), (NOW + 0.9, 15), (2**53, 0), (2**63, 15)):
+        auth = AuthConfig(
+            mode="jwt",
+            jwt_public_key_pem=JWT_KEY,
+            jwt_algorithms=["HS256"],
+            jwt_issuer="i",
+            jwt_audience="a",
+            clock_skew_seconds=skew,
+        )
+        token = jwt.encode({"sub": "alice", "iss": "i", "aud": "a", "exp": exp}, JWT_KEY, algorithm="HS256")
+        with mock.patch(NO_EXPIRY):
+            until = LocalIdentityProvider(auth)._principal_from_jwt_token(token).signed_in_until
+        assert until is not None
+        # Anything as far off as this is never; no two languages agree on what comes after it.
+        rows.append({"exp": exp, "clock_skew_seconds": skew, "good_until": None if until >= 2**53 else until})
+    return rows
+
+
 class Engine(WebhookAuthorizationProvider):
     """Says yes to everything until told otherwise."""
 
@@ -326,7 +378,7 @@ async def engine() -> list[dict[str, Any]]:
         ({"admin": None}, yes),
     ]
     rows = []
-    for change in ("nothing", "the links are revoked", "the API key is revoked"):
+    for change in ("nothing", "the links are revoked", "the API key is revoked", "the sign-in ends"):
         for answers, otherwise in everything:
             for door in ("terminal", "console", "reader", "lease"):
                 for who, link in (("bob", None), ("bob", "drive"), ("nobody", "watch"), ("an API key", "drive")):
@@ -627,6 +679,7 @@ def main() -> None:
         "changes": CHANGES,
         "opened": who_is_in,
         "judged": asyncio.run(judged(who_is_in)),
+        "sign_ins": sign_ins(),
         "engine": asyncio.run(engine()),
         "wire": WIRE,
         "scenarios": scenarios(),

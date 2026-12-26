@@ -7,7 +7,7 @@
 A terminal, a console, an event stream, a request that waits and a lease were
 each let in once. Every one of them is a :class:`Visit`, and :class:`Visits` has
 it judged again when something about its session, its link or its key changes,
-and every :data:`RECHECK_EVERY_S` for what changes elsewhere: in a policy engine,
+when a sign-in runs out, and every :data:`RECHECK_EVERY_S` for what changes elsewhere: in a policy engine,
 or by the clock. Whoever has less left than they were let in with is ended, and
 comes back with what they may.
 
@@ -50,6 +50,10 @@ LINK_ENDED_REASON = "viewer access revoked"
 CHANGED_CLOSE_CODE = 4403
 CHANGED_REASON = "your access to this session has changed"
 UNANSWERED_REASON = "your access to this session cannot be checked"
+#: The sign-in has run out that this was opened with. 4401 echoes HTTP 401: come
+#: back, and sign in anew.
+SIGNED_OUT_CLOSE_CODE = 4401
+SIGNED_OUT_REASON = "your sign-in has ended"
 
 
 class NoAnswerError(Exception):
@@ -69,6 +73,7 @@ class End:
 LINK_ENDED = End(LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON)
 CHANGED = End(CHANGED_CLOSE_CODE, CHANGED_REASON)
 UNANSWERED = End(CHANGED_CLOSE_CODE, UNANSWERED_REASON)
+SIGNED_OUT = End(SIGNED_OUT_CLOSE_CODE, SIGNED_OUT_REASON, 401, "authentication required")
 
 
 class Patience:
@@ -134,13 +139,13 @@ class Judge(Protocol):
         """Whether it has been decided that *visit* may be."""
 
     def lost(self, visit: Visit) -> bool:
-        """Whether the link or the key that opened *visit* is good no more; nobody has to be asked."""
+        """Whether the link, the key or the sign-in that opened *visit* is good no more; nobody has to be asked."""
 
     def cut_off(self, visit: Visit) -> bool:
         """Whether *visit* is a viewer's of the session whose tokens were revoked."""
 
     def good_for_s(self, visit: Visit) -> float:
-        """In how many seconds a link or key of *visit* expires; infinity if none does."""
+        """In how many seconds a link, key or sign-in of *visit* expires; infinity if none does."""
 
     async def judge(self, visit: Visit) -> End | None:
         """How *visit* ends, if it does.

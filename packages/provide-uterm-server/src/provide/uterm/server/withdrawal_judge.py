@@ -7,7 +7,8 @@
 What they came with is not sent again: it is looked up what became of it. A link
 is good as long as the session has the token it was made of, and an API key as
 long as it was not revoked; both until they expire. Whoever is left is asked the
-same as at the door.
+same as at the door. The end of a sign-in ends whatever it opened, for there may
+be a new one, and only whoever comes back can say so.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING, cast
 
 from provide.uterm.server.authorization_webhook import unanswered
 from provide.uterm.server.bridge.routes.rest_gui import CAP_ATTACH, CAP_DRIVE
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, UNANSWERED, End, NoAnswerError
+from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, SIGNED_OUT, UNANSWERED, End, NoAnswerError
 from provide.uterm.tunnel.token_hash import verify_token
 
 if TYPE_CHECKING:
@@ -89,7 +90,7 @@ class SessionJudge:
 
     def lost(self, visit: Visit) -> bool:
         left = self._left(visit)
-        return left.link_gone or left.key_gone
+        return left.link_gone or left.key_gone or self._sign_in_expiry(visit) <= self._clock()
 
     def cut_off(self, visit: Visit) -> bool:
         principal = self._principal(visit)
@@ -98,12 +99,16 @@ class SessionJudge:
     def good_for_s(self, visit: Visit) -> float:
         """What has expired already is not counted: it was judged by."""
         now = self._clock()
-        ends = [self._link_expiry(visit), self._key_expiry(visit)]
+        ends = [self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit)]
         return min((end - now for end in ends if end > now), default=math.inf)
 
     @staticmethod
     def _principal(visit: Visit) -> Principal | None:
         return cast("Principal | None", visit.state.get("uterm_principal"))
+
+    def _sign_in_expiry(self, visit: Visit) -> float:
+        principal = self._principal(visit)
+        return math.inf if principal is None or principal.signed_in_until is None else principal.signed_in_until
 
     def _link_expiry(self, visit: Visit) -> float:
         """When the link ends that *visit* was opened with: never without one, long ago if it was taken back."""
@@ -148,6 +153,8 @@ class SessionJudge:
         left = self._left(visit)
         if self.cut_off(visit):
             return LINK_ENDED
+        if self._sign_in_expiry(visit) <= self._clock():
+            return SIGNED_OUT
         ended = LINK_ENDED if left.link_gone else CHANGED
         if left.principal is None:
             return replace(ended, status=401, detail="authentication required")

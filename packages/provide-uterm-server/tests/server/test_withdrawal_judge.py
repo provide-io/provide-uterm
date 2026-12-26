@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import math
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -19,7 +20,7 @@ from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvi
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.policy import SessionPolicyResolver
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, UNANSWERED, End, NoAnswerError, Visit
+from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, SIGNED_OUT, UNANSWERED, End, NoAnswerError, Visit
 from provide.uterm.server.withdrawal_judge import CONSOLE, READER, TERMINAL, SessionJudge
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -438,3 +439,57 @@ async def test_a_console_needs_its_own_right_besides() -> None:
     engine.says = {"session.control.hijack": {"allow": False}}
     assert await world.judge.judge(console) == CHANGED
     assert await world.judge.judge(lease) == CHANGED
+
+
+# --- the sign-in --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("door", [TERMINAL, CONSOLE, READER, LEASE])
+@pytest.mark.parametrize("link", [None, WATCHES, DRIVES])
+async def test_the_end_of_a_sign_in_ends_what_it_opened(door: str, link: Principal | None) -> None:
+    """Also what a link would still be enough for: that is opened anew, by nobody in particular."""
+    world = World()
+    visit = await world.visit(door, person("boss", "admin", signed_in_until=NOW + 5), link)
+    assert world.judge.good_for_s(visit) == 5
+    world.now += 4.99
+    assert await world.judge.judge(visit) is None
+    world.now = NOW + 5
+    assert world.judge.lost(visit)
+    assert world.judge.good_for_s(visit) == math.inf
+    assert await world.judge.judge(visit) == End(4401, "your sign-in has ended", 401, SIGN_IN)
+
+
+async def test_nobody_is_asked_about_a_sign_in_that_has_ended() -> None:
+    world = World()
+    visit = await world.visit(TERMINAL, person("alice", signed_in_until=NOW + 5))
+    world.now += 5
+    with mock.patch.object(SessionPolicyResolver, "browser_role", side_effect=NoAnswerError("away")) as asked:
+        assert await world.judge.judge(visit) == SIGNED_OUT
+        world.session = None
+        assert await world.judge.judge(visit) == SIGNED_OUT
+    asked.assert_not_called()
+
+
+async def test_a_guest_who_was_revoked_does_not_come_back_with_another_sign_in() -> None:
+    world = World(visibility="public")
+    guest = person("share:s1:guest", "viewer", None, signed_in_until=NOW + 5, claims={"iat": NOW - 10})
+    visit = await world.visit(TERMINAL, guest)
+    world.authz.revoke_share_viewers("s1", now=NOW)
+    world.now += 5
+    assert await world.judge.judge(visit) == LINK_ENDED
+
+
+@pytest.mark.parametrize(
+    ("link_s", "sign_in_s", "code"),
+    # After the end of a link that nothing is left without, no browser comes back.
+    [(5, 9, 4410), (9, 5, 4401), (5, 5, 4401)],
+)
+async def test_what_ends_first_decides(link_s: int, sign_in_s: int, code: int) -> None:
+    world = World(visibility="private")
+    world.tokens["s1"]["expires_at"] = NOW + link_s
+    visit = await world.visit(TERMINAL, person("bob", signed_in_until=NOW + sign_in_s), DRIVES)
+    assert world.judge.good_for_s(visit) == 5
+    world.now += 5
+    end = await world.judge.judge(visit)
+    assert end is not None
+    assert end.code == code

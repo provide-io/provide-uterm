@@ -79,6 +79,20 @@ def test_an_api_key_ends_only_what_it_opened(session: str, change: str) -> None:
     assert {OPENED[number]["who"] for number in ended} <= {"an API key"}
 
 
+@pytest.mark.parametrize("session", CORPUS["sessions"])
+@pytest.mark.parametrize("change", [name for name, change in CORPUS["changes"].items() if "sign_in" in change])
+def test_nothing_outlives_the_sign_in_that_opened_it(session: str, change: str) -> None:
+    ended = _ended(session, change)
+    for row in OPENED.values():
+        if row["session"] != session or row["who"] in ("nobody", "an API key"):
+            continue
+        # Whoever was revoked as well does not come back with another sign-in. That is of the
+        # guests who have nothing but their token.
+        guest = row["who"] == "a guest whose token is old" and row["link"] is None
+        revoked = guest and "viewers" in CORPUS["changes"][change]
+        assert ended[row["id"]]["as"] == ("link" if revoked else "signed out"), row
+
+
 def test_who_is_left_after_a_session_moves_is_let_in_there() -> None:
     """Of another tenant nobody stays by their name but whoever administers everything."""
     for session, about in CORPUS["sessions"].items():
@@ -100,6 +114,10 @@ def test_who_is_left_after_a_session_moves_is_let_in_there() -> None:
 
 def test_silence_ends_nothing_that_is_not_gone() -> None:
     for row in CORPUS["engine"]:
+        if row["change"] == "the sign-in ends" and row["open"]["who"] == "bob":
+            # Whatever the engine says.
+            assert row["end"]["as"] == "signed out", row
+            continue
         silent = row["otherwise"] is None and not row["answers"]
         if silent and row["change"] == "nothing":
             assert row["end"] == "no answer", row
