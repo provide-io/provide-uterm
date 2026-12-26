@@ -82,6 +82,46 @@ uterm gateway run --server URL --id ID --keys DIR [--bind ADDR] [--port PORT]
   no forwarding, no agent, no exec, no subsystem, no environment besides `TERM`
   and `COLORTERM`.
 
+- The key files are `gateway_key.pem` (PKCS #8) and `ssh_host_ed25519_key`
+  (OpenSSH), neither with a passphrase. `init` proposes the name of `DIR` as the
+  `id` when it is one, else `gateway`, and prints the host key and its fingerprint.
+- Neither a proxy of the environment nor a redirect is followed, and an answer is
+  read only if it has the status, the form and at most the size (4 MiB) it should
+  have, uncompressed and within 10 seconds. Anything else is "cannot check at the
+  moment".
+
+A visit at the gateway:
+
+- A key of a kind that no server takes is refused without a question, with the
+  reason of the corpus `sshkeys`. One banner serves an unknown key and one that
+  the idle limit stopped, because the server does not tell the gateway which it
+  is: `The key FINGERPRINT is not known here, or its holder has not signed in for a
+  while.` and `Sign in and look at URL/app/ssh-keys`. If the server cannot be
+  asked: `The server cannot be asked at the moment. Please try again later.`
+- A signature with SHA-1 (`ssh-rsa`) is refused even if the SSH library takes it.
+  Whoever only offers a key has proved nothing: the key that counts is the one
+  whose signature was good.
+- The list is numbered in the order of the server's answer: `NUMBER  NAME  (ID)`,
+  without the id where it is the name. A number and Enter open a session, `q`,
+  Ctrl-C, Ctrl-D and five minutes without a choice leave. What was typed after
+  Enter goes to the session.
+- Terminal data is text and is sent as UTF-8 in both directions; `TERM` and
+  `COLORTERM` choose the colours. A `snapshot` is painted as the web page paints
+  it, and the first one moves what was there up instead of erasing it.
+  `approval_pending`, `worker_disconnected` and `error` are shown as a line of
+  their own; every other frame, `redirect` too, does nothing.
+- 1000 ends the visit, 4403 with its reason, 1008 with `The session cannot be
+  opened.`, and so does a 401. After anything else the gateway tries again every 3
+  seconds, 12 times; a connection that lasted a minute begins the count anew. What
+  is typed meanwhile is dropped, and Ctrl-C leaves.
+
+`uterm ssh-key add FILE | list | remove KEY` take `--server` (a server on this
+machine if left out), `--ca`, `--token` and `--token-file`. `add` reads the file as
+the server will and so never sends a private key; `--name` is the key's comment if
+left out. An admin gives a key to somebody else with `--subject`, `--role` and
+`--days`, and sees everybody's with `list --all`. The token goes to an `https`
+address or a loopback one only.
+
 `uterm listen` keeps its telnet listener for other servers. It loses its SSH
 listener with all its options.
 
@@ -236,7 +276,8 @@ it reconnects as before, with a new pass each time.
 
 - The gateway allows 6 keys per connection, 30 seconds until login, 10
   connections at a time that are not logged in yet per address (an IPv6 address
-  counts by its /64), and 1,000 connections in all.
+  counts by its /64), and 1,000 connections in all. A connection has 10 shells at
+  most.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the
   moment", never as a known key.

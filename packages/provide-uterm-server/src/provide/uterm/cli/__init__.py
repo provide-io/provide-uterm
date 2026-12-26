@@ -433,6 +433,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     add_audit_subcommand(sub)
 
+    # ---- gateway and ssh-key subcommands ----
+    from provide.uterm.cli.gateway import add_gateway_subcommand
+    from provide.uterm.cli.ssh_key import add_ssh_key_subcommand
+
+    add_gateway_subcommand(sub)
+    add_ssh_key_subcommand(sub)
+
     # ---- server subcommand ----
     # The reference hosted server is also reachable via the legacy
     # ``uterm-server`` console script, but ``uterm server`` is canonical.
