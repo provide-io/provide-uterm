@@ -168,15 +168,16 @@ public sealed class TransportSession : IAsyncDisposable
             _readerTask = null;
         }
 
-        cts?.Cancel();
-        if (reader is not null)
+        try
         {
-            try { await reader.ConfigureAwait(false); }
-            catch { /* cancelled */ }
+            cts?.Cancel();
+            if (reader is not null) await reader.ConfigureAwait(false);
         }
-
-        cts?.Dispose();
-        await _transport.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+        finally
+        {
+            cts?.Dispose();
+            await _transport.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Go/spec-compatible alias for <see cref="CloseAsync"/>.</summary>
@@ -347,6 +348,13 @@ public sealed class TransportSession : IAsyncDisposable
                 {
                     chunk = await _transport.ReceiveAsync(4096, TimeSpan.FromMilliseconds(500), ct)
                         .ConfigureAwait(false);
+
+                    if (chunk.Length == 0)
+                    {
+                        // timeout with no data — keep reading while connected
+                        if (!_transport.IsConnected()) break;
+                        continue;
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -362,13 +370,6 @@ public sealed class TransportSession : IAsyncDisposable
                     // An untyped failure still ended the connection; say what it was.
                     RecordClose(TransportClose.FromException(ex));
                     break;
-                }
-
-                if (chunk.Length == 0)
-                {
-                    // timeout with no data — keep reading while connected
-                    if (!_transport.IsConnected()) break;
-                    continue;
                 }
 
                 ProcessIncoming(chunk, control, utf8);
