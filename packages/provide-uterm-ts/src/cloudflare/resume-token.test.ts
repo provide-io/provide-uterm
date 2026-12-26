@@ -7,13 +7,45 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
-import { type Deployment, stubWorkerd } from "../testing/cf-session.ts";
-import { come, deployment, type LinkName } from "../testing/cf-withdrawal.ts";
+import { Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { changeLinks, come, deployment, type LinkName } from "../testing/cf-withdrawal.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { hashToken } from "../tunnel/token-hash.ts";
 import type { Visitor } from "./index.ts";
 import { isResumeTokenOf, resumeTokenFor } from "./resume-token.ts";
 
 beforeEach(stubWorkerd);
 afterEach(() => void vi.unstubAllGlobals());
+
+interface Holder {
+  issuer?: string;
+  tenant?: string;
+  subject?: string;
+  link?: string;
+}
+interface Step {
+  browser?: string;
+  do: "connect" | "leave" | "hijack" | "release" | "resume" | "rotate" | "restart" | "recreate";
+  person?: string | null;
+  tenant?: string;
+  role?: string;
+  link?: "share" | "control";
+  session?: string;
+  token?: unknown;
+  token_of?: string;
+  worker?: string[];
+  answer?: Record<string, unknown> | null;
+}
+interface Scenario {
+  name: string;
+  input_mode: string;
+  steps: Step[];
+}
+const golden = loadGolden<{
+  holders: Array<{ had: Holder; shows: Holder; same: boolean }>;
+  scenarios: Scenario[];
+  restarts: Scenario[];
+}>("resumerights_golden.json");
 
 const principal = { subjectId: "ann", roles: ["admin"], tenantId: "acme", issuer: "https://idp" };
 const link = { role: "admin", digest: "a1" } as const;
@@ -36,6 +68,14 @@ describe("a resume token", () => {
     expect(isFor(given, now)).toBe(isGood);
   });
 
+  it.each(golden.holders)("is for whom it was given to: $had, shown by $shows", ({ had, shows, same }) => {
+    const visitorOf = ({ issuer, tenant, subject, link: token }: Holder): Visitor => ({
+      ...(subject && { principal: { subjectId: subject, roles: [], issuer, tenantId: tenant } }),
+      ...(token && { link: { role: "admin", digest: hashToken(token) } }),
+    });
+    expect(isFor(visitorOf(had), visitorOf(shows))).toBe(same);
+  });
+
   it("is another each time, and says nobody's name", () => {
     const [one, other] = [resumeTokenFor(undefined), resumeTokenFor(undefined)];
     expect(one).not.toBe(other);
@@ -47,6 +87,84 @@ describe("a resume token", () => {
 });
 
 describe("coming back", () => {
+  /** One object is one session here, and one that was deleted does not come again. */
+  const isHere = ({ steps }: Scenario): boolean =>
+    steps.every(({ do: what, session = "s1" }) => what !== "recreate" && session === "s1");
+
+  it.each([...golden.scenarios, ...golden.restarts].filter(isHere))("is as in the reference: $name", async (row) => {
+    const app = new Deployment();
+    const links = (round: number) => ({
+      share_token_hash: hashToken(`share-${round}`),
+      control_token_hash: hashToken(`control-${round}`),
+    });
+    let round = 0;
+    app.register({ visibility: "public", ...links(round) });
+    let worker = await app.worker();
+    await app.say(worker, { type: "worker_hello", input_mode: row.input_mode });
+    worker.take();
+    const browsers: Record<string, FakeSocket> = {};
+    const tokens: Record<string, unknown> = {};
+    const said = (name: string): Record<string, unknown>[] => {
+      const frames = (browsers[name] as FakeSocket).take();
+      tokens[name] = frames.findLast(({ type }) => type === "hello")?.resume_token ?? tokens[name];
+      return frames;
+    };
+    for (const {
+      browser = "",
+      do: what,
+      person,
+      tenant,
+      role = "",
+      link,
+      token,
+      token_of: whose,
+      ...step
+    } of row.steps) {
+      const socket = browsers[browser] as FakeSocket;
+      switch (what) {
+        case "connect": {
+          const cookie = `uterm_tunnel_s1=${link}-${round}`;
+          browsers[browser] = await app.connect("/ws/browser/s1/term", {
+            ...(person && { token: await tokenFor(person, [role], tenant === undefined ? {} : { tenant_id: tenant }) }),
+            ...(link && { headers: { Cookie: cookie } }),
+          });
+          said(browser);
+          break;
+        }
+        case "leave":
+          await app.hangUp(socket);
+          break;
+        case "rotate":
+          round += 1;
+          await changeLinks(app);
+          app.register({ visibility: "public", ...links(round), credentials_at: Date.now() / 1000 });
+          break;
+        case "restart": {
+          const [kept] = app.evict();
+          worker = kept as FakeSocket;
+          break;
+        }
+        case "resume": {
+          await app.say(socket, { type: "resume", token: whose === undefined ? token : tokens[whose] });
+          const frames = said(browser);
+          const hello = frames.find(({ type, resumed }) => type === "hello" && resumed === true);
+          const { hijacked, owner } = frames.findLast(({ type }) => type === "hijack_state") ?? {};
+          const answer = hello && {
+            ...{ role: hello.role, can_hijack: hello.can_hijack },
+            ...{ hijacked, hijacked_by_me: owner === "me" },
+          };
+          expect(answer ?? null).toEqual(step.answer);
+          break;
+        }
+        default:
+          await app.say(socket, { type: `hijack_${what === "hijack" ? "request" : what}` });
+          said(browser);
+      }
+      const orders = worker.take().flatMap(({ type, action }) => (type === "control" ? [action] : []));
+      expect([what, orders]).toEqual([what, step.worker ?? []]);
+    }
+  });
+
   /** Lose a terminal that has the hijack, and hand over its token. */
   async function lost(app: Deployment, who: string, by: LinkName): Promise<string> {
     const socket = await come(app, who, by);

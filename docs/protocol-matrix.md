@@ -164,9 +164,8 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
 | `hello.resumed` | `true` on successful resume | `true` on successful resume |
 | WS frame `{"type":"resume","token":"…"}` | served (first message after connect) | served (any browser message) |
 | Token TTL | configurable via `resume_ttl_s` (default 300s) | configurable via `resume_ttl_s` (default 300s) |
-| Whom a token is good for | whoever has it | on the Python Worker whoever has it; on the TypeScript one the person or the link that it was given to, see T43 in the [divergence matrix](./cloudflare-divergence-matrix.md) |
 | Token storage | `InMemoryResumeStore` (default) or pluggable | DO SQLite `resume_tokens` table |
-| Who a token is good for | the person (issuer, tenant, subject) it was given to, or the link of somebody who did not sign in; shown by anybody else it is used up | not checked |
+| Who a token is good for | the person (issuer, tenant, subject) it was given to, or the link of somebody who did not sign in; shown by anybody else it is used up | on the TypeScript Worker likewise; on the Python one not checked, see T43 in the [divergence matrix](./cloudflare-divergence-matrix.md) |
 | Token lifetime after disconnect | preserved until TTL | preserved until TTL |
 | Invalid/expired token behavior | silently ignored, fresh session stands | silently ignored, fresh session stands |
 | Hijack ownership recovery | yes, if lease still active and no new owner | yes, if lease still active and no new owner |

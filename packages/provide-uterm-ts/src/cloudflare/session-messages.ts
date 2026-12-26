@@ -351,9 +351,9 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
     if (record === undefined || record.worker_id !== workerId) {
       return undefined;
     }
-    store.revokeResumeToken(token);
     const { visitor } = attachmentFields(socket);
     if (!isResumeTokenOf(token, visitor)) {
+      store.revokeResumeToken(token);
       return undefined;
     }
     const role = lesserRole(record.role, session.roleOf(socket));
@@ -362,9 +362,11 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
     const mayDrive = wasDriver && role === "admin" && session.state.inputMode !== "open";
     const lease = mayDrive ? await holdWorker(session, owner) : undefined;
     if (typeof lease === "string") {
+      // The token is good for another try.
       return undefined;
     }
 
+    store.revokeResumeToken(token);
     const id = wsKey(socket);
     const fresh = resumeTokenFor(visitor);
     store.createResumeToken(fresh, workerId, role, session.config.resume_ttl_s);
