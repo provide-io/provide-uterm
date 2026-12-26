@@ -38,6 +38,7 @@ from provide.uterm.control_channel import (
     DataChunk,
     encode_control_frame,
 )
+from provide.uterm.server.bridge.browser_outbox import BrowserOutbox, SessionPace
 from provide.uterm.server.bridge.frames import (
     make_hello_frame,
     make_term_frame,
@@ -466,6 +467,29 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
         await hub.prune_if_idle(worker_id)
 
 
+async def _behind_an_outbox(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
+    """Serve a browser that may read as slowly as it likes without anybody else noticing."""
+
+    async def last_screen() -> str | None:
+        screen = await hub.get_last_snapshot(worker_id, outbox.socket)
+        return None if screen is None else encode_control_frame(screen)
+
+    pace = hub.browser_paces.setdefault(worker_id, SessionPace())
+    outbox = BrowserOutbox(
+        websocket,
+        pace,
+        idle_limit_s=hub.ws_idle_timeout_s,
+        last_screen=last_screen,
+        ask_for_screen=lambda: hub.request_snapshot(worker_id),
+    )
+    try:
+        await _ws_browser_term(hub, outbox.socket, worker_id)
+    finally:
+        await outbox.stop()
+        if not pace.outboxes and hub.browser_paces.get(worker_id) is pace:
+            del hub.browser_paces[worker_id]
+
+
 def register_ws_routes(hub: TermHub, router: APIRouter) -> None:
     """Attach WebSocket terminal routes to *router*."""
     hub._on_browser_message = handle_browser_message
@@ -479,4 +503,4 @@ def register_ws_routes(hub: TermHub, router: APIRouter) -> None:
         websocket: WebSocket,
         worker_id: Annotated[str, Path(pattern=r"^[\w\-]+$")],
     ) -> None:
-        await _ws_browser_term(hub, websocket, worker_id)
+        await _behind_an_outbox(hub, websocket, worker_id)

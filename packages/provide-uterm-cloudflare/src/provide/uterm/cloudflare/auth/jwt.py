@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.json_nesting import loads
 
 # Module-level JWKS cache: url → (fetched_at, jwks_dict).
 # Avoids a network round-trip on every authenticated request within the same

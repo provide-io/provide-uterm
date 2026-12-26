@@ -66,6 +66,19 @@ def _read_worker_snapshot_req(worker: Any) -> dict[str, Any]:
     return msg
 
 
+def _until_live(hub: TermHub) -> None:
+    """Until the browser of w1 is told what the worker prints from here on.
+
+    While it is still being greeted, it is not: the screen makes up for that.
+    """
+    for _ in range(500):
+        state = hub.registry.get("w1")
+        if state is not None and state.browsers and not hub._startup_pending_browsers:
+            return
+        time.sleep(0.01)
+    raise AssertionError("the browser was not greeted")
+
+
 # A snapshot whose ``cursor.x`` is non-coercible to int — ``make_snapshot_frame``
 # raises ``ValidationError`` building this. This is the canonical malformed frame.
 _BAD_SNAPSHOT = {
@@ -298,6 +311,7 @@ def test_term_data_hot_path_unaffected() -> None:
     ):
         _read_worker_snapshot_req(worker)
         with connect_test_ws(client, "/ws/browser/w1/term") as browser:
+            _until_live(hub)
             worker.send_text(encode_terminal_data("hello-term"))
             got_term = False
             for _ in range(40):
@@ -414,6 +428,7 @@ def test_analysis_success_path_broadcasts() -> None:
     ):
         _read_worker_snapshot_req(worker)
         with connect_test_ws(client, "/ws/browser/w1/term") as browser:
+            _until_live(hub)
             worker.send_json({"type": "analysis", "formatted": "analysis-ok", "ts": 1.0})
             got = _drain_browser_until(browser, ftype="analysis")
             assert got.get("formatted") == "analysis-ok"
@@ -436,6 +451,7 @@ def test_status_success_path_broadcasts() -> None:
     ):
         _read_worker_snapshot_req(worker)
         with connect_test_ws(client, "/ws/browser/w1/term") as browser:
+            _until_live(hub)
             worker.send_json({"type": "status", "state": "running", "ts": 1.0})
             got = _drain_browser_until(browser, ftype="status")
             assert got.get("state") == "running"
@@ -519,6 +535,7 @@ def test_no_frame_ends_the_session(payload: str) -> None:
         connect_test_ws(client, "/ws/worker/w1/term") as worker,
         connect_test_ws(client, "/ws/browser/w1/term") as viewer,
     ):
+        _until_live(hub)
         worker.send_text(_in_text(payload))
         worker.send_text("still here")
         while (frame := viewer.receive_json()).get("data") != "still here":

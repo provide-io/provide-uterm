@@ -69,6 +69,7 @@ from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
+    bulk_delete_filter,
     finite_number,
     principal,
     registry,
@@ -133,10 +134,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         az = authz(request)
         if not await az.is_admin(p):
             raise HTTPException(status_code=403, detail="admin privileges required for bulk delete")
-        filt = payload.get("filter", {})
-        if not isinstance(filt, dict):
-            raise HTTPException(status_code=422, detail="filter must be an object")
-        filter_state = str(filt.get("state", "")).strip() or None
+        filt = bulk_delete_filter(payload)
+        filter_state = filt.get("state")
         older_than_s = finite_number(filt, "older_than_s")
         reg = registry(request)
         pairs = await reg.list_sessions_with_definitions()

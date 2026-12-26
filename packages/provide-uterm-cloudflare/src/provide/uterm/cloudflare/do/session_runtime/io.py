@@ -21,7 +21,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.json_nesting import loads
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data

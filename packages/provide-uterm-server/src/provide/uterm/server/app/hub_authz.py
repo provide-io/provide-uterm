@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, cast
 from fastapi import HTTPException
 from starlette.requests import HTTPConnection  # noqa: TC002
 
+from provide.uterm.server.bridge.routes.rest_gui import CAP_DRIVE
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
@@ -63,7 +65,7 @@ def build_require_hub_route_authz(
         required: str | None = None
         require_admin = False
         for pattern, cap in (
-            (HUB_WRITE_PATH, "session.control.hijack"),
+            (HUB_WRITE_PATH, CAP_DRIVE),
             (HUB_MODE_PATH, "session.control.mode"),
             (HUB_READ_PATH, "session.read"),
         ):

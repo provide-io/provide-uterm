@@ -221,10 +221,10 @@ class PamNotifyListener:
 
 def _parse_event(line: bytes) -> PamEvent | None:
     """Parse one JSON line into a PamEvent, returning None on any error."""
-    import json
+    from provide.uterm.json_nesting import loads
 
     try:
-        data = json.loads(line.decode("utf-8", errors="replace").strip())
+        data = loads(line.decode("utf-8", errors="replace").strip())
     except Exception:
         logger.warning("pam_notify_listener bad_json line=%r", line[:80])
         return None

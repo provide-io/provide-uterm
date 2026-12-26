@@ -13,6 +13,7 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
+from provide.uterm.json_nesting import loads
 from provide.uterm.server.audit import audit_event as _direct_audit_event
 from provide.uterm.server.auth_roles import _DEFAULT_ROLE, _filter_known_roles
 from provide.uterm.server.bridge.identity import IdentityProvider, Principal
@@ -242,7 +243,7 @@ class WebhookIdentityProvider(IdentityProvider):
                 if self._replay_cache.seen_or_record(digest, now=now):
                     raise ValueError("webhook IdP response replay detected")
 
-            data = json.loads(resp.content)
+            data = loads(resp.content)
             if not isinstance(data, dict):
                 raise ValueError("webhook IdP response is not a JSON object")
 

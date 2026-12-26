@@ -49,6 +49,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.server import _http
 from provide.uterm.server.egress import EgressBlockedError, assert_webhook_target_allowed
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
@@ -192,7 +193,7 @@ def validate_hook_answer(body: bytes, nonce: str) -> HookAnswer:
     """
 
     try:
-        data = json.loads(body)
+        data = loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise HookError("body_unparseable") from exc
     if not isinstance(data, dict):

@@ -52,7 +52,7 @@ def _unblockable(stream: Any) -> bool:
     not, because closing it would clobber a caller's buffer.
     """
     before = getattr(stream, "closed", None)
-    human_relay._unblock_fd_stream(stream)
+    human_relay.hang_up(stream)
     after = getattr(stream, "closed", None)
     return bool(after) and not bool(before)
 
@@ -72,8 +72,11 @@ class NoFileno:
 class RaisingClose:
     """A stream whose close fails, which the teardown tolerates."""
 
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
     def fileno(self) -> int:
-        return 3
+        return self._stream.fileno()
 
     def close(self) -> None:
         raise OSError("already gone")
@@ -84,10 +87,11 @@ def main() -> None:
         real_fd_unblocked = _unblockable(real_fd)
 
     tolerated = True
-    try:
-        human_relay._unblock_fd_stream(RaisingClose())
-    except OSError:
-        tolerated = False
+    with open("/dev/null", "rb") as real_fd:  # noqa: PTH123
+        try:
+            human_relay.hang_up(RaisingClose(real_fd))
+        except OSError:
+            tolerated = False
 
     corpus = {
         "pump_chunk": human_relay._PUMP_CHUNK,

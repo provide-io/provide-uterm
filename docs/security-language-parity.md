@@ -145,6 +145,14 @@ side and row 11 of
 [`cloudflare-divergence-matrix.md`](./cloudflare-divergence-matrix.md) for the
 pinned divergence.
 
+## JSON from outside
+
+How deep the lists and objects of a JSON text nest is counted in the text, before
+it is parsed. A control frame may have 32 levels, any other JSON 64: the header
+and the claims of a token, the body of a request, the answers of webhooks and key
+sets, tunnel frames, capture files, recordings. One level more is answered as
+malformed JSON is at the same place. The corpus is `jsonnesting`.
+
 ## Intentional de-scopes (not bugs)
 
 1. **CF Access email header on Go/C#/Rust** — Do **not** trust `Cf-Access-Authenticated-User-Email`. That header is client-forgeable without Access in front. Correct pattern: accept only cryptographically verified JWT material (`Authorization: Bearer`, `CF-Access-JWT-Assertion`, or `CF_Authorization` cookie). Regression: spoofed Access email must not change `subject_id`.
@@ -209,6 +217,8 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 - **TypeScript**: `src/server/vnc-socket.ts` on the same path (RFB TCP dial; a litevirt target is answered `1013`)
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
+
+The socket opens for an operator or admin with an owned, live hijack lease who also has the capability `graphical.session.attach` and may drive the session (`session.control.hijack`), by who they are or by a control link; an unknown session is refused. The lease alone is not enough, for it outlives the right it was taken by. Whoever is refused gets close code 1008 and nothing is dialled. The corpus is `vncdoor`.
 
 ## Verification
 

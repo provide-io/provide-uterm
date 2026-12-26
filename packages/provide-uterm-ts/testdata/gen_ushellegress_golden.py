@@ -11,7 +11,8 @@ name it) and its `security.egress_proxy_url` (`proxy`). `hosts` says what each
 name resolves to; any other cannot be found. `pages` are what the web answers.
 
 `dialled` is every connection made, in order: the `address` and the `url` that was
-asked there, or the `proxy` that it went to. `output` is what the shell wrote.
+asked there, or the `proxy` that it went to. `output` is what the shell wrote, up to
+the prompt that ends the command: for a recording, the one after its last frame.
 
 * **Off, which it is by default, nothing is refused**, and the shell asks by itself,
   so that `dialled` is null: how a name is resolved then is not the server's.
@@ -167,6 +168,8 @@ async def _row(name: str, block: bool | None, proxy: str | None, line: str) -> d
     send = ushell_send(SecurityConfig(**settings))
     connector = UshellConnector("s1", config={"send": send})
     await connector.start()
+    # The welcome ends with a prompt too, and is no part of what a command writes.
+    await connector.poll_messages()
     with (
         mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", direct),
         mock.patch.object(_http._ProxyTransport, "handle_async_request", by_proxy),
