@@ -16,17 +16,20 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import struct
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
-    from pathlib import Path
 
 GREETING: Final = "the other side is here"
 QUESTION: Final = "ping"
 ANSWER: Final = "heard a ping"
 GOODBYE: Final = "bye"
 LAST_WORDS: Final = "these are the last words"
+
+#: The file that says that somebody gave the SSH server a name.
+LOGGED_IN: Final = "logged-in"
 
 _HOST: Final = "127.0.0.1"
 _NEW_LINE: Final = "\r\n"
@@ -85,6 +88,7 @@ async def ssh(folder: Path) -> AsyncIterator[dict[str, Any]]:
 
     class OneUser(asyncssh.SSHServer):
         def begin_auth(self, _username: str) -> bool:
+            (folder / LOGGED_IN).touch()
             return True
 
         def password_auth_supported(self) -> bool:
@@ -118,6 +122,16 @@ async def ssh(folder: Path) -> AsyncIterator[dict[str, Any]]:
             "password": "of the other side",  # pragma: allowlist secret
             "known_hosts": str(known),
         }
+
+
+@contextlib.asynccontextmanager
+async def ssh_revoked(folder: Path) -> AsyncIterator[dict[str, Any]]:
+    """The same, with a key that was good for this host and is revoked for all."""
+    async with ssh(folder) as connector_config:
+        known = Path(connector_config["known_hosts"])
+        trusted = known.read_text().rstrip()
+        known.write_text(f"{trusted}\n@revoked * {trusted.partition(' ')[2]}\n")
+        yield connector_config
 
 
 @contextlib.asynccontextmanager
@@ -190,12 +204,13 @@ async def nobody(_folder: Path) -> AsyncIterator[dict[str, Any]]:
     yield {}
 
 
-#: The other side of each connector type.
+#: The other sides by what the contract calls them, which is mostly the connector type.
 OTHER_SIDES: Final = {
     "shell": nobody,
     "ushell": nobody,
     "telnet": telnet,
     "ssh": ssh,
+    "ssh_revoked": ssh_revoked,
     "websocket": websocket,
     "pty": program,
     "pty_capture": captured,

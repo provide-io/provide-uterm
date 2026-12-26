@@ -13,6 +13,10 @@
   "ssh": {
     "ends": "stopped"
   },
+  "ssh_revoked": {
+    "connector_type": "ssh",
+    "refuses": "revoked"
+  },
   "websocket": {
     "ends": "stopped"
   },

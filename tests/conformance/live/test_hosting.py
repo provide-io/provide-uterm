@@ -16,13 +16,14 @@ import json
 import os
 from typing import TYPE_CHECKING, Any
 
+import asyncssh
 import httpx2
 import pytest
 from harness.drivers import DriverError, DriverSpec, start_server
 from harness.expectations import check_all
 from harness.hosting import CONTRACT, SERVER_TIMEOUT_S, Hosting, judge, load_contract, run_hosting
 from harness.matrix import ERROR, FAIL, PASS, UNSUPPORTED
-from harness.otherside import ANSWER, GREETING, OTHER_SIDES
+from harness.otherside import ANSWER, GREETING, LOGGED_IN, OTHER_SIDES
 from harness.registry import LANGUAGES, REPO_ROOT, available
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ ENDED = "the session's program or peer ended"
 GOOD: dict[str, dict[str, Any]] = {
     "created": {"status": 200, "lifecycle_state": "starting", "connected": False, "last_error": None},
     "greeted": {"seen": True},
+    "quiet": {"lifecycle_state": "running", "connected": True, "last_error": None, "told": False},
     "answered": {"seen": True},
     "late": {"seen": True},
     "ended": {"seen": True, "lifecycle_state": "stopped", "connected": False, "last_error": ENDED},
@@ -56,7 +58,7 @@ def _spec(language: str) -> DriverSpec:
 
 class TestTheContract:
     def test_has_another_side_for_every_type(self) -> None:
-        assert [hosting.connector_type for hosting in load_contract()] == list(OTHER_SIDES)
+        assert [hosting.name for hosting in load_contract()] == list(OTHER_SIDES)
 
     @pytest.mark.slow
     def test_names_every_type_that_the_reference_has(self) -> None:
@@ -68,7 +70,8 @@ class TestTheContract:
                 json={"session_id": "one", "connector_type": "fax"},
                 headers={"Authorization": f"Bearer {running.token}"},
             )
-        assert str(sorted(OTHER_SIDES)) in answer.json()["detail"]
+        types = {hosting.connector_type for hosting in load_contract()}
+        assert str(sorted(types)) in answer.json()["detail"]
 
     def test_excuses_no_reference_and_nobody_without_a_reason(self) -> None:
         for hosting in load_contract():
@@ -104,7 +107,7 @@ class TestTheVerdict:
         cell = judge(_telnet(), "go", GOOD, "")
         assert (cell.scenario_id, cell.server, cell.client, cell.status) == ("hosting_telnet", "go", "browser", PASS)
 
-    @pytest.mark.parametrize("hosting", load_contract(), ids=lambda one: one.connector_type)
+    @pytest.mark.parametrize("hosting", [one for one in load_contract() if one.refuses is None], ids=lambda one: one.id)
     def test_asks_of_every_type_for_each_step(self, hosting: Hosting) -> None:
         # Of a session that nothing was seen of, each step is told, not only the first.
         failures = check_all(hosting.expectations, {step: {} for step in GOOD})
@@ -126,6 +129,9 @@ class TestTheVerdict:
     @pytest.mark.parametrize(
         ("step", "path", "value"),
         [
+            ("quiet", "lifecycle_state", "stopped"),
+            ("quiet", "connected", False),
+            ("quiet", "told", True),
             ("answered", "seen", False),
             ("late", "seen", False),
             ("ended", "seen", False),
@@ -158,6 +164,37 @@ class TestTheVerdict:
         cell = judge(_telnet(rust="no wires"), "rust", GOOD, "")
         assert cell.status == FAIL
         assert "did not refuse it" in str(cell.detail)
+
+
+class TestAnOtherSideThatIsNotTrusted:
+    HOSTING = Hosting("ssh", GREETING, ANSWER, ends=None, not_hosted={}, refuses="revoked", name="ssh_revoked")
+    REFUSES: dict[str, dict[str, Any]] = {
+        "created": GOOD["created"],
+        "refused": {"why": True, "connected": False, "logged_in": False},
+        "deleted": {"status": 200},
+        "gone": {"status": 404},
+    }
+
+    def test_is_good_when_no_session_comes_of_it(self) -> None:
+        cell = judge(self.HOSTING, "go", self.REFUSES, "")
+        assert (cell.scenario_id, cell.status) == ("hosting_ssh_revoked", PASS)
+
+    @pytest.mark.parametrize(("path", "value"), [("why", False), ("connected", True), ("logged_in", True)])
+    def test_is_red_for_each_thing_that_is_otherwise(self, path: str, value: bool) -> None:
+        steps = {**self.REFUSES, "refused": {**self.REFUSES["refused"], path: value}}
+        cell = judge(self.HOSTING, "go", steps, "")
+        assert cell.status == FAIL
+        assert [one.expectation.path for one in cell.failures] == [path]
+
+    @pytest.mark.parametrize("name", ["ssh", "ssh_revoked"])
+    async def test_whoever_trusts_it_and_logs_in_is_noticed(self, tmp_path: Path, name: str) -> None:
+        # Or nobody would ever be seen to, whatever a server does.
+        async with OTHER_SIDES[name](tmp_path) as config:
+            assert ("@revoked * " in (tmp_path / "known_hosts").read_text()) is (name == "ssh_revoked")
+            assert not (tmp_path / LOGGED_IN).exists()
+            login = {key: config[key] for key in ("host", "port", "username", "password")}
+            async with asyncssh.connect(**login, known_hosts=None, config=[], client_keys=None, agent_path=None):
+                assert (tmp_path / LOGGED_IN).exists()
 
 
 class TestTheRun:

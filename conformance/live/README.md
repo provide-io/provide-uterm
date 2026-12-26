@@ -38,12 +38,17 @@ which a session is used:
 1. create it by REST, with a small other side of the harness's own behind it: a
    telnet, SSH or WebSocket server on a free port, a program, a capture shim;
 2. open a browser socket, and see what the other side says;
-3. type, and see the answer;
+3. wait longer than a connector waits for one read, while the other side says
+   nothing, and see the session stay; then type, and see the answer;
 4. open a second browser, which asks for the screen as every page does, and see
    the same answer there;
 5. have the other side end, see its last words, and see what becomes of the
    session;
 6. delete it, and see the browser told.
+
+`hosting_ssh_revoked` is the other way round: the server's key is in
+`known_hosts`, and revoked there for every host. No session comes of it, its
+error says why, and the other side is told no user name.
 
 The harness is the browser in all of them. `hosting.json` is the contract. Every
 server hosts every type, except where the type names the server under
