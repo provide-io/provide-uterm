@@ -16,7 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from provide.uterm.cli import _cmd_proxy
-from provide.uterm.cli._watch_app import parse_http_frames
+from provide.uterm.cli._watch_app import HttpFrames
 from provide.uterm.cli.watch import extract_tunnel_id
 
 
@@ -33,13 +33,13 @@ def test_extract_tunnel_id_url_with_session_path() -> None:
 def test_parse_http_frames_skips_non_http_and_bad_json() -> None:
     # malformed length + non-http channel should not raise
     raw = '\x10\x02deadbeef:not-json\x10\x020000000a:{"x":1}'
-    assert parse_http_frames(raw) == []
+    assert HttpFrames().read(raw) == []
 
 
 @pytest.mark.parametrize(("levels", "frames"), [(63, 1), (64, 0), (200_000, 0)])
 def test_parse_http_frames_skips_json_that_nests_too_deep(levels: int, frames: int) -> None:
     payload = '{"_channel":"http","x":' + "[" * levels + "]" * levels + "}"
-    assert len(parse_http_frames(f"\x10\x02{len(payload):08x}:{payload}")) == frames
+    assert len(HttpFrames().read(f"\x10\x02{len(payload):08x}:{payload}")) == frames
 
 
 def test_cmd_proxy_ssh_transport_missing_attr_exits() -> None:

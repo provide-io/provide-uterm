@@ -21,6 +21,10 @@ only to a server that was named with `--server`, or to this machine. In `argv`,
 hold the tokens `files` says. `host` is the name in the address of the
 WebSocket, with no brackets, in lower case.
 
+`frames` holds messages to one viewer, in order, and what each of them says
+about HTTP. A frame begins with its length in bytes, however many characters
+that is, and a message may end in the middle of one.
+
 # uv-package: provide-uterm-server
 
 Usage (from the repository root)::
@@ -38,9 +42,10 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from provide.uterm.cli import _build_parser
-from provide.uterm.cli._watch_app import WatchApp
+from provide.uterm.cli._watch_app import HttpFrames, WatchApp
 from provide.uterm.cli.watch import extract_tunnel_id
 
+from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.defaults import TerminalDefaults
 
 OUT = Path(__file__).resolve().parent / "watch_golden.json"
@@ -132,14 +137,53 @@ def tokens() -> list[dict[str, object]]:
         return [{"name": name, "argv": argv, **asked(argv, paths)} for name, argv in ASKED]
 
 
+def request(url: str) -> str:
+    return encode_control_frame({"_channel": "http", "type": "http_req", "id": url, "method": "GET", "url": url})
+
+
+BROKEN = {
+    "a length that is no number": "\x10\x02zzzzzzzz:{}",
+    "a length in capitals": "\x10\x020000000A:0123456789",
+    "a frame that is no object": "\x10\x0200000002:[]",
+    "a frame that is no JSON": "\x10\x0200000004:nope",
+    "a length that ends inside a character": "\x10\x0200000001:\u00fc",
+    "an escape that is none": "\x10x",
+}
+
+MESSAGES: list[tuple[str, list[str]]] = [
+    ("nothing", [""]),
+    ("terminal output", ["output"]),
+    ("one request", [request("/a")]),
+    ("requests one after the other", [request("/a") + request("/b")]),
+    ("a request after characters of two bytes", [request("/\u00fc\u00fc") + request("/b")]),
+    ("a request after characters of three bytes", [request("/\u2192\u2192") + request("/b")]),
+    ("a request after characters of four bytes", [request("/\U0001f600\U0001f600") + request("/b")]),
+    ("terminal output between requests", [request("/a") + "\u00fc\u2192" + request("/b")]),
+    ("an escaped byte between requests", [request("/a") + encode_terminal_data("\x10\x02") + request("/b")]),
+    (
+        "frames of others between requests",
+        [request("/a") + encode_control_frame({"type": "hello", "title": "\u00fc"}) + request("/b")],
+    ),
+    ("a request in two messages", [request("/\u00fc")[:30], request("/\u00fc")[30:] + request("/b")]),
+    ("a request whose length is in two messages", [request("/a")[:5], request("/a")[5:]]),
+    *((f"{name}, and what follows", [text + request("/a"), request("/b")]) for name, text in BROKEN.items()),
+]
+
+
+def read(messages: list[str]) -> list[list[dict[str, object]]]:
+    frames = HttpFrames()
+    return [frames.read(message) for message in messages]
+
+
 def main() -> None:
     corpus = {
         "extracted": [{"name": name, "value": value, "id": extract_tunnel_id(value)} for name, value in VALUES],
         "files": FILES,
         "tokens": tokens(),
+        "frames": [{"name": name, "messages": sent, "read": read(sent)} for name, sent in MESSAGES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, ensure_ascii=False) + "\n")
-    print(f"wrote {OUT} ({len(VALUES)} values, {len(ASKED)} calls)")
+    print(f"wrote {OUT} ({len(VALUES)} values, {len(ASKED)} calls, {len(MESSAGES)} streams)")
 
 
 if __name__ == "__main__":

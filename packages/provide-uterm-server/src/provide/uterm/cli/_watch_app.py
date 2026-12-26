@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import json
 from base64 import b64decode
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -20,10 +19,7 @@ from textual.widgets import DataTable, Footer, Header, Static
 from websockets.exceptions import InvalidStatus, SecurityError
 from websockets.sync.client import ClientConnection, connect
 
-from provide.uterm.json_nesting import loads
-
-_DLE = "\x10"
-_STX = "\x02"
+from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, ControlFrameProtocolError
 
 
 class _NoRedirectConnection(ClientConnection):
@@ -80,31 +76,23 @@ def status_style(status: int | None) -> str:
     return "bold green"
 
 
-def parse_http_frames(raw: str) -> list[dict[str, Any]]:
-    """Extract HTTP channel frames from a control-channel-encoded WS message."""
-    frames: list[dict[str, Any]] = []
-    pos = 0
-    while pos < len(raw):
-        idx = raw.find(_DLE, pos)
-        if idx == -1:
-            break
-        if idx + 1 < len(raw) and raw[idx + 1] == _STX:
-            header = raw[idx + 2 : idx + 10]
-            # Incomplete DLE/STX header falls through (pos = idx+1).
-            if len(header) == 8 and idx + 10 < len(raw) and raw[idx + 10] == ":":  # pragma: no branch
-                length = int(header, 16)
-                payload = raw[idx + 11 : idx + 11 + length]
-                try:
-                    obj = loads(payload)
-                    if isinstance(obj, dict) and obj.get("_channel") == "http":
-                        frames.append(obj)
-                except (json.JSONDecodeError, ValueError):
-                    # Skip a malformed HTTP side-channel frame; the stream continues with the next one.
-                    pass
-                pos = idx + 11 + length
-                continue
-        pos = idx + 1
-    return frames
+class HttpFrames:
+    """What the messages to a viewer say about HTTP. One goes on where the last one ended."""
+
+    def __init__(self) -> None:
+        self._decoder = ControlFrameDecoder()
+
+    def read(self, message: str) -> list[dict[str, Any]]:
+        try:
+            chunks = self._decoder.feed(message)
+        except ControlFrameProtocolError:
+            # Nothing of a message that makes no sense is taken. The next may.
+            return []
+        return [
+            chunk.control
+            for chunk in chunks
+            if isinstance(chunk, ControlChunk) and chunk.control.get("_channel") == "http"
+        ]
 
 
 def _decode_body(b64: str | None, truncated: bool, binary: bool, size: int) -> str:
@@ -225,14 +213,14 @@ class WatchApp(App[None]):
             )
             self._connected = True
             self.call_from_thread(self._update_status)
+            frames = HttpFrames()
             while True:
                 try:
                     msg = ws.recv(timeout=1)
                 except TimeoutError:
                     continue
                 if isinstance(msg, str):
-                    frames = parse_http_frames(msg)
-                    for frame in frames:
+                    for frame in frames.read(msg):
                         self.call_from_thread(self._handle_frame, frame)
         except Exception:
             self._connected = False
