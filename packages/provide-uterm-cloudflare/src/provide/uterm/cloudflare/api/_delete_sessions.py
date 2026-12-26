@@ -10,7 +10,7 @@ import logging
 from typing import Any, get_args
 
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
-from provide.uterm.cloudflare.api._body import NOT_AN_OBJECT, read_json
+from provide.uterm.cloudflare.api._body import NOT_AN_OBJECT, BodyTooLongError, read_json
 from provide.uterm.cloudflare.auth.access import belongs, runs_the_deployment
 from provide.uterm.cloudflare.cf_types import Response, json_response
 from provide.uterm.cloudflare.state.registry import SESSION_KEY_PREFIX, kv_keys, kv_text
@@ -81,6 +81,8 @@ async def delete_sessions(request: object, env: Any, principal: Any = None) -> R
     # A body that cannot be read is no order to delete everything.
     try:
         body = await read_json(request)
+    except BodyTooLongError:
+        raise
     except Exception:
         return json_response({"error": NOT_AN_OBJECT}, status=422)
     problem = _problem(body)

@@ -30,7 +30,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
-from provide.uterm.cloudflare.api._body import body_problem, read_json
+from provide.uterm.cloudflare.api._body import BodyTooLongError, body_problem, read_json
 from provide.uterm.cloudflare.auth.access import belongs
 from provide.uterm.cloudflare.state.registry import read_entry
 
@@ -77,6 +77,8 @@ async def handle_pam_event(request: object, env: object, principal: Any = None) 
 
     try:
         body = await read_json(request)
+    except BodyTooLongError:
+        raise
     except Exception:
         return json_response({"error": "invalid_json"}, status=400)
     problem = body_problem(body, {"event": "string", "username": "string", "tty": "string", "mode": "string"})

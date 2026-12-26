@@ -26,7 +26,7 @@ def _make_host(*, jwt_mode: str = "dev") -> _WsHelperMixin:
             self.browser_hijack_owner: dict = {}
             self.browser_resume_tokens: dict = {}
             self.config = SimpleNamespace(jwt=SimpleNamespace(mode=jwt_mode))
-            self._flow = FlowController(high_water=1, low_water=0, ack_grace_s=1.0)
+            self._flow = FlowController(high_water=1, low_water=0, ack_grace_s=1.0, room=1, idle_s=1.0)
 
     return _Host()  # type: ignore[return-value]
 
