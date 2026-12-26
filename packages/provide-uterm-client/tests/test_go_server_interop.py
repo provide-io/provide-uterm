@@ -123,6 +123,8 @@ def _build_go_binary(go_pkg: Path, out: Path) -> None:
     result = subprocess.run(
         ["go", "build", "-o", str(out), "./cmd/uterm"],
         cwd=str(go_pkg),
+        # A go.work further up is somebody's own, and may not fit this module.
+        env={**os.environ, "GOWORK": "off"},
         capture_output=True,
         text=True,
         check=False,
