@@ -2332,7 +2332,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"mode\": null}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": null}",
       "detail": "mode must be parallel or sequential",
       "method": "POST",
       "name": "a fan-out mode that is null",
@@ -2343,7 +2343,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"mode\": 5}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": 5}",
       "detail": "mode must be parallel or sequential",
       "method": "POST",
       "name": "a fan-out mode that is a number",
@@ -2354,7 +2354,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"mode\": [\"x\"]}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": [\"x\"]}",
       "detail": "mode must be parallel or sequential",
       "method": "POST",
       "name": "a fan-out mode that is a list",
@@ -2365,7 +2365,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"mode\": {}}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": {}}",
       "detail": "mode must be parallel or sequential",
       "method": "POST",
       "name": "a fan-out mode that is an object",
@@ -2376,7 +2376,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"mode\": \"both\"}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": \"both\"}",
       "detail": "mode must be parallel or sequential",
       "method": "POST",
       "name": "a fan-out mode that is no mode",
@@ -2387,7 +2387,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"stop_on_first_error\": null}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"stop_on_first_error\": null}",
       "detail": "stop_on_first_error must be true or false",
       "method": "POST",
       "name": "a fan-out stop_on_first_error that is null",
@@ -2398,7 +2398,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"stop_on_first_error\": 1}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"stop_on_first_error\": 1}",
       "detail": "stop_on_first_error must be true or false",
       "method": "POST",
       "name": "a fan-out stop_on_first_error that is a number",
@@ -2409,7 +2409,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"stop_on_first_error\": \"yes\"}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"stop_on_first_error\": \"yes\"}",
       "detail": "stop_on_first_error must be true or false",
       "method": "POST",
       "name": "a fan-out stop_on_first_error that is text",
@@ -2420,7 +2420,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": 5}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": 5}",
       "detail": "error_pattern must be a string",
       "method": "POST",
       "name": "a fan-out error_pattern that is a number",
@@ -2431,7 +2431,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": true}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": true}",
       "detail": "error_pattern must be a string",
       "method": "POST",
       "name": "a fan-out error_pattern that is a boolean",
@@ -2442,7 +2442,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": [\"x\"]}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": [\"x\"]}",
       "detail": "error_pattern must be a string",
       "method": "POST",
       "name": "a fan-out error_pattern that is a list",
@@ -2453,7 +2453,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": {}}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": {}}",
       "detail": "error_pattern must be a string",
       "method": "POST",
       "name": "a fan-out error_pattern that is an object",
@@ -2464,7 +2464,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": \"soon\"}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": \"soon\"}",
       "detail": "quiesce_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out quiesce_ms that is words",
@@ -2475,7 +2475,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": []}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": []}",
       "detail": "quiesce_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out quiesce_ms that is a list",
@@ -2486,7 +2486,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": true}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": true}",
       "detail": "quiesce_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out quiesce_ms that is a boolean",
@@ -2497,7 +2497,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": NaN}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": NaN}",
       "detail": "quiesce_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out quiesce_ms that is not a number",
@@ -2508,7 +2508,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 1e999}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 1e999}",
       "detail": "quiesce_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out quiesce_ms that is infinite",
@@ -2519,7 +2519,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 9223372036854775808}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 9223372036854775808}",
       "detail": "quiesce_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out quiesce_ms that is past 64 bits",
@@ -2530,7 +2530,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": \"soon\"}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": \"soon\"}",
       "detail": "max_response_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out max_response_ms that is words",
@@ -2541,7 +2541,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": []}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": []}",
       "detail": "max_response_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out max_response_ms that is a list",
@@ -2552,7 +2552,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": true}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": true}",
       "detail": "max_response_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out max_response_ms that is a boolean",
@@ -2563,7 +2563,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": NaN}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": NaN}",
       "detail": "max_response_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out max_response_ms that is not a number",
@@ -2574,7 +2574,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 1e999}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 1e999}",
       "detail": "max_response_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out max_response_ms that is infinite",
@@ -2585,7 +2585,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 9223372036854775808}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 9223372036854775808}",
       "detail": "max_response_ms must be a whole number",
       "method": "POST",
       "name": "a fan-out max_response_ms that is past 64 bits",
@@ -2596,7 +2596,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": \"soon\"}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": \"soon\"}",
       "detail": "divergence_threshold must be a finite number",
       "method": "POST",
       "name": "a fan-out divergence_threshold that is words",
@@ -2607,7 +2607,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": []}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": []}",
       "detail": "divergence_threshold must be a finite number",
       "method": "POST",
       "name": "a fan-out divergence_threshold that is a list",
@@ -2618,7 +2618,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": true}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": true}",
       "detail": "divergence_threshold must be a finite number",
       "method": "POST",
       "name": "a fan-out divergence_threshold that is a boolean",
@@ -2629,7 +2629,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": NaN}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": NaN}",
       "detail": "divergence_threshold must be a finite number",
       "method": "POST",
       "name": "a fan-out divergence_threshold that is not a number",
@@ -2640,7 +2640,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": 1e999}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 1e999}",
       "detail": "divergence_threshold must be a finite number",
       "method": "POST",
       "name": "a fan-out divergence_threshold that is infinite",
@@ -2651,7 +2651,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": -Infinity}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": -Infinity}",
       "detail": "divergence_threshold must be a finite number",
       "method": "POST",
       "name": "a fan-out divergence_threshold that is negative infinity",
@@ -2816,7 +2816,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": -1}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": -1}",
       "detail": "quiesce_ms must be a whole number from 0 to 600000",
       "method": "POST",
       "name": "a fan-out quiesce_ms of -1",
@@ -2827,7 +2827,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 0}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 0}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out quiesce_ms of 0",
@@ -2838,7 +2838,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 600000}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 600000}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out quiesce_ms of 600000",
@@ -2849,7 +2849,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 600001}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 600001}",
       "detail": "quiesce_ms must be a whole number from 0 to 600000",
       "method": "POST",
       "name": "a fan-out quiesce_ms of 600001",
@@ -2860,7 +2860,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": -1}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": -1}",
       "detail": "max_response_ms must be a whole number from 0 to 600000",
       "method": "POST",
       "name": "a fan-out max_response_ms of -1",
@@ -2871,7 +2871,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 0}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 0}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out max_response_ms of 0",
@@ -2882,7 +2882,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 600000}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 600000}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out max_response_ms of 600000",
@@ -2893,7 +2893,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 600001}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 600001}",
       "detail": "max_response_ms must be a whole number from 0 to 600000",
       "method": "POST",
       "name": "a fan-out max_response_ms of 600001",
@@ -2904,7 +2904,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": -0.01}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": -0.01}",
       "detail": "divergence_threshold must be a number from 0 to 1",
       "method": "POST",
       "name": "a fan-out divergence_threshold of -0.01",
@@ -2915,7 +2915,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": 0}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 0}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out divergence_threshold of 0",
@@ -2926,7 +2926,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": 1}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 1}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out divergence_threshold of 1",
@@ -2937,7 +2937,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": 1.01}",
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 1.01}",
       "detail": "divergence_threshold must be a number from 0 to 1",
       "method": "POST",
       "name": "a fan-out divergence_threshold of 1.01",
@@ -2970,18 +2970,18 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": []}",
-      "detail": null,
+      "body": "{\"worker_ids\": [], \"name\": \"g\"}",
+      "detail": "worker_ids is required",
       "method": "POST",
       "name": "a fan-out worker_ids of a list of nothing",
       "path": "/api/fanout/groups",
       "sessions": [
         "s1"
       ],
-      "status": 200
+      "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"\"]}",
+      "body": "{\"worker_ids\": [\"\"], \"name\": \"g\"}",
       "detail": "worker_ids must be a list of session ids",
       "method": "POST",
       "name": "a fan-out worker_ids of a list of \"\"",
@@ -2992,7 +2992,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\", \"../s1\"]}",
+      "body": "{\"worker_ids\": [\"s1\", \"../s1\"], \"name\": \"g\"}",
       "detail": "worker_ids must be a list of session ids",
       "method": "POST",
       "name": "a fan-out worker_ids of a list of \"s1\", \"../s1\"",
@@ -3003,7 +3003,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"s1\\n\"]}",
+      "body": "{\"worker_ids\": [\"s1\\n\"], \"name\": \"g\"}",
       "detail": "worker_ids must be a list of session ids",
       "method": "POST",
       "name": "a fan-out worker_ids of a list of \"s1\\n\"",
@@ -3014,7 +3014,7 @@
       "status": 422
     },
     {
-      "body": "{\"worker_ids\": [\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"]}",
+      "body": "{\"worker_ids\": [\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"], \"name\": \"g\"}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out worker_ids of a list of 100 characters",
@@ -3025,7 +3025,7 @@
       "status": 400
     },
     {
-      "body": "{\"worker_ids\": [\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"]}",
+      "body": "{\"worker_ids\": [\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"], \"name\": \"g\"}",
       "detail": "worker_ids must be a list of session ids",
       "method": "POST",
       "name": "a fan-out worker_ids of a list of 101 characters",
@@ -3113,7 +3113,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": null, \"quiesce_ms\": null, \"max_response_ms\": null, \"divergence_threshold\": null}",
+      "body": "{\"name\": \"g\", \"worker_ids\": [\"s1\"], \"error_pattern\": null, \"quiesce_ms\": null, \"max_response_ms\": null, \"divergence_threshold\": null}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out group with null for what is optional",
@@ -3124,7 +3124,7 @@
       "status": 200
     },
     {
-      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": \"1\", \"max_response_ms\": \"2\", \"divergence_threshold\": \"0.5\"}",
+      "body": "{\"name\": \"g\", \"worker_ids\": [\"s1\"], \"quiesce_ms\": \"1\", \"max_response_ms\": \"2\", \"divergence_threshold\": \"0.5\"}",
       "detail": null,
       "method": "POST",
       "name": "a fan-out group with numbers as text",
@@ -4087,6 +4087,7 @@
       },
       {
         "body": {
+          "name": "g",
           "worker_ids": [
             "s1"
           ]

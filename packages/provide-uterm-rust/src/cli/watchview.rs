@@ -101,7 +101,7 @@ fn status_bar(model: &WatchModel) -> String {
     let connection = match &model.connection {
         Ok(()) => "Connected".to_owned(),
         Err(reason) if reason.is_empty() => "Disconnected".to_owned(),
-        Err(reason) => format!("Disconnected ({})", printable(reason)),
+        Err(reason) => format!("Disconnected: {}", printable(reason)),
     };
     let filter = if model.filter.is_empty() {
         "ALL"

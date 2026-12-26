@@ -371,16 +371,19 @@ class PTYConnector:
         return self._connected and self._master_fd is not None
 
     async def poll_messages(self) -> list[dict[str, Any]]:
-        self._write_input()
-        if not self.is_connected() or self._flow_paused:
-            return []
-        data = self._read_master()
-        if data:
-            # Incremental decode so a multibyte sequence split across reads is
-            # not corrupted into U+FFFD (the decoder buffers partial bytes).
-            self._buffer = (self._buffer + self._decoder.decode(data))[-32768:]
+        if self._write_input():
             return [self._snapshot()]
-        return []
+        if not self.is_connected() or self._flow_paused or not self._take_output():
+            return []
+        return [self._snapshot()]
+
+    def _take_output(self) -> bool:
+        """Put what the child has printed on the screen, and say whether that was anything."""
+        data = self._read_master()
+        # Incremental decode so a multibyte sequence split across reads is
+        # not corrupted into U+FFFD (the decoder buffers partial bytes).
+        self._buffer = (self._buffer + self._decoder.decode(data))[-32768:]
+        return bool(data)
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         typed = data.encode(errors="replace")
@@ -391,20 +394,28 @@ class PTYConnector:
             self._write_input()
         return [self._snapshot()]
 
-    def _write_input(self) -> None:
-        """Write what the terminal takes in; the rest waits for the next poll."""
+    def _write_input(self) -> bool:
+        """Write what the terminal takes in; the rest waits for the next poll.
+
+        Returns whether the write found the child gone and its last output was taken.
+        """
         while self._input and self.is_connected() and self._master_fd is not None:
             try:
                 written = os.write(self._master_fd, bytes(self._input[:4096]))  # pragma: no mutate
             except BlockingIOError:
-                return
+                return False
             except OSError:
                 # The PTY master flips to EIO/EPIPE the instant the child exits.
                 # Mirror _read_master: mark disconnected instead of letting the
                 # write raise out into the bridge run-loop as an unclean error.
+                # Nobody polls after that, so what it said last is taken now.
+                took = False
+                while self._take_output():
+                    took = True
                 self._connected = False
-            else:
-                del self._input[:written]
+                return took
+            del self._input[:written]
+        return False
 
     async def handle_control(self, action: str) -> list[dict[str, Any]]:
         if action == "pause":

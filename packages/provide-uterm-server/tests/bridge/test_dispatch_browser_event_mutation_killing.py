@@ -691,14 +691,14 @@ async def test_fanout_send_is_in_the_audit_log(monkeypatch: pytest.MonkeyPatch) 
     assert audited == [(("fanout.send",), {"principal": "admin-1", "tenant_id": None, "detail": detail})]
 
 
-async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(
+async def test_fanout_send_without_a_group_id_or_without_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Kills mutmut_208/210/213 (``msg_b.get("group_id", ...)``'s default
     mangled/dropped) via ``get_group``'s strict argument, and 216/218/221
-    (the same for ``"data"``) via ``send``'s -- ``group`` must be non-``None``
-    here so ``send`` is actually reached and ``_fo_data`` gets observed;
-    a ``None`` group returns before ``send`` and never exercises those ids."""
+    (the same for ``"data"``) by what is said to a message without any, which
+    is sent to nobody -- ``group`` must be non-``None`` here, or it is said
+    that there is none."""
     principal = Principal(subject_id="admin-2")
     authz = _Authz(admin_of=principal, ret=True)
     result_obj = _fanout_result()
@@ -706,13 +706,17 @@ async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(
     hub = _Hub()
     hub.fan_out_controller = ctrl
     ws = _fanout_ws(principal, authz)
-    msg_b = {"type": "fanout_send"}
     _patch_hbm(monkeypatch, (), None)
-    dispatch_result = await _dispatch(hub, ws, SimpleNamespace(control=msg_b))
-    assert dispatch_result == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
-    assert ctrl.get_group_calls == [("", "/admin-2")]
-    assert ctrl.send_calls == [("", "", principal)]
-    assert ws.sent == [_expected_fanout_frame(result_obj)]
+    for message, said, sent in (
+        ({}, encode_control_frame(make_error_frame("data is required")), []),
+        ({"data": ""}, _expected_fanout_frame(result_obj), [("", "", principal)]),
+    ):
+        ws.sent.clear()
+        control = {"type": "fanout_send", **message}
+        assert await _dispatch(hub, ws, SimpleNamespace(control=control)) == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
+        assert ctrl.get_group_calls[-1] == ("", "/admin-2")
+        assert ctrl.send_calls == sent
+        assert ws.sent == [said]
 
 
 @pytest.mark.parametrize("sent", [None, 5, True, ["x"], {"a": "x"}])

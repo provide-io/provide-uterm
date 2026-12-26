@@ -115,7 +115,7 @@ pub(super) fn capture(
     })
 }
 
-fn check_size(cols: u16, rows: u16) -> Result<(), InvalidSize> {
+pub(super) fn check_size(cols: u16, rows: u16) -> Result<(), InvalidSize> {
     let fits = |side: u16| (1..=MAX_DIMENSION).contains(&i64::from(side));
     if fits(cols) && fits(rows) {
         return Ok(());

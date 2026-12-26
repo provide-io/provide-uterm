@@ -10,6 +10,7 @@
  * `provide.uterm.server.bridge.routes.browser_handlers`.
  */
 
+import { pyLen } from "../pycompat/index.ts";
 import { typedKeys } from "./event-log.ts";
 import type { HijackPrincipal } from "./hijack-routes.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
@@ -77,7 +78,7 @@ export async function typeFromBrowser(
   if (generation === undefined) {
     return "invalid_owner";
   }
-  if (data.length > hub.maxInputChars) {
+  if (pyLen(data) > hub.maxInputChars) {
     await peer.complain("Input too long.");
     return "blocked";
   }

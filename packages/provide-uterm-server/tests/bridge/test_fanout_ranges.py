@@ -34,7 +34,7 @@ def client() -> Iterator[TestClient]:
 
 
 def _group(client: TestClient, **fields: Any) -> Any:
-    return client.post(GROUPS, json={"worker_ids": ["s1"], **fields})
+    return client.post(GROUPS, json={"name": "g", "worker_ids": ["s1"], **fields})
 
 
 @pytest.mark.parametrize(

@@ -41,6 +41,7 @@ use axum::Extension;
 
 pub(super) use departure::see_through;
 pub(super) use frames::snapshot;
+pub(super) use hijack::end_lease;
 pub(super) use keepalive::{finish, housekeeping, Activity, Ending};
 
 use super::routes::RouteGroup;

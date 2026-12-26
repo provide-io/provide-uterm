@@ -243,10 +243,13 @@ async fn sessions_that_are_gone() {
     let mut successor = session("s", Some("alice"), "public");
     successor.created_at = "2100-01-01T00:00:00Z".parse().unwrap();
     server.registry.insert(successor);
+    // Whoever is there when a session is made is not in it.
+    let (mut back, _) = browser(&server, "s", &server.tokens.admin).await;
     assert_eq!(resume(&mut back, &token).await, None);
     let mut original = session("s", Some("alice"), "public");
     original.created_at = "2020-01-01T00:00:00Z".parse().unwrap();
     server.registry.insert(original);
+    let (mut back, _) = browser(&server, "s", &server.tokens.admin).await;
     assert!(resume(&mut back, &token).await.is_some());
     server.stop().await;
 }

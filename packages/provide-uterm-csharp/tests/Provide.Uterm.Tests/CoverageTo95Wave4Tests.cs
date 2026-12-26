@@ -150,7 +150,6 @@ public class CoverageTo95Wave4Tests
             EventSeq = 1,
             MinEventSeq = 0,
             ProtocolVersion = 1,
-            IsTunnelWorker = true,
             LastSnapshot = new Dictionary<string, object?> { ["t"] = 1 },
         };
         st.HijackSession = new HijackSession { HijackId = "x", Owner = "o", LeaseExpiresAt = 9 };

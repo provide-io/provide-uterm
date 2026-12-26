@@ -339,6 +339,10 @@ describe("the page of the keys", () => {
     expect(await answer.text()).toContain('"page_kind": "ssh-keys"');
   });
 
+  it("is one that the dashboard leads to", async () => {
+    expect(await (await page({}, "/app/")).text()).toContain('"assets_path": "/_terminal", "ssh_keys": true}');
+  });
+
   it.each([
     ["/app", undefined],
     ["/terminals", "../terminals/ssh-keys"],

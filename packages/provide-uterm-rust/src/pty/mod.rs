@@ -89,13 +89,13 @@ pub use connector::{PtyConnector, BUFFER_CAP};
 pub use pamlistener::{PamEventHandler, PamNotifyListener, MAX_NOTIFY_CONNECTIONS};
 
 #[cfg(unix)]
-pub(crate) use environment::{child_environment, Additions};
+use environment::{child_environment, Additions};
 
 /// Held while a descriptor is made close-on-exec in a second step, as macOS
 /// needs, and while a child is forked: one forked in between would inherit
 /// another session's terminal.
 #[cfg(unix)]
-pub(crate) static FORK: Mutex<()> = Mutex::new(());
+static FORK: Mutex<()> = Mutex::new(());
 
 fn warn(message: &str) {
     provide_telemetry::get_logger(Some("uterm.pty")).warn(message);

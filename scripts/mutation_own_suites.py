@@ -34,7 +34,10 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
     ),
-    "src/provide/uterm/server/withdrawal.py": ("packages/provide-uterm-server/tests/server/test_withdrawal.py",),
+    "src/provide/uterm/server/withdrawal.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawal.py",
+        "packages/provide-uterm-server/tests/server/test_withdrawal_kill.py",
+    ),
     "src/provide/uterm/server/withdrawal_judge.py": (
         "packages/provide-uterm-server/tests/server/test_withdrawal_judge.py",
     ),

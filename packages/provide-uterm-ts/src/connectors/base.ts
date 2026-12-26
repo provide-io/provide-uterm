@@ -46,3 +46,21 @@ export interface SessionConnector {
    */
   reconfigure?(config: Readonly<Record<string, unknown>>): boolean;
 }
+
+/** How long a session whose write failed is still read for what the other end said last. */
+export const LAST_OUTPUT_MS = 2000;
+
+/**
+ * What the other end had still said when a write found it gone.
+ *
+ * Nobody polls a session that has ended, so this reads until the reading ends
+ * too; one that stays silent without ending is given up.
+ */
+export async function lastOutput(connector: SessionConnector): Promise<WorkerMessage[]> {
+  const said: WorkerMessage[] = [];
+  const giveUpAt = performance.now() + LAST_OUTPUT_MS;
+  while (connector.isConnected() && performance.now() < giveUpAt) {
+    said.push(...(await connector.pollMessages()));
+  }
+  return said;
+}

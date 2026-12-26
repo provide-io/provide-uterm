@@ -64,7 +64,11 @@ export const gatewayLoginsOf = perApp((app): GatewayLogins | undefined => {
   });
 });
 
-const REFUSALS = { 401: "authentication required", 429: "too many requests" };
+const REFUSALS = {
+  401: "authentication required",
+  429: "too many requests",
+  503: "the server has just started: try again in a moment",
+};
 
 /** Whoever a pass let in; nobody at the door `key` for a key that opens nothing. */
 export type Admitted = Pick<RouteCall, "principal"> & { gateway: GatewayLogin | null };

@@ -10,7 +10,8 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use super::tunnelreg::{
-    connect, port_display_name, share_line, unless_stopped, Registration, ServerArg, TokenArgs,
+    connect, open, port_display_name, share_line, unless_stopped, Registration, ServerArg,
+    TokenArgs,
 };
 use super::{CliError, Console};
 use crate::tunnelclient::{open_tcp_frame, serve_forward, FORWARD_LINGER};
@@ -69,7 +70,7 @@ pub(super) async fn run_tunnel(
         return Ok(());
     };
     let served = async {
-        client.send_raw(open_tcp_frame(port)).await?;
+        open(&client, open_tcp_frame(port)).await?;
         // Only now is there a tunnel to announce.
         console.out(&format!(
             "Tunneling localhost:{port}...\n{}\nConnected. Press Ctrl+C to stop.\n",

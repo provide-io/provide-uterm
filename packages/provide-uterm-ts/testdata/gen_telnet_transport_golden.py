@@ -98,13 +98,13 @@ async def _connected(chunks: list[bytes] | None = None):
     async def fake_open(host: str, port: int) -> Any:
         return reader, writer
 
-    real = asyncio.open_connection
-    asyncio.open_connection = fake_open  # type: ignore[assignment]
+    real = module._open_connection
+    module._open_connection = fake_open  # type: ignore[assignment]
     try:
         transport = module.TelnetTransport()
         await transport.connect("bbs.example.org", 2323, cols=COLS, rows=ROWS, term=TERM)
     finally:
-        asyncio.open_connection = real  # type: ignore[assignment]
+        module._open_connection = real  # type: ignore[assignment]
     writer.written.clear()
     return transport, reader, writer
 
@@ -116,13 +116,13 @@ async def _record_handshake() -> dict[str, Any]:
     async def fake_open(host: str, port: int) -> Any:
         return reader, writer
 
-    real = asyncio.open_connection
-    asyncio.open_connection = fake_open  # type: ignore[assignment]
+    real = module._open_connection
+    module._open_connection = fake_open  # type: ignore[assignment]
     try:
         transport = module.TelnetTransport()
         await transport.connect("bbs.example.org", 2323, cols=COLS, rows=ROWS, term=TERM)
     finally:
-        asyncio.open_connection = real  # type: ignore[assignment]
+        module._open_connection = real  # type: ignore[assignment]
     return {"opening_offer": list(writer.written), "connected": transport.is_connected()}
 
 

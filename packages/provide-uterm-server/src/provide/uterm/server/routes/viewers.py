@@ -33,6 +33,7 @@ from provide.uterm.server.authorization import (
     ShareViewerRevocationsFullError,
     ShareViewerSubjectRevocationsFullError,
 )
+from provide.uterm.server.json_bodies import NoJsonObjectError, json_in
 from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
@@ -75,13 +76,12 @@ async def _requested_subject(request: Request, session_id: str) -> str | None:
     raw = bytes(received).strip(b" \t\r\n")
     if not raw:
         return None
-    # Decoded as strict UTF-8 first: ``json.loads`` given bytes would also take
-    # UTF-16 and a byte-order mark, which the other ports refuse. UTF-8 is the
-    # default codec; naming it would only give mutmut a case mutant that
-    # decodes the same.
+    # Decoded as strict UTF-8: ``json.loads`` given bytes would also take UTF-16
+    # and a byte-order mark, which the other ports refuse. UTF-8 is the default
+    # codec; naming it would only give mutmut a case mutant that decodes the same.
     try:
-        body = json.loads(raw.decode())
-    except ValueError:
+        body = json_in(request, raw, lambda sent: json.loads(sent.decode()))
+    except NoJsonObjectError:
         raise _invalid_body() from None
     if body is None:
         return None

@@ -320,7 +320,7 @@
       "bad_json": true,
       "status": 422,
       "response": {
-        "error": "target_id is required for gui attach"
+        "detail": "request body must be a JSON object"
       },
       "calls": [],
       "console": null,
@@ -335,7 +335,7 @@
       ],
       "status": 422,
       "response": {
-        "error": "target_id is required for gui attach"
+        "detail": "request body must be a JSON object"
       },
       "calls": [],
       "console": null,
@@ -1023,28 +1023,13 @@
       "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
       "attached": true,
       "bad_json": true,
-      "status": 200,
+      "status": 422,
       "response": {
-        "ok": true
+        "detail": "request body must be a JSON object"
       },
-      "calls": [
-        [
-          "pointer",
-          0,
-          0,
-          1
-        ],
-        [
-          "pointer",
-          0,
-          0,
-          0
-        ]
-      ],
-      "console": "/////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "lit": [
-        0
-      ]
+      "calls": [],
+      "console": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "lit": []
     },
     {
       "name": "typing with no lease",

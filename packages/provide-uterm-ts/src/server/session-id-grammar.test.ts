@@ -57,6 +57,6 @@ it.each([
     const { status } = await ask(server, "GET", `/api/sessions/${encodeURIComponent(sessionId)}`);
     expect([404, 422]).toContain(status);
   }
-  const group = await ask(server, "POST", "/api/fanout/groups", { group_id: "g1", worker_ids: [sessionId] });
+  const group = await ask(server, "POST", "/api/fanout/groups", { group_id: "g1", name: "g", worker_ids: [sessionId] });
   expect(group.status).toBe(422);
 });

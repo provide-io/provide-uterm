@@ -263,5 +263,5 @@ def test_a_guarded_send_and_a_fan_out_refuse(client: TestClient) -> None:
     lease = client.post("/worker/s1/hijack/acquire", json={"owner": "me"}).json()["hijack_id"]
     sent = client.post(f"/worker/s1/hijack/{lease}/send", json={"keys": "x", "expect_regex": SLOW})
     assert (sent.status_code, sent.json()["error"]) == (409, "unsafe expect_regex: may take too long")
-    group = client.post("/api/fanout/groups", json={"worker_ids": ["s1"], "error_pattern": SLOW})
+    group = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": ["s1"], "error_pattern": SLOW})
     assert (group.status_code, group.json()["error"]) == (400, "unsafe expect_regex: may take too long")

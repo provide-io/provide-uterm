@@ -20,7 +20,7 @@ import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION 
 import { assertIpAllowed, displayUrl } from "../egress/index.ts";
 import { bracketsAreValid, netlocOf } from "../pycompat/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
-import type { SessionConnector, WorkerMessage } from "./base.ts";
+import { lastOutput, type SessionConnector, type WorkerMessage } from "./base.ts";
 import {
   boundedBuffer,
   controlBanner,
@@ -254,7 +254,13 @@ export class WebSocketSessionConnector implements SessionConnector {
     if (this.#socket !== undefined) {
       // Sent as a text frame: a WebSocket endpoint has its own framing, so
       // there is nothing to encode it into.
-      await this.#socket.send(data);
+      try {
+        await this.#socket.send(data);
+      } catch {
+        const said = await lastOutput(this);
+        await this.stop();
+        return [...said, this.#snapshot()];
+      }
       this.#banner = `Sent ${data.length} characters upstream.`;
     }
     return [this.#snapshot()];

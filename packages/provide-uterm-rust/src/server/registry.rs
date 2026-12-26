@@ -45,6 +45,15 @@ pub enum RegistryError {
 /// A registry call's outcome.
 pub type RegistryResult<T> = Result<T, RegistryError>;
 
+/// Hears what becomes of the sessions. Called at once and inline, so it must
+/// not block.
+pub trait SessionListener: Send + Sync {
+    /// There is a session of this id, and there was none before.
+    fn created(&self, session_id: &str);
+    /// The session has other settings now, or is gone.
+    fn changed(&self, session_id: &str);
+}
+
 /// The sessions a server hosts. The `cli` module implements it over real
 /// connectors; [`MemoryRegistry`](super::MemoryRegistry) is for tests.
 ///
@@ -58,6 +67,10 @@ pub trait SessionRegistry: Send + Sync {
 
     /// Every session, in the order they were created.
     async fn list(&self) -> Vec<SessionListItem>;
+
+    /// Has `listener` told of every session that is made, changed or removed
+    /// from now on, whoever does it. The server calls this once.
+    fn listen(&self, listener: Arc<dyn SessionListener>);
 
     /// How many sessions there are.
     async fn count(&self) -> usize {

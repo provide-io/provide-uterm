@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
-use super::client::Client;
+use super::client::{Client, TunnelEnded};
 use super::intercept::{parse_action_message, Action, InterceptGate};
 use super::protocol::{decode_frame, CHANNEL_DATA, CHANNEL_HTTP};
 use super::proxy_server::ProxyLimits;
@@ -36,6 +36,9 @@ pub enum InspectError {
     /// The listener keeps failing.
     #[error("cannot accept connections: {0}")]
     Accept(#[from] std::io::Error),
+    /// The tunnel ended.
+    #[error(transparent)]
+    Lost(#[from] TunnelEnded),
 }
 
 fn object(text: &[u8]) -> Option<Map<String, Value>> {

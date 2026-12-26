@@ -58,9 +58,9 @@ export interface Knock extends Pick<PassBearer, "authorization" | "otherCredenti
 
 /** Nothing is opened. Whoever asked is told no more than the status. */
 export class KnockRefusedError extends Error {
-  readonly status: 401 | 429;
+  readonly status: PassRefusedError["status"];
 
-  constructor(status: 401 | 429) {
+  constructor(status: PassRefusedError["status"]) {
     super(`refused with ${status}`);
     this.status = status;
   }
@@ -182,9 +182,9 @@ export class GatewayLogins {
     try {
       return this.#verifier.verify({ ...sent, ...at, now: this.#options.now() });
     } catch (error) {
-      const { reason, refused } = error as PassRefusedError;
+      const { reason, refused, status } = error as PassRefusedError;
       this.#write("gateway.refused", refused, undefined, peer, { reason });
-      throw new KnockRefusedError(reason === "rate" ? 429 : 401);
+      throw new KnockRefusedError(status);
     }
   }
 

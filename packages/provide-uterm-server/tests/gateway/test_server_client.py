@@ -238,6 +238,7 @@ async def test_nobody_is_let_in_who_may_not() -> None:
     "answer",
     [
         _answer(429, {"detail": "too many requests"}),
+        _answer(503, {"detail": "the server has just started: try again in a moment"}),
         _answer(500, {"known": True} | PERSON),
         _answer(201, {"known": True} | PERSON),
         _answer(body={}),

@@ -18,6 +18,18 @@ public static class InputModes
 public interface IWorkerWs
 {
     Task SendTextAsync(string payload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether this is a tunnel, which has no agent: nobody there can pause, resume or step,
+    /// and a control message is not sent.
+    /// </summary>
+    bool IsTunnel => false;
+
+    /// <summary>End it, for another connection of the session's worker stands now.</summary>
+    void Replaced()
+    {
+        if (this is IAbortableBrowserWs connection) connection.Abort();
+    }
 }
 
 /// <summary>Browser transport that the hub can actively terminate after a failed send.</summary>
@@ -131,7 +143,9 @@ public sealed class WorkerTermState
     public int MinEventSeq { get; set; }
     public double LastActivityAt { get; set; }
     public int? ProtocolVersion { get; set; }
-    public bool IsTunnelWorker { get; set; }
+
+    /// <summary>Whether a tunnel stands here, and not a worker with an agent.</summary>
+    public bool IsTunnelWorker => WorkerWs is { IsTunnel: true };
 
     /// <summary>Optional remote GUI session (memory fixture or RFB client).</summary>
     public IGraphicalSession? GraphicalSession { get; set; }
