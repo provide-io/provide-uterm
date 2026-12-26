@@ -244,6 +244,7 @@ describe("falling back", () => {
   it("falls back to RS256 when no algorithm survives parsing", () => {
     // An empty list would accept nothing at all, which is a Worker that
     // rejects every token rather than one that is secure.
+    expect(configFromEnv(envWith({})).jwt.algorithms).toStrictEqual(["RS256"]);
     expect(configFromEnv(envWith({ JWT_ALGORITHMS: " , , " })).jwt.algorithms).toStrictEqual(["RS256"]);
   });
 

@@ -205,7 +205,7 @@ export function defaultConfig(): CloudflareConfig {
       mode: "jwt",
       issuer: null,
       audience: null,
-      algorithms: ["RS256"],
+      algorithms: [JWT_ALGORITHM],
       public_key_pem: null,
       jwks_url: null,
       clock_skew_seconds: 30,
@@ -367,7 +367,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     );
   }
 
-  const algorithms = (get("JWT_ALGORITHMS") ?? "RS256")
+  const algorithms = (get("JWT_ALGORITHMS") ?? "")
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part !== "");
