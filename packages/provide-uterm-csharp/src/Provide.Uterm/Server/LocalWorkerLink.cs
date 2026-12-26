@@ -4,6 +4,7 @@
 //
 
 using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Connectors;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Shell;
@@ -49,7 +50,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 {
     private readonly TermHub _hub;
     private readonly string _workerId;
-    private readonly UshellConnector _connector;
+    private readonly IHostedConnector _connector;
     private readonly SessionRecorder? _recorder;
     private readonly ControlFrameDecoder _decoder = new();
 
@@ -68,13 +69,13 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 
     internal Func<string, CancellationToken, Task>? SendOverride { get; set; }
 
-    public LocalWorkerLink(TermHub hub, string workerId, UshellConnector connector)
+    public LocalWorkerLink(TermHub hub, string workerId, IHostedConnector connector)
         : this(hub, workerId, connector, null)
     {
     }
 
     internal LocalWorkerLink(
-        TermHub hub, string workerId, UshellConnector connector, SessionRecorder? recorder)
+        TermHub hub, string workerId, IHostedConnector connector, SessionRecorder? recorder)
     {
         _hub = hub;
         _workerId = workerId;
