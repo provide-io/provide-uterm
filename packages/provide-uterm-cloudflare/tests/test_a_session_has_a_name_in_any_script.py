@@ -32,6 +32,7 @@ def _encoded(name: str) -> str:
 
 @pytest.mark.parametrize("name", NAMES)
 @pytest.mark.parametrize("knows_its_name", [True, False])
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_it_is_found_by_it(name: str, knows_its_name: bool) -> None:
     fleet = Fleet()
     path = _encoded(name)

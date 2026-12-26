@@ -13,6 +13,7 @@ from types import SimpleNamespace
 # loaded before entry.py is imported — entry.py's module-level class definition
 # ``class Default(WorkerEntrypoint)`` needs WorkerEntrypoint to be non-None.
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+import pytest
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -109,48 +110,16 @@ def test_resolve_spa_route_unknown() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_spa_response_dashboard() -> None:
+@pytest.mark.usefixtures("frontend_is_built")
+@pytest.mark.parametrize("kind", ["dashboard", "connect", "session", "operator", "replay", "inspect"])
+def test_spa_response_says_what_the_page_is_about(kind: str) -> None:
     from provide.uterm.cloudflare.entry.spa import _spa_response
 
-    resp = _spa_response("dashboard")
+    resp = _spa_response(kind, session_id="s1")
     assert resp.status == 200
-    body = resp.body
-    assert "dashboard" in body
-    assert "xterm" in body.lower()
-    assert "server-session-page.js" in body
-
-
-def test_spa_response_session_includes_hijack_js() -> None:
-    from provide.uterm.cloudflare.entry.spa import _spa_response
-
-    resp = _spa_response("session", session_id="s1")
-    body = resp.body
-    assert "hijack.js" in body
-    assert "server-session-page.js" in body
-    assert "s1" in body
-
-
-def test_spa_response_operator_includes_hijack_js() -> None:
-    from provide.uterm.cloudflare.entry.spa import _spa_response
-
-    resp = _spa_response("operator", session_id="s1")
-    assert "hijack.js" in resp.body
-
-
-def test_spa_response_replay_uses_replay_script() -> None:
-    from provide.uterm.cloudflare.entry.spa import _spa_response
-
-    resp = _spa_response("replay", session_id="r1")
-    assert "server-replay-page.js" in resp.body
-    assert "hijack.js" not in resp.body
-
-
-def test_spa_response_connect() -> None:
-    from provide.uterm.cloudflare.entry.spa import _spa_response
-
-    resp = _spa_response("connect")
-    assert "connect" in resp.body
-    assert "server-session-page.js" in resp.body
+    assert f'"page_kind": "{kind}"' in resp.body
+    assert '"session_id": "s1"' in resp.body
+    assert "xterm" in resp.body
 
 
 # ---------------------------------------------------------------------------

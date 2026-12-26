@@ -11,6 +11,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.cf_types import Response
 from provide.uterm.cloudflare.entry import Default
@@ -213,6 +214,7 @@ async def test_default_fetch_worker_route_with_binding_calls_stub() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_app_path() -> None:
     """/app → SPA dashboard shell."""
     d = _make_default()
@@ -221,6 +223,7 @@ async def test_default_fetch_app_path() -> None:
     assert "dashboard" in str(resp.body)
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_app_slash_path() -> None:
     """/app/ → SPA dashboard shell."""
     d = _make_default()
@@ -229,6 +232,7 @@ async def test_default_fetch_app_slash_path() -> None:
     assert "dashboard" in str(resp.body)
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_spa_routes() -> None:
     """SPA routes serve correct page_kind in bootstrap JSON."""
     d = _make_default()
@@ -244,6 +248,7 @@ async def test_default_fetch_spa_routes() -> None:
         assert expected_kind in str(resp.body), f"{path} missing {expected_kind}"
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_share_page_keeps_token_out_of_bootstrap() -> None:
     """Share page bootstrap must not expose the share token to JS."""
     import json as _json
@@ -304,6 +309,7 @@ async def test_default_fetch_share_route() -> None:
     assert internal_request.url.endswith("/_internal/tunnel-invite/test-123/redeem")
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_root_path() -> None:
     """/ → SPA dashboard."""
     d = _make_default()
