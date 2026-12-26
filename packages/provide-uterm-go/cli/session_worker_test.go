@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 )
 
 // A hosted session is only leasable because the hub can reach through it: pause
@@ -110,4 +111,30 @@ func TestSessionWorkerWithoutALiveSessionIsNotAWorker(t *testing.T) {
 	}
 	// Registering a watch on nothing is a no-op, not a panic.
 	w.AddWatch(func(map[string]any, []byte) { t.Error("watch fired with no session") })
+}
+
+// Each kind of connector says when its screen is as it was told.
+func TestSessionWorkerIsInStepWithEachKindOfConnector(t *testing.T) {
+	kinds := map[string]connectors.Connector{"a terminal": newFakeConnector(), "none yet": &fakeConnector{}}
+	for _, kind := range []string{"shell", "ushell"} {
+		c, err := connectors.Build("s1", "S", kind, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Stop(context.Background()) })
+		kinds[kind] = c
+	}
+	for name, conn := range kinds {
+		w, done := &sessionWorker{conn: conn}, false
+		w.InStep(func() {
+			w.Snapshot()
+			done = true
+		})
+		if !done {
+			t.Errorf("%s: nothing was done", name)
+		}
+	}
 }

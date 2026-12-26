@@ -156,6 +156,7 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		st.WorkerWS = ws
 		st.WorkerArrival = arrival
 		st.IsTunnelWorker = isTunnel
+		st.forgetWhoWaits() // It is asked for a screen for everybody.
 		// A fresh socket has not announced its mode yet, whatever the previous
 		// one said. See WorkerTermState.HelloApplied.
 		st.HelloApplied = false

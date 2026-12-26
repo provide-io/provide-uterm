@@ -320,7 +320,10 @@ func TestAfterOutputWasDroppedTheScreenIsDrawnAnew(t *testing.T) {
 	h, worker := pamHub(t)
 	tunnel := newFakeTunnel()
 	startBridge(t, h, true, tunnel)
-	tellScreen(t, h, "")
+	answer := map[string]any{"type": "snapshot", "screen": ""}
+	if err := h.ShowThoseWhoWait(t.Context(), "s1", worker, answer); err != nil {
+		t.Fatal(err)
+	}
 	tunnel.block()
 	tellOutput(t, h, "first ")
 	tellOutput(t, h, strings.Repeat("x", hub.MaxWaitingChars))

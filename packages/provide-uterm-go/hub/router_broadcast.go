@@ -54,7 +54,10 @@ func sendToBrowser(ctx context.Context, ws BrowserConn, payload string) error {
 // slow viewer only consumes its own deadline; dead sockets are pruned and, if
 // that changed hijack state, a fresh hijack_state is broadcast.
 func (r *MessageRouter) Broadcast(ctx context.Context, workerID string, msg map[string]any) error {
-	return r.broadcast(ctx, workerID, msg, framesOfThePeople[str(msg["type"])])
+	if framesOfThePeople[str(msg["type"])] {
+		return r.broadcastToThePeople(ctx, workerID, msg)
+	}
+	return r.broadcast(ctx, workerID, msg, func(BrowserConn) bool { return true })
 }
 
 // framesOfThePeople are all that say who is in the session, or who types in it from
@@ -66,10 +69,11 @@ var framesOfThePeople = map[string]bool{
 
 // broadcastToThePeople is Broadcast to all but those who only watch.
 func (r *MessageRouter) broadcastToThePeople(ctx context.Context, workerID string, msg map[string]any) error {
-	return r.broadcast(ctx, workerID, msg, true)
+	return r.broadcast(ctx, workerID, msg, func(ws BrowserConn) bool { return !OnlyWatches(ws) })
 }
 
-func (r *MessageRouter) broadcast(ctx context.Context, workerID string, msg map[string]any, toThePeople bool) error {
+// broadcast is Broadcast to those that msg is for.
+func (r *MessageRouter) broadcast(ctx context.Context, workerID string, msg map[string]any, isFor func(BrowserConn) bool) error {
 	hub := r.hub
 	encodedDefault, err := encodeBrowserFrame(msg)
 	hub.lock.Lock()
@@ -84,7 +88,7 @@ func (r *MessageRouter) broadcast(ctx context.Context, workerID string, msg map[
 	}
 	var browsers []browserRole
 	for ws, role := range st.Browsers {
-		if toThePeople && OnlyWatches(ws) || hub.holdForStarting(ws, msg, encodedDefault) {
+		if !isFor(ws) || hub.holdForStarting(ws, msg, encodedDefault) {
 			continue
 		}
 		browsers = append(browsers, browserRole{ws, role})

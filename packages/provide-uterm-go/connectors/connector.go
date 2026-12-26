@@ -74,4 +74,7 @@ type Speaker interface {
 	Listen(say func(frames []map[string]any))
 	// Frame is the snapshot frame of the screen as it is.
 	Frame() map[string]any
+	// InStep calls do while the screen shows all that was said and nothing else. do must
+	// not call the connector, except for Frame.
+	InStep(do func())
 }

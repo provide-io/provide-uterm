@@ -93,6 +93,17 @@ func (w *sessionWorker) AddWatch(fn bridge.WatchFunc) {
 	sess.AddWatch(func(state map[string]any, raw []byte) { fn(state, []byte(decode(raw))) })
 }
 
+// InStep calls do while the screen shows what the hub was sent and nothing else.
+func (w *sessionWorker) InStep(do func()) {
+	if speaker, speaks := w.speaker(); speaks {
+		speaker.InStep(do)
+	} else if sess := w.conn.Session(); sess != nil {
+		sess.InStep(do)
+	} else {
+		do()
+	}
+}
+
 // Send delivers a lease holder's keystrokes to the upstream terminal.
 func (w *sessionWorker) Send(ctx context.Context, data string) error {
 	return w.conn.HandleInput(ctx, data)

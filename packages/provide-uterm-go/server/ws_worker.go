@@ -175,6 +175,10 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 		return s.isolateWorkerFrame(ctx, wc, workerID, err)
 	}
 	if mtype == "snapshot" {
+		if hub.IsForThoseWhoWait(msg["req_id"]) {
+			_ = s.deps.Hub.ShowThoseWhoWait(ctx, workerID, wc, frame)
+			return false
+		}
 		s.showSnapshot(ctx, workerID, wc, frame)
 		return false
 	}

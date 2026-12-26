@@ -119,6 +119,9 @@ type SnapshotFrame struct {
 	// .ci/check_goldens.sh exists to prevent. Re-recording surfaced it.
 	ChunksRead *int `json:"chunks_read"`
 	BytesRead  *int `json:"bytes_read"`
+	// ReqID is the id of the snapshot_req that a worker answers with this snapshot.
+	// From a worker only: no browser is sent it.
+	ReqID *string `json:"req_id,omitzero"`
 }
 
 // ---------------------------------------------------------------------------
