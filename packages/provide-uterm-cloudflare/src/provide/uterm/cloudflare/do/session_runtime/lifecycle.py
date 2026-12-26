@@ -316,7 +316,7 @@ class _LifecycleMixin:
         if current_worker and not deleted:
             self.lifecycle_state = state
             runtime = cast("RuntimeProtocol", self)
-            await show(runtime, end_of_all(runtime, ws))
+            await show(runtime, end_of_all(runtime, ws), final=True)
             await self.broadcast_worker_frame(
                 {"type": "worker_disconnected", "worker_id": self.worker_id, "ts": time.time()}
             )
