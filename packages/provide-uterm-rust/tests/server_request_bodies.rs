@@ -204,7 +204,7 @@ async fn what_a_route_needs_has_to_be_there() {
 async fn a_value_out_of_its_range_is_refused() {
     let corpus = golden("requestbodies");
     let limits = rows(&corpus["limits"]);
-    assert_eq!(limits.len(), 70);
+    assert_eq!(limits.len(), 92);
     asked(limits, |row| {
         let mut body = row["others"].clone();
         body[row["field"].as_str().unwrap()] = if let Some(value) = row.get("value") {
@@ -218,28 +218,96 @@ async fn a_value_out_of_its_range_is_refused() {
     .await;
 }
 
-/// Nothing is trimmed from the mode of a session that is made either.
+/// A field that takes one of a few words takes the word itself: no blanks
+/// around it, no other case.
 #[tokio::test]
-async fn a_mode_is_spelled_exactly() {
-    for (path, more) in [
-        ("/api/connect", json!({})),
-        ("/api/sessions", json!({"session_id": "s2"})),
+async fn only_the_word_itself_is_taken() {
+    let connect = ("POST", "/api/connect");
+    let create = ("POST", "/api/sessions");
+    let patch = ("PATCH", "/api/sessions/s1");
+    let profile = ("POST", "/api/profiles");
+    for ((method, path), others, field, word) in [
+        (connect, json!({}), "connector_type", "shell"),
+        (
+            connect,
+            json!({"connector_type": "shell"}),
+            "input_mode",
+            "open",
+        ),
+        (
+            create,
+            json!({"session_id": "s2"}),
+            "connector_type",
+            "shell",
+        ),
+        (create, json!({"session_id": "s2"}), "input_mode", "open"),
+        (create, json!({"session_id": "s2"}), "visibility", "private"),
+        (patch, json!({}), "input_mode", "open"),
+        (patch, json!({}), "visibility", "private"),
+        (
+            ("POST", "/api/sessions/s1/mode"),
+            json!({}),
+            "input_mode",
+            "open",
+        ),
+        (
+            ("POST", "/worker/s1/input_mode"),
+            json!({}),
+            "input_mode",
+            "open",
+        ),
+        (profile, json!({"name": "p"}), "connector_type", "ssh"),
+        (
+            profile,
+            json!({"name": "p", "connector_type": "ssh"}),
+            "visibility",
+            "private",
+        ),
+        (
+            ("POST", "/api/graphical-targets"),
+            json!({"display_name": "vm", "protocol": "rfb", "endpoint": "vm.example:5900"}),
+            "protocol",
+            "rfb",
+        ),
     ] {
-        for (mode, wanted) in [
-            ("open", 200),
-            ("hijack", 200),
-            (" open", 422),
-            ("open\n", 422),
-            ("Open", 422),
-        ] {
-            let mut body = json!({"connector_type": "shell", "input_mode": mode});
-            body.as_object_mut()
-                .unwrap()
-                .extend(more.as_object().unwrap().clone());
-            let row = json!({"method": "POST", "path": path});
+        let row = json!({"method": method, "path": path});
+        let said = async |said: &str| {
+            let mut body = others.clone();
+            body[field] = said.into();
             let body = body.to_string().into_bytes();
-            let (status, detail) = answer(&row, Some(body), Some(JSON)).await;
-            assert_eq!(status, wanted, "{path} {mode:?} {detail}");
+            answer(&row, Some(body), Some(JSON)).await
+        };
+        for near in [format!(" {word}"), format!("{word}\n"), word.to_uppercase()] {
+            let (status, detail) = said(&near).await;
+            assert!([400, 422].contains(&status), "{path} {near:?} {detail}");
         }
+        let (status, detail) = said(word).await;
+        assert!(![400, 422].contains(&status), "{path} {word} {detail}");
+    }
+}
+
+#[tokio::test]
+async fn a_key_names_its_roles_exactly() {
+    let row = json!({"method": "POST", "path": "/api/keys"});
+    for scope in [" admin", "admin\n", "ADMIN", "", "admin"] {
+        let body = json!({"name": "k", "scopes": ["viewer", scope]});
+        let answer = answer(&row, Some(body.to_string().into_bytes()), Some(JSON)).await;
+        if scope == "admin" {
+            assert_eq!(answer.0, 200);
+        } else {
+            let said = format!("invalid role scopes: {scope} (allowed: admin, operator, viewer)");
+            assert_eq!(answer, (422, said.into()));
+        }
+    }
+}
+
+/// There is no fixed set of these; only the word itself opens the page for HTTP.
+#[tokio::test]
+async fn the_kind_of_a_tunnel_is_kept_as_it_was_said() {
+    let place = start().await;
+    for kind in [" http", "http"] {
+        let body = json!({"tunnel_type": kind});
+        let kept = made(&place, "/api/tunnels", body, "tunnel_type").await;
+        assert_eq!(kept, kind);
     }
 }

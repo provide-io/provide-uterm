@@ -15,11 +15,11 @@
 //! The futures of the registry may be dropped at any time, so whatever must
 //! not be left half done runs in a task of its own.
 
-mod definition;
 mod entry;
 mod keeper;
 mod lifecycle;
 mod observe;
+mod settings;
 mod starting;
 #[cfg(test)]
 mod tests;
@@ -36,11 +36,9 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value};
 use tokio::sync::watch as signal;
 
-pub use self::definition::{create_definition, update_definition};
-
-use self::definition::ConnectorRules;
 use self::entry::{bridge_mode, Entry};
 use self::keeper::CaptureKeeper;
+use self::settings::ConnectorRules;
 use super::{RecorderError, SessionRecorder};
 use crate::annotation::PatternDetector;
 use crate::audit::legible_fingerprints;
@@ -49,8 +47,9 @@ use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
 use crate::server::{
-    ushell_web, RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionListener,
-    SessionRegistry, SessionStatus, WatchParams, WebhookManager,
+    create_definition, update_definition, ushell_web, RegistryError, RegistryResult,
+    SessionAnnotation, SessionListItem, SessionListener, SessionRegistry, SessionStatus,
+    WatchParams, WebhookManager,
 };
 use crate::serverauth::{assert_session_egress_allowed, CachingResolver, Resolver, SystemResolver};
 use crate::serverconfig::{
@@ -528,7 +527,7 @@ impl Inner {
         if let Some(connector) = connector {
             // Tried out while the old one is still there: once stored, a
             // configuration no connector takes would fail the next start.
-            let settings = definition::connector_settings(&after, self.rules);
+            let settings = settings::connector_settings(&after, self.rules);
             let applied = (self.build)(&after, &settings)
                 .and_then(|_| connector.reconfigure(&settings))
                 .map_err(|error| {

@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::entry::{presentable, Entry, Runtime};
 use super::lifecycle::take_down;
-use super::{definition, warn, Inner};
+use super::{settings, warn, Inner};
 use crate::connectors::{Connector, ConnectorError};
 use crate::server::{RegistryError, RegistryResult, SessionLifecycle, SessionStatus};
 use crate::serverconfig::SessionDefinition;
@@ -227,7 +227,7 @@ impl Inner {
         definition: &SessionDefinition,
         cancel: &CancellationToken,
     ) -> Result<Arc<dyn Connector>, Failure> {
-        let settings = definition::connector_settings(definition, self.rules);
+        let settings = settings::connector_settings(definition, self.rules);
         let connector = (self.build)(definition, &settings)?;
         if let Some(keeper) = &entry.keeper {
             keeper.prepare(&*connector);
