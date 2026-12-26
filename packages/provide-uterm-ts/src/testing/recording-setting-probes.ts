@@ -134,7 +134,7 @@ export const recordingProbes = (
     answers: [false, true],
   }),
   "recording.flush_interval_s": () => ({
-    given: over(session({}), RECORDED, { recording: { flush_batch_size: 100 } }),
+    given: over(session({}), RECORDED, { recording: { flush_batch_size: 100, flush_interval_s: 3600 } }),
     set: { recording: { flush_interval_s: 0.02 } },
     ask: recorded((events) => events.includes("send"), "ls\r", 200),
     answers: [false, true],
