@@ -14,7 +14,11 @@ fuzz_target!(|input: (&str, &str)| {
     if let Ok(watched) = compile(pattern, DEFAULT_MAX_PATTERN_LENGTH, Flags::NONE) {
         let _ = watched.is_match(screen);
     }
-    match compile(pattern, MAX_EXPECT_REGEX_LEN, Flags::IGNORE_CASE | Flags::MULTI_LINE) {
+    match compile(
+        pattern,
+        MAX_EXPECT_REGEX_LEN,
+        Flags::IGNORE_CASE | Flags::MULTI_LINE,
+    ) {
         Ok(guard) => {
             let _ = is_at_the_end_of(&guard, screen);
         }

@@ -20,6 +20,8 @@ fuzz_target!(|messages: Vec<Vec<u8>>| {
         for chunk in chunks {
             let (wire, expected) = match chunk {
                 Chunk::Data(data) => (encode_terminal_data(&data), Chunk::Data(data)),
+                // Not what was sent, so it is not to be sent on.
+                Chunk::Garbled(_) => continue,
                 Chunk::Control(frame) => {
                     // These two types travel as terminal data.
                     if frame
