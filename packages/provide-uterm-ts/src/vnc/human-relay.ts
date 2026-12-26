@@ -80,7 +80,7 @@ export interface RelayStreams {
   upstreamRead: AsyncIterable<Uint8Array>;
   /** The upstream server's input. */
   upstreamWrite: ByteSink;
-  /** Close the upstream, which nobody is watching any more, once it has what was written to it. */
+  /** Close the upstream, which nobody is watching any more. */
   closeUpstream(): void;
 }
 
@@ -169,32 +169,16 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
   let driven = 0;
 
   async function pump(): Promise<void> {
-    let gone: { error: unknown } | undefined;
     try {
       for await (const chunk of streams.upstreamRead) {
-        if (gone !== undefined) {
-          // Read all the same: leaving would destroy a stream that is still
-          // to hear what is let go.
-          continue;
-        }
-        try {
-          // Written as it comes: a live RFB peer sends its version banner and
-          // then waits, and the browser has to see it.
-          await streams.browserWrite.write(chunk);
-        } catch (error) {
-          gone = { error };
-          options.onUpstreamEof?.();
-        }
+        // Written as it comes: a live RFB peer sends its version banner and
+        // then waits, and the browser has to see it.
+        await streams.browserWrite.write(chunk);
       }
     } finally {
       // After the pump has drained: the owner ends the browser side, which is
       // otherwise parked reading an idle browser once the server has gone.
-      if (gone === undefined) {
-        options.onUpstreamEof?.();
-      }
-    }
-    if (gone !== undefined) {
-      throw gone.error;
+      options.onUpstreamEof?.();
     }
   }
 

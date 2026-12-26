@@ -13,7 +13,7 @@
  */
 
 import type { Duplex } from "node:stream";
-import { dialConsole } from "../gui/index.ts";
+import { CAP_GRAPHICAL_ATTACH, dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
@@ -32,11 +32,27 @@ const TRY_AGAIN = 1013;
 /** How long a console may take to accept a message, in milliseconds. */
 export const CONSOLE_WRITE_TIMEOUT_MS = 10_000;
 
-/** How long a console has to hang up when it is told goodbye, in milliseconds. */
+/** How long a console may take to close once it was told that nobody is there, in milliseconds. */
 export const CONSOLE_CLOSE_TIMEOUT_MS = 1000;
 
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
+
+const INSUFFICIENT = "insufficient privileges";
+
+/**
+ * Whether `principal` may attach a console to the session: what `POST gui/attach`
+ * asks. The right to consoles is the caller's own; the terminal, which a console
+ * is part of, a control link drives too.
+ */
+async function mayAttach({ hub, registry }: AppServices, principal: ServerPrincipal, workerId: string) {
+  const session = registry.definition(workerId);
+  return (
+    session !== undefined &&
+    (await hub.authorization.hasCapability(principal, CAP_GRAPHICAL_ATTACH)) &&
+    (await hub.authorization.canDriveSession(principal, session, "session.control.hijack"))
+  );
+}
 
 /** Why `principal` may not have the console, or nothing. */
 async function refused(
@@ -45,8 +61,8 @@ async function refused(
   workerId: string,
   hijackId: string,
 ): Promise<string | undefined> {
-  if (highestRole(principal) === "viewer") {
-    return "insufficient privileges";
+  if (!(await mayAttach(app, principal, workerId)) || highestRole(principal) === "viewer") {
+    return INSUFFICIENT;
   }
   const lease = app.hub.liveLease(workerId, hijackId);
   if (lease === undefined) {
@@ -55,11 +71,7 @@ async function refused(
   if (lease.acquiredBy !== undefined && lease.acquiredBy !== principal.subject_id) {
     return "hijack lease not owned by caller";
   }
-  const session = app.registry.definition(workerId);
-  return session !== undefined &&
-    (await app.hub.authorization.canMutateSession(principal, session, "graphical.session.attach"))
-    ? undefined
-    : "insufficient privileges";
+  return undefined;
 }
 
 /** What a browser sends, as the bytes they are and however it cut them up. */
@@ -108,9 +120,15 @@ function consoleInput(console: Duplex): (message: Uint8Array) => Promise<void> {
     });
 }
 
-/** Hang up once the console has what was written to it, and in any case soon. */
+/**
+ * Close the way to the console, after all that was written to it.
+ *
+ * It is told that nothing more comes, and may finish drawing. One that is
+ * destroyed while it draws is reset, and may then lose what it was sent last:
+ * that the keys were let go.
+ */
 function hangUp(console: Duplex): void {
-  if (console.closed) {
+  if (console.destroyed) {
     return;
   }
   const timer = setTimeout(() => console.destroy(), CONSOLE_CLOSE_TIMEOUT_MS);
@@ -161,7 +179,8 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
                 throw Object.assign(error, { code: "EPIPE" });
               }),
           },
-          upstreamRead: console,
+          // The end of the page is not yet that of the console.
+          upstreamRead: console.iterator({ destroyOnReturn: false }),
           upstreamWrite: { write: consoleInput(console) },
           closeUpstream: () => hangUp(console),
         },
@@ -180,6 +199,8 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
     } catch (error) {
       logger.warn({ worker_id: workerId, error: (error as Error).message }, "gui_vnc_relay_error");
     }
+    // Nobody looks at what it still draws, but it has to be read.
+    console.resume();
     connection.close(1000, "eof");
   };
 }
