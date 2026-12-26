@@ -9,6 +9,15 @@ C# port of the provide-uterm terminal session platform, wire-compatible with
 the Python reference and aligned with the Go port's package map. Target
 framework: **.NET 10**.
 
+## Terminal images
+
+`ushell render` accepts PNG, APNG, GIF, JPEG and WebP, including animated
+WebP. The .NET package uses SkiaSharp for JPEG and WebP. Blending overlapping
+WebP frames can differ from the Python reference by two levels per channel.
+BMP and TIFF return format-specific errors. Decoding is bounded to 16 MiB of
+input, 16,777,216 pixels per frame, 2,000 frames and 64 Mi characters of ANSI
+output. The total source and scaled pixel budgets are each 268,435,456.
+
 ## Compatibility contract
 
 Python remains the behavioral oracle. Wire formats and observable text
