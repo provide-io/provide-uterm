@@ -15,6 +15,9 @@ after a break. Each scenario is a list of steps against one server, whose sessio
 * ``leave``: its socket closes.
 * ``recreate``: the session is deleted and created again under the same id, and a
   worker connects to it.
+* ``restart``, in ``restarts`` alone: the server stops and another begins with the
+  same configuration, whose sessions are ``s1`` and ``s2``, and the same database.
+  A worker connects to ``s1``. All browsers have left before.
 * ``resume``: it presents ``token``, or the newest token of ``token_of``.
   ``answer`` is what the new ``hello`` says, or null if there is none: the
   browser then stays what it was.
@@ -22,7 +25,8 @@ after a break. Each scenario is a list of steps against one server, whose sessio
 ``worker`` are the control actions that reached the worker during the step.
 
 What a port may not get wrong: the role is the lower of the token's and the one
-the browser has now; a token is not good for the session that took the id later;
+the browser has now; a token is not good for the session that took the id later,
+and still good for a session of the configuration after a restart;
 a resume that failed leaves the token as it was, and one that succeeded uses it
 up; and a hijack that is taken back pauses the worker again.
 
@@ -190,12 +194,55 @@ SCENARIOS: list[tuple[str, str, list[dict[str, Any]]]] = [
     ),
 ]
 
+RESTARTS: list[tuple[str, str, list[dict[str, Any]]]] = [
+    (
+        "a session of the configuration is the same one after a restart",
+        "open",
+        [
+            connect("a", "operator"),
+            step("leave", "a"),
+            {"do": "restart"},
+            connect("b", "admin"),
+            resume("b", "a"),
+            step("leave", "b"),
+            {"do": "restart"},
+            connect("c", "admin"),
+            resume("c", "a"),
+            resume("c", "b"),
+        ],
+    ),
+    (
+        "the hijack is taken back after a restart",
+        "hijack",
+        [
+            connect("a", "admin"),
+            step("hijack", "a"),
+            step("leave", "a"),
+            {"do": "restart"},
+            connect("b", "admin"),
+            resume("b", "a"),
+        ],
+    ),
+    (
+        "a session of the configuration that was created again after a restart",
+        "open",
+        [
+            connect("a", "admin"),
+            step("leave", "a"),
+            {"do": "restart"},
+            {"do": "recreate"},
+            connect("b", "admin"),
+            resume("b", "a"),
+        ],
+    ),
+]
+
 
 class _Server:
-    def __init__(self, client: TestClient, mode: str, stack: contextlib.ExitStack) -> None:
+    def __init__(self, client: TestClient, mode: str, stack: contextlib.ExitStack, tokens: dict[str, str]) -> None:
         self._client, self._mode, self._stack = client, mode, stack
         self._sockets: dict[str, tuple[Any, contextlib.ExitStack]] = {}
-        self._tokens: dict[str, str] = {}
+        self._tokens = tokens
         self._asked = 0
         self._connect_worker()
 
@@ -277,20 +324,32 @@ class _Server:
             stack.close()
 
 
-def _scenario(name: str, mode: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
-    config = config_from_mapping(
-        {
-            "auth": {"mode": "header", "header_mode_acknowledged": True},
-            "sessions": [{**SESSION, "input_mode": mode}, {**SESSION, "session_id": "s2"}],
-        }
-    )
-    config.auth.worker_bearer_token = WORKER_TOKEN
-    with TestClient(create_server_app(config, api_only=True)) as client, contextlib.ExitStack() as stack:
-        server = _Server(client, mode, stack)
-        try:
-            return {"name": name, "input_mode": mode, "steps": [server.run(each) for each in steps]}
-        finally:
-            server.close()
+def _scenario(name: str, mode: str, steps: list[dict[str, Any]], database: Path | None = None) -> dict[str, Any]:
+    """Run *steps*; those from a ``restart`` on against another server, with the same *database*."""
+    config: dict[str, Any] = {
+        "auth": {"mode": "header", "header_mode_acknowledged": True},
+        "sessions": [{**SESSION, "input_mode": mode}, {**SESSION, "session_id": "s2"}],
+    }
+    if database is not None:
+        config["control_plane"] = {"backend": "sqlite", "database_url": str(database)}
+    done: list[dict[str, Any]] = []
+    tokens: dict[str, str] = {}
+    left = iter(steps)
+    while len(done) < len(steps):
+        app_config = config_from_mapping(config)
+        app_config.auth.worker_bearer_token = WORKER_TOKEN
+        app = create_server_app(app_config, api_only=True)
+        with TestClient(app) as client, contextlib.ExitStack() as stack:
+            server = _Server(client, mode, stack, tokens)
+            try:
+                for each in left:
+                    if each["do"] == "restart":
+                        done.append(each)
+                        break
+                    done.append(server.run(each))
+            finally:
+                server.close()
+    return {"name": name, "input_mode": mode, "steps": done}
 
 
 def main() -> None:
@@ -303,7 +362,12 @@ def main() -> None:
             "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
         }
         with mock.patch.dict(os.environ, isolated):
-            corpus = {"scenarios": [_scenario(*scenario) for scenario in SCENARIOS]}
+            corpus = {
+                "scenarios": [_scenario(*scenario) for scenario in SCENARIOS],
+                "restarts": [
+                    _scenario(*scenario, database=Path(home) / f"{at}.db") for at, scenario in enumerate(RESTARTS)
+                ],
+            }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
 

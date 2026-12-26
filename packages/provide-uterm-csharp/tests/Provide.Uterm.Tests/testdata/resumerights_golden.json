@@ -1,4 +1,163 @@
 {
+  "restarts": [
+    {
+      "input_mode": "open",
+      "name": "a session of the configuration is the same one after a restart",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "operator"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "operator"
+          },
+          "browser": "c",
+          "do": "resume",
+          "token_of": "b",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the hijack is taken back after a restart",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": true,
+            "hijacked_by_me": true,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": [
+            "pause"
+          ]
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a session of the configuration that was created again after a restart",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "do": "recreate",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    }
+  ],
   "scenarios": [
     {
       "input_mode": "open",
