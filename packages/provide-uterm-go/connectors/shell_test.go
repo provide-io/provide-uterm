@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type shellCorpus struct {
@@ -173,4 +174,35 @@ func TestAShellSessionStartsNoProgram(t *testing.T) {
 		t.Errorf("the answer:\n%s", shown)
 	}
 	_ = c.Stop(t.Context())
+}
+
+// What changes the screen waits for whoever looks at it in step.
+func TestNothingIsSaidInStep(t *testing.T) {
+	for _, kind := range []string{"shell", "ushell"} {
+		built, err := Build("s1", "S", kind, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, said := built.(Speaker), make(chan struct{}, 8)
+		if err := c.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		c.Listen(func([]map[string]any) { said <- struct{}{} })
+		c.InStep(func() {
+			before := c.Frame()["screen"]
+			go func() { _ = c.SetMode("hijack") }()
+			select {
+			case <-said:
+				t.Errorf("%s said something", kind)
+			case <-time.After(20 * time.Millisecond):
+			}
+			if after := c.Frame()["screen"]; after != before {
+				t.Errorf("%s shows %q, and then %q", kind, before, after)
+			}
+		})
+		<-said
+		if err := c.Stop(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
 }

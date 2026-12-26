@@ -192,7 +192,7 @@ func (b *PamTunnelBridge) screenOf(frame map[string]any) string {
 
 func (b *PamTunnelBridge) askForScreen(ctx context.Context) {
 	b.behind.Store(true)
-	_ = b.hub.RequestSnapshot(ctx, b.sessionID)
+	_ = b.hub.RequestScreenFor(ctx, b.sessionID, b)
 }
 
 // typed passes on what is typed over there, until the tunnel ends.

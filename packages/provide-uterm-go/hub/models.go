@@ -169,8 +169,13 @@ type WorkerTermState struct {
 	// Cleared when a socket registers, because a reconnecting worker has to say
 	// it again — the mode belongs to the connection, even though the operator's
 	// decision above it does not.
-	HelloApplied     bool
-	LastSnapshot     map[string]any
+	HelloApplied bool
+	LastSnapshot map[string]any
+	// AwaitingScreen are the browsers for which the worker was asked for its present
+	// screen, and ScreenAskedAt when (monotonic) it was asked last; see
+	// screen_for_one.go.
+	AwaitingScreen   map[BrowserConn]bool
+	ScreenAskedAt    *float64
 	Events           []map[string]any
 	EventSeq         int
 	MinEventSeq      int

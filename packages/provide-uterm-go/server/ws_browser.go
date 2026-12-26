@@ -199,9 +199,9 @@ func (s *Server) browserHandshake(ctx context.Context, workerID string, bc *brow
 		if p, e := encodeControlMap(snap); e == nil {
 			_ = bc.SendText(ctx, p)
 		}
-	} else {
-		_ = s.deps.Hub.RequestSnapshot(ctx, workerID)
 	}
+	// That one may be old, and there may be none.
+	_ = s.deps.Hub.RequestScreenFor(ctx, workerID, bc)
 	// Register with DeckMux + send presence_sync BEFORE activating broadcasts,
 	// so the fan-out to existing browsers skips this still-startup-pending
 	// socket (matching the Python on_browser_connect ordering).

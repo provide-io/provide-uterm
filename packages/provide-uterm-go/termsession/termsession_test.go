@@ -166,6 +166,26 @@ func TestWatchersSeeRawBytesBeforeEmulator(t *testing.T) {
 	}
 }
 
+// Whoever takes the screen in step has all on it that the watchers were given.
+func TestInStepTheScreenShowsWhatTheWatchersWereGiven(t *testing.T) {
+	ft := &fakeTransport{}
+	s := newFakeSession(t, ft, Options{})
+	shown := make(chan string, 1)
+	s.AddWatch(func(map[string]any, []byte) {
+		asked := make(chan struct{})
+		go func() {
+			close(asked)
+			s.InStep(func() { shown <- s.Snapshot().Screen })
+		}()
+		<-asked
+		time.Sleep(20 * time.Millisecond) // for it to look too early
+	})
+	ft.queue([]byte("hello"))
+	if got := <-shown; !strings.Contains(got, "hello") {
+		t.Fatalf("the screen shows %q", got)
+	}
+}
+
 func TestSendEncodings(t *testing.T) {
 	ft := &fakeTransport{}
 	s := newFakeSession(t, ft, Options{SendEncoding: EncodingCP437})

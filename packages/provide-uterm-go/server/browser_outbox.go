@@ -356,7 +356,7 @@ func (s *Server) behindAnOutbox(bc *browserConn, workerID string) (stop func()) 
 			}
 			return encodeControlMap(screen)
 		},
-		askForScreen: func(ctx context.Context) { _ = s.deps.Hub.RequestSnapshot(ctx, workerID) },
+		askForScreen: func(ctx context.Context) { _ = s.deps.Hub.RequestScreenFor(ctx, workerID, bc) },
 	}, pace, s.deps.Hub.WSIdleTimeout())
 	bc.outbox = outbox
 	return func() {

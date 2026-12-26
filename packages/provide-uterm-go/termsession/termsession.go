@@ -63,6 +63,10 @@ type TransportSession struct {
 
 	emu *emulator.TerminalEmulator
 
+	// step is held while the watchers and then the screen are given what was read. It
+	// comes before mu.
+	step sync.Mutex
+
 	mu        sync.Mutex
 	connected bool
 	closeInfo *transports.TransportClose
@@ -418,23 +422,36 @@ func (s *TransportSession) readerLoop(ctx context.Context, done chan<- struct{})
 				continue
 			}
 		}
-		s.mu.Lock()
-		watchers := make([]WatchFunc, len(s.watchers))
-		copy(watchers, s.watchers)
-		s.mu.Unlock()
-		for _, cb := range watchers {
-			func() {
-				defer func() { _ = recover() }() // watcher panics must not kill the reader
-				cb(map[string]any{}, data)
-			}()
-		}
-		s.mu.Lock()
-		s.emu.Process(data)
-		s.changeSeq++
-		close(s.updateCh)
-		s.updateCh = make(chan struct{})
-		s.mu.Unlock()
+		s.InStep(func() { s.take(data) })
 	}
+}
+
+// InStep calls do while the screen shows all that the watchers were given and nothing
+// else. do must not wait for the reader; a watcher is called in step already.
+func (s *TransportSession) InStep(do func()) {
+	s.step.Lock()
+	defer s.step.Unlock()
+	do()
+}
+
+// take gives data to the watchers and to the screen.
+func (s *TransportSession) take(data []byte) {
+	s.mu.Lock()
+	watchers := make([]WatchFunc, len(s.watchers))
+	copy(watchers, s.watchers)
+	s.mu.Unlock()
+	for _, cb := range watchers {
+		func() {
+			defer func() { _ = recover() }() // watcher panics must not kill the reader
+			cb(map[string]any{}, data)
+		}()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emu.Process(data)
+	s.changeSeq++
+	close(s.updateCh)
+	s.updateCh = make(chan struct{})
 }
 
 // splitControlFrames runs data through the control-frame decoder. Control

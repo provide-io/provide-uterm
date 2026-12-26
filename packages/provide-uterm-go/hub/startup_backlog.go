@@ -110,7 +110,7 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 			return err
 		}
 		if backlog.waiting.Missed {
-			_ = hub.RequestSnapshot(ctx, workerID)
+			_ = hub.RequestScreenFor(ctx, workerID, ws)
 		}
 	}
 }

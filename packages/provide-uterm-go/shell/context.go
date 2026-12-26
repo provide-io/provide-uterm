@@ -26,13 +26,6 @@ type KVStore interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// DONamespace is the Durable-Object namespace used to force-terminate a
-// session (Python env.SESSION_RUNTIME + idFromName/get/fetch DELETE).
-type DONamespace interface {
-	// Kill sends the terminate signal for the given session id.
-	Kill(ctx context.Context, sessionID string) error
-}
-
 // Storage is the Durable-Object storage handle used by the storage command
 // (Python ctx.storage). Key-shape duck typing collapses to plain names.
 type Storage interface {
@@ -42,12 +35,11 @@ type Storage interface {
 	Get(ctx context.Context, key string) (*string, error)
 }
 
-// Env is the Cloudflare env object (Python ctx["env"]). Registry and Runtime
-// return the SESSION_REGISTRY / SESSION_RUNTIME bindings (nil when absent), and
+// Env is the Cloudflare env object (Python ctx["env"]). Registry
+// returns the SESSION_REGISTRY binding (nil when absent), and
 // Attrs lists the public attribute names → type labels for the env command.
 type Env interface {
 	Registry() KVStore
-	Runtime() DONamespace
 	Attrs() map[string]string
 }
 
@@ -68,4 +60,7 @@ type Context struct {
 	Storage Storage
 	// ListKVSessions lists KV sessions, or nil when unavailable.
 	ListKVSessions SessionLister
+	// EndSession ends a session for good and says whether there was one, or nil
+	// when unavailable.
+	EndSession func(ctx context.Context, sessionID string) (bool, error)
 }

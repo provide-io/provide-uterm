@@ -42,6 +42,7 @@ type ShellConnector struct {
 	sessionID   string
 	displayName string
 
+	step        sync.Mutex // held while the screen is changed and said; before mu
 	mu          sync.Mutex
 	say         func(frames []map[string]any)
 	connected   bool
@@ -151,6 +152,13 @@ func (c *ShellConnector) Frame() map[string]any {
 	return c.frame()
 }
 
+// InStep implements [Speaker].
+func (c *ShellConnector) InStep(do func()) {
+	c.step.Lock()
+	defer c.step.Unlock()
+	do()
+}
+
 // Listen implements [Speaker].
 func (c *ShellConnector) Listen(say func(frames []map[string]any)) {
 	c.mu.Lock()
@@ -195,6 +203,8 @@ func (*ShellConnector) Session() *termsession.TransportSession { return nil }
 
 // HandleInput implements [Connector].
 func (c *ShellConnector) HandleInput(_ context.Context, data string) error {
+	c.step.Lock()
+	defer c.step.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	text := screen.PyStrip(strings.NewReplacer("\r", "\n", "\t", " ").Replace(data))
@@ -279,6 +289,8 @@ func (c *ShellConnector) clear() { c.transcript, c.banner = nil, "Transcript cle
 
 // Clear implements [Connector].
 func (c *ShellConnector) Clear() error {
+	c.step.Lock()
+	defer c.step.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.clear()
@@ -288,6 +300,8 @@ func (c *ShellConnector) Clear() error {
 
 // HandleControl implements [Connector].
 func (c *ShellConnector) HandleControl(action string) error {
+	c.step.Lock()
+	defer c.step.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch action {
@@ -313,6 +327,8 @@ func (c *ShellConnector) HandleControl(action string) error {
 
 // SetMode implements [Connector].
 func (c *ShellConnector) SetMode(mode string) error {
+	c.step.Lock()
+	defer c.step.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.setMode(mode) {

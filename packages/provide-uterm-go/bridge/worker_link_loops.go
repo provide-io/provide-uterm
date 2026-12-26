@@ -217,7 +217,7 @@ func (b *TermBridge) dispatchControl(ctx context.Context, msg map[string]any) {
 	mtype, _ := msg["type"].(string)
 	switch mtype {
 	case "snapshot_req":
-		b.sendSnapshot()
+		b.sendScreen(msg["req_id"])
 	case "control":
 		switch action, _ := msg["action"].(string); action {
 		case "pause":
@@ -265,12 +265,34 @@ func (b *TermBridge) Say(frames []map[string]any) {
 	}
 }
 
-// sendSnapshot queues a snapshot frame from the live emulator or the cached
-// latest snapshot. Port of _send_snapshot (routed through the send queue).
-func (b *TermBridge) sendSnapshot() {
-	if frame := b.snapshotFrame(); frame != nil {
+// stepper is a session that says when its screen is as its output so far has it: it
+// neither prints nor says anything while do runs.
+type stepper interface{ InStep(do func()) }
+
+// sendSnapshot has the screen sent, of which nobody asked for in particular.
+func (b *TermBridge) sendSnapshot() { b.sendScreen(nil) }
+
+// sendScreen queues a snapshot frame from the live emulator or the cached
+// latest snapshot, and with it reqID, that of the question that it answers, if it is an
+// answer. What it shows is before it in the queue and nothing else is, so that a viewer
+// neither misses anything nor has it twice. Port of _send_snapshot (routed through the
+// send queue).
+func (b *TermBridge) sendScreen(reqID any) {
+	send := func() {
+		frame := b.snapshotFrame()
+		if frame == nil {
+			return
+		}
+		if reqID != nil {
+			frame["req_id"] = reqID
+		}
 		b.enqueue(queuedFrame{control: frame})
 	}
+	if session, steps := b.worker.Session().(stepper); steps {
+		session.InStep(send)
+		return
+	}
+	send()
 }
 
 // defaultPushDelay is defaults.SnapshotPushDebounceS as a duration.

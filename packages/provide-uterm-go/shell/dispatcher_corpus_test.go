@@ -6,6 +6,7 @@
 package shell
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -50,9 +51,20 @@ func TestDispatcherCorpus(t *testing.T) {
 			Name, Stored, Line string
 			Output             []string
 		}
+		Kills []struct {
+			Name, Line    string
+			Ended         any
+			Asked, Output []string
+		}
+		Listings []struct {
+			Name, Line   string
+			Sessions     []map[string]any
+			Keys, Output []string
+		}
 	}
 	decodeShellCorpus(t, "dispatcher", &corpus)
-	if len(corpus.Lines) == 0 || len(corpus.Env) == 0 || len(corpus.Registry) == 0 {
+	if len(corpus.Lines) == 0 || len(corpus.Env) == 0 || len(corpus.Registry) == 0 ||
+		len(corpus.Kills) == 0 || len(corpus.Listings) == 0 {
 		t.Fatal("no rows")
 	}
 	// Go reads pictures of less kinds, and without another package.
@@ -85,6 +97,29 @@ func TestDispatcherCorpus(t *testing.T) {
 	for _, row := range corpus.Registry {
 		stored := &fakeKV{values: map[string]string{"session:s1": row.Stored}}
 		ctx := &Context{Env: &fakeEnv{registry: stored}}
+		if got := NewCommandDispatcher(ctx).Dispatch(t.Context(), row.Line); !slices.Equal(got.Text, row.Output) {
+			t.Errorf("%s: %q, want %q", row.Name, got.Text, row.Output)
+		}
+	}
+	for _, row := range corpus.Kills {
+		asked := []string{}
+		ctx := &Context{EndSession: func(_ context.Context, id string) (bool, error) {
+			asked = append(asked, id)
+			if said, failed := row.Ended.(string); failed {
+				return false, errString(said)
+			}
+			return row.Ended == true, nil
+		}}
+		got := NewCommandDispatcher(ctx).Dispatch(t.Context(), row.Line)
+		if !slices.Equal(got.Text, row.Output) || !slices.Equal(asked, row.Asked) {
+			t.Errorf("%s: %q, asked %q, want %q", row.Name, got.Text, asked, row.Output)
+		}
+	}
+	for _, row := range corpus.Listings {
+		ctx := &Context{
+			Env:            &fakeEnv{registry: &fakeKV{names: row.Keys}},
+			ListKVSessions: func(context.Context) ([]map[string]any, error) { return row.Sessions, nil },
+		}
 		if got := NewCommandDispatcher(ctx).Dispatch(t.Context(), row.Line); !slices.Equal(got.Text, row.Output) {
 			t.Errorf("%s: %q, want %q", row.Name, got.Text, row.Output)
 		}

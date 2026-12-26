@@ -197,6 +197,13 @@ func (c *UshellConnector) Clear() error {
 // Frame implements [Speaker].
 func (c *UshellConnector) Frame() map[string]any { return c.shell.GetSnapshot() }
 
+// InStep implements [Speaker].
+func (c *UshellConnector) InStep(do func()) {
+	c.saying.Lock()
+	defer c.saying.Unlock()
+	do()
+}
+
 // Snapshot implements [Connector].
 func (c *UshellConnector) Snapshot() session.Snapshot {
 	frame := c.shell.GetSnapshot()
