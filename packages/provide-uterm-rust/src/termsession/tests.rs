@@ -393,20 +393,31 @@ async fn a_malformed_frame_costs_only_its_read() {
 }
 
 #[tokio::test]
-async fn a_character_split_between_reads_is_joined() {
-    let text = "中é!".as_bytes();
-    for control_frames in [false, true] {
-        let (fake, session) = session(Options {
-            control_frames,
-            ..utf8()
-        })
-        .await;
-        let capture = session.capture_output(16);
-        fake.say(&text[..2]);
-        fake.say(&text[2..4]);
-        fake.say(&text[4..]);
-        shows(&session, "中é!").await;
-        assert_eq!(capture.text(), "中é!");
+async fn session_reads_preserve_characters_through_disconnect() {
+    let corpus = golden("sessionreads_golden.json");
+    let rows = corpus.as_array().expect("session reads");
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let receive_encoding = match row["encoding"].as_str() {
+            Some("utf-8") => Encoding::Utf8,
+            Some("cp437") => Encoding::Cp437,
+            _ => panic!("unknown encoding"),
+        };
+        for control_frames in [false, true] {
+            let (fake, session) = session(Options {
+                control_frames,
+                receive_encoding,
+                ..Options::default()
+            })
+            .await;
+            let capture = session.capture_output(16);
+            for read in row["reads"].as_array().expect("reads") {
+                fake.say(hex::decode(read.as_str().expect("hex")).expect("valid bytes"));
+            }
+            fake.queue(Err(going_away()));
+            until(&session, "disconnected", || !session.is_connected()).await;
+            assert_eq!(capture.text(), row["text"], "{row} frames={control_frames}");
+        }
     }
 }
 
