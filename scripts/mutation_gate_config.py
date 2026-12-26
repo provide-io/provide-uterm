@@ -76,6 +76,8 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     "hypothesis_profiles.py",
     # Loaded by path from every conftest: it moves the dev token of a test run.
     "scripts/dev_token_isolation.py",
+    # And from those of the server, core and platform: it refuses a second event loop.
+    "scripts/one_loop_per_app.py",
     ".github/workflows/ci.yml",
     ".github/workflows/mutation-shards.yml",
     "ci/prepare_mutation_args.sh",
@@ -125,9 +127,10 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
 )
 
-# Logging in through an SSH gateway: which suites judge which file. Each file is
-# covered whole by its own, and one mutant then takes a second instead of ten.
-GATEWAY_LOGIN_SUITES: Final[dict[str, tuple[str, ...]]] = {
+# Which suites judge a file that is covered whole by its own: logging in through
+# an SSH gateway, what a browser is still to be sent, and how deep JSON from
+# outside may nest. One mutant then takes a second instead of ten.
+OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/config_schema_gateway.py": (
         "packages/provide-uterm-server/tests/server/test_gateway_config.py",
     ),
@@ -159,9 +162,24 @@ GATEWAY_LOGIN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
     ),
     "src/provide/uterm/gateway/ssh_server.py": ("packages/provide-uterm-server/tests/gateway/test_ssh_login.py",),
+    "src/provide/uterm/server/bridge/browser_outbox.py": (
+        "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/startup_backlog.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_startup_kill.py",
+    ),
+    "src/provide/uterm/server/bridge/routes/departure.py": (
+        "packages/provide-uterm-server/tests/bridge/test_departure.py",
+    ),
+    "src/provide/uterm/json_nesting.py": ("packages/provide-uterm/tests/test_json_nesting.py",),
+    "src/provide/uterm/server/json_bodies.py": (
+        "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
+    ),
 }
-GATEWAY_LOGIN_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
-    dict.fromkeys(suite for suites in GATEWAY_LOGIN_SUITES.values() for suite in suites)
+OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
+    dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)
 )
 
 BRIDGE_COORDINATOR_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
@@ -260,6 +278,8 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/server/test_reads_that_cannot_be_answered.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_loop_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
+    "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_core_delegates_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_semantics_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_redaction_kill.py",
@@ -421,8 +441,8 @@ def scoped_test_selection(source_paths: list[str] | None) -> tuple[str, ...] | N
     selected = set(source_paths)
     if selected and selected <= PROCESS_MANAGER_SOURCE_PATHS:
         return PROCESS_MANAGER_MUTATION_TESTS
-    if selected and selected <= GATEWAY_LOGIN_SUITES.keys():
-        return tuple(dict.fromkeys(suite for path in source_paths for suite in GATEWAY_LOGIN_SUITES[path]))
+    if selected and selected <= OWN_SUITES.keys():
+        return tuple(dict.fromkeys(suite for path in source_paths for suite in OWN_SUITES[path]))
     if selected and selected <= BRIDGE_HUB_SOURCE_PATHS:
         return BRIDGE_HUB_MUTATION_TESTS
     return None

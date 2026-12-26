@@ -341,16 +341,26 @@ class TestAttach:
         assert closed == ["closed"]
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
-    async def test_a_console_that_answers_is_the_sessions(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        hub = _hub(worker_state=WorkerTermState())
+    async def test_the_console_that_was_dialled_is_the_one_of_the_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        state = WorkerTermState()
+        hub = _hub(worker_state=state)
         console = MagicMock()
-        monkeypatch.setattr(RfbGraphicalSession, "connect", lambda *_dial: console)
-        req = _FakeRequest(
-            principal=_principal(), authz=_authz(), targets=_seeded_targets(), body={"target_id": "gt-rfb"}
+        connect = MagicMock(return_value=console)
+        monkeypatch.setattr(RfbGraphicalSession, "connect", connect)
+        targets = InMemoryGraphicalTargetRegistry()
+        lab = GraphicalTargetDefinition(
+            target_id="lab", tenant_id="acme", protocol="rfb", endpoint="93.184.215.14:5900"
         )
-        assert await _endpoint(hub, ATTACH)(req, WID) == {"ok": True, "target_id": "gt-rfb"}
-        assert hub.registry.get(WID).graphical_session is console
+        targets.add_static(lab)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+        assert await _endpoint(hub, ATTACH)(req, WID) == {"ok": True, "target_id": "lab"}
+        assert state.graphical_session is console
         console.close.assert_not_called()
+        ((target, addresses), _) = connect.call_args
+        assert target.target_id == "lab"
+        assert list(addresses) == ["93.184.215.14"]
 
     async def test_a_session_deleted_while_its_console_is_dialled_gets_none(
         self, monkeypatch: pytest.MonkeyPatch

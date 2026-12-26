@@ -33,12 +33,16 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger
-from provide.uterm.deckmux import MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE
 from provide.uterm.server.bridge.frames import make_hijack_state_frame
 from provide.uterm.server.bridge.hub import snapshot_metrics
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_redaction import _redact_frame_fields
-from provide.uterm.server.bridge.identity import only_watches
+from provide.uterm.server.bridge.hub.startup_backlog import (
+    HIJACK_STATE,
+    OUTPUT_POLICY_FRAME_TYPES,
+    hold_for_starting_browsers,
+    is_for,
+)
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, CHANNEL_HTTP, encode_frame
 
 if TYPE_CHECKING:
@@ -47,171 +51,6 @@ if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub.router_impl import MessageRouter
 
 logger = get_logger(__name__)
-
-
-#: DeckMux frames carrying collaboration state a late browser cannot rebuild:
-#: who is in the session, and who is driving. A ``presence_update`` is
-#: deliberately NOT here — it carries transient per-user state (cursor,
-#: activity) that the next one supersedes, and it is frequent enough to crowd
-#: out the buffer's cap.
-_DECKMUX_STATE_FRAME_TYPES = frozenset({MSG_PRESENCE_SYNC, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER})
-
-#: All that says who is in the session, or who types in it from elsewhere: for
-#: the people of its tenant, and not for whoever only watches it.
-_FRAMES_OF_THE_PEOPLE = _DECKMUX_STATE_FRAME_TYPES | {MSG_PRESENCE_UPDATE, "fanout_input"}
-
-#: What the hello says as well, as of the browser's registration.
-_SESSION_STATE_FRAME_TYPES = frozenset({"worker_connected", "worker_disconnected", "input_mode_changed"})
-
-#: The screen frame, held and coalesced rather than dropped — see below.
-_SNAPSHOT_FRAME_TYPE = "snapshot"
-_HIJACK_STATE_FRAME_TYPE = "hijack_state"
-#: Each says all there is to say, so only the newest is worth keeping.
-_WHOLE_STATE_FRAME_TYPES = frozenset({_SNAPSHOT_FRAME_TYPE, _HIJACK_STATE_FRAME_TYPE})
-
-
-# A browser inside its startup window is not yet in the broadcast set, so
-# whatever is broadcast meanwhile would be lost. That is deliberate for most
-# frames and wrong for some, and the difference is whether the startup
-# sequence already carries the same information.
-#
-# A ``term`` chunk is covered by the ``initial_snapshot`` the hello hands over,
-# so replaying it would print the screen twice. It is correctly dropped.
-#
-# ``hijack_state`` is sent to the browser directly during startup too, and so are
-# the worker's presence and the input mode, in the hello. But each says how things
-# were when it was sent: a hijack that begins between that and the activation was
-# unknown to the browser until the next change. What is held for a
-# ``hijack_state`` is only that there is one, because its owner is "me" for one
-# browser and "other" for the rest; it is made when it is delivered.
-#
-# ``snapshot`` was dropped on the reasoning that "a newer one supersedes it" —
-# which assumes there IS a newer one. A terminal that emits one burst and then
-# goes idle produces exactly one snapshot, and if it lands inside the window the
-# browser keeps the pre-burst screen its hello handed over, forever. That is the
-# telnet banner failure: `browser never received a snapshot containing
-# 'ECHO_BANNER'`, reproduced byte-identically by delaying activation 2s.
-# Snapshots are held, but COALESCED — a snapshot is absolute screen state, so
-# only the newest is worth keeping and a busy terminal cannot fill the cap
-# with them.
-#
-# Presence was on that list and should not have been. The startup sequence does
-# send the browser a ``presence_sync`` directly — but it is computed at that
-# browser's OWN join, so it cannot carry a user who arrives while the browser is
-# still starting up. Whoever joins inside that window is missing from the roster
-# until some later presence event happens to correct it. That is a real gap: a
-# browser that connects while another is mid-handshake stays invisible to it.
-# ``presence_leave`` is the same story in reverse, and worse for being a delta —
-# a dropped leave keeps a ghost user in the list with nothing to reconcile it.
-#
-# ``control_transfer`` fails the same test. The startup ``presence_sync`` stamps
-# ``is_owner`` per user, so it carries who is driving AS OF that browser's join;
-# a transfer during the window is a delta with nothing to restate it, and the
-# next one only arrives when someone next takes or drops control. Until then the
-# browser shows the wrong driver. ``hijack_state`` does not cover it — that is
-# the lease over the terminal, not DeckMux's collaborative control.
-#
-# The inspect channel has no such replay. Its frames are append-only entries in
-# a list the browser builds from nothing, and the store appends without dedupe
-# (stores/inspectStore.ts), so one dropped ``http_req`` is a row missing for the
-# life of the session with nothing to reconcile it against.
-def _survives_startup_window(msg: dict[str, Any]) -> bool:
-    """Whether *msg* must be held for browsers still in their startup window."""
-    if msg.get("_channel") == "http":
-        return True
-    kind = msg.get("type")
-    return kind in _DECKMUX_STATE_FRAME_TYPES or kind in _SESSION_STATE_FRAME_TYPES or kind == _SNAPSHOT_FRAME_TYPE
-
-
-# A browser that never finishes its startup sequence must not be able to grow
-# this without limit. At the cap the queue stops accepting rather than evicting
-# its oldest: dropping the newest loses the tail of a session, dropping the
-# oldest loses its beginning AND renumbers everything the user already saw.
-_STARTUP_BUFFER_MAX_FRAMES = 256
-
-
-def _is_for(ws: Any, msg: dict[str, Any]) -> bool:
-    """Whether the browser is one that *msg* is for."""
-    return msg.get("type") not in _FRAMES_OF_THE_PEOPLE or not only_watches(ws)
-
-
-def _buffer_for_startup_browsers(hub: Any, st: Any, msg: dict[str, Any], worker_id: str) -> None:
-    """Hold *msg* for every browser of *st* still inside its startup window.
-
-    Caller must hold ``hub._lock``.
-    """
-    for ws in st.browsers:
-        if ws not in hub._startup_pending_browsers or not _is_for(ws, msg):
-            continue
-        queued = hub._startup_pending_frames.setdefault(ws, [])
-        if msg.get("type") in _WHOLE_STATE_FRAME_TYPES:
-            # Absolute state: keep the newest and drop the one it
-            # replaces, so a terminal that is busy through the whole window
-            # cannot spend the cap on screens nobody will ever see.
-            queued[:] = [frame for frame in queued if frame.get("type") != msg["type"]]
-            queued.append(msg)
-            continue
-        if len(queued) >= _STARTUP_BUFFER_MAX_FRAMES:
-            logger.warning(
-                "startup_frame_buffer_full",
-                worker_id=worker_id,
-                cap=_STARTUP_BUFFER_MAX_FRAMES,
-            )
-            continue
-        queued.append(msg)
-
-
-async def activate_browser_broadcasts(hub: Any, worker_id: str, ws: WebSocket) -> None:
-    """Release *ws* from its startup window, delivering what it missed first.
-
-    The socket stays pending until its queue is empty, so a frame broadcast
-    while the flush is in flight is buffered behind the ones already waiting
-    instead of overtaking them. Only when nothing is left does the browser
-    join the normal broadcast set — after which ``_broadcast_to_current_browsers``
-    reaches it directly and this loop has nothing more to do.
-    """
-    from provide.uterm.server.bridge.hub import router_impl
-    from provide.uterm.server.bridge.hub.core import _encode_browser_frame
-
-    while True:
-        async with hub._lock:
-            queued = hub._startup_pending_frames.get(ws)
-            if not queued:
-                hub._startup_pending_frames.pop(ws, None)
-                st = hub.registry.get(worker_id)
-                # Guard preserved verbatim from before this buffered: a browser
-                # that disconnected mid-startup is left pending on purpose.
-                if st is not None and ws in st.browsers:
-                    hub._startup_pending_browsers.discard(ws)
-                return
-            batch = list(queued)
-            queued.clear()
-
-        for buffered in batch:
-            # A held screen is the only held frame the output policy covers, and
-            # it is redacted here rather than when it was held: the rules are for
-            # this browser's role. A policy that fails is left to end the
-            # connection, so the screen is never sent as it stands.
-            frame = buffered
-            if hub._output_policy_gate is not None and buffered.get("type") == _SNAPSHOT_FRAME_TYPE:
-                frame = await hub.redact_snapshot_for_recipient(worker_id, buffered, ws)
-            if buffered.get("type") == _HIJACK_STATE_FRAME_TYPE:
-                frame = await hub.hijack_state_msg_for(worker_id, ws)
-            try:
-                await asyncio.wait_for(
-                    ws.send_text(_encode_browser_frame(frame)),
-                    timeout=router_impl._BROADCAST_SEND_TIMEOUT_S,
-                )
-            except Exception:
-                # A socket that cannot take its own backlog is gone. Drop the
-                # backlog, but leave it PENDING: pending means the broadcast
-                # path skips it, which is what you want for a socket that just
-                # failed a write. The route's disconnect handler removes it
-                # from both.
-                logger.warning("startup_frame_flush_failed", worker_id=worker_id)
-                async with hub._lock:
-                    hub._startup_pending_frames.pop(ws, None)
-                return
 
 
 _HTTP_INSPECT_CONTROL_TYPES = frozenset(
@@ -364,10 +203,9 @@ async def _broadcast_to_current_browsers(
         browsers_with_roles = [
             (ws, role)
             for ws, role in st.browsers.items()
-            if ws not in hub._startup_pending_browsers and _is_for(ws, msg)
+            if ws not in hub._startup_pending_browsers and is_for(ws, msg)
         ]
-        if _survives_startup_window(msg):
-            _buffer_for_startup_browsers(hub, st, msg, worker_id)
+        hold_for_starting_browsers(hub, st, msg)
 
     # A committed snapshot that reaches nobody is the failure this names. The
     # commit succeeds, the fan-out below sends to an empty set and returns
@@ -392,7 +230,7 @@ async def _broadcast_to_current_browsers(
     # Pre-encode for all browsers (except when redaction is needed).
     encoded_default = _encode_browser_frame(msg)
 
-    gate_active = bool(hub._output_policy_gate) and msg.get("type") in {"term", "snapshot", "analysis"}
+    gate_active = bool(hub._output_policy_gate) and msg.get("type") in OUTPUT_POLICY_FRAME_TYPES
     # When the gate is active, payloads_by_role resolves an entry for every
     # role present in browsers_with_roles, so the per-send lookup below is a
     # total mapping (no default needed). When inactive, every browser gets
@@ -417,8 +255,7 @@ async def _broadcast_to_current_browsers(
     async def _send(ws: WebSocket, role: str) -> None:
         payload = payload_by_role[role] if gate_active else encoded_default
         # Not ``wait_for``: on Python 3.11 that drops a cancellation landing as the
-        # send completes. ``gather`` then raises a CancelledError of its own, and
-        # who cancelled the broadcast does not know it for theirs.
+        # send completes.
         async with asyncio.timeout(timeout_s):
             await ws.send_text(payload)
 
@@ -437,9 +274,16 @@ async def _broadcast_to_current_browsers(
                 # Mirror gather(return_exceptions=True): capture, don't raise.
                 results.append(exc)
     else:
-        results = list(
-            await asyncio.gather(*(_send(ws, role) for ws, role in browsers_with_roles), return_exceptions=True)
-        )
+        sends = [asyncio.create_task(_send(ws, role)) for ws, role in browsers_with_roles]
+        try:
+            # Not ``gather``: cancelled, that raises a CancelledError of its own if
+            # the last of them is done, and who cancelled the broadcast does not
+            # know it for theirs.
+            await asyncio.wait(sends)
+        finally:
+            for send in sends:
+                send.cancel()
+            results = await asyncio.gather(*sends, return_exceptions=True)
 
     dead: set[WebSocket] = set()
     for (ws, _role), result in zip(browsers_with_roles, results, strict=True):
@@ -506,7 +350,8 @@ async def send_hijack_state_to(
         try:
             # Per-send timeout so one stalled browser can't head-of-line-block
             # the hijack-state notification to the rest (parity with broadcast()).
-            await asyncio.wait_for(ws.send_text(payload), timeout=timeout_s)
+            async with asyncio.timeout(timeout_s):
+                await ws.send_text(payload)
         except Exception as exc:
             if not suppress_errors:
                 logger.debug("broadcast_hijack_state_send_failed worker_id=%s: %s", worker_id, exc)
@@ -514,12 +359,12 @@ async def send_hijack_state_to(
     return dead
 
 
-def _who_hears_of_a_hijack(hub: Any, st: Any, worker_id: str) -> list[WebSocket]:
+def _who_hears_of_a_hijack(hub: Any, st: Any) -> list[WebSocket]:
     """The browsers of *st* to tell now; those still in their startup window are told when it ends.
 
     Caller must hold ``hub._lock``.
     """
-    _buffer_for_startup_browsers(hub, st, {"type": _HIJACK_STATE_FRAME_TYPE}, worker_id)
+    hold_for_starting_browsers(hub, st, {"type": HIJACK_STATE})
     return [ws for ws in st.browsers if ws not in hub._startup_pending_browsers]
 
 
@@ -530,7 +375,7 @@ async def broadcast_hijack_state(router: MessageRouter, worker_id: str) -> None:
         st = hub.registry.get(worker_id)
         if st is None:
             return
-        browsers = _who_hears_of_a_hijack(hub, st, worker_id)
+        browsers = _who_hears_of_a_hijack(hub, st)
         hijack_owner = st.hijack_owner
         is_hijacked = hub.is_hijacked(st)
         is_dashboard = hub.is_dashboard_hijack_active(st)
@@ -559,7 +404,7 @@ async def broadcast_hijack_state(router: MessageRouter, worker_id: str) -> None:
             st2 = hub.registry.get(worker_id)
             if st2 is None:
                 return
-            survivors = _who_hears_of_a_hijack(hub, st2, worker_id)
+            survivors = _who_hears_of_a_hijack(hub, st2)
             is_h2 = hub.is_hijacked(st2)
             is_dashboard2 = hub.is_dashboard_hijack_active(st2)
             is_rest2 = hub.has_valid_rest_lease(st2)

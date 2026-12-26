@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from provide.telemetry import get_logger
-from provide.uterm.json_nesting import loads
 
 from provide.uterm.file_io import secure_open_append
+from provide.uterm.json_nesting import loads
 from provide.uterm.recording import RECORDING_INSTANCE_KEY
 from provide.uterm.redaction import redact_structure, redact_text
 

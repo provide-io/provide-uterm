@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from provide.telemetry import get_logger
@@ -30,6 +29,7 @@ from provide.uterm.server.bridge.frames import (
     make_worker_disconnected_frame,
 )
 from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
+from provide.uterm.server.bridge.routes.departure import see_through
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -93,16 +93,17 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             await close_replaced(websocket)
             return
         registry = getattr(getattr(app, "state", object()), "uterm_registry", None)
-        if registry is not None:
-            await registry.set_tunnel_connected(worker_id, True)
-        logger.info("tunnel_worker_connected worker_id=%s", worker_id)
-        if prev_was_hijacked:
-            hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-            await hub.broadcast_hijack_state(worker_id)
-        await hub.broadcast(worker_id, cast("dict[str, Any]", make_worker_connected_frame(worker_id)))
-
-        cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id))
+        cleanup_task: asyncio.Task[None] | None = None
         try:
+            if registry is not None:
+                await registry.set_tunnel_connected(worker_id, True)
+            logger.info("tunnel_worker_connected worker_id=%s", worker_id)
+            if prev_was_hijacked:
+                hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
+                await hub.broadcast_hijack_state(worker_id)
+            await hub.broadcast(worker_id, cast("dict[str, Any]", make_worker_connected_frame(worker_id)))
+
+            cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id))
             while True:
                 raw = await websocket.receive_bytes()
                 if len(raw) > hub.max_ws_message_bytes:
@@ -141,30 +142,38 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
         except Exception as exc:  # pragma: no cover
             logger.warning("tunnel_ws_error worker_id=%s error=%s", worker_id, exc)
         finally:
-            cleanup_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await cleanup_task
-            should_broadcast, was_hijacked = await hub.deregister_worker(worker_id, websocket)
-            state = hub.registry.get(worker_id)
-            if registry is not None and (state is None or state.worker_ws is None):
-                # Not when this one gave way: the later one is connected.
-                await registry.set_tunnel_connected(worker_id, False)
-            if should_broadcast:
-                hub.metric("ws_disconnect_total")
-                hub.metric("ws_disconnect_worker_total")
-                if was_hijacked:
-                    hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-                    await hub.broadcast_hijack_state(worker_id)
-                await hub.broadcast(
-                    worker_id,
-                    cast("dict[str, Any]", make_worker_disconnected_frame(worker_id)),
-                )
-            logger.info("tunnel_worker_disconnected worker_id=%s", worker_id)
-            # Prune the now-idle worker entry so the global max_workers cap stops
-            # counting this dead tunnel session. Mirrors the regular worker route
-            # (websockets_impl.py). prune_if_idle is idempotent and only removes
-            # the entry when worker_ws is cleared and no browsers/leases remain.
-            await hub.prune_if_idle(worker_id)
+            await see_through(hub, _agent_left(hub, websocket, worker_id, registry, cleanup_task))
+
+
+async def _agent_left(
+    hub: TermHub, websocket: WebSocket, worker_id: str, registry: Any, cleanup_task: asyncio.Task[None] | None
+) -> None:
+    """Take a tunnel's agent off the hub, and tell the browsers."""
+    # There is none if the agent left while the browsers were told that it came.
+    if cleanup_task is not None:
+        cleanup_task.cancel()
+        await asyncio.wait({cleanup_task})
+    should_broadcast, was_hijacked = await hub.deregister_worker(worker_id, websocket)
+    state = hub.registry.get(worker_id)
+    if registry is not None and (state is None or state.worker_ws is None):
+        # Not when this one gave way: the later one is connected.
+        await registry.set_tunnel_connected(worker_id, False)
+    if should_broadcast:
+        hub.metric("ws_disconnect_total")
+        hub.metric("ws_disconnect_worker_total")
+        if was_hijacked:
+            hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
+            await hub.broadcast_hijack_state(worker_id)
+        await hub.broadcast(
+            worker_id,
+            cast("dict[str, Any]", make_worker_disconnected_frame(worker_id)),
+        )
+    logger.info("tunnel_worker_disconnected worker_id=%s", worker_id)
+    # Prune the now-idle worker entry so the global max_workers cap stops
+    # counting this dead tunnel session. Mirrors the regular worker route
+    # (websockets_impl.py). prune_if_idle is idempotent and only removes
+    # the entry when worker_ws is cleared and no browsers/leases remain.
+    await hub.prune_if_idle(worker_id)
 
 
 def _http_message(payload: bytes) -> dict[str, Any]:

@@ -464,10 +464,9 @@ class ConnectionManager:
         """Allow broadcasts to a browser after its startup frames have been sent.
 
         Delegated whole: releasing the socket is inseparable from delivering
-        what it missed while it was held, and the buffering half already lives
-        in ``router_broadcast`` next to the broadcast that fills it.
+        what it missed while it was held; see ``startup_backlog``.
         """
-        from provide.uterm.server.bridge.hub.router_broadcast import activate_browser_broadcasts
+        from provide.uterm.server.bridge.hub.startup_backlog import activate_browser_broadcasts
 
         await activate_browser_broadcasts(self._hub, worker_id, ws)
 
