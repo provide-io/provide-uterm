@@ -352,7 +352,6 @@ def quick() -> Iterator[None]:
     with (
         mock.patch.object(withdrawal, "RECHECK_EVERY_S", 0.1),
         mock.patch.object(withdrawal, "FIRST_RETRY_S", 0.02),
-        mock.patch.object(withdrawal, "GIVE_UP_AFTER_S", 1.0),
     ):
         yield
 
@@ -391,8 +390,9 @@ def test_an_engine_that_stays_away_closes_everything_in_the_end(
 ) -> None:
     bob = browsers("s1", BOB)
     began = time.monotonic()
-    engine.says = OSError("away")
-    assert end_of(bob) == UNANSWERED
+    with mock.patch.object(withdrawal, "GIVE_UP_AFTER_S", 1.0):
+        engine.says = OSError("away")
+        assert end_of(bob) == UNANSWERED
     assert time.monotonic() - began > 0.9
 
 

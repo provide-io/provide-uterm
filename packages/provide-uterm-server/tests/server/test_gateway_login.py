@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import logging
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -672,54 +674,63 @@ def test_a_fault_while_looking_again_is_not_the_end_of_it(server: Server) -> Non
         assert close_of(ws)[0] == 4403
 
 
+def _recheck_for(server: Server, *away_for: float) -> list[float]:
+    """Look the keys up by a clock of this test, with outages of so many seconds, a minute apart; the pauses."""
+    now, waited, look_up = 0.0, [], server.logins.keys.look_up_all
+    begins = [sum(away_for[:number]) + 60 * number for number in range(len(away_for) + 1)]
+
+    async def sleep(pause: float) -> None:
+        nonlocal now
+        waited.append(pause)
+        now += pause
+        if now >= begins[-1]:
+            raise asyncio.CancelledError
+
+    async def answer(fingerprints: Any) -> Any:
+        if any(begin <= now < begin + away for begin, away in zip(begins, away_for, strict=False)):
+            raise RuntimeError("disk")
+        return await look_up(fingerprints)
+
+    async def recheck() -> None:
+        with pytest.raises(asyncio.CancelledError):
+            await server.logins.keep_rechecking()
+
+    with (
+        mock.patch.object(gateway_login, "asyncio", SimpleNamespace(sleep=sleep)),
+        mock.patch.object(gateway_login, "Patience", lambda: withdrawal.Patience(lambda: now)),
+        mock.patch.object(server.logins.keys, "look_up_all", answer),
+    ):
+        server.client.portal.call(recheck)
+    return waited
+
+
+def _answers(ws: Any) -> bool:
+    ws.send_text(encode_control_frame({"type": "ping"}))
+    while "pong" not in ws.receive_text():
+        pass
+    return True
+
+
 def test_keys_that_cannot_be_looked_up_have_not_ended_but_not_for_ever(server: Server) -> None:
     server.add_key(ALICE)
-    with (
-        mock.patch.object(gateway_login, "RECHECK_EVERY_S", 0.01),
-        mock.patch.object(withdrawal, "FIRST_RETRY_S", 0.01),
-        mock.patch.object(withdrawal, "GIVE_UP_AFTER_S", 1.0),
-        server.open("public") as ws,
-    ):
+    with server.open("public") as ws:
         hello(ws)
-        with mock.patch.object(server.logins.keys, "look_up_all", side_effect=RuntimeError("disk")) as asked:
-            while asked.call_count < 3:
-                time.sleep(0.01)
-            ws.send_text(encode_control_frame({"type": "ping"}))
-            while "pong" not in ws.receive_text():
-                pass
-            began = time.monotonic()
-            assert close_of(ws) == (4403, "this SSH key cannot be checked at the moment")
-            assert time.monotonic() - began > 0.5
-            calls = asked.call_count
-            time.sleep(0.05)
-            # With nothing open there is nothing to look up.
-            assert asked.call_count == calls
+        # Five minutes from the first look without an answer.
+        assert _recheck_for(server, 400)[:11] == [0.5, 1, 2, 4, 8, 16, 32, 60, 60, 60, 57]
+        assert close_of(ws) == (4403, "this SSH key cannot be checked at the moment")
     assert [event["detail"]["reason"] for event in server.events("gateway.closed")] == ["unchecked"]
 
 
 def test_an_outage_that_passes_closes_nothing(server: Server) -> None:
     server.add_key(ALICE)
-    with (
-        mock.patch.object(gateway_login, "RECHECK_EVERY_S", 0.01),
-        mock.patch.object(withdrawal, "FIRST_RETRY_S", 0.01),
-        mock.patch.object(withdrawal, "GIVE_UP_AFTER_S", 0.5),
-        server.open("public") as ws,
-    ):
+    with server.open("public") as ws:
         hello(ws)
-        for _ in range(3):
-            # Together longer than what is borne at once.
-            with mock.patch.object(server.logins.keys, "look_up_all", side_effect=RuntimeError("disk")) as asked:
-                while asked.call_count < 4:
-                    time.sleep(0.01)
-                time.sleep(0.2)
-            time.sleep(0.4)
-        ws.send_text(encode_control_frame({"type": "ping"}))
-        while "pong" not in ws.receive_text():
-            pass
+        # Together longer than what is borne at once: each has five minutes of its own.
+        _recheck_for(server, 200, 200, 200)
+        assert _answers(ws)
         # And a key that has ended meanwhile has ended.
-        with mock.patch.object(server.logins.keys, "look_up_all", side_effect=RuntimeError("disk")):
-            server.now = NOW + 30 * DAY
-            time.sleep(0.05)
+        server.now = NOW + 30 * DAY
+        _recheck_for(server, 200)
         assert close_of(ws) == (4403, "sign in to the web page to use this SSH key again")
 
 
@@ -737,8 +748,6 @@ def test_a_person_who_is_gone_need_not_be_told(server: Server) -> None:
 
 async def test_an_identity_provider_is_never_shown_a_pass() -> None:
     """Each keystroke is judged anew, but the person came with a pass, which is good once."""
-    from types import SimpleNamespace
-
     from provide.uterm.server.bridge.hub.core import TermHub
 
     provider = mock.AsyncMock()
