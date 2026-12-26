@@ -106,10 +106,6 @@ class AuthConfig(ServerBaseModel):
     # unless this list is set).
     trusted_proxy_ips: list[str] = Field(default_factory=list)
 
-    # Secret used to sign/verify identity control frames from upstream proxies.
-    upstream_proxy_secret: str | None = None
-    require_upstream_proxy_secret: bool = False
-
     # Applied when a verified JWT carries no known roles (typical Cloudflare
     # Access JWTs have no roles claim) — see _apply_cf_access_team_domain and
     # server.auth._roles_from_claims. Empty means fall through to the
@@ -162,12 +158,6 @@ class AuthConfig(ServerBaseModel):
     def _validate_gateways(self) -> AuthConfig:
         gateway_rules.check_key_max_idle_days(self.ssh_key_max_idle_days)
         gateway_rules.check_gateways(self.gateways)
-        return self
-
-    @model_validator(mode="after")
-    def _validate_proxy_secret(self) -> AuthConfig:
-        if self.require_upstream_proxy_secret and not str(self.upstream_proxy_secret or "").strip():
-            raise ValueError("auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True")
         return self
 
     @model_validator(mode="after")
