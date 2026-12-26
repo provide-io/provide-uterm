@@ -250,13 +250,8 @@ async function runCase(record: Case, deps: GuiDeps) {
   }
 }
 
-/** Python has no litevirt and refuses it. It is served here: `litevirt.test.ts`. */
-const CASES = golden.cases.filter(({ body }) => (body as { target_id?: unknown })?.target_id !== "gt-litevirt");
-
 describe("the gui routes", () => {
-  it("replays every row but that of litevirt", () => expect(CASES).toHaveLength(golden.cases.length - 1));
-
-  it.each(CASES)("$name", async (record) => {
+  it.each(golden.cases)("$name", async (record) => {
     const { deps, console } = depsFor(record as unknown as Case);
     const answer = await runCase(record as unknown as Case, deps);
 
