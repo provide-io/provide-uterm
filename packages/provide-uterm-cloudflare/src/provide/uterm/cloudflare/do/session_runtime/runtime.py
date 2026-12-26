@@ -135,7 +135,6 @@ class SessionRuntime(
         self._alarm_at: float | None = None
         # Which sockets the object ended itself, until it hears that they are closed.
         self._ended_sockets: set[str] = set()
-        self._hung_up: set[asyncio.Task[None]] = set()
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
