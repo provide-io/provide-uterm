@@ -212,8 +212,8 @@ public sealed class WebhookIdentityTests
     }
 
     [Theory]
-    [InlineData("""{"roles":["admin"]}""", "names no subject_id")]
-    [InlineData("""{"subject_id":null}""", "names no subject_id")]
+    [InlineData("""{"roles":["admin"]}""", "subject_id must be a name")]
+    [InlineData("""{"subject_id":null}""", "subject_id must be a name")]
     [InlineData("""{"subject_id":7}""", "")]
     [InlineData("""{"subject_id":"alice","roles":"admin"}""", "")]
     [InlineData("""{"subject_id":"alice","claims":[]}""", "")]
@@ -333,6 +333,32 @@ public sealed class WebhookIdentityTests
                 var who = await provider.AuthenticateAsync(Somebody);
                 Assert.Equal((Text(row, "name"), Text(step, "subject") ?? "anonymous"), (Text(row, "name"), who.SubjectId));
             }
+        }
+    }
+
+    /// <summary>A narrowing of rights that cannot be read is no narrowing: such an answer makes the caller nobody.</summary>
+    [Fact]
+    public async Task An_answer_is_taken_for_what_it_says_or_not_at_all()
+    {
+        await using var service = await Service.StartAsync();
+        foreach (var row in Rows("webhookanswers_golden.json", "idp_principal", 50))
+        {
+            service.Raw = row.GetProperty("answer").GetRawText();
+            var auth = Asking(service);
+            var (who, said) = await AskAsync(auth);
+            var expected = row.GetProperty("principal");
+            var nobody = expected.ValueKind == JsonValueKind.Null;
+            Assert.Equal((service.Raw, nobody), (service.Raw, said.Length > 0));
+            var got = new
+            {
+                claims = who.Claims,
+                display_name = who.DisplayName,
+                roles = who.Roles.Order(StringComparer.Ordinal),
+                scopes = who.Scopes.Order(StringComparer.Ordinal),
+                subject_id = who.SubjectId,
+            };
+            if (nobody) Assert.Equal((service.Raw, "anonymous"), (service.Raw, who.SubjectId));
+            else Assert.Equal((service.Raw, JsonSerializer.Serialize(expected)), (service.Raw, JsonSerializer.Serialize(got)));
         }
     }
 
