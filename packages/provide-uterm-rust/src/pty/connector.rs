@@ -597,14 +597,9 @@ impl Shared {
         lock(&self.state).buffer.len()
     }
 
-    /// `row`/`col` and a false prompt: how this connector's reference spells
-    /// them, unlike the capture connector's.
+    /// `row`/`col`: how this connector's reference spells them, unlike the
+    /// capture connector's.
     fn snapshot(&self, state: &State) -> Frame {
-        snapshot(
-            state.buffer.text(),
-            self.size,
-            &json!({"row": 0, "col": 0}),
-            &Value::Bool(false),
-        )
+        snapshot(state.buffer.text(), self.size, &json!({"row": 0, "col": 0}))
     }
 }

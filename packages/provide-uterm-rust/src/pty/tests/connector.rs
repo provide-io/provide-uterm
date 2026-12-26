@@ -225,7 +225,7 @@ async fn snapshots() {
     let want = json!({
         "type": "snapshot", "screen": "", "cursor": {"row": 0, "col": 0}, "cols": 132, "rows": 50,
         "screen_hash": "d41d8cd98f00b204e9800998ecf8427e", "cursor_at_end": true, // pragma: allowlist secret
-        "has_trailing_space": false, "prompt_detected": false,
+        "has_trailing_space": false, "prompt_detected": null,
     });
     assert_eq!(Value::Object(snapshot), want);
 }
