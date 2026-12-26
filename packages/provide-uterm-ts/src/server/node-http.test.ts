@@ -12,11 +12,13 @@
  * case below binds an ephemeral port and talks to it.
  */
 
+import { once } from "node:events";
 import type { IncomingMessage } from "node:http";
+import { connect } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import type { ServerApp } from "./app.ts";
 import { bootstrapServer } from "./bootstrap.ts";
-import { MAX_BODY_BYTES, type RunningServer, serveApp, toRequest } from "./node-http.ts";
+import { LINGER_MS, MAX_BODY_BYTES, type RunningServer, serveApp, toRequest } from "./node-http.ts";
 
 /** Run something against a server, and always take the server down after. */
 async function withServer(app: ServerApp, body: (server: RunningServer) => Promise<void>): Promise<void> {
@@ -59,6 +61,48 @@ describe("serving over a socket", () => {
       expect(whole.status).toBe(200);
       const longer = await fetch(server.baseUrl, { method: "POST", body: "x".repeat(MAX_BODY_BYTES + 1) });
       expect([longer.status, await longer.json()]).toEqual([413, { detail: "request body too large" }]);
+    });
+  });
+
+  it("may be sent as much as the other implementations take", () => expect(MAX_BODY_BYTES).toBe(2_097_152));
+
+  /** Send a request as it is written, and go on when it is answered. */
+  async function sending(server: RunningServer, ...written: (string | Buffer)[]) {
+    const socket = connect(server.port, server.host);
+    // It is cut off at last while it could still be sending.
+    socket.on("error", () => undefined);
+    const closed = once(socket, "close");
+    for (const piece of written) {
+      socket.write(piece);
+    }
+    const [said] = (await once(socket, "data")) as [Buffer];
+    return { said: said.toString(), closed, socket };
+  }
+  const TOO_LARGE = /^HTTP\/1\.1 413 .*\r\n\r\n\{"detail":"request body too large"\}$/s;
+
+  it("says at once that what is announced is too long, and waits only so long for the rest", async () => {
+    await withServer(echo(), async (server) => {
+      const began = performance.now();
+      const head = `POST / HTTP/1.1\r\nHost: a\r\nContent-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n`;
+      const { said, closed } = await sending(server, head);
+      expect(said).toMatch(TOO_LARGE);
+      expect(performance.now() - began).toBeLessThan(LINGER_MS / 2);
+      await closed;
+      expect(performance.now() - began).toBeGreaterThan(LINGER_MS * 0.9);
+    });
+  });
+
+  it("tells one that is still sending, though nobody knew how much it would be", async () => {
+    await withServer(echo(), async (server) => {
+      const piece = Buffer.concat([Buffer.from("10000\r\n"), Buffer.alloc(0x10000), Buffer.from("\r\n")]);
+      const head = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+      const { said, socket, closed } = await sending(server, head, ...Array.from({ length: 40 }, () => piece));
+      expect(said).toMatch(TOO_LARGE);
+      // It is no longer waited for once it is done.
+      const began = performance.now();
+      socket.write("0\r\n\r\n");
+      await closed;
+      expect(performance.now() - began).toBeLessThan(LINGER_MS / 2);
     });
   });
 
