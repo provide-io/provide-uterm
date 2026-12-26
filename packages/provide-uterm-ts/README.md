@@ -210,6 +210,11 @@ at most watch a session while it is public. An admin without a tenant administer
 the whole deployment. See
 [Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
 
+Who is an admin is in the role of their token, or in the secret `JWT_ADMIN_EMAILS`,
+which lists the addresses of admins. `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and
+`JWT_SCOPES_CLAIM` may be the path to a claim below others, as `custom.roles`. See
+[Somebody has to be an admin](../../docs/cloudflare-security.md#operator-action--somebody-has-to-be-an-admin).
+
 A session with the `ushell` connector is a small command shell in its object,
 for those admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`,
 `cast`. It evaluates no code and shows no secret. As a Worker has 128 MB, a

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import { as, Edge } from "../testing/cf-edge.ts";
-import { type Asked, Deployment, ORIGIN, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { readText } from "./body.ts";
 import * as entry from "./entry.ts";
@@ -360,6 +360,24 @@ describe("the sessions there are", () => {
     const left = status === 200 ? row.left : everybody;
     expect([...edge.kv.entries.keys()]).toEqual(left.map((id) => `session:${id}`));
     expect(edge.asked.map(({ name }) => name)).toEqual(everybody.filter((id) => !left.includes(id)));
+  });
+
+  it("are deleted by an admin by address, who is one with a verified address of the list", async () => {
+    const edge = new Edge({ JWT_ADMIN_EMAILS: " Alice@Example.test ,, bob@example.test" });
+    const remove = async (claims: Record<string, unknown>) =>
+      await edge.told("/api/sessions", {
+        method: "DELETE",
+        body: { filter: {} },
+        token: await tokenFor("a-person", [], claims),
+      });
+    expect(await remove({ email: "alice@example.test" })).toEqual([200, { ok: true, deleted: 0 }]);
+    for (const claims of [
+      { email: "carol@example.test" },
+      { email: "alice@example.test", email_verified: false },
+      { email: "alice@example.test", admin_session_scope: "s1" },
+    ]) {
+      expect(await remove(claims)).toEqual([403, { error: "forbidden" }]);
+    }
   });
 
   it("are deleted while they wait for a worker, which is a state of the edge alone", async () => {

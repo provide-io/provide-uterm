@@ -23,6 +23,7 @@ import {
   adminSessionScope,
   extractRoles,
   findJwk,
+  isAdminByAddress,
   JwtValidationError,
   type Principal,
   parseJwtParts,
@@ -331,7 +332,10 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
 
   // Admin only where the deployment opted in: a bare common name is too weak
   // a signal to grant it automatically.
-  const roles = isServiceToken && config.jwt_service_token_admin ? ["admin"] : extractRoles(claims, config);
+  const roles =
+    isServiceToken && config.jwt_service_token_admin
+      ? ["admin"]
+      : [...extractRoles(claims, config), ...(isAdminByAddress(claims, config) ? ["admin"] : [])];
   const tenantId = tenantOf(claims, config);
   const who = { subjectId: subject, ...(tenantId !== undefined && { tenantId }) };
   const scope = adminSessionScope(claims);

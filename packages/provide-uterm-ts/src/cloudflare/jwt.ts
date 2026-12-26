@@ -22,7 +22,7 @@ import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
 import { pyStr, pyStrip } from "../pycompat/str.ts";
 import { canonicalTenantId } from "../serverauth/api-keys.ts";
-import type { JwtConfig } from "./config.ts";
+import { isAscii, type JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
 
 /** A token that cannot be trusted, whatever the reason. */
@@ -90,7 +90,7 @@ export const mayMake = (principal: Principal): boolean =>
  *   without it they would be somebody else.
  */
 export function tenantOf(claims: unknown, { jwt_tenant_claim: name }: JwtConfig): string | undefined {
-  const said = pyStrip(pyStr(claim(claims, name) ?? ""));
+  const said = pyStrip(pyStr(claimAt(claims, name) ?? ""));
   const tenant = canonicalTenantId(said);
   if (said !== "" && tenant === undefined) {
     throw new JwtValidationError(`invalid ${name} claim`);
@@ -175,6 +175,25 @@ export function parseJwtParts(token: string): JwtParts {
 /** Read a field off a claims object, whatever shape it arrived in. */
 function claim(source: unknown, name: string): unknown {
   return typeof source === "object" && source !== null ? (source as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * The claim of a name, which may be the path to one below others, as `custom.roles`.
+ *
+ * Cloudflare Access puts what an identity provider says below `custom`. A name
+ * may have dots of its own, as that of `https://example.com/roles`: a claim
+ * whose name is all that is left of the path comes first.
+ */
+function claimAt(claims: unknown, name: string): unknown {
+  if (typeof claims !== "object" || claims === null || Array.isArray(claims)) {
+    return undefined;
+  }
+  const own = new Map(Object.entries(claims));
+  const dot = name.indexOf(".");
+  if (own.has(name) || dot === -1) {
+    return own.get(name);
+  }
+  return claimAt(own.get(name.slice(0, dot)), name.slice(dot + 1));
 }
 
 /**
@@ -300,14 +319,31 @@ function applyRoleMap(roles: readonly string[], config: JwtConfig): readonly str
  * a roles claim, and that is the authoritative one.
  */
 export function extractRoles(claims: unknown, config: JwtConfig): readonly string[] {
-  let roles = parseRolesClaim(claim(claims, config.jwt_roles_claim));
+  let roles = parseRolesClaim(claimAt(claims, config.jwt_roles_claim));
   if (roles.length === 0) {
-    const scope = claim(claims, config.jwt_scopes_claim);
+    const scope = claimAt(claims, config.jwt_scopes_claim);
     if (typeof scope === "string") {
       roles = scope.split(" ").filter((part) => part !== "");
     }
   }
   return applyRoleMap(roles, config);
+}
+
+/**
+ * Whether a person's token has one of the addresses that `JWT_ADMIN_EMAILS` lists.
+ *
+ * Whole addresses are compared, in lower case. One that the identity provider
+ * says it did not verify is anybody's, and a service has none.
+ */
+export function isAdminByAddress(claims: unknown, { jwt_admin_emails: admins }: JwtConfig): boolean {
+  const email = claim(claims, "email");
+  if (typeof email !== "string" || !isAscii(email) || claim(claims, "common_name")) {
+    return false;
+  }
+  const isVerified = ["email_verified", "custom.email_verified"].every((name) =>
+    [undefined, null, true, "true"].includes(claimAt(claims, name) as string),
+  );
+  return isVerified && admins.includes(pyStrip(email).toLowerCase());
 }
 
 /**

@@ -70,7 +70,7 @@ describe("refusing to start", () => {
   });
 
   it("has the wording of every token setting it cannot verify", () => {
-    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(13);
+    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(23);
   });
 
   it("counts the characters of a token, and not what they are stored in", () => {

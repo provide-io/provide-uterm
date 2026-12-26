@@ -38,6 +38,11 @@ export interface JwtConfig {
   jwt_default_role: string;
   jwt_role_map: Record<string, string>;
   jwt_service_token_admin: boolean;
+  /**
+   * Who is an admin by their address, in lower case. Cloudflare Access says who
+   * somebody is, and nothing of a role unless an identity provider does.
+   */
+  jwt_admin_emails: readonly string[];
 }
 
 /** Size and rate ceilings. */
@@ -206,6 +211,7 @@ export function defaultConfig(): CloudflareConfig {
       jwt_default_role: "viewer",
       jwt_role_map: {},
       jwt_service_token_admin: false,
+      jwt_admin_emails: [],
     },
     limits: {
       max_ws_message_bytes: 1_048_576,
@@ -276,6 +282,24 @@ function readSwitch(raw: string | null, fallback: boolean, name: string): boolea
     throw new CloudflareConfigError(`${name} must be true or false`);
   }
   return TRUTHY.has(word);
+}
+
+/** One whole address in lower case, and nothing that could stand for others. */
+const ADDRESS = /^[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+
+/** Whether a text is ASCII. Not every letter that another script has in lower case is the same address. */
+export const isAscii = (text: string): boolean => Buffer.byteLength(text) === text.length;
+
+/** Read e-mail addresses. One that is none is refused by where it stands, for the log is no place for addresses. */
+function readAddresses(raw: string, name: string): string[] {
+  const entries = raw.split(",").map(pyStrip);
+  const wrong = entries.findIndex((entry) => entry !== "" && !(isAscii(entry) && ADDRESS.test(entry.toLowerCase())));
+  if (wrong !== -1) {
+    throw new CloudflareConfigError(
+      `${name} must be e-mail addresses with commas between them: number ${wrong + 1} is none`,
+    );
+  }
+  return entries.filter((entry) => entry !== "").map((entry) => entry.toLowerCase());
 }
 
 /** A mapping from IdP group to role, or nothing usable. */
@@ -349,6 +373,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     jwt_default_role: orElse("JWT_DEFAULT_ROLE", defaults.jwt.jwt_default_role),
     jwt_role_map: readRoleMap(get("JWT_ROLE_MAP")),
     jwt_service_token_admin: readSwitch(get("JWT_SERVICE_TOKEN_ADMIN"), false, "JWT_SERVICE_TOKEN_ADMIN"),
+    jwt_admin_emails: readAddresses(get("JWT_ADMIN_EMAILS") ?? "", "JWT_ADMIN_EMAILS"),
   };
   rejectUnverifiableJwtSettings(jwt);
 
