@@ -21,6 +21,7 @@ untested. ``no tests`` is not in the gate's stats dict, so the failure printed
 
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -67,3 +68,14 @@ def test_every_selected_suite_is_in_the_copy_that_mutmut_runs() -> None:
         suite for suite in sorted(_root_selection()) if not any(f"{suite}/".startswith(f"{at}/") for at in copied)
     ]
     assert missing == []
+
+
+def test_a_selected_suite_names_its_helpers_from_where_it_is() -> None:
+    """The core package has a ``tests`` of its own, and in one run with it that name is the core's."""
+    said = {
+        suite
+        for suite in _root_selection()
+        if suite.endswith(".py")
+        and re.search(r"^from tests\b", (REPOSITORY_ROOT / suite).read_text(encoding="utf-8"), re.MULTILINE)
+    }
+    assert said == set()

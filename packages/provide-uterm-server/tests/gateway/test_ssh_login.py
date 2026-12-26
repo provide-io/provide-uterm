@@ -17,7 +17,8 @@ import pytest
 from provide.uterm.gateway import ssh_server, ssh_visit
 from provide.uterm.gateway.server_client import NoAnswerError, Visitor
 from provide.uterm.gateway.ssh_server import Doorway, peer_address
-from tests.gateway.live import LOOPBACK, ROOT, live, new_key
+
+from .live import LOOPBACK, ROOT, live, new_key
 
 if TYPE_CHECKING:
     from pathlib import Path
