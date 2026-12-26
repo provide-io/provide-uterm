@@ -41,7 +41,8 @@ public sealed class AnnotationDetectorGoldenTests
         {
             ["rule_id"] = r.RuleId,
             ["label"] = r.Label,
-            ["pattern"] = r.Pattern?.ToString(),
+            // .NET knows a named group only by its own spelling.
+            ["pattern"] = r.Pattern?.ToString().Replace("(?<found>", "(?P<found>", StringComparison.Ordinal),
             ["severity"] = r.Severity,
             ["description_template"] = r.DescriptionTemplate,
             ["event_types"] = r.EventTypes.Order(StringComparer.Ordinal).ToList(),
