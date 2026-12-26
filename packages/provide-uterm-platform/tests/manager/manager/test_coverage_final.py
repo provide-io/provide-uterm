@@ -111,6 +111,7 @@ class TestCoreSavePeriodically:
         mgr = AgentManager(config)
         pm_mock = MagicMock()
         pm_mock.monitor_processes = AsyncMock()
+        pm_mock.close = AsyncMock()
         mgr.agent_process_manager = pm_mock
         mgr.timeseries_manager.loop = AsyncMock()
         mgr.agents["agent_000"] = AgentStatusBase(agent_id="agent_000", state="running")

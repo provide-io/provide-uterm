@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -21,6 +22,7 @@ from provide.uterm.manager.constants import (
     ACTIVE_STATES,
     RUNNING_STATES,
     SAVE_INTERVAL_S,
+    SHUTDOWN_GRACE_S,
     TERMINAL_STATES,
     TIMESERIES_INTERVAL_S,
 )
@@ -28,6 +30,7 @@ from provide.uterm.manager.models import AgentStatusBase, SwarmStatus
 from provide.uterm.manager.timeseries import TimeseriesManager
 
 if TYPE_CHECKING:
+    import socket
     import subprocess
 
     from provide.uterm.manager.config import ManagerConfig
@@ -80,6 +83,8 @@ class AgentManager:
         self._swarm_status_builder = swarm_status_builder
 
         self._background_tasks: set[asyncio.Task[Any]] = set()
+        self._closed = False
+        self._writing = threading.Lock()
         self._state_lock = asyncio.Lock()
         self._ws_lock = asyncio.Lock()
 
@@ -350,17 +355,32 @@ class AgentManager:
 
     # --- State persistence ---
 
+    async def save(self) -> None:
+        """Write the fleet down for the next start, if there is a place for it."""
+        if not self.state_file:
+            return
+        state = {
+            "timestamp": time.time(),
+            "desired_agents": self.desired_agents,
+            "swarm_paused": self.swarm_paused,
+            "bust_respawn": self.bust_respawn,
+            "agents": {bid: agent.model_dump() for bid, agent in self.agents.items()},
+        }
+        await asyncio.to_thread(self._write_state, state)
+
     def _write_state(self, state: dict[str, Any]) -> None:
         """Write state dict to disk atomically (safe from a thread)."""
         state_path = Path(self.state_file)
         tmp = state_path.with_suffix(".tmp")
-        try:
-            tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-            tmp.replace(state_path)
-        except (OSError, ValueError) as exc:
-            logger.exception("state_save_failed", error=str(exc), state_file=self.state_file)
-            with contextlib.suppress(OSError):
-                tmp.unlink(missing_ok=True)
+        # Who asked for the one before may be gone, and it still being written.
+        with self._writing:
+            try:
+                tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+                tmp.replace(state_path)
+            except (OSError, ValueError) as exc:
+                logger.exception("state_save_failed", error=str(exc), state_file=self.state_file)
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
 
     def _restore_agent(self, agent_id: str, agent_data: dict[str, Any]) -> None:
         """Restore one agent from saved state if not already present."""
@@ -422,14 +442,7 @@ class AgentManager:
         async def save_periodically() -> None:
             while True:
                 await asyncio.sleep(self.config.save_interval_s or SAVE_INTERVAL_S)
-                state = {
-                    "timestamp": time.time(),
-                    "desired_agents": self.desired_agents,
-                    "swarm_paused": self.swarm_paused,
-                    "bust_respawn": self.bust_respawn,
-                    "agents": {bid: agent.model_dump() for bid, agent in self.agents.items()},
-                }
-                await asyncio.to_thread(self._write_state, state)
+                await self.save()
 
         _hold(asyncio.create_task(save_periodically()))
 
@@ -438,12 +451,37 @@ class AgentManager:
             host=_host,
             port=_port,
             log_level=self.config.log_level.lower(),
+            timeout_graceful_shutdown=SHUTDOWN_GRACE_S,
         )
         server = uvicorn.Server(config)
         self._server = server
+        shut_down = server.shutdown
+
+        async def shutdown(sockets: list[socket.socket] | None = None) -> None:
+            await shut_down(sockets)
+            await self.close()
+
+        # Not only after ``serve``: a signal that ended that is raised once more
+        # at its end, and ends this process there.
+        server.shutdown = shutdown  # type: ignore[method-assign]
         try:
             await server.serve()
         finally:
-            hub = getattr(self, "term_hub", None)
-            if hub is not None:
-                await hub.shutdown()
+            # One that never served is not the one whose state is on disk.
+            await self.close(save=False)
+
+    async def close(self, *, save: bool = True) -> None:
+        """End every worker, and write the fleet down. How many agents are wanted is kept."""
+        if self._closed:
+            return
+        self._closed = True
+        tasks = tuple(self._background_tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await self.agent_process_manager.close()
+        if save:
+            await self.save()
+        hub = getattr(self, "term_hub", None)
+        if hub is not None:
+            await hub.shutdown()

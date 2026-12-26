@@ -70,6 +70,8 @@ async def spawn_agent(self: AgentProcessManager, config_path: str, agent_id: str
     if not _AGENT_ID_RE.fullmatch(agent_id):
         raise RuntimeError(f"Invalid agent id: {agent_id!r}")
     self.note_agent_id(agent_id)
+    if self._closing:
+        raise RuntimeError("Manager is shutting down")
     process = self.manager.processes.get(agent_id)
     if agent_id in self._starting or (process is not None and process.poll() is None):
         # A second process under one id would leave the first to nobody.

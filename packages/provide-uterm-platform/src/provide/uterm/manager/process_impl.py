@@ -148,6 +148,9 @@ class AgentProcessManager:
         self._starting: dict[str, asyncio.Task[str]] = {}
         #: What waits for an agent to end, to start it again.
         self._restarting: dict[str, asyncio.Task[None]] = {}
+        #: The look at the whole fleet that is being taken.
+        self._round: asyncio.Task[None] | None = None
+        self._closing = False
         self._queued_since: dict[str, float] = {}
         self._queued_launch_delay: float = 30.0
         self._next_agent_index: int = 0
@@ -505,16 +508,36 @@ class AgentProcessManager:
                 self.manager.agents[agent_id].exit_reason = "launch_failed"
             await self.manager.broadcast_status()
 
+    async def close(self) -> None:
+        """Start nothing any more, and end every worker."""
+        self._closing = True
+        self.cancel_restarts()
+        await self.cancel_spawn()
+        if self._round is not None:
+            await asyncio.wait([self._round])
+        agent_ids = tuple(self.manager.processes)
+        ended = await asyncio.gather(*map(self.kill_agent, agent_ids), return_exceptions=True)
+        for agent_id, error in zip(agent_ids, ended, strict=True):
+            if error is not None:
+                logger.error("failed_to_kill_agent", agent_id=agent_id, error=str(error))
+
+    async def _look_at_all(self) -> None:
+        """Look at the whole fleet once."""
+        await _handle_exited_processes(self)
+        self._spawn_tasks = [t for t in self._spawn_tasks if not t.done()]
+        await _handle_heartbeat_timeouts(self)
+        _handle_stale_queued(self)
+        await _handle_bust_respawn(self)
+        await _handle_desired_state(self)
+
     async def monitor_processes(self) -> None:
         """Monitor agent processes for crashes or completion."""
         _monitor_iter = 0
         while True:
-            await _handle_exited_processes(self)
-            self._spawn_tasks = [t for t in self._spawn_tasks if not t.done()]
-            await _handle_heartbeat_timeouts(self)
-            _handle_stale_queued(self)
-            await _handle_bust_respawn(self)
-            await _handle_desired_state(self)
+            # Gone through also when the manager stops meanwhile: it takes
+            # processes out of the books that it has yet to end.
+            self._round = asyncio.create_task(self._look_at_all())
+            await asyncio.shield(self._round)
             _monitor_iter += 1
             if _monitor_iter % 360 == 0:  # ~1 hour at 10s interval
                 with contextlib.suppress(Exception):
