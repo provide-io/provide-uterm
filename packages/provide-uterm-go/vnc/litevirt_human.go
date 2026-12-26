@@ -64,12 +64,13 @@ func showPictures(ctx context.Context, viewer *websocket.Conn, console grpc.Bidi
 	}
 }
 
-// relayGrace is how long a relay that is over waits for its two ends.
-const relayGrace = 2 * time.Second
+// relayGrace is how long a relay that is over waits for each of its two ends.
+const relayGrace = time.Second
 
 // ServeHumanRelay proxies a WebSocket to litevirt ProxyVNC. policy is asked for each
-// key, click and paste; what it refuses, or all of them if it is nil, is dropped.
-func ServeHumanRelay(w http.ResponseWriter, r *http.Request, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+// key, click and paste; what it refuses, or all of them if it is nil, is dropped. Once
+// over is closed the session is no more, and the viewer is told so.
+func ServeHumanRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 	// Explicit origin policy: same-origin browsers only (nil OriginAllowed rejects
 	// cross-origin upgrades in coder/websocket when Origin is set).
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
@@ -109,35 +110,48 @@ func ServeHumanRelay(w http.ResponseWriter, r *http.Request, cc grpc.ClientConnI
 		}
 	}()
 	input := &relayInput{dst: &grpcWriter{stream: stream}, mayInject: func() bool {
+		select {
+		case <-over:
+			return false
+		default:
+		}
 		return policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
 	}}
 	go func() { inputs <- input.run(&wsReader{ctx: viewing, conn: c}) }()
 
 	// Once either pump is over, so is the other.
+	why := "eof"
 	select {
 	case err = <-inputs:
 		inputs <- nil
 	case err = <-pictures:
+	case <-over:
+		why = "session ended"
+	}
+	// First the word of it, for that is lost with the connection.
+	told := make(chan struct{})
+	go func() {
+		defer close(told)
+		_ = c.Close(websocket.StatusNormalClosure, why)
+	}()
+	select {
+	case <-told:
+	case <-time.After(relayGrace):
 	}
 	stopViewing()
 	late := time.After(relayGrace)
 	select {
 	case <-inputs:
+		// What it was sent last is not to be lost: the console may finish drawing, to
+		// nobody, and closes too.
 		_ = stream.CloseSend()
-		if input.let {
-			// What was let go of is not to be lost with the connection.
-			select {
-			case <-ended:
-			case <-late:
-			}
+		select {
+		case <-ended:
+		case <-late:
 		}
 	case <-late: // It hangs in a write: nothing more gets through.
 	}
-	cancel()
 	if err != nil && err != io.EOF {
 		slog.Error("human relay error", "error", err)
-		_ = c.Close(websocket.StatusInternalError, "relay closed")
-	} else {
-		_ = c.Close(websocket.StatusNormalClosure, "eof")
 	}
 }

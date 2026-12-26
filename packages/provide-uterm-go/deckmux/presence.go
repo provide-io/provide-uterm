@@ -227,6 +227,17 @@ func (s *PresenceStore) ClearOwner() {
 	}
 }
 
+// SetRole gives a user another role and reports whether they are there.
+func (s *PresenceStore) SetRole(userID, role string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, there := s.users[userID]
+	if there {
+		p.Role = role
+	}
+	return there
+}
+
 // PruneIdle removes users idle longer than thresholdS and returns their ids
 // (in insertion order).
 func (s *PresenceStore) PruneIdle(thresholdS float64) []string {

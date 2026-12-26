@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
@@ -66,7 +67,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	// Invalid UTF-8 is refused, as the reference refuses it, rather than
 	// decoded with replacement characters into a subject nobody holds.
 	var fields map[string]json.RawMessage
-	if !utf8.Valid(raw) || json.Unmarshal(raw, &fields) != nil {
+	if !utf8.Valid(raw) || boundedjson.Unmarshal(raw, &fields) != nil {
 		return "", errInvalidRevokeBody
 	}
 	// Only a null body decodes to a nil map ({} is an empty one).

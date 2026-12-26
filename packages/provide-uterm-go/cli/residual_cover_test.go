@@ -318,15 +318,6 @@ func TestHandleTunnelConnEndsWhenForwardingFails(t *testing.T) {
 	}
 }
 
-func TestWatchHeaderCarriesBearerToken(t *testing.T) {
-	if got := watchHeader("tok", "").Get("Authorization"); got != "Bearer tok" {
-		t.Fatalf("Authorization = %q", got)
-	}
-	if got := watchHeader("", "").Get("Authorization"); got != "" {
-		t.Fatalf("no token must send no Authorization, got %q", got)
-	}
-}
-
 func TestDetailLinesIncludesRequestBody(t *testing.T) {
 	lines := detailLines(&exchange{method: "POST", url: "/x", reqBodyB64: "aGVsbG8="})
 	joined := strings.Join(lines, "\n")

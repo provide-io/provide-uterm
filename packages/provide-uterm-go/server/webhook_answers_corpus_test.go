@@ -135,23 +135,30 @@ func TestAnswerLimitCorpus(t *testing.T) {
 		if ask == nil {
 			t.Fatalf("nobody asks the webhook %q", row.Webhook)
 		}
-		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var asked struct{ Nonce string }
-			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &asked)
-			body := strings.Replace(row.Body, `"nonce":"n"`, `"nonce":"`+asked.Nonce+`"`, 1)
-			if row.Webhook == "identity_provider" {
-				body = `{"nonce":"` + asked.Nonce + `",` + body[1:]
-			}
-			body += strings.Repeat(" ", max(0, row.PaddedTo-len(body)))
-			stamp := r.Header.Get("X-Uterm-Timestamp")
-			w.Header().Set("X-Uterm-Timestamp", stamp)
-			w.Header().Set("X-Uterm-Signature", serverauth.BuildWebhookSignature(ownerHookKey, []byte(body), stamp))
-			_, _ = w.Write([]byte(body))
-		}))
-		if taken := ask(hook.URL); taken != row.Taken {
+		if taken := ask(answersWith(t, row.Webhook, row.Body, row.PaddedTo)); taken != row.Taken {
 			t.Errorf("%s of %d bytes: taken = %v", row.Webhook, row.PaddedTo, taken)
 		}
-		hook.Close()
 	}
+}
+
+// answersWith is the address of a webhook that answers with body, padded to so many
+// bytes, and signs it.
+func answersWith(t *testing.T, name, body string, paddedTo int) string {
+	t.Helper()
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var asked struct{ Nonce string }
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &asked)
+		body := strings.Replace(body, `"nonce":"n"`, `"nonce":"`+asked.Nonce+`"`, 1)
+		if name == "identity_provider" {
+			body = `{"nonce":"` + asked.Nonce + `",` + body[1:]
+		}
+		body += strings.Repeat(" ", max(0, paddedTo-len(body)))
+		stamp := r.Header.Get("X-Uterm-Timestamp")
+		w.Header().Set("X-Uterm-Timestamp", stamp)
+		w.Header().Set("X-Uterm-Signature", serverauth.BuildWebhookSignature(ownerHookKey, []byte(body), stamp))
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(hook.Close)
+	return hook.URL
 }

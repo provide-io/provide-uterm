@@ -53,6 +53,7 @@ store_type = "null"
 		req.RemoteAddr = "127.0.0.1:1"
 		req.Header.Set("X-Uterm-Principal", "alice")
 		req.Header.Set("X-Uterm-Role", "admin")
+		req.Header.Set("X-Uterm-Tenant", "acme")
 		rec := httptest.NewRecorder()
 		bundle.srv.Handler().ServeHTTP(rec, req)
 		return rec

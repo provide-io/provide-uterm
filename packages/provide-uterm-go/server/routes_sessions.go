@@ -7,7 +7,6 @@ package server
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -308,18 +307,7 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
-	// Whatever a filter says and this cannot read must not widen the delete.
-	filter, isObject := body["filter"].(map[string]any)
-	if _, given := body["filter"]; given && !isObject {
-		detailError(w, http.StatusUnprocessableEntity, "filter must be an object")
-		return
-	}
-	stateFilter := SessionLifecycleState("")
-	if state, given := filter["state"]; given {
-		// Not text: no session is in the state it spells.
-		stateFilter = SessionLifecycleState(strings.TrimSpace(fmt.Sprint(state)))
-	}
-	olderThan, err := finiteNumber(filter, "older_than_s")
+	filter, stateFilter, olderThan, err := bulkDeleteFilter(body)
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -348,6 +336,38 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		s.audit(r, "session.bulk_delete", strings.Join(deleted, ","), map[string]any{"count": len(deleted), "filter": filter})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted)})
+}
+
+// bulkDeleteFilter reads which sessions a bulk delete is for: those in state, if that
+// is not "", which stopped longer ago than olderThan, if that is given. What it cannot
+// read must not widen the delete, so only a filter that is there and empty means all.
+func bulkDeleteFilter(body map[string]any) (filter map[string]any, state SessionLifecycleState, olderThan *float64, err error) {
+	filter, isObject := body["filter"].(map[string]any)
+	if !isObject {
+		return nil, "", nil, errors.New("filter must be an object")
+	}
+	if len(body) > 1 {
+		return nil, "", nil, errors.New("nothing but filter may be given")
+	}
+	for name, value := range filter {
+		switch name {
+		case "state":
+			text, _ := value.(string)
+			if state = SessionLifecycleState(text); !state.Valid() {
+				return nil, "", nil, errors.New("state must be one of error, running, starting, stopped")
+			}
+		case "older_than_s":
+			if olderThan, err = finiteNumber(filter, name); err != nil {
+				return nil, "", nil, err
+			}
+			if olderThan == nil {
+				return nil, "", nil, errors.New("older_than_s must be a finite number")
+			}
+		default:
+			return nil, "", nil, errors.New("sessions can only be filtered by state and older_than_s")
+		}
+	}
+	return filter, state, olderThan, nil
 }
 
 // audit records what the caller of r did, to sessionID if it was to a session.

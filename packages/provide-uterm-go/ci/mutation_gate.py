@@ -89,6 +89,7 @@ PERIMETER: tuple[str | ScopedPackage, ...] = (
     "frames",
     "policy",  # StrictPolicyEngine — cross-language behavior contract
     "defaults",  # TerminalDefaults pure constants/helpers at 100% cover
+    "boundedjson",  # how deep JSON from outside nests, before it is parsed
     "egress",  # the SSRF guard: address classifier, DNS cache, routed client
     "fileio",  # SecureOpenAppend modes + palette/ans pure helpers
     # `server` is ~9k LOC of HTTP routing / WS / PTY-adjacent integration code

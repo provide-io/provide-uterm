@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
@@ -146,7 +147,7 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 		return map[string]any{}, true
 	}
 	raw, err := io.ReadAll(r.Body)
-	if err != nil {
+	if err != nil || !boundedjson.Within(raw, boundedjson.MaxDepth) {
 		return nil, false
 	}
 	dec := json.NewDecoder(bytes.NewReader(spellNonFinite(raw)))

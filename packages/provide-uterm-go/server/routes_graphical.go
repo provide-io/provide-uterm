@@ -215,6 +215,12 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if forgotten := forgottenSecrets(existing, body); len(forgotten) > 0 {
+		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload,
+			strings.Join(forgotten, ", ")+" is set and not in the update: send it again, or null to remove it")
+		return
+	}
+
 	payload.TargetID = targetID
 	payload.TenantID = existing.TenantID
 	payload.IsSystem = existing.IsSystem
@@ -230,6 +236,28 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, updated.PublicCopy())
+}
+
+// forgottenSecrets names what target holds that no answer shows and the update says
+// nothing of. Whoever sends back what they were shown leaves these out without knowing.
+// Dropped, they would lock everybody out of the console; kept, they would go to the
+// address in the update, which may be another.
+func forgottenSecrets(target *graphical.Definition, update map[string]any) []string {
+	var forgotten []string
+	for _, held := range []struct {
+		name  string
+		value *string
+	}{
+		{"secret", target.Secret},
+		{"ca_secret_ref", target.CaSecretRef},
+		{"client_cert_secret_ref", target.ClientCertSecretRef},
+		{"client_key_secret_ref", target.ClientKeySecretRef},
+	} {
+		if _, said := update[held.name]; !said && held.value != nil {
+			forgotten = append(forgotten, held.name)
+		}
+	}
+	return forgotten
 }
 
 func (s *Server) handleDeleteGraphicalTarget(w http.ResponseWriter, r *http.Request) {

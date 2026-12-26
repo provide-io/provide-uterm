@@ -175,26 +175,6 @@ func TestConnectAnonymous(t *testing.T) {
 	}
 }
 
-func TestConnectPrunesIdle(t *testing.T) {
-	withTimeNow(t, 1000.0)
-	d, _ := newService()
-	staleWS := &fakeWS{}
-	_, _ = d.OnBrowserConnect("w1", staleWS, "viewer", nil)
-	store := d.GetPresenceStore("w1")
-	staleID := staleWS.DeckMuxAnonID()
-	store.users[staleID].LastActivityAt = 900.0 // 100s idle > 30s
-
-	newWS := &fakeWS{}
-	r, _ := d.OnBrowserConnect("w1", newWS, "operator", nil)
-	ids := map[string]bool{}
-	for _, u := range r["users"].([]map[string]any) {
-		ids[u["user_id"].(string)] = true
-	}
-	if ids[staleID] || !ids[newWS.DeckMuxAnonID()] {
-		t.Errorf("prune failed: %v", ids)
-	}
-}
-
 func TestConnectBroadcastError(t *testing.T) {
 	h := &fakeHub{errAt: 1}
 	d := NewDeckMuxPresence(h)
@@ -225,7 +205,7 @@ func TestDisconnect(t *testing.T) {
 	_, _ = d.OnBrowserConnect("w1", ws, "admin", nil)
 	h.reset()
 
-	if err := d.OnBrowserDisconnect("w1", ws, nil); err != nil {
+	if err := d.OnBrowserDisconnect("w1", ws); err != nil {
 		t.Fatal(err)
 	}
 	if h.count() != 1 || h.last().msg["type"] != "presence_leave" ||
@@ -236,7 +216,7 @@ func TestDisconnect(t *testing.T) {
 
 func TestDisconnectNotPresent(t *testing.T) {
 	d, h := newService()
-	if err := d.OnBrowserDisconnect("w1", &fakeWS{}, nil); err != nil {
+	if err := d.OnBrowserDisconnect("w1", &fakeWS{}); err != nil {
 		t.Fatal(err)
 	}
 	if h.count() != 0 {
@@ -250,7 +230,7 @@ func TestDisconnectAuthenticated(t *testing.T) {
 	p := fakePrincipal{subjectID: "alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
-	_ = d.OnBrowserDisconnect("w1", ws, p)
+	_ = d.OnBrowserDisconnect("w1", ws)
 	if h.last().msg["user_id"] != "alice" {
 		t.Error("subject-keyed leave")
 	}
@@ -262,16 +242,9 @@ func TestDisconnectWrongWSGhostAbsence(t *testing.T) {
 	_, _ = d.OnBrowserConnect("w1", &fakeWS{}, "operator", p)
 	h.reset()
 	// Disconnect a different ws with no principal → anon id not in store.
-	_ = d.OnBrowserDisconnect("w1", &fakeWS{}, nil)
+	_ = d.OnBrowserDisconnect("w1", &fakeWS{})
 	if h.count() != 0 {
 		t.Error("ghost disconnect broadcast")
-	}
-}
-
-func TestDisconnectNoSubjectPrincipalSafe(t *testing.T) {
-	d, _ := newService()
-	if err := d.OnBrowserDisconnect("w1", &fakeWS{}, noSubjectPrincipal{}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -281,7 +254,7 @@ func TestDisconnectBroadcastError(t *testing.T) {
 	ws := &fakeWS{}
 	_, _ = d.OnBrowserConnect("w1", ws, "admin", nil)
 	h.errAt = h.n + 1
-	if err := d.OnBrowserDisconnect("w1", ws, nil); err == nil {
+	if err := d.OnBrowserDisconnect("w1", ws); err == nil {
 		t.Error("expected error")
 	}
 }

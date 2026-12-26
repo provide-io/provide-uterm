@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
@@ -299,7 +300,7 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 		WorkerToken string `json:"worker_token"`
 		WSEndpoint  string `json:"ws_endpoint"`
 	}
-	if err := json.Unmarshal(answer.Body, &parsed); err != nil {
+	if err := boundedjson.Unmarshal(answer.Body, &parsed); err != nil {
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}

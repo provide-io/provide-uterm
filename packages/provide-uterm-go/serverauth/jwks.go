@@ -12,7 +12,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rsa"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -22,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
@@ -144,7 +144,7 @@ func (s *keySet) fetch(ctx context.Context) (map[string]any, error) {
 		return nil, fmt.Errorf("JWKS fetch failed: status %d", answer.Status)
 	}
 	var set jwkSet
-	if err := json.Unmarshal(answer.Body, &set); err != nil {
+	if err := boundedjson.Unmarshal(answer.Body, &set); err != nil {
 		return nil, err
 	}
 	out := map[string]any{}

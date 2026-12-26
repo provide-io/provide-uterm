@@ -280,11 +280,11 @@ func TestAPIKeyExtraBranches(t *testing.T) {
 		t.Fatalf("key bad body: %d", rec.Code)
 	}
 	// Non-string scope item is skipped (toString → ""); a valid scope remains.
-	if rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer",123]}`, adminHeaders()); rec.Code != http.StatusOK {
+	if rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer",123]}`, adminTenantHeaders("acme")); rec.Code != http.StatusOK {
 		t.Fatalf("key skip nonstring scope: %d %s", rec.Code, rec.Body.String())
 	}
 	// Valid expiry (>=60) → created.
-	if rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer"],"expires_in_s":3600}`, adminHeaders()); rec.Code != http.StatusOK {
+	if rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer"],"expires_in_s":3600}`, adminTenantHeaders("acme")); rec.Code != http.StatusOK {
 		t.Fatalf("key expiry: %d %s", rec.Code, rec.Body.String())
 	}
 	// Viewer cannot revoke → 403.
