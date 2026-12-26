@@ -136,8 +136,9 @@ pub(super) async fn run_watch(
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+    use tokio_tungstenite::tungstenite::http::Uri;
 
-    use super::{extract_tunnel_id, resolve_watch_server, token, watch_ws_url, WatchArgs};
+    use super::{extract_tunnel_id, resolve_watch_server, target, token, watch_ws_url, WatchArgs};
     use crate::cli::testing::golden;
 
     #[test]
@@ -181,48 +182,50 @@ mod tests {
         watch: WatchArgs,
     }
 
+    /// The WebSocket that `argv` asks for, and the token it is sent.
+    fn asked(argv: &[&str], default_file: &str) -> (Uri, String) {
+        let command = Command::try_parse_from([&["watch"], argv].concat());
+        let args = command.unwrap_or_else(|error| panic!("{error}")).watch;
+        let (_, url) = target(&args).expect("a target");
+        (url.parse().expect("a URL"), token(&args, default_file))
+    }
+
+    /// The user's own token goes to the host of a link only if that is this
+    /// machine, or if the user says so.
     #[test]
-    fn a_link_gets_the_users_own_token_only_when_the_user_says_so() {
+    fn a_link_gets_the_token_that_it_gets_from_the_reference() {
+        let golden = golden("watch_golden.json");
         let directory = tempfile::tempdir().expect("a directory");
-        let file = directory.path().join("session_token");
-        std::fs::write(&file, "mine\n").expect("written");
-        let file = file.to_str().expect("text");
-        let sent = |options: &[&str]| {
-            let command = Command::try_parse_from([&["watch"], options].concat());
-            token(&command.unwrap_or_else(|e| panic!("{e}")).watch, file)
-        };
-        let elsewhere = "https://elsewhere.example/s/t";
-        for link in [
-            elsewhere,
-            "https://localhost.elsewhere.example/s/t",
-            "https://localhost@elsewhere.example/s/t",
-            "https://0.0.0.0/s/t",
-            "https://[::2]/s/t",
-            "custom://127.0.0.1/s/t",
-        ] {
-            assert_eq!(sent(&[link]), "", "{link}");
+        let [default, other] = ["default", "other"].map(|name| {
+            let file = directory.path().join(name);
+            let holds = golden["files"][name].as_str().expect("a token");
+            std::fs::write(&file, format!("{holds}\n")).expect("written");
+            file.to_str().expect("text").to_owned()
+        });
+        let calls = golden["tokens"].as_array().expect("calls");
+        assert_eq!(calls.len(), 31);
+        for call in calls {
+            let argv = call["argv"].as_array().expect("arguments").iter();
+            let argv: Vec<String> = argv
+                .map(|one| one.as_str().expect("text"))
+                .map(|one| {
+                    one.replace("{default}", &default)
+                        .replace("{other}", &other)
+                })
+                .collect();
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let (url, sent) = asked(&argv, &default);
+            let host = url.host().expect("a host").trim_matches(['[', ']']);
+            assert_eq!(host, call["host"], "{}", call["name"]);
+            let wanted = call["token"].as_str().unwrap_or_default();
+            assert_eq!(sent, wanted, "{}", call["name"]);
         }
-        // Naming nothing says nothing.
-        assert_eq!(sent(&[elsewhere, "--server", "", "--token", ""]), "");
-        assert_eq!(sent(&[elsewhere, "--token-file", ""]), "");
-        assert_eq!(sent(&[elsewhere, "--token", "x"]), "x");
-        assert_eq!(sent(&[elsewhere, "--token-file", file]), "mine");
-        assert_eq!(sent(&[elsewhere, "--server", "https://e.example"]), "mine");
-        assert_eq!(sent(&["t", "--server", "https://e.example"]), "mine");
-        for host in [
-            "localhost",
-            "LOCALHOST:1",
-            "127.0.0.1:1234",
-            "127.8.0.1",
-            "[::1]:1",
-        ] {
-            assert_eq!(sent(&[&format!("http://{host}/s/t")]), "mine", "{host}");
-        }
-        // What the link is taken for here is where the token goes.
-        let link = "https://localhost\\@elsewhere.example/s/t";
-        assert_eq!(sent(&[link]), "mine");
-        let server = resolve_watch_server(link, None);
-        assert_eq!(server.as_deref(), Some("https://localhost"));
+        // What a link is taken for is where the token goes.
+        let (url, sent) = asked(&["https://localhost\\@warp.example/s/t"], &default);
+        assert_eq!(
+            (url.host(), sent.as_str()),
+            (Some("localhost"), "from-default")
+        );
     }
 
     #[test]
