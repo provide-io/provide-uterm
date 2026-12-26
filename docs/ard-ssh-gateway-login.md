@@ -107,6 +107,36 @@ when it is full, a pass is refused, never an entry dropped. The signature is
 checked before the `jti` is stored, so that nobody without a gateway's key can
 fill it.
 
+What the corpus `gatewaypass` holds every port to, in this order:
+
+- The scheme is recognised in any letter case, in any of several `Authorization`
+  headers and also where a proxy has joined them with a comma. A request that
+  carries one is judged as a pass and never by another kind of login; away from
+  the three doors it is refused.
+- One space, then at most 4,096 characters: three parts in base64url without
+  padding, each in the one spelling its bytes have. Header and claims are JSON
+  objects in UTF-8; a name that comes twice, or half of a surrogate pair, is
+  refused.
+- The header holds `alg` and `typ` and nothing else. `iat` and `exp` are written
+  in digits alone, no larger than 2^53-1. `jti`, `fp` and `iss` have exactly the
+  form above. `sid` is what may name a session, at most 200 bytes. `ip` is an
+  address in its one short form without a zone; an IPv4 address is never written
+  as the IPv6 address it maps to.
+- The signature is 64 bytes, the two numbers one after the other.
+- A pass is good while `iat - skew <= now < exp + skew` and `exp - iat` is
+  between 1 and 60. The table of used passes begins empty, so one with an `iat`
+  before the second the server started is refused. What is left is a pass from a
+  gateway whose clock is ahead, used just before a restart, and good for the
+  rest of its seconds after it: closing that too would refuse every gateway for
+  15 seconds after each start.
+- The limit of 100 a second counts all three doors. It is asked once the pass has
+  proved good and before its `jti` is stored, so that one gateway cannot fill the
+  table for the others.
+- The origin is lower case, without the port its scheme has anyway, and an IPv6
+  address is in its shortest form. A URL with a user, a query or a fragment is
+  refused.
+- Nothing that an unverified pass says is written to a log or the audit trail.
+
 Every refusal gives the same answer, 401 `{"detail":"authentication required"}`,
 and says why only in the log and the audit trail.
 
