@@ -877,6 +877,233 @@
       "token": "WzEsMl0.eyJzdWIiOiJ1MSJ9.c2ln"
     }
   ],
+  "principals": [
+    {
+      "admin_of": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "an admin of everything",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1"
+    },
+    {
+      "admin_of": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "an admin of one session",
+      "roles": [],
+      "subject_id": "u1"
+    },
+    {
+      "admin_of": "s1",
+      "claims": {
+        "admin_session_scope": " s1 ",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "space around the session",
+      "roles": [],
+      "subject_id": "u1"
+    },
+    {
+      "admin_of": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin",
+          "operator"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "another role beside it",
+      "roles": [
+        "operator"
+      ],
+      "subject_id": "u1"
+    },
+    {
+      "admin_of": null,
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "viewer"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "no admin role to confine",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1"
+    },
+    {
+      "admin_of": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claims": {
+        "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "the longest session id",
+      "roles": [],
+      "subject_id": "u1"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "one character more"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "an empty confinement"
+    },
+    {
+      "claims": {
+        "admin_session_scope": " ",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a blank confinement"
+    },
+    {
+      "claims": {
+        "admin_session_scope": null,
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement of null"
+    },
+    {
+      "claims": {
+        "admin_session_scope": 1,
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement that is a number"
+    },
+    {
+      "claims": {
+        "admin_session_scope": [
+          "s1"
+        ],
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement that is a list"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "a/b",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement that is no id"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "",
+        "roles": [
+          "viewer"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "an unreadable one without the role"
+    },
+    {
+      "admin_of": null,
+      "claims": {
+        "common_name": "ci"
+      },
+      "config": {
+        "jwt_service_token_admin": true
+      },
+      "name": "a service token",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "ci"
+    },
+    {
+      "admin_of": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "common_name": "ci"
+      },
+      "config": {
+        "jwt_service_token_admin": true
+      },
+      "name": "a service token of one session",
+      "roles": [],
+      "subject_id": "ci"
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ]
+      },
+      "config": {},
+      "error": "missing sub",
+      "name": "nobody"
+    }
+  ],
   "resolve": [
     {
       "name": "admin",

@@ -5,6 +5,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
+from provide.uterm.cloudflare._json_nesting import MAX_FRAME_NESTING, nests_deeper
+
 from provide.uterm.bridge.contracts import (
     Frame,
     FrameType,
@@ -121,7 +123,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         normalized["lease_expires_at"] = _finite(value.get("lease_expires_at"))
     elif frame_type == "worker_hello":
         mode = value.get("input_mode")
-        if mode in {"hijack", "open"}:
+        if mode in ("hijack", "open"):  # a tuple: a list is in no set
             normalized["mode"] = mode
         # Protocol range block ({min, max[, preferred]}) — preferred negotiation path.
         # Coerce min/max to ints so ws_routes can compare numerically.
@@ -190,6 +192,15 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     return normalized
 
 
+class _FrameDecoder(ControlFrameDecoder):
+    """The shared decoder, which gets to see how deep a payload nests before it is parsed."""
+
+    def _parse_frame_payload(self, payload_raw: str) -> dict[str, Any]:
+        if nests_deeper(payload_raw, MAX_FRAME_NESTING):
+            raise self._report_error(f"control payload nests deeper than {MAX_FRAME_NESTING}")
+        return super()._parse_frame_payload(payload_raw)
+
+
 def parse_stream(
     raw: str,
     *,
@@ -199,7 +210,7 @@ def parse_stream(
     active_limits = limits or MessageLimits()
     if len(raw.encode("utf-8")) > active_limits.max_ws_message_bytes:
         raise ProtocolError("message too large")
-    decoder = ControlFrameDecoder(max_control_payload_bytes=active_limits.max_ws_message_bytes)
+    decoder = _FrameDecoder(max_control_payload_bytes=active_limits.max_ws_message_bytes)
     try:
         events = decoder.feed(raw)
         events.extend(decoder.finish())

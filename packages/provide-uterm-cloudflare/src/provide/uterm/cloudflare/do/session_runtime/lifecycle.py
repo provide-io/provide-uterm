@@ -97,7 +97,7 @@ class _LifecycleMixin:
         broadcast_hijack_state: Any
         tell_worker_flow: Any
 
-    async def join(self, ws: CFWebSocket, role: str, browser_role: str) -> bool:
+    async def join(self, ws: CFWebSocket, role: str, browser_role: str, *, is_tunnel: bool = False) -> bool:
         """Take in a socket that was just accepted, and tell it and everybody else.
 
         All of that is done before the upgrade is answered: workerd calls
@@ -106,7 +106,7 @@ class _LifecycleMixin:
         and it cannot be told so.
         """
         if role == "worker":
-            return await self._join_worker(ws, browser_role)
+            return await self._join_worker(ws, browser_role, is_tunnel=is_tunnel)
         token = secrets.token_urlsafe(32) if role == "browser" and self.config.resume_enabled else None
         self._attach(ws, role, browser_role, token)
         if role == "raw":
@@ -134,8 +134,8 @@ class _LifecycleMixin:
             logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, exc)
         return True
 
-    async def _join_worker(self, ws: CFWebSocket, browser_role: str) -> bool:
-        self._attach(ws, "worker", browser_role, None)
+    async def _join_worker(self, ws: CFWebSocket, browser_role: str, *, is_tunnel: bool) -> bool:
+        self._attach(ws, "worker", browser_role, None, is_tunnel=is_tunnel)
         if not await self.register_worker_socket(ws):
             return False
         self.lifecycle_state = "running"
@@ -144,7 +144,9 @@ class _LifecycleMixin:
         await self.report_to_registry(connected=True)
         return True
 
-    def _attach(self, ws: Any, role: str, browser_role: str, resume_token: str | None) -> None:
+    def _attach(
+        self, ws: Any, role: str, browser_role: str, resume_token: str | None, *, is_tunnel: bool = False
+    ) -> None:
         """Write down on a socket what it is, for a runtime that did not see it arrive."""
         try:
             self._serialize_socket_attachment(
@@ -153,11 +155,13 @@ class _LifecycleMixin:
                 browser_role=browser_role,
                 socket_id=secrets.token_urlsafe(18),
                 resume_token=resume_token,
+                is_tunnel=is_tunnel,
             )
         except Exception as exc:
             logger.warning("attachment not written, lost with a hibernation worker_id=%s: %s", self.worker_id, exc)
             ws._ut_role = role
             ws._ut_browser_role = browser_role
+            ws._ut_is_tunnel = is_tunnel
 
     def recall_sockets(self) -> None:
         """Take up the sockets again that were open before this runtime was started."""

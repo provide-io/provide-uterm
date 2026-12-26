@@ -2524,6 +2524,296 @@
       ]
     }
   ],
+  "updates": {
+    "target": {
+      "protocol": "rfb",
+      "endpoint": "vm.example:5900"
+    },
+    "cases": [
+      {
+        "created": {},
+        "body": {},
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": null,
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {},
+        "body": {
+          "secret": "two"
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": "two",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {},
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "secret is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "ca_secret_ref": "env:CA"
+        },
+        "body": {},
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "ca_secret_ref is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": null,
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "client_cert_secret_ref": "env:CERT"
+        },
+        "body": {},
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "client_cert_secret_ref is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": null,
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "client_key_secret_ref": "env:KEY"
+        },
+        "body": {},
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "client_key_secret_ref is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": null,
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": "env:KEY"
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {
+          "endpoint": "other.example:5900"
+        },
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "secret is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {
+          "secret": "two"
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": "two",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {
+          "secret": "one"
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {
+          "secret": null
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": null,
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {
+          "secret": ""
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": "",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one"
+        },
+        "body": {
+          "ca_secret_ref": "env:CA"
+        },
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "secret is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      },
+      {
+        "created": {
+          "secret": "one",
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        },
+        "body": {},
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "secret, ca_secret_ref, client_cert_secret_ref, client_key_secret_ref is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        }
+      },
+      {
+        "created": {
+          "secret": "one",
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        },
+        "body": {
+          "client_cert_secret_ref": null
+        },
+        "status": 422,
+        "detail": {
+          "code": "graphical_target_invalid",
+          "message": "secret, ca_secret_ref, client_key_secret_ref is set and not in the update: send it again, or null to remove it"
+        },
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        }
+      },
+      {
+        "created": {
+          "secret": "one",
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        },
+        "body": {
+          "secret": "one",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": "one",
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        }
+      },
+      {
+        "created": {
+          "secret": "one",
+          "ca_secret_ref": "env:CA",
+          "client_cert_secret_ref": "env:CERT",
+          "client_key_secret_ref": "env:KEY"
+        },
+        "body": {
+          "secret": null,
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        },
+        "status": 200,
+        "detail": null,
+        "stored": {
+          "secret": null,
+          "ca_secret_ref": null,
+          "client_cert_secret_ref": null,
+          "client_key_secret_ref": null
+        }
+      }
+    ]
+  },
   "system_scope": {
     "tenant_id": null,
     "is_system": true

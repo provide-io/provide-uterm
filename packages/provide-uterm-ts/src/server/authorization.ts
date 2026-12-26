@@ -83,6 +83,7 @@ export interface AuthorizableSession {
   session_id: string;
   owner: string | null;
   visibility: string;
+  connector_type: string;
 }
 
 /**

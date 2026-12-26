@@ -71,8 +71,15 @@ const stripped = (value: unknown): string => pyStrip(pyStr(value));
 
 /** `GET /api/profiles`: one's own and the shared ones, and all of them for an admin. */
 async function list(app: AppServices, { principal }: RouteCall): Promise<Response> {
-  const reader = (await app.hub.authorization.isAdmin(principal)) ? undefined : principal.subject_id;
-  return Response.json(visibleProfiles(storeOf(app).all(), reader));
+  const { authorization } = app.hub;
+  const reader = (await authorization.isAdmin(principal)) ? undefined : principal.subject_id;
+  const shown: ConnectionProfile[] = [];
+  for (const profile of visibleProfiles(storeOf(app).all(), reader)) {
+    if (await authorization.canUseConnector(principal, profile.connector_type)) {
+      shown.push(profile);
+    }
+  }
+  return Response.json(shown);
 }
 
 /** `POST /api/profiles`. */
@@ -83,6 +90,9 @@ async function create(app: AppServices, { principal, request }: RouteCall): Prom
   const body = await jsonObject(request);
   if (body instanceof Response) {
     return body;
+  }
+  if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
   const given = (name: string): unknown => (pyTruthy(body[name] ?? null) ? body[name] : null);
   const text = (name: string): string | null => (given(name) === null ? null : stripped(given(name)) || null);

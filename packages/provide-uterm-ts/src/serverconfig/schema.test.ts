@@ -117,8 +117,8 @@ describe("what a section accepts", () => {
     // Every section forbids extras, so a typo is a startup failure rather than
     // a setting that silently does nothing — including a security setting the
     // operator believes is on.
-    expect(validateSection("SecurityConfig", { metrics_require_authh: true })).toEqual([
-      { type: "extra_forbidden", loc: ["metrics_require_authh"], msg: "Extra inputs are not permitted" },
+    expect(validateSection("SecurityConfig", { block_private_targets: true })).toEqual([
+      { type: "extra_forbidden", loc: ["block_private_targets"], msg: "Extra inputs are not permitted" },
     ]);
   });
 
@@ -144,18 +144,18 @@ describe("what a section accepts", () => {
   });
 
   it("reports every bad field, not only the first", () => {
-    expect(validateSection("SecurityConfig", { mode: "relaxed", metrics_require_auth: [] })).toHaveLength(2);
+    expect(validateSection("SecurityConfig", { mode: "relaxed", block_private_connector_targets: [] })).toHaveLength(2);
   });
 
   it("reports them in the order the model declares them", () => {
     // Not the order the document happens to write them in, so two operators
     // with the same mistakes read the same report.
-    const written = validateSection("SecurityConfig", { metrics_require_auth: [], mode: "relaxed" });
-    expect(written.map((error) => error.loc[0])).toEqual(["mode", "metrics_require_auth"]);
+    const written = validateSection("SecurityConfig", { block_private_connector_targets: [], mode: "relaxed" });
+    expect(written.map((error) => error.loc[0])).toEqual(["mode", "block_private_connector_targets"]);
   });
 
   it("reports a name nobody defined after the fields that exist", () => {
-    const errors = validateSection("SecurityConfig", { metrics_require_authh: true, mode: "relaxed" });
+    const errors = validateSection("SecurityConfig", { block_private_targets: true, mode: "relaxed" });
     expect(errors.map((error) => error.type)).toEqual(["literal_error", "extra_forbidden"]);
   });
 

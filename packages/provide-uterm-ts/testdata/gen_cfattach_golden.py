@@ -191,7 +191,21 @@ WRITTEN_CASES: list[tuple[str, dict[str, Any]]] = [
         "a worker",
         {"role": "worker", "browser_role": "admin", "socket_id": "worker-g1", "worker_generation": "g1"},
     ),
+    (
+        "the agent of a tunnel",
+        {"role": "worker", "browser_role": "admin", "socket_id": "worker-g1", "worker_generation": "g1"}
+        | {"is_tunnel": True},
+    ),
     ("a raw connection", {"role": "raw", "browser_role": "admin", "socket_id": "s3"}),
+]
+
+# Whether the agent of a tunnel is at the other end, which is sent tunnel frames only.
+TUNNEL_CASES: list[tuple[str, Any]] = [
+    ("a tunnel", _v2({"role": "worker", "transport": "tunnel"})),
+    ("any other worker", _v2({"role": "worker", "transport": None})),
+    ("a transport nobody knows", _v2({"role": "worker", "transport": "carrier"})),
+    ("nothing said", _v2({"role": "worker"})),
+    ("nothing", None),
 ]
 
 # What a connection says about itself, as the reference reads it.
@@ -251,6 +265,7 @@ def main() -> int:
         "written": [
             {"name": name, "fields": fields, "result": _written(host, fields)} for name, fields in WRITTEN_CASES
         ],
+        "tunnels": _record(TUNNEL_CASES, host._is_tunnel),
         "identities": _record(IDENTITY_CASES, host._attachment_data),
         "default_worker_id": host.worker_id,
         # A connection whose attachment cannot be read at all.

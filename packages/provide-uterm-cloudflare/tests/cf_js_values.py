@@ -71,12 +71,18 @@ class JsObject:
         return SimpleNamespace(**dict(entries))
 
 
+class JsBytes(bytes):
+    """A ``Uint8Array``."""
+
+
 def to_js(value: object, *, dict_converter: Callable[[Any], Any] | None = None) -> Any:
     if isinstance(value, dict):
         assert dict_converter is not None, "a dict without a converter becomes a Map"
         for part in value.values():
             assert isinstance(part, JsProxy), "a bare function is gone when the call that made it returns"
         return dict_converter(value.items())
+    if isinstance(value, bytes):
+        return JsBytes(value)
     assert isinstance(value, list), "only lists are converted without a dict_converter"
     return JsArray(value)
 

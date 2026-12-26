@@ -76,10 +76,10 @@ async def test_default_fetch_profiles_create_dev_mode() -> None:
     kv = _FakeKV()
     entry = _make_default({"SESSION_REGISTRY": kv})
 
-    async def _json() -> dict:
-        return {"name": "Test", "connector_type": "ssh"}
+    async def _text() -> str:
+        return json.dumps({"name": "Test", "connector_type": "ssh"})
 
-    req = SimpleNamespace(url="https://x/api/profiles", method="POST", headers={}, json=_json)
+    req = SimpleNamespace(url="https://x/api/profiles", method="POST", headers={}, text=_text)
     resp = await entry.fetch(req)
 
     assert resp.status == 200

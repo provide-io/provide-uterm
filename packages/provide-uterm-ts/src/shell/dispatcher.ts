@@ -28,12 +28,24 @@ import { BOLD, CLEAR_SCREEN, errorMsg, fmtKv, heading, infoMsg, PROMPT, RESET } 
 /** A command's output: the lines to write, ending with a prompt. */
 export type CommandOutput = string[];
 
+/** Output that is played, one frame after the other. */
+export interface AnimatedResult {
+  frames: readonly string[];
+  /** Frames per second. */
+  fps: number;
+  /** Whether it starts again when it is over. */
+  loop: boolean;
+}
+
+/** What a command answers. */
+export type CommandResult = CommandOutput | AnimatedResult;
+
 /** A command supplied by whoever is hosting the shell. */
-export type ShellCommand = (argument: string) => Promise<CommandOutput> | CommandOutput;
+export type ShellCommand = (argument: string) => Promise<CommandResult> | CommandResult;
 
 /** What the dispatcher is built with. */
 export interface DispatcherOptions {
-  /** The commands that reach outside: `py`, `kv`, `fetch`, `storage`, and so on. */
+  /** The commands that reach outside: `kv`, `fetch`, `storage`, and so on. */
   commands?: Readonly<Record<string, ShellCommand>>;
   /** The help text shown by a bare `help`. */
   help?: string;
@@ -60,8 +72,12 @@ export class CommandDispatcher {
     this.#context = options.context ?? {};
   }
 
-  /** Handle one completed line. */
-  async dispatch(line: string): Promise<CommandOutput> {
+  /**
+   * Handle one completed line.
+   *
+   * What a command throws is an answer too: the session goes on.
+   */
+  async dispatch(line: string): Promise<CommandResult> {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed === "\x03") {
       // Nothing typed, or an interrupt the terminal has already echoed.
@@ -87,9 +103,14 @@ export class CommandDispatcher {
       return [this.#env()];
     }
 
-    const handler = this.#commands[command];
+    const handler = Object.hasOwn(this.#commands, command) ? this.#commands[command] : undefined;
     if (handler !== undefined) {
-      return handler(argument);
+      try {
+        return await handler(argument);
+      } catch (error) {
+        const why = error instanceof Error ? error.message || error.name : String(error);
+        return [`${errorMsg(`${command} failed: ${why}`)}${PROMPT}`];
+      }
     }
     return [`${errorMsg(`unknown command: ${quote(command)} — type ${BOLD}help${RESET}`)}${PROMPT}`];
   }
@@ -99,7 +120,8 @@ export class CommandDispatcher {
     if (argument === "") {
       return `${this.#help}${PROMPT}`;
     }
-    const detail = this.#commandHelp[argument.toLowerCase()];
+    const name = argument.toLowerCase();
+    const detail = Object.hasOwn(this.#commandHelp, name) ? this.#commandHelp[name] : undefined;
     if (detail === undefined) {
       return `${errorMsg(`no help for ${quote(argument)}`)}${PROMPT}`;
     }

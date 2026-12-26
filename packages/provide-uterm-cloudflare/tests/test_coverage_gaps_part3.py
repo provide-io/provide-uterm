@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -29,16 +30,16 @@ def _req(
     def _get(k: str, default: object = None) -> object:
         return hdr.get(k, default)
 
-    async def _json() -> object:
+    async def _text() -> str:
         if body is None:
             raise ValueError("no body")
-        return body
+        return json.dumps(body)
 
     return SimpleNamespace(
         url=f"https://x{path}",
         method=method,
         headers=SimpleNamespace(get=_get),
-        json=_json,
+        text=_text,
     )
 
 

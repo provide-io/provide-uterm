@@ -33,19 +33,19 @@ this matrix from Node, over HTTP and WebSockets:
 | Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB only |
 | Web interface | the six pages below `ui.app_path`; with `--frontend-dir`, the frontend's files below `ui.assets_path` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
-| Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; not yet `WS /tunnel/{id}` |
+| Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; `WS /tunnel/{id}`, with the exchanges of a web server that is inspected or intercepted |
 | Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve the socket a tunnel is shared over, litevirt consoles, sessions
+It does not serve litevirt consoles, sessions
 kept across a restart, or PAM capture. It authenticates in every mode of the
 reference, webhook included. It refuses to start with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 It is a server of the live matrix (`conformance/live`), and
 `UTERM_TEST_BACKEND=typescript` runs the browser suites against it. Those of
-hijack, resume, recovery, reconnection and DeckMux pass; the ones that need a
-tunnel or `uterm proxy` wait for those surfaces,
+hijack, resume, recovery, reconnection and DeckMux pass; the ones that need
+`uterm proxy` wait for it,
 and so does its place in the CI job `multi-backend-playwright`.
 
 ## Multi-session fan-out
