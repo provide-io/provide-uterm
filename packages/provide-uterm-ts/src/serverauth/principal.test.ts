@@ -28,8 +28,10 @@ const SETTINGS: AuthSettings = {
   jwt_tenant_claim: "tenant_id",
   clock_skew_seconds: 0,
 };
-const token = (claims: object, secret = "a secret") => // pragma: allowlist secret
-  encodeJwt({ sub: "alice", iss: "us", aud: "here", exp: NOW + 1, ...claims }, secret);
+const token = (
+  claims: object,
+  secret = "a secret", // pragma: allowlist secret
+) => encodeJwt({ sub: "alice", iss: "us", aud: "here", exp: NOW + 1, ...claims }, secret);
 const principal = (claims: object, settings: Partial<AuthSettings> = {}) =>
   principalFromJwtToken(token(claims), { ...SETTINGS, ...settings }, () => NOW);
 
