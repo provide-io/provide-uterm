@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import WebSocket  # noqa: TC002
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 
 from provide.uterm.manager.auth import refuse_unauthenticated_bind
 from provide.uterm.manager.constants import (
@@ -406,6 +407,7 @@ class AgentManager:
             host=_host,
             port=_port,
             log_level=self.config.log_level.lower(),
+            timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
         )
         server = uvicorn.Server(config)
         self._server = server
