@@ -22,15 +22,18 @@ export interface TlsPeer {
   ca?: string | undefined;
   /** Take whoever answers. Only for a peer whose operator said so. */
   insecure?: boolean;
+  /** What has to be spoken over it, by its ALPN name. */
+  protocol?: string | undefined;
 }
 
 /** TLS over `connection`, once the peer has proved to be at the other end. */
 export function secure(connection: Duplex, peer: TlsPeer): Promise<Duplex> {
-  const { host, ca, insecure = false } = peer;
+  const { host, ca, insecure = false, protocol } = peer;
   return new Promise((resolve, reject) => {
     const secured = tlsConnect({
       socket: connection,
       ca,
+      ...(protocol !== undefined && { ALPNProtocols: [protocol] }),
       // Both said out loud, since the environment can lower the defaults.
       minVersion: "TLSv1.2",
       rejectUnauthorized: !insecure,
@@ -39,6 +42,12 @@ export function secure(connection: Duplex, peer: TlsPeer): Promise<Duplex> {
       ...(isIP(host) === 0 ? { servername: host } : { host }),
     });
     secured.on("error", reject);
-    secured.once("secureConnect", () => resolve(secured));
+    secured.once("secureConnect", () => {
+      if (protocol === undefined || secured.alpnProtocol === protocol) {
+        resolve(secured);
+      } else {
+        reject(new Error(`the server does not speak ${protocol}`));
+      }
+    });
   });
 }

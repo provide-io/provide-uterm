@@ -216,6 +216,7 @@ class _FakeHub:
         ws_idle_timeout_s: float = 30.0,
         deregister_result: tuple[bool, bool] = (False, False),
     ) -> None:
+        self._background_tasks: set[Any] = set()
         self._worker_token = worker_token
         self._prev_was_hijacked = prev_was_hijacked
         self._is_active = is_active

@@ -100,3 +100,44 @@ async def test_any_other_body_goes_through_as_it_is(body: bytes, size: int) -> N
 
 async def test_only_the_body_of_a_request_is_read() -> None:
     assert await _through([b"[" * 65], scope_type="lifespan") == b"[" * 65
+
+
+async def test_what_is_no_request_is_passed_on_with_all_it_came_with() -> None:
+    given = ({"type": "websocket"}, object(), object())
+    got: list[Any] = []
+
+    async def app(*args: Any) -> None:
+        got.extend(args)
+
+    await JsonBodyNesting(app)(*given)
+    assert all(one is other for one, other in zip(got, given, strict=True))
+
+
+async def test_a_message_without_a_body_has_an_empty_one() -> None:
+    """The body is optional in an ASGI message, and in every one of a request."""
+    messages: list[Any] = [
+        {"type": "http.request", "more_body": True},
+        {"type": "http.request", "body": b"[" * 64, "more_body": True},
+        {"type": "http.request"},
+    ]
+    got: list[bytes] = []
+
+    async def app(_scope: Any, receive: Any, _send: Any) -> None:
+        for _ in range(len(messages)):
+            got.append((await receive())["body"])
+
+    async def receive() -> Any:
+        return messages[len(got)]
+
+    async def send(_message: Any) -> None: ...
+
+    await JsonBodyNesting(app)({"type": "http"}, receive, send)
+    assert got == [b"", b"[" * 64, b""]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-32"])
+async def test_half_a_surrogate_pair_is_not_counted(encoding: str) -> None:
+    """json.loads takes one, so the count must go on past it."""
+    body = ('["' + "\ud800" + '",' + "[" * 63).encode(encoding, "surrogatepass")
+    assert await _through([body]) == body
+    assert await _through([body + "[".encode(encoding + "-le" if encoding != "utf-8" else encoding)]) == b"\x01"

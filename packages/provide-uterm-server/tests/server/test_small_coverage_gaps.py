@@ -176,10 +176,9 @@ class TestHijackAcquireCompensatingResumeFails:
 
         app = FastAPI()
         app.include_router(router)
-        client = TestClient(app)
 
         # Connect a worker so send_worker succeeds for the initial pause
-        with client.websocket_connect("/ws/worker/comp-test/term") as ws:
+        with TestClient(app) as client, client.websocket_connect("/ws/worker/comp-test/term") as ws:
             ws.send_text('{"type":"worker_hello","input_mode":"hijack"}')
 
             # Make try_acquire_rest_hijack raise an exception (simulating

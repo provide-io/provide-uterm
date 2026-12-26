@@ -16,6 +16,8 @@ tunnel route must do the same.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -37,8 +39,9 @@ def app(hub: TermHub) -> FastAPI:
 
 
 @pytest.fixture
-def client(app: FastAPI) -> TestClient:
-    return TestClient(app)
+def client(app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(app) as entered:
+        yield entered
 
 
 def test_tunnel_disconnect_prunes_idle_worker_entry(hub: TermHub, client: TestClient) -> None:

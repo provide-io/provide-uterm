@@ -89,7 +89,7 @@ def test_an_api_key_is_who_its_record_says(scopes: list[str], role: str, recorde
         scopes=frozenset({"*"}),
         claims={"key_id": "k1", "key_name": "ci"},
     )
-    assert recorded == [call.audit("auth.success", principal="k1", detail={"method": "api_key"})]
+    assert recorded == [call.audit("auth.success", principal="k1", tenant_id="acme", detail={"method": "api_key"})]
 
 
 @pytest.mark.parametrize(
@@ -219,14 +219,14 @@ def test_a_token_is_audited_as_what_it_turned_out_to_be(recorded: list[Any], mon
 
     def _judge(token: str) -> Principal:
         if token == "good":
-            return Principal(subject_id="ann")
+            return Principal(subject_id="ann", tenant_id="acme")
         raise reason
 
     monkeypatch.setattr(provider, "_principal_from_jwt_token", _judge)
     assert provider.resolve_principal_sync(_bearer("good")).subject_id == "ann"  # type: ignore[arg-type]
     assert provider.resolve_principal_sync(_bearer("bad")) == _ANONYMOUS  # type: ignore[arg-type]
     assert recorded == [
-        call.audit("auth.success", principal="ann"),
+        call.audit("auth.success", principal="ann", tenant_id="acme"),
         call.warning("jwt_auth_failed error=%s", reason),
         call.audit("auth.failure", detail={"error": "no good"}),
     ]

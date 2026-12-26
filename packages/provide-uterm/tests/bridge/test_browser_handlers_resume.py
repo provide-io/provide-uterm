@@ -270,7 +270,7 @@ class TestHandleResumeTokenLogic:
 
         asyncio.run(store.mark_hijack_owner(token, True))
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             msg = worker.receive_json()
             assert msg["type"] == "snapshot_req"
             worker.send_json({"type": "snapshot", "screen": "", "ts": 1.0})
@@ -305,7 +305,7 @@ class TestHandleResumeTokenLogic:
 
         asyncio.run(store.mark_hijack_owner(token, True))
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             msg = worker.receive_json()
             assert msg["type"] == "snapshot_req"
             worker.send_json({"type": "snapshot", "screen": "", "ts": 1.0})

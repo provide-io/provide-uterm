@@ -18,6 +18,7 @@ import pytest
 from cf_session_doubles import Edge, Fleet, Registry, Text, bearer, signed_in
 from provide.uterm.cloudflare.auth import jwt as worker_jwt
 from provide.uterm.cloudflare.contracts import ProtocolError, parse_stream
+
 from provide.uterm.json_nesting import MAX_FRAME_NESTING, MAX_NESTING
 
 SOURCES = Path(__file__).parents[1] / "src"

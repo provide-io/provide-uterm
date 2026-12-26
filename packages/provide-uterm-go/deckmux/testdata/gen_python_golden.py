@@ -144,7 +144,7 @@ async def presence_update(fields: str) -> dict[str, Any]:
     hub, ws, who = RecordingHub(), Principal(), Principal()
     service = DeckMuxPresence(hub)
     await service.on_browser_connect("w", ws, "operator", who)
-    service.get_presence_store("w").set_owner("u1")
+    service.get_presence_store("w").set_owner("/u1")
     transfer = service.get_transfer_manager("w")
     transfer.check_auto_transfer(25.0, ["u2"])
     raw = f'{{"type": "presence_update", {fields}}}'

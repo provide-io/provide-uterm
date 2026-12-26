@@ -41,8 +41,6 @@ from typing import Any, Final
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "packages" / "provide-uterm" / "src"))
 
-from provide.uterm.json_nesting import MAX_FRAME_NESTING  # noqa: E402
-
 from provide.uterm.control_channel import (  # noqa: E402
     _MAX_CONTROL_PAYLOAD_BYTES,
     ControlChunk,
@@ -53,6 +51,7 @@ from provide.uterm.control_channel import (  # noqa: E402
     encode_terminal_data,
     is_control_frame,
 )
+from provide.uterm.json_nesting import MAX_FRAME_NESTING  # noqa: E402
 
 SCHEMA = "provide-uterm/control-channel-fuzz/1"
 #: The committed corpus is generated from this seed. CI regenerates with it and

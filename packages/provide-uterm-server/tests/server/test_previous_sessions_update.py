@@ -116,7 +116,9 @@ def test_a_change_is_audited(client: TestClient) -> None:
     audit.assert_called_once_with(
         "previous_session.update",
         principal="root",
+        tenant_id=None,
         session_id=PRIVATE,
+        session_tenant_id=None,
         source_ip="testclient",
         detail={"owner": "blackbetty:7", "visibility": "operator"},
     )

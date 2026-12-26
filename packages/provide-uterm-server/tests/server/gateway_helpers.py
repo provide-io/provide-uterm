@@ -94,7 +94,7 @@ class Server:
         with mock.patch.object(
             factory_impl,
             "_build_gateway_logins",
-            lambda config, plane: build(config, plane, clock=lambda: self.now),
+            lambda *wired: build(*wired, clock=lambda: self.now),
         ):
             self.app: FastAPI = create_server_app(config_from_mapping(settings), api_only=True)
         self.client = TestClient(self.app)

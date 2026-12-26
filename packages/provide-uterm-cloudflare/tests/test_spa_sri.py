@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import pytest
 from provide.uterm.cloudflare.entry.spa import _spa_response
+
+pytestmark = pytest.mark.usefixtures("frontend_is_built")
 
 
 def test_spa_response_includes_xterm_css_sri() -> None:

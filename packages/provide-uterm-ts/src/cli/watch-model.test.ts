@@ -6,8 +6,12 @@
 /** What `uterm-ts watch` keeps, and what its keys do. */
 
 import { describe, expect, it } from "vitest";
-import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { HttpFrames, type Key, type Layout, MAX_EXCHANGES, MAX_KEPT_BYTES, WatchModel } from "./watch-model.ts";
+
+const { frames: FRAMES } = loadGolden<{
+  frames: { name: string; messages: string[]; read: Record<string, unknown>[][] }[];
+}>("watch_golden.json");
 
 const request = (id: string, method = "GET", more = {}) => ({
   _channel: "http",
@@ -33,25 +37,10 @@ function press(model: WatchModel, ...keys: Key[]): void {
 }
 
 describe("what is said about HTTP", () => {
-  it("is found among everything else a viewer gets", () => {
+  it.each(FRAMES)("is found: $name", ({ messages, read }) => {
     const frames = new HttpFrames();
-    const first = request("1", "GET", { url: "/→/ü" });
-    const other = encodeControlFrame({ _channel: "term", type: "snapshot" });
-    const text = `noise${encodeControlFrame(first)}gap${other}${encodeTerminalData("\x10")}${encodeControlFrame(request("2"))}`;
-    expect(frames.read(text)).toEqual([first, request("2")]);
-    // In two messages, too.
-    expect(frames.read(text.slice(0, 40))).toEqual([]);
-    expect(frames.read(text.slice(40))).toEqual([first, request("2")]);
+    expect(messages.map((message) => frames.read(message))).toEqual(read);
   });
-
-  it.each(["\x10\x02zzzzzzzz:{}", "\x10\x0200000002:[]", "\x10\x0200000004:nope", "\x10x"])(
-    "is not looked for in %j, but in what follows",
-    (broken) => {
-      const frames = new HttpFrames();
-      expect(frames.read(broken)).toEqual([]);
-      expect(frames.read(encodeControlFrame(request("1")))).toEqual([request("1")]);
-    },
-  );
 });
 
 describe("the exchanges", () => {

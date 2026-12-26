@@ -44,7 +44,7 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(*, admin: bool = True) -> MagicMock:
@@ -61,7 +61,7 @@ def _authz(*, admin: bool = True) -> MagicMock:
 
 def _registry(**overrides: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, owner=None))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, tenant_id="acme", owner=None))
     for name in (
         "create_session",
         "get_session",
@@ -169,7 +169,7 @@ class TestPrincipalForwarding:
     async def test_bulk_delete_checks_each_row_for_this_principal_and_action(self) -> None:
         az = _authz(admin=True)
         principal = _principal("root")
-        definition = SimpleNamespace(session_id="a")
+        definition = SimpleNamespace(session_id="a", tenant_id="acme")
         reg = _registry(list_sessions_with_definitions=AsyncMock(return_value=[({"session_id": "a"}, definition)]))
         req = _request(registry=reg, authz_obj=az, principal=principal)
 
@@ -306,7 +306,7 @@ class TestAnnotateForwarding:
     async def test_the_mutation_check_names_the_principal_session_and_action(self) -> None:
         az = _authz()
         principal = _principal("root")
-        definition = SimpleNamespace(session_id=_SID, owner=None)
+        definition = SimpleNamespace(session_id=_SID, tenant_id="acme", owner=None)
         reg = _registry(get_definition=AsyncMock(return_value=definition))
         req = _request(registry=reg, authz_obj=az, principal=principal)
 
@@ -405,7 +405,7 @@ class TestCreateSessionStatusCodes:
 
 
 def _sparse_pairs(*rows: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
-    return [(row, SimpleNamespace(session_id=row.get("session_id", "?"))) for row in rows]
+    return [(row, SimpleNamespace(session_id=row.get("session_id", "?"), tenant_id="acme")) for row in rows]
 
 
 async def _list(rows: list[dict[str, Any]], **kwargs: Any) -> list[dict[str, Any]]:
@@ -517,7 +517,7 @@ class TestListDefaultPageSize:
 
 
 async def _bulk(rows: list[dict[str, Any]], payload: dict[str, Any], *, now: float = 1000.0) -> list[str]:
-    pairs = [(row, SimpleNamespace(session_id=row["session_id"])) for row in rows]
+    pairs = [(row, SimpleNamespace(session_id=row["session_id"], tenant_id="acme")) for row in rows]
     reg = _registry(list_sessions_with_definitions=AsyncMock(return_value=pairs))
     reg.delete_session = AsyncMock()
     req = _request(registry=reg)
@@ -574,8 +574,8 @@ class TestBulkDeleteSweepContinues:
         az = _authz(admin=True)
         az.can_mutate_session = AsyncMock(side_effect=[False, True])
         pairs = [
-            ({"session_id": "denied"}, SimpleNamespace(session_id="denied")),
-            ({"session_id": "wanted"}, SimpleNamespace(session_id="wanted")),
+            ({"session_id": "denied"}, SimpleNamespace(session_id="denied", tenant_id="acme")),
+            ({"session_id": "wanted"}, SimpleNamespace(session_id="wanted", tenant_id="acme")),
         ]
         reg = _registry(list_sessions_with_definitions=AsyncMock(return_value=pairs))
         reg.delete_session = AsyncMock()

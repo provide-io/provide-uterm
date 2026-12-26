@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     )
     from provide.uterm.server.bridge.hub.ext import PolicyContext
     from provide.uterm.server.bridge.hub.resume import ResumeTokenStore
+    from provide.uterm.server.bridge.hub.startup_backlog import StartupBacklog
     from provide.uterm.server.bridge.identity import IdentityProvider
     from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
@@ -628,6 +629,7 @@ class TermHub:
         resume_store: ResumeTokenStore | None = None,
         resume_ttl_s: float = 300,
         on_resume: ResumeCallback | None = None,
+        session_tenant: Callable[[str], str | None] | None = None,
         allow_stale_owner_role_resume: bool = False,
         event_bus: EventBus | None = None,
         ws_idle_timeout_s: float = 14400.0,
@@ -676,6 +678,7 @@ class TermHub:
         self._resume_store = resume_store
         self._resume_ttl_s = max(1.0, float(resume_ttl_s))
         self._on_resume = on_resume
+        self.session_tenant = session_tenant or (lambda _worker_id: None)
         self.allow_stale_owner_role_resume = bool(allow_stale_owner_role_resume)
         self._ws_to_resume_token: dict[WebSocket, str] = {}
         # token -> latch set once the socket holding it has committed its
@@ -683,11 +686,8 @@ class TermHub:
         self._resume_token_detached: dict[str, asyncio.Event] = {}
         self._startup_pending_browsers: set[WebSocket] = set()
         self.browser_paces: dict[str, SessionPace] = {}
-        # Frames that arrived while a browser was still inside its startup
-        # window, in arrival order, keyed by that browser's socket. Filled
-        # and drained by router_broadcast; see _survives_startup_window for
-        # which frames are kept and why the rest are still dropped.
-        self._startup_pending_frames: dict[WebSocket, list[dict[str, Any]]] = {}
+        # What was broadcast while a browser was still being greeted.
+        self._startup_pending_frames: dict[WebSocket, StartupBacklog] = {}
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._event_bus = event_bus
         # Raw terminal content is available only to server-owned supervised

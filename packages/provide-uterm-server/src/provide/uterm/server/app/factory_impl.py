@@ -376,7 +376,11 @@ def create_server_app(
     telemetry_sink = _gates.telemetry_sink
 
     control_plane = _build_control_plane(config)
-    gateway_logins = _build_gateway_logins(config, control_plane)
+
+    def _session_tenant(session_id: str) -> str | None:
+        return registry.tenant_of(session_id) if registry is not None else None
+
+    gateway_logins = _build_gateway_logins(config, control_plane, _session_tenant)
     # The shared ``ControlPlane`` Protocol intentionally omits the resume-only
     # ``token_store`` method (kept out of the public Protocol so embedders can
     # ship plane backends without resume support).  Concrete plane engines we
@@ -400,6 +404,7 @@ def create_server_app(
         _hub_class = hub_class
     hub = _hub_class(
         resolve_browser_role=_resolve_browser_role,
+        session_tenant=_session_tenant,
         on_metric=_inc_metric,
         worker_token=config.auth.worker_bearer_token,
         worker_frame_on_invalid=config.worker_frame_on_invalid,

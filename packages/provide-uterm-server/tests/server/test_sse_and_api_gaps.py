@@ -175,7 +175,7 @@ class TestSseStreamEventsSuccess:
         registry._hub = hub
 
         authz = MagicMock()
-        authz.can_know_of = AsyncMock(return_value=True)
+        authz.can_know_of = authz.reaches = AsyncMock(return_value=True)
         authz.can_read_session = AsyncMock(return_value=True)
 
         app.state.uterm_hub = hub

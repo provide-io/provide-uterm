@@ -27,6 +27,12 @@ _SELECT_BY_TENANT = (
     "ORDER BY created_at, fingerprint"
 )
 
+_SELECT_EVERY = (
+    "SELECT fingerprint, public_key, key_type, name, subject_id, tenant_id, role, "
+    "created_at, created_by, last_seen_at, last_used_at, expires_at "
+    "FROM cp_ssh_keys ORDER BY created_at, fingerprint"
+)
+
 
 class SqliteSshKeyStore:
     def __init__(self, tx: SqliteTransaction) -> None:
@@ -73,7 +79,13 @@ class SqliteSshKeyStore:
         return None if row is None else SshKeyRecord(**dict(row))
 
     async def list_ssh_keys(self, tenant_id: str | None, subject_id: str | None = None) -> list[SshKeyRecord]:
-        cursor = await self._tx.conn.execute(_SELECT_BY_TENANT, (tenant_id, subject_id, subject_id))
+        return await self._listed(_SELECT_BY_TENANT, (tenant_id, subject_id, subject_id))
+
+    async def list_every_ssh_key(self) -> list[SshKeyRecord]:
+        return await self._listed(_SELECT_EVERY, ())
+
+    async def _listed(self, sql: str, parameters: tuple[Any, ...]) -> list[SshKeyRecord]:
+        cursor = await self._tx.conn.execute(sql, parameters)
         rows = await cursor.fetchall()
         await cursor.close()
         return [SshKeyRecord(**dict(row)) for row in rows]

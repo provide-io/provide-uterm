@@ -4,7 +4,7 @@
 #
 """Owner and control transfer among people who signed in.
 
-The presence store and the payloads of a transfer name the subject (``"sre:alice"``),
+The presence store and the payloads of a transfer name the person (``"acme/sre:alice"``),
 not the id that a connection without one gets.
 """
 
@@ -37,6 +37,7 @@ class _FakeHub(DeckMuxMixin):
 class _FakePrincipal:
     subject_id: str
     display_name: str = ""
+    tenant_id: str = "acme"
 
 
 class _FakeWS:
@@ -64,23 +65,23 @@ async def test_identity_principals_have_real_subject_keys() -> None:
     store = hub._get_presence_store("w1")
 
     # Both real subjects must be resolvable in the store
-    alice_entry = store.get("sre:alice")
-    bob_entry = store.get("sre:bob")
+    alice_entry = store.get("acme/sre:alice")
+    bob_entry = store.get("acme/sre:bob")
 
     assert alice_entry is not None, "alice not found in presence store"
     assert bob_entry is not None, "bob not found in presence store"
-    assert alice_entry.user_id == "sre:alice"
-    assert bob_entry.user_id == "sre:bob"
+    assert alice_entry.user_id == "acme/sre:alice"
+    assert bob_entry.user_id == "acme/sre:bob"
 
-    # Confirm they are NOT keyed by object-id fallback
-    assert store.get(ws_alice._deckmux_anon_id) is None
-    assert store.get(ws_bob._deckmux_anon_id) is None
+    # Nor did either get the id of a connection without a name.
+    assert not hasattr(ws_alice, "_deckmux_anon_id")
+    assert not hasattr(ws_bob, "_deckmux_anon_id")
 
     # The sync returned to bob must show both users
     assert result is not None
     user_ids_in_sync = {u["user_id"] for u in result["users"]}
-    assert "sre:alice" in user_ids_in_sync
-    assert "sre:bob" in user_ids_in_sync
+    assert "acme/sre:alice" in user_ids_in_sync
+    assert "acme/sre:bob" in user_ids_in_sync
 
 
 # ---------------------------------------------------------------------------
@@ -111,13 +112,13 @@ async def test_control_request_grants_to_real_subject() -> None:
     owner = store.get_owner()
 
     assert owner is not None, "no owner was set after control_request"
-    assert owner.user_id == "sre:bob", f"expected sre:bob as owner, got {owner.user_id!r}"
+    assert owner.user_id == "acme/sre:bob", f"expected sre:bob as owner, got {owner.user_id!r}"
 
     # Broadcast should have been called with a control_transfer to sre:bob
     hub.broadcast.assert_called_once()
     _, msg = hub.broadcast.call_args[0]
     assert msg["type"] == "control_transfer"
-    assert msg["to_user_id"] == "sre:bob", f"expected to_user_id=sre:bob, got {msg['to_user_id']!r}"
+    assert msg["to_user_id"] == "acme/sre:bob", f"expected to_user_id=sre:bob, got {msg['to_user_id']!r}"
     assert msg["from_user_id"] == ""  # no previous owner
 
 
@@ -148,7 +149,7 @@ async def test_disconnect_clears_owner_and_leaves_alice() -> None:
     # Bob acquires ownership
     await hub.deckmux_handle_message("w1", ws_bob, {"type": "control_request"}, principal=principal_bob)
     store = hub._get_presence_store("w1")
-    assert store.get_owner() is not None and store.get_owner().user_id == "sre:bob"
+    assert store.get_owner() is not None and store.get_owner().user_id == "acme/sre:bob"
 
     hub.broadcast.reset_mock()
 
@@ -159,11 +160,11 @@ async def test_disconnect_clears_owner_and_leaves_alice() -> None:
     hub.broadcast.assert_called()
     leave_msgs = [call[0][1] for call in hub.broadcast.call_args_list if call[0][1].get("type") == "presence_leave"]
     assert leave_msgs, "no presence_leave broadcast after bob disconnected"
-    assert leave_msgs[0]["user_id"] == "sre:bob"
+    assert leave_msgs[0]["user_id"] == "acme/sre:bob"
 
     # Bob no longer in store; alice still there
-    assert store.get("sre:bob") is None, "bob should be removed from store"
-    assert store.get("sre:alice") is not None, "alice should still be in store"
+    assert store.get("acme/sre:bob") is None, "bob should be removed from store"
+    assert store.get("acme/sre:alice") is not None, "alice should still be in store"
 
     # Ownership is cleared (mixin does not auto-reassign)
     owner_after = store.get_owner()

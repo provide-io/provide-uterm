@@ -126,7 +126,7 @@ const TOP_LEVEL: ReadonlyMap<string, FieldSpec> = new Map(
 );
 
 /** What each refusal says. The reference's wording, which operators read. */
-const MESSAGES: Readonly<Record<string, string>> = {
+export const MESSAGES: Readonly<Record<string, string>> = {
   extra_forbidden: "Extra inputs are not permitted",
   missing: "Field required",
   string_type: "Input should be a valid string",
@@ -157,7 +157,8 @@ function isTable(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function coerceBool(value: unknown): Coerced {
+/** Read a `bool` field as the reference's model does. */
+export function coerceBool(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value };
   }
@@ -192,7 +193,8 @@ export function coerceInt(value: unknown): Coerced {
   return { error: "int_type" };
 }
 
-function coerceFloat(value: unknown): Coerced {
+/** Read a `float` field as the reference's model does. */
+export function coerceFloat(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value: value ? 1 : 0 };
   }

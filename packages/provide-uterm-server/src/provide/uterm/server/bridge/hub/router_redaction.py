@@ -94,4 +94,18 @@ def redact_event(event: dict[str, Any], redactor: StreamRedactor) -> dict[str, A
     return {**event, "data": {name: redacted[name] for name in redacted if name in data}}
 
 
-__all__ = ["CONTENT_EVENT_TYPES", "_redact_frame_fields", "_redact_value", "redact_event"]
+# What waits for somebody's decision, and what became of it: for the people of
+# the session, as the frames that say so are.
+_EVENTS_OF_THE_PEOPLE = frozenset({"terminal.fanout.hold", "approval_resolved"})
+# Where an event says who did it.
+_WHO = frozenset({"owner", "principal"})
+
+
+def without_people(event: dict[str, Any]) -> dict[str, Any] | None:
+    """*event* for somebody who only watches the session: without who did it, or ``None`` if it is not for them."""
+    if event["type"] in _EVENTS_OF_THE_PEOPLE:
+        return None
+    return {**event, "data": {name: value for name, value in event["data"].items() if name not in _WHO}}
+
+
+__all__ = ["CONTENT_EVENT_TYPES", "_redact_frame_fields", "_redact_value", "redact_event", "without_people"]

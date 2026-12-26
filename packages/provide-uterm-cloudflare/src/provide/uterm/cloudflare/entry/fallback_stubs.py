@@ -91,7 +91,7 @@ try:
         get_kv_session,
         list_kv_sessions,
     )
-    from provide.uterm.cloudflare.ui.assets import read_asset_text, serve_asset
+    from provide.uterm.cloudflare.ui.assets import application_files, read_asset_text, serve_asset
 except ImportError:  # pragma: no cover — Pyodide flat-layout / validation phase only
     try:
         from auth.jwt import (  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
@@ -112,6 +112,7 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
             list_kv_sessions,
         )
         from ui.assets import (  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            application_files,
             read_asset_text,
             serve_asset,
         )
@@ -162,6 +163,9 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
         def list_kv_sessions(*_a: object, **_k: object) -> None:
             return None
 
+        def application_files(*_a: object, **_k: object) -> None:
+            return None
+
         def read_asset_text(*_a: object, **_k: object) -> None:
             return None
 
@@ -177,6 +181,7 @@ __all__ = [
     "WorkerEntrypoint",
     "_DurableObject",
     "_import_error",
+    "application_files",
     "decode_jwt",
     "delete_kv_session",
     "extract_bearer_or_cookie",

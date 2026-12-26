@@ -45,7 +45,7 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_read: bool = True, can_mutate: bool = True, can_read_recording: bool = True) -> MagicMock:
@@ -59,7 +59,7 @@ def _authz(*, can_read: bool = True, can_mutate: bool = True, can_read_recording
 
 def _registry(**methods: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, tenant_id="acme"))
     reg.analyze_session = AsyncMock(return_value={"lines": 1})
     reg.last_snapshot = AsyncMock(return_value={"screen": "x"})
     reg.events = AsyncMock(return_value=[{"seq": 1}])
@@ -220,6 +220,8 @@ class TestAnnotateEffects:
 
         assert audit.call_args.args == ("session.annotate",)
         assert audit.call_args.kwargs["principal"] == "alice"
+        assert audit.call_args.kwargs["tenant_id"] == "globex"
+        assert audit.call_args.kwargs["session_tenant_id"] == "acme"
         assert audit.call_args.kwargs["session_id"] == _SID
         assert audit.call_args.kwargs["source_ip"] == "1.2.3.4"
 

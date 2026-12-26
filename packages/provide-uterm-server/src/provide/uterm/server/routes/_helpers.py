@@ -67,11 +67,24 @@ def source_ip(request: Request) -> str:
 
 
 async def session_definition(request: Request, session_id: str) -> SessionDefinition:
-    """The session of that id. One that is not there for the caller is answered as one that is not there."""
+    """The session of that id. One that is not there for the caller is answered as one that is not there.
+
+    The request remembers whether its caller is there to watch only, for whatever
+    it reads of the session (:func:`~provide.uterm.server.bridge.identity.only_watches`).
+    """
     session = await registry(request).get_definition(session_id)
-    if session is None or not await authz(request).can_know_of(principal(request), session):
-        raise sid_not_found(session_id)
-    return session
+    if session is not None:
+        who, az = principal(request), authz(request)
+        within = await az.reaches(who, session)
+        if within or await az.can_know_of(who, session):
+            request.state.uterm_only_watches = not within
+            return session
+    raise sid_not_found(session_id)
+
+
+def session_record(record: dict[str, Any], *, within: bool) -> dict[str, Any]:
+    """The record of a session as an answer shows it. Whose it is, is for those *within* its tenant."""
+    return record if within else record | {"owner": None}
 
 
 def refuse_tenant(payload: dict[str, Any]) -> None:
