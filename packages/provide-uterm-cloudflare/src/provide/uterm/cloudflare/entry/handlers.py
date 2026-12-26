@@ -110,7 +110,9 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     prefix = "ushell" if connector_type == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
     display_name = body.get("display_name") or session_id
-    input_mode = body.get("input_mode") or "open"
+    input_mode = body.get("input_mode", "open")
+    if input_mode not in ("hijack", "open"):
+        return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=422)
     tags = body.get("tags") or []
     created_at = time.time()
     owner = principal.subject_id if principal is not None else None

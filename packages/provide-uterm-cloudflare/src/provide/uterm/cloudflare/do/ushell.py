@@ -292,8 +292,6 @@ def open_shell(runtime: Any) -> SessionShell | None:
         return None
     shell = _make_shell(runtime)
     if shell is not None:
-        # Every admin who is there can type.
-        runtime.input_mode = "open"
         # What another shell showed is not its own.
         runtime.last_snapshot = None
         runtime._worker_generation = SHELL_GENERATION
@@ -307,7 +305,6 @@ def recall_shell(runtime: Any) -> None:
         return
     shell = _make_shell(runtime)
     if shell is not None:
-        runtime.input_mode = "open"
         shell.go_on(str((runtime.last_snapshot or {}).get("screen") or ""), runtime._typed_before)
 
 
