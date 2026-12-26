@@ -381,6 +381,8 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
         roles: tuple[str, ...] = ("admin",)
     else:
         roles = _extract_roles(claims, config)
+        if _is_an_admin_by_address(claims, config):
+            roles = (*roles, "admin")
     scope = _admin_session_scope(claims)
     # What somebody is everywhere. Whoever is an admin of one session only is none there.
     everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
@@ -389,6 +391,21 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
         tenant_id=_tenant(claims, config),
         roles=everywhere,
         admin_session_scope=scope if "admin" in roles else None,
+    )
+
+
+def _is_an_admin_by_address(claims: dict[str, Any], config: JwtConfig) -> bool:
+    """Whether a person's token has one of the addresses that ``JWT_ADMIN_EMAILS`` lists.
+
+    Whole addresses are compared, in lower case. One that the identity provider
+    says it did not verify is anybody's, and a service has none.
+    """
+    email = claims.get("email")
+    if not isinstance(email, str) or not email.isascii() or claims.get("common_name"):
+        return False
+    verified = (_claim(claims, "email_verified"), _claim(claims, "custom.email_verified"))
+    return all(said is None or said is True or said == "true" for said in verified) and (
+        email.strip().lower() in config.jwt_admin_emails
     )
 
 

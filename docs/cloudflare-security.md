@@ -49,12 +49,39 @@ These are layered: (1) protects the RCE path structurally, (2) is the general
 guard for all mutating routes, and (3) is belt-and-suspenders that also forces a
 preflight. None requires CORS handlers or anti-CSRF tokens to be added.
 
+## Operator action — somebody has to be an admin
+
+Without an admin nobody gets a shell, sees a session that nobody described, or
+deletes many at once. A token of Cloudflare Access has no role of its own, so an
+admin is made by one of these:
+
+- **By address.** `JWT_ADMIN_EMAILS` lists the addresses of the admins, with
+  commas between them. Whose token has one of them as its `email` is an admin,
+  whatever else the token says of roles. Whole addresses are compared, in lower
+  case; there are no wildcards, and an entry that is no address keeps the Worker
+  from starting. An address with `email_verified` other than true counts for
+  nothing, and a service token never has one. The admin of a tenant, or of one
+  session (`admin_session_scope`), stays that.
+- **By a role of the identity provider**, once Access passes it on: set
+  `JWT_ROLES_CLAIM` to `custom.roles`, for example, and `JWT_ROLE_MAP` if the
+  provider calls it something else.
+
+Set the list as a secret, not in `wrangler.toml`, which others may read:
+
+```bash
+npx wrangler secret put JWT_ADMIN_EMAILS
+```
+
+Only list addresses that the provider verifies: whoever can choose the address
+in their own token chooses to be an admin.
+
 ## An admin of one session only
 
 An issuer can confine the admin role of a token to one session with the claim
 `admin_session_scope`, as on the hosted server. Whoever holds such a token is an
 admin of that session and has no admin role anywhere else. A token whose claim is
-not a session id is refused with a 401, because it was meant to be confined.
+not a session id is refused with a 401, because it was meant to be confined. The
+claim is read at the top level of a token only, not below `custom`.
 
 ## Sessions belong to a tenant
 

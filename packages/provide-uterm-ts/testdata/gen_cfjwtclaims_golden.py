@@ -28,6 +28,11 @@ as a service token — and even a real service token gets admin only when the
 deployment has opted in, because a bare ``common_name`` is too weak a signal
 to auto-grant it.
 
+**An address can make somebody an admin.** ``jwt_admin_emails`` has whole
+addresses in lower case. A token whose ``email_verified`` is not true, at the top
+or below ``custom``, has no address, and neither has one with a ``common_name``.
+Such an admin is confined by the token as any other is.
+
 **An issuer can confine the admin role to one session** with the claim
 ``admin_session_scope``, as on the hosted server. Such a principal is an admin
 of that session (``admin_session_scope``) and has no admin role anywhere else. A claim that
@@ -346,6 +351,7 @@ RESOLVE_CASES: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 _ADMIN = {"sub": "u1", "roles": ["admin"]}
+_ADMINS = ["alice@example.com", "bob@example.com", "kim@example.com"]
 
 # (name, claims, config overrides) — whom a verified token is about.
 PRINCIPAL_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
@@ -391,6 +397,37 @@ PRINCIPAL_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
         {"jwt_tenant_claim": "custom.tenant_id"},
     ),
     ("no tenant below another claim", {**_ADMIN, "custom": {}}, {"jwt_tenant_claim": "custom.tenant_id"}),
+    *(
+        (f"an admin by address: {name}", {"sub": "u1", **claims}, {"jwt_admin_emails": _ADMINS})
+        for name, claims in (
+            ("the address", {"email": _ADMINS[0]}),
+            ("the second address", {"email": _ADMINS[1]}),
+            ("in capitals", {"email": "Alice@Example.COM"}),
+            ("space around it", {"email": " alice@example.com "}),
+            ("another role beside it", {"email": _ADMINS[0], "roles": ["viewer"]}),
+            ("another address", {"email": "carol@example.com"}),
+            ("an address that ends the same", {"email": "malice@example.com"}),
+            ("an address that begins the same", {"email": "alice@example.com.example.net"}),
+            ("the domain alone", {"email": "example.com"}),
+            ("an empty address", {"email": ""}),
+            ("an address of null", {"email": None}),
+            ("a list of addresses", {"email": [_ADMINS[0]]}),
+            ("a letter that only looks the same in lower case", {"email": "\u212aim@example.com"}),
+            ("verified", {"email": _ADMINS[0], "email_verified": True}),
+            ("verified, as text", {"email": _ADMINS[0], "email_verified": "true"}),
+            ("verified or not is null", {"email": _ADMINS[0], "email_verified": None}),
+            ("not verified", {"email": _ADMINS[0], "email_verified": False}),
+            ("not verified, as text", {"email": _ADMINS[0], "email_verified": "false"}),
+            ("verified by a number", {"email": _ADMINS[0], "email_verified": 1}),
+            ("not verified, below", {"email": _ADMINS[0], "custom": {"email_verified": False}}),
+            ("an address below", {"custom": {"email": _ADMINS[0]}}),
+            ("a service with an address", {"email": _ADMINS[0], "common_name": "ci"}),
+            ("a service", {"common_name": _ADMINS[0]}),
+            ("of one session", {"email": _ADMINS[0], "admin_session_scope": "s1"}),
+            ("of a tenant", {"email": _ADMINS[0], "tenant_id": "acme"}),
+        )
+    ),
+    ("no address, and none is an admin", {"sub": "u1", "email": ""}, {}),
     ("a tenant and one session", {**_ADMIN, "tenant_id": "acme", "admin_session_scope": "s1"}, {}),
     ("a service token of a tenant", {"common_name": "ci", "tenant_id": "acme"}, {"jwt_service_token_admin": True}),
 ]

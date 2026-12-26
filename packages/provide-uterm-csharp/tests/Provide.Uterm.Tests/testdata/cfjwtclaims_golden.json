@@ -1329,6 +1329,548 @@
       "tenant_id": null
     },
     {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: the address",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "bob@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: the second address",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "Alice@Example.COM",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: in capitals",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": " alice@example.com ",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: space around it",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "roles": [
+          "viewer"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: another role beside it",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "carol@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: another address",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "malice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address that ends the same",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com.example.net",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address that begins the same",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: the domain alone",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an empty address",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": null,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address of null",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": [
+          "alice@example.com"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a list of addresses",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "Kim@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a letter that only looks the same in lower case",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": true,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": "true",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified, as text",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": null,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified or not is null",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": false,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: not verified",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": "false",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: not verified, as text",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": 1,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified by a number",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "email_verified": false
+        },
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: not verified, below",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "email": "alice@example.com"
+        },
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address below",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "ci",
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a service with an address",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a service",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: of one session",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "sub": "u1",
+        "tenant_id": "acme"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: of a tenant",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "",
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "no address, and none is an admin",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
       "admin_session_scope": "s1",
       "claims": {
         "admin_session_scope": "s1",
