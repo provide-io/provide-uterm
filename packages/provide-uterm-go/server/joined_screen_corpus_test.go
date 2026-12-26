@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -31,10 +32,22 @@ type joinedStep struct {
 // handClock is a clock that is moved by hand.
 type handClock struct {
 	hub.Clock
+	mu  sync.Mutex
 	now float64
 }
 
-func (c *handClock) Monotonic() float64 { return c.now }
+func (c *handClock) Monotonic() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+// A browser can still be setting up its rate limiters when the next step runs.
+func (c *handClock) advance(seconds float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now += seconds
+}
 
 // joinedScene is a session whose worker has shown its screen to everybody once.
 type joinedScene struct {
@@ -161,7 +174,7 @@ func (j *joinedScene) do(step joinedStep) {
 		j.worker = j.connect("/ws/worker/s1/term")
 		j.worker.until([]any{"frame", "snapshot_req", nil})
 	default:
-		j.clock.now += step.Seconds
+		j.clock.advance(step.Seconds)
 	}
 }
 
