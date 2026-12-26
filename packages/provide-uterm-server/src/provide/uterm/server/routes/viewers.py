@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from provide.uterm.api_routes import HttpMethod
+from provide.uterm.identity import identity_of
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.authorization import (
     SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
@@ -32,7 +33,6 @@ from provide.uterm.server.authorization import (
     ShareViewerRevocationsFullError,
     ShareViewerSubjectRevocationsFullError,
 )
-from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,

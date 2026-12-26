@@ -26,11 +26,11 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for fanout routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_in
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.hub.ext import without_secrets
-from provide.uterm.server.bridge.identity import identity_in
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
 from provide.uterm.server.routes._helpers import finite_number, whole_number

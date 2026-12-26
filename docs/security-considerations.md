@@ -81,11 +81,12 @@ identity webhook); a request that names one is refused with 422.
 
 - A name means somebody within a tenant: an owner is the same subject of the
   same tenant. So are the holder of a lease, whoever a connection counts for,
-  and the maker of a fan-out group and those it is granted to. What asks or
-  tells of somebody names the tenant beside them: the audit log and the request
-  to a policy webhook have `tenant_id`, that of the person, and
-  `session_tenant_id`, that of the session. For a fan-out, whose members may be
-  of several, the request has `session_tenant_ids` in its `metadata`.
+  the people shown in a session, and the maker of a fan-out group and those it
+  is granted to. What asks or tells of somebody names the tenant beside them:
+  the audit log and the request to a policy webhook have `tenant_id`, that of
+  the person, and `session_tenant_id`, that of the session. For a fan-out, whose
+  members may be of several, the request has `session_tenant_ids` in its
+  `metadata`.
 - Whoever has a tenant reaches what is of it, and nothing else, whatever their
   role and whatever a session's visibility: `operator` means the operators of
   the tenant, and `shared` everybody of it.

@@ -26,9 +26,10 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.control_channel import DataChunk, encode_control_frame
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.fanout._routes import record_send
 from provide.uterm.server.bridge.frames import make_error_frame
-from provide.uterm.server.bridge.identity import identity_of, only_watches
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
 if TYPE_CHECKING:

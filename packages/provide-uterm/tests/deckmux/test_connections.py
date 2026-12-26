@@ -15,8 +15,8 @@ import pytest
 
 from provide.uterm.deckmux._service import DeckMuxPresence
 
-ALICE = SimpleNamespace(subject_id="alice", display_name="Alice")
-BOB = SimpleNamespace(subject_id="bob", display_name="Bob")
+ALICE = SimpleNamespace(subject_id="alice", tenant_id="acme", display_name="Alice")
+BOB = SimpleNamespace(subject_id="bob", tenant_id="acme", display_name="Bob")
 
 
 @pytest.fixture
@@ -33,10 +33,10 @@ def _sent(service: DeckMuxPresence) -> list[dict[str, Any]]:
 async def test_who_only_watches_stays(service: DeckMuxPresence) -> None:
     """Half a minute without a scroll or a key took a connected browser off everybody's list."""
     await service.on_browser_connect("w1", object(), "viewer", ALICE)
-    service.get_presence_store("w1").get("alice").last_activity_at = time.time() - 3600  # type: ignore[union-attr]
+    service.get_presence_store("w1").get("acme/alice").last_activity_at = time.time() - 3600  # type: ignore[union-attr]
     sync = await service.on_browser_connect("w1", object(), "viewer", BOB)
     assert sync is not None
-    assert [user["user_id"] for user in sync["users"]] == ["alice", "bob"]
+    assert [user["user_id"] for user in sync["users"]] == ["acme/alice", "acme/bob"]
 
 
 @pytest.mark.parametrize("closed_first", [0, 1])
@@ -48,9 +48,9 @@ async def test_one_of_two_tabs(service: DeckMuxPresence, closed_first: int) -> N
     _sent(service)
     await service.on_browser_disconnect("w1", tabs.pop(closed_first))
     assert _sent(service) == []
-    assert service.get_presence_store("w1").get("alice") is not None
+    assert service.get_presence_store("w1").get("acme/alice") is not None
     await service.on_browser_disconnect("w1", tabs[0])
-    assert _sent(service) == [{"type": "presence_leave", "user_id": "alice"}]
+    assert _sent(service) == [{"type": "presence_leave", "user_id": "acme/alice"}]
 
 
 async def test_a_second_tab_takes_nothing_from_the_first(service: DeckMuxPresence) -> None:
@@ -58,7 +58,7 @@ async def test_a_second_tab_takes_nothing_from_the_first(service: DeckMuxPresenc
     await service.on_browser_connect("w1", first, "viewer", ALICE)
     await service.handle_message("w1", first, {"type": "control_request"}, ALICE)
     await service.handle_message("w1", first, {"type": "presence_update", "scroll_line": 7}, ALICE)
-    before = service.get_presence_store("w1").get("alice").to_dict()  # type: ignore[union-attr]
+    before = service.get_presence_store("w1").get("acme/alice").to_dict()  # type: ignore[union-attr]
     sync = await service.on_browser_connect("w1", object(), "operator", ALICE)
     assert sync is not None
     assert sync["users"] == [{**before, "role": "operator"}]
@@ -85,3 +85,29 @@ async def test_nothing_is_kept_when_the_last_one_leaves(service: DeckMuxPresence
     assert service.get_presence_store("w1").count == 1
     await service.on_browser_disconnect("w1", second)
     assert (service.presence_stores, service.transfer_managers, service.connections) == ({}, {}, {})
+
+
+async def test_people_of_one_name_and_different_tenants_are_two(service: DeckMuxPresence) -> None:
+    """An admin of the whole server who has the name of somebody in the session was that somebody."""
+    root = SimpleNamespace(subject_id="alice", tenant_id=None)
+    first, second = object(), object()
+    await service.on_browser_connect("w1", first, "viewer", ALICE)
+    sync = await service.on_browser_connect("w1", second, "admin", root)
+    assert sync is not None
+    # Each is shown by their name, and is known by their tenant and it.
+    assert [(user["user_id"], user["name"], user["role"]) for user in sync["users"]] == [
+        ("acme/alice", "Alice", "viewer"),
+        ("/alice", "alice", "admin"),
+    ]
+
+    await service.handle_message("w1", first, {"type": "control_request"}, ALICE)
+    await service.handle_message("w1", second, {"type": "control_request"}, root)
+    owner = service.get_presence_store("w1").get_owner()
+    assert owner is not None
+    # It was the release of what the other one held.
+    assert owner.user_id == "acme/alice"
+
+    _sent(service)
+    await service.on_browser_disconnect("w1", second)
+    assert _sent(service) == [{"type": "presence_leave", "user_id": "/alice"}]
+    assert service.get_presence_store("w1").get("acme/alice") is not None

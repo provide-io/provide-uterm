@@ -43,8 +43,8 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.registry import close_console
-from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png

@@ -70,9 +70,9 @@ except ImportError as _e:  # pragma: no cover
 
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
-from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.bridge.models import (
     HijackAcquireRequest,
     HijackHeartbeatRequest,
