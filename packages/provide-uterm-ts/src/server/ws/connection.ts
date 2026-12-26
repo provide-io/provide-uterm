@@ -40,8 +40,13 @@ export interface SocketConnection extends WorkerSocket {
   close(code: number, reason?: string): void;
 }
 
-/** Holds one conversation. The connection is closed when it returns. */
-export type SocketHandler = (connection: SocketConnection) => Promise<void>;
+/**
+ * Holds one conversation. The connection is closed when it returns.
+ *
+ * `gone` is for one that waits for something else than its peer: it is aborted
+ * when the peer has left, or the server stops.
+ */
+export type SocketHandler = (connection: SocketConnection, gone: AbortSignal) => Promise<void>;
 
 /** `reason` as far as a close frame has room for it, never half a character. */
 export function closeReason(reason: string): string {

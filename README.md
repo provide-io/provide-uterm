@@ -300,9 +300,10 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 **Served server backends** — Python (FastAPI), Go, C#, Rust, and Cloudflare
 Workers/Durable Objects. The TypeScript package `provide-uterm-ts` is a
-**partial** backend: `uterm-ts server` serves sessions, their terminals over
-WebSockets, hijacking, recordings and approvals, and not yet fan-out, tunnels,
-graphical consoles or the web interface. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
+**partial** backend: `uterm-ts server` serves what the reference serves, but not
+yet PAM logins and their capture, any state but the recordings and connection
+profiles that outlives the process, or litevirt consoles, and it has no
+`uterm-manager`. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
 mean one thing each across every parity table — see
 [Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md).
 

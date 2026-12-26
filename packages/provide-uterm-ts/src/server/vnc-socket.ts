@@ -219,11 +219,11 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
     console.resume();
     connection.close(1000, "eof");
   };
-  return async (connection) => {
+  return async (connection, gone) => {
     // The relay ends with the page it is for.
     const stay = untilSessionEnds(app, workerId, () => connection.close(1000, "session ended"));
     try {
-      await relay(connection);
+      await relay(connection, gone);
     } finally {
       stay();
     }
