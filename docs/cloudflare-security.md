@@ -56,6 +56,13 @@ An issuer can confine the admin role of a token to one session with the claim
 admin of that session and has no admin role anywhere else. A token whose claim is
 not a session id is refused with a 401, because it was meant to be confined.
 
+## What a tunnel agent can say
+
+On its HTTP channel an agent sends the messages of HTTP inspection. One whose
+`type` does not begin with `http`, such as a `hijack_state`, would pass for the
+session's own word, so it goes to no browser. Neither does one that a browser
+could not read.
+
 ## The shell of the edge is for admins
 
 A session with the connector type `ushell` runs its commands in the Durable

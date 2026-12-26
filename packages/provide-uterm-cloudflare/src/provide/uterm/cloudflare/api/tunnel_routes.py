@@ -15,6 +15,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
@@ -67,11 +69,11 @@ async def handle_tunnel_message(
         return
 
     if channel == _CHANNEL_HTTP and payload:
-        http_msg = _object(payload)
+        http_msg = _http_message(payload)
         if http_msg is None:
             logger.warning("tunnel_bad_http_frame worker_id=%s", runtime.worker_id)
             return
-        await runtime.broadcast_worker_frame({**http_msg, "_channel": "http"})
+        await runtime.broadcast_worker_frame(http_msg)
         return
 
     if channel >= _CHANNEL_DATA and payload:
@@ -87,11 +89,31 @@ async def handle_tunnel_message(
             runtime.last_snapshot = {"type": "snapshot", "screen": screen, "ts": time.time()}
 
 
+def _http_message(payload: bytes) -> dict[str, Any] | None:
+    """The message of an HTTP frame, as it goes to the browsers, or ``None``.
+
+    None but those of HTTP inspection, whose type begins with ``http``: a
+    browser takes any other for the session's own word, ``hijack_state`` for
+    one. And none that a browser could not read, for that would end its
+    connection, and sending one the tunnel's.
+    """
+    message = _object(payload)
+    kind = message.get("type", "http") if message is not None else None
+    if message is None or not isinstance(kind, str) or not kind.startswith("http"):
+        return None
+    message["_channel"] = "http"
+    try:
+        ControlFrameDecoder().feed(encode_control_frame(message))
+    except (ValueError, RecursionError):
+        return None
+    return message
+
+
 def _object(payload: bytes) -> dict[str, Any] | None:
     """What a tunnel agent says in JSON, or ``None`` if that is not an object."""
     try:
         value = json.loads(payload)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 

@@ -15,6 +15,11 @@ passed on whole.
 A frame whose ``ts`` cannot be read as a number is left out of this corpus: the
 reference lets the ``ValueError`` escape, and the port refuses the frame.
 
+A tunnel's HTTP channel (``tunnel_http``) carries the messages of HTTP
+inspection and no others: a frame that names a ``type`` which is not text that
+begins with ``http`` reaches nobody, for a browser would take it for the session's own word.
+Nor does one that a browser could not read. ``sent`` is what the browsers get.
+
 Usage (from the repository root)::
 
     uv run --package provide-uterm-cloudflare python \\
@@ -23,14 +28,18 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
-from typing import Any
-from unittest.mock import patch
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import AsyncMock, patch
 
+from provide.uterm.cloudflare.api.tunnel_routes import handle_tunnel_message
 from provide.uterm.cloudflare.contracts import MessageLimits, ProtocolError, parse_stream
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
+from provide.uterm.tunnel.protocol import CHANNEL_HTTP
 
 OUT = Path(__file__).with_name("cfframes_golden.json")
 
@@ -69,6 +78,7 @@ CONTROL_CASES: list[tuple[str, dict[str, Any]]] = [
     ("hijack state with nothing in it", {"type": "hijack_state", "ts": TS}),
     ("hijack state that is truthy", {"type": "hijack_state", "hijacked": "no", "owner": 3, "ts": TS}),
     ("worker hello", {"type": "worker_hello", "input_mode": "open", "ts": TS}),
+    ("worker hello with a mode that is a list", {"type": "worker_hello", "input_mode": ["open"], "ts": TS}),
     ("worker hello with a mode nobody knows", {"type": "worker_hello", "input_mode": "shared", "ts": TS}),
     (
         "worker hello with a range",
@@ -151,6 +161,40 @@ STREAM_CASES: list[tuple[str, str, dict[str, int]]] = [
 ]
 
 
+# (name, payload) — what a tunnel says on its HTTP channel.
+TUNNEL_HTTP_CASES: list[tuple[str, str]] = [
+    ("a request", '{"type":"http_req","id":"r1"}'),
+    ("an answer", '{"type":"http_res","id":"r1","status":200}'),
+    ("a type of tomorrow", '{"type":"http_of_tomorrow"}'),
+    ("the beginning alone", '{"type":"http"}'),
+    ("a channel of its own", '{"type":"http_req","_channel":"term"}'),
+    ("a hijack that is none", '{"type":"hijack_state","hijacked":true,"owner":"me"}'),
+    ("a worker that did not leave", '{"type":"worker_disconnected"}'),
+    ("text that is not the terminal's", '{"type":"term","data":"x"}'),
+    ("a screen that is not the terminal's", '{"type":"snapshot","screen":"x"}'),
+    ("a type in capitals", '{"type":"HTTP_req"}'),
+    ("a type after a space", '{"type":" http_req"}'),
+    ("an empty type", '{"type":""}'),
+    ("a type that is null", '{"type":null}'),
+    ("a type that is a list", '{"type":["http_req"]}'),
+    ("no type", '{"id":"r1"}'),
+    ("a list", "[]"),
+    ("no JSON", "{"),
+    ("a number that is none", '{"type":"http_req","ms":NaN}'),
+    ("an infinite number, deep inside", '{"type":"http_req","a":[{"ms":1e999}]}'),
+    ("half a character", '{"type":"http_req","url":"\\ud800"}'),
+    ("as deep as a browser reads", '{"type":"http_req","a":' + "[" * 31 + "]" * 31 + "}"),
+    ("deeper than a browser reads", '{"type":"http_req","a":' + "[" * 32 + "]" * 32 + "}"),
+]
+
+
+def _tunnel_http(payload: str) -> list[Any]:
+    """What the browsers get of a payload."""
+    runtime = SimpleNamespace(worker_id="s1", broadcast_worker_frame=AsyncMock())
+    asyncio.run(handle_tunnel_message(cast("Any", runtime), None, bytes([CHANNEL_HTTP, 0]) + payload.encode()))
+    return [call.args[0] for call in runtime.broadcast_worker_frame.await_args_list]
+
+
 def _parse(raw: str, frame_type: Any, limits: dict[str, int]) -> dict[str, Any]:
     """What the reference makes of a message."""
     with patch("provide.uterm.cloudflare.contracts.time.time", return_value=NOW):
@@ -182,9 +226,14 @@ def main() -> int:
             }
             for name, raw, limits in STREAM_CASES
         ],
+        "tunnel_http": [
+            {"name": name, "payload": payload, "sent": _tunnel_http(payload)} for name, payload in TUNNEL_HTTP_CASES
+        ],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {OUT} ({len(CONTROL_CASES)} frames, {len(STREAM_CASES)} messages)")
+    print(
+        f"wrote {OUT} ({len(CONTROL_CASES)} frames, {len(STREAM_CASES)} messages, {len(TUNNEL_HTTP_CASES)} of a tunnel)"
+    )
     return 0
 
 
