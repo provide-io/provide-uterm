@@ -67,7 +67,12 @@ pub fn build(
         "ssh" => Box::new(remote::ssh(session_id, config)?),
         "websocket" => Box::new(remote::websocket(session_id, config)?),
         "shell" => Box::new(super::shell::shell(session_id, display_name, config)?),
-        "ushell" => Box::new(super::ushell(session_id, display_name, Web::default())),
+        "ushell" => Box::new(super::ushell(
+            session_id,
+            display_name,
+            Web::default(),
+            config,
+        )?),
         #[cfg(unix)]
         "pty" => Box::new(super::pty::pty(session_id, display_name, config)?),
         #[cfg(unix)]

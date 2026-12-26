@@ -91,21 +91,26 @@ pub(crate) struct Ushell {
     running: Mutex<Option<Running>>,
 }
 
-/// A shell whose commands reach `web`. Like the reference, it reads nothing in its
-/// configuration.
-pub(crate) fn ushell(session_id: &str, display_name: &str, web: Web) -> Ushell {
+/// A shell whose commands reach `web`.
+pub(crate) fn ushell(
+    session_id: &str,
+    display_name: &str,
+    web: Web,
+    settings: &serde_json::Map<String, Value>,
+) -> Result<Ushell, ConnectorError> {
     let config = ConnectorConfig {
+        input_mode: super::config::Config::unchecked(settings).input_mode()?,
         display_name: display_name.to_owned(),
         web,
         ..ConnectorConfig::default()
     };
-    Ushell {
+    Ok(Ushell {
         shown: Arc::new(Shown {
             shell: UshellConnector::new(session_id, config),
             saying: Mutex::default(),
         }),
         running: Mutex::default(),
-    }
+    })
 }
 
 #[async_trait]
@@ -156,13 +161,13 @@ impl Connector for Ushell {
         lock(&self.shown.saying).tell(&self.shown.shell.handle_control(action));
     }
 
-    /// The shell is open in either mode. Whoever sets one tells the hub.
+    /// The hub enforces the mode. Set it before polling the welcome.
     fn set_mode(&self, mode: &str) -> Result<(), ConnectorError> {
-        if InputMode::from_name(mode).is_none() {
-            return Err(ConnectorError::InvalidMode(mode.to_owned()));
-        }
+        let mode = InputMode::from_name(mode)
+            .ok_or_else(|| ConnectorError::InvalidMode(mode.to_owned()))?;
         {
             let mut saying = lock(&self.shown.saying);
+            let _ = self.shown.shell.set_mode(mode);
             saying.is_linked = true;
             for watch in &saying.watches {
                 watch(Notice::Repaint);

@@ -198,7 +198,12 @@ impl HostedSessions {
         let build: BuildFn = Arc::new(move |definition, settings| {
             let (id, name) = (&definition.session_id, &definition.display_name);
             if definition.connector_type == "ushell" {
-                return Ok(Arc::new(connectors::ushell(id, name, web.clone())));
+                return Ok(Arc::new(connectors::ushell(
+                    id,
+                    name,
+                    web.clone(),
+                    settings,
+                )?));
             }
             connectors::build(id, name, &definition.connector_type, settings).map(Arc::from)
         });

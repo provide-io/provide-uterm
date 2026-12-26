@@ -78,3 +78,24 @@ async fn the_screen_of_a_session() {
         }
     }
 }
+
+#[tokio::test]
+async fn the_welcome_announces_the_current_mode() {
+    use crate::pty::InputMode;
+
+    let corpus = corpus();
+    let modes = corpus["modes"].as_array().unwrap();
+    assert_eq!(modes.len(), 4);
+    for row in modes {
+        let config = ConnectorConfig {
+            input_mode: InputMode::from_name(row["configured"].as_str().unwrap()).unwrap(),
+            ..ConnectorConfig::default()
+        };
+        let shell = UshellConnector::new("s1", config);
+        shell.start();
+        if let Some(mode) = row["set_before"].as_str() {
+            let _ = shell.set_mode(InputMode::from_name(mode).unwrap());
+        }
+        assert_eq!(shell.poll_messages().await[0]["input_mode"], row["welcome"]);
+    }
+}
