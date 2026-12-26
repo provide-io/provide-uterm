@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,9 @@ if TYPE_CHECKING:
     from provide.uterm.manager.core import AgentManager
 
 logger = get_logger(__name__)
+
+#: Between two looks at whether an agent has ended that was told to restart.
+RESTART_POLL_S = 0.5
 
 
 @router.get("/health")
@@ -300,9 +304,9 @@ async def restart_agent(agent_id: str, request: Request, manager: AgentManager =
     # bot dies but never comes back. Schedule a watcher to spawn a fresh
     # process from the same config_path once the existing one exits.
     if agent_status.config:
-        task = asyncio.create_task(_respawn_after_restart_exit(manager, agent_id, agent_status.config))
-        manager._background_tasks.add(task)
-        task.add_done_callback(manager._background_tasks.discard)
+        manager.agent_process_manager.restart_with(
+            agent_id, partial(_respawn_after_restart_exit, manager, agent_id, agent_status.config)
+        )
     await manager.broadcast_status()
     return _build_action_response(
         agent_id,
@@ -322,7 +326,7 @@ async def _respawn_after_restart_exit(
     config_path: str,
     *,
     exit_timeout_s: float = 60.0,
-    poll_interval_s: float = 0.5,
+    poll_interval_s: float | None = None,
 ) -> None:
     """Wait for *agent_id* to exit (state→completed/error/stopped), then
     re-spawn it from *config_path*.
@@ -332,9 +336,10 @@ async def _respawn_after_restart_exit(
     exiting cleanly. This watcher closes the loop so the bot actually
     comes back, matching the local-managed plugin path's behavior.
     """
+    pause_s = RESTART_POLL_S if poll_interval_s is None else poll_interval_s
     deadline = time.monotonic() + exit_timeout_s
     while time.monotonic() < deadline:
-        await asyncio.sleep(poll_interval_s)
+        await asyncio.sleep(pause_s)
         agent = manager.agents.get(agent_id)
         if agent is None:
             return

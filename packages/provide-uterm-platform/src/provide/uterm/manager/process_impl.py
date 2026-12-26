@@ -63,6 +63,8 @@ from provide.uterm.manager.ext import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
     from provide.uterm.manager.core import AgentManager
     from provide.uterm.manager.protocols import WorkerRegistryPlugin
 
@@ -144,6 +146,8 @@ class AgentProcessManager:
         self._spawn_tasks: list[asyncio.Task[Any]] = []
         #: The agents whose process is being started.
         self._starting: set[str] = set()
+        #: What waits for an agent to end, to start it again.
+        self._restarting: dict[str, asyncio.Task[None]] = {}
         self._queued_since: dict[str, float] = {}
         self._queued_launch_delay: float = 30.0
         self._next_agent_index: int = 0
@@ -425,8 +429,31 @@ class AgentProcessManager:
         logger.info("swarm_spawn_complete", started=len(agent_ids), total=total)
         return agent_ids
 
+    def restart_with(self, agent_id: str, start_again: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        """Have *start_again* wait for an agent to end and start it, unless something does already."""
+        if agent_id in self._restarting:
+            return
+        task = asyncio.create_task(start_again())
+        self._restarting[agent_id] = task
+        self.manager._background_tasks.add(task)
+
+        def over(_task: asyncio.Task[None]) -> None:
+            self.manager._background_tasks.discard(task)
+            if self._restarting.get(agent_id) is task:
+                del self._restarting[agent_id]
+
+        task.add_done_callback(over)
+
+    def cancel_restarts(self, *agent_ids: str) -> None:
+        """Have the agents given, or all of them, stay ended that were to be started again."""
+        for agent_id in agent_ids or tuple(self._restarting):
+            restart = self._restarting.pop(agent_id, None)
+            if restart is not None:
+                restart.cancel()
+
     async def kill_agent(self, agent_id: str) -> None:
         logger.info(EVENT_AGENT_KILLED, agent_id=agent_id)
+        self.cancel_restarts(agent_id)
         async with self.manager._state_lock:
             process = self.manager.processes.get(agent_id)
 

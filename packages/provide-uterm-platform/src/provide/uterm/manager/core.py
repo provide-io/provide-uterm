@@ -163,8 +163,17 @@ class AgentManager:
         if size > self.max_agents:
             raise ValueError(f"config_paths must not exceed max agents ({self.max_agents})")
 
+    def _want_nobody(self) -> None:
+        self.desired_agents = 0
+        self.agent_process_manager.cancel_restarts()
+
     async def kill_all(self) -> dict[str, Any]:
-        """Cancel pending spawns and kill all running agent processes."""
+        """Cancel pending spawns and kill all running agent processes.
+
+        They stay that way: no agent is wanted any more, and none comes back
+        that was to restart.
+        """
+        self._want_nobody()
         await self.cancel_spawn()
         killed: list[str] = []
         for agent_id in list(self.processes.keys()):
@@ -177,6 +186,7 @@ class AgentManager:
 
     async def clear_swarm(self) -> dict[str, Any]:
         """Kill all processes and remove all agent registrations."""
+        self._want_nobody()
         await self.cancel_spawn()
         for agent_id in list(self.processes.keys()):
             with contextlib.suppress(OSError, RuntimeError):
