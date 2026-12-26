@@ -14,6 +14,8 @@ import json
 import logging
 from typing import Any
 
+from provide.uterm.cloudflare._json_nesting import loads
+
 logger = logging.getLogger(__name__)
 
 SESSION_KEY_PREFIX = "session:"
@@ -162,7 +164,7 @@ async def _read_entry(kv: Any, key: str) -> dict[str, Any] | None:
     if raw is None:
         return {}
     try:
-        data = json.loads(raw)
+        data = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -176,7 +178,7 @@ async def get_kv_session(env: Any, worker_id: str) -> dict[str, Any] | None:
     key = f"{SESSION_KEY_PREFIX}{worker_id}"
     try:
         raw = await kv_text(kv, key)
-        return json.loads(raw) if raw is not None else None
+        return loads(raw) if raw is not None else None
     except Exception as exc:
         logger.debug("kv get %s failed: %s", key, exc)
         return None
@@ -195,7 +197,7 @@ async def entry_has_digest_of(env: object, session_id: str, secret: str, digests
         return False
     try:
         raw = await kv_text(kv, f"session:{session_id}")
-        entry: Any = json.loads(raw) if raw is not None else {}
+        entry: Any = loads(raw) if raw is not None else {}
     except Exception:
         return True
     return isinstance(entry, dict) and any(verify_token(secret, str(entry.get(name) or "")) for name in digests)
@@ -264,7 +266,7 @@ async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
         try:
             raw = await kv_text(kv, key_name)
             if raw is not None:
-                entry = json.loads(raw)
+                entry = loads(raw)
                 if isinstance(entry, dict):
                     sessions.append(_public_session_row(entry))
         except Exception as exc:

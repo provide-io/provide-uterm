@@ -76,7 +76,7 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> ob
 
 
 def _is_admin(principal: Any, config: CloudflareConfig) -> bool:
-    """Whether the caller has the admin role, as everybody has where nobody signs in."""
+    """Whether the caller is an admin of the deployment, as everybody is where nobody signs in."""
     if config.jwt.mode in {"none", "dev"}:  # ty:ignore[unresolved-attribute]
         return True
     return principal is not None and "admin" in principal.roles
