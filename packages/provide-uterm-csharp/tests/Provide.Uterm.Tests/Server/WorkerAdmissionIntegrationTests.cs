@@ -89,9 +89,7 @@ public sealed class WorkerAdmissionIntegrationTests
                 });
             }
 
-            // Each its own worker: the server answers an upgrade before it registers the worker, so the first
-            // of two for one worker can take the place of the second while that waits for its answer.
-            foreach (var (path, kind) in new[] { ("/ws/worker/w2/term", "worker"), ("/tunnel/w1", "tunnel") })
+            foreach (var (path, kind) in new[] { ("/ws/worker/w1/term", "worker"), ("/tunnel/w1", "tunnel") })
             {
                 var admitted = await UpgradeAsync(s, path, Text(row, "presented")) == HttpStatusCode.SwitchingProtocols;
                 Assert.Equal((row.GetRawText(), kind, row.GetProperty(kind).GetBoolean()), (row.GetRawText(), kind, admitted));

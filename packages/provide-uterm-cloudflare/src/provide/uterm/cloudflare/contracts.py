@@ -83,6 +83,13 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _about_the_screen(value: dict[str, Any]) -> dict[str, Any]:
+    """What a snapshot says besides the text: the cursor, the size and the prompt, as far as they are given."""
+    said = {name: value.get(name) for name in ("cursor", "prompt_detected") if isinstance(value.get(name), dict)}
+    sizes = {name: value.get(name) for name in ("cols", "rows")}
+    return said | {name: size for name, size in sizes.items() if type(size) is int and size > 0}
+
+
 def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     frame_type = value.get("type")
     if not isinstance(frame_type, str):
@@ -100,6 +107,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         normalized["data"] = data
     elif frame_type == "snapshot":
         normalized["screen"] = str(value.get("screen", ""))
+        cast("dict[str, Any]", normalized).update(_about_the_screen(value))
     elif frame_type == "term":
         normalized["data"] = str(value.get("data", ""))
     elif frame_type == "control":
@@ -145,6 +153,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         cast("dict[str, Any]", normalized)["bytes"] = raw_bytes if isinstance(raw_bytes, int) else 0
     elif frame_type in {
         "snapshot_req",
+        "analyze_req",
         "error",
         "worker_connected",
         "worker_disconnected",
@@ -285,6 +294,9 @@ class RuntimeProtocol(Protocol):
     async def unregister_worker_socket(self, ws: CFWebSocket) -> bool: ...
     async def remove_browser_socket(self, ws: CFWebSocket) -> bool: ...
     async def broadcast_hijack_state(self) -> None: ...
+    async def send_hijack_state(self, ws: CFWebSocket) -> None: ...
+    async def request_snapshot(self) -> None: ...
+    async def request_analysis(self) -> bool: ...
     async def push_worker_input(self, data: str) -> bool: ...
     async def _send_worker_frame(self, payload: dict[str, object]) -> bool: ...
     async def note_browser_ack(self, ws_id: str, acked_bytes: int) -> None: ...

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from provide.uterm.server import _http
 from provide.uterm.server._net import EgressRoute
+from provide.uterm.server.config_schema_base import ADMIN_ONLY_CONNECTOR_TYPES
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 if TYPE_CHECKING:
@@ -626,7 +627,20 @@ class AuthorizationService:
             return bool(await method(principal))
         return await LocalAuthorizationProvider().is_admin(principal)
 
+    async def can_use_connector(self, principal: Principal, connector_type: str) -> bool:
+        """Whether *principal* may have to do with sessions of this kind at all.
+
+        Some are for admins alone, whoever owns such a session and whatever its
+        visibility, and no link opens one. Asked ahead of the provider, like a
+        revoked viewer's cutoff, so none can let anybody else in.
+        """
+        if connector_type.strip() not in ADMIN_ONLY_CONNECTOR_TYPES:
+            return True
+        return not principal.is_only_a_link and await self.is_admin(principal)
+
     async def is_owner(self, principal: Principal, session: SessionDefinition) -> bool:
+        if not await self.can_use_connector(principal, session.connector_type):
+            return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "is_owner", None)
         if callable(method):
@@ -635,12 +649,16 @@ class AuthorizationService:
 
     async def can_read_session(self, principal: Principal, session: SessionDefinition, *, by_link: bool = True) -> bool:
         """Whether *principal* may see the session, by who they are or, unless *by_link* is off, by a tunnel link."""
+        if not await self.can_use_connector(principal, session.connector_type):
+            return False
         for one in self._identities(principal, by_link=by_link):
             if await self._may_read("can_read_session", one, session):
                 return True
         return False
 
     async def can_read_recording(self, principal: Principal, session: SessionDefinition) -> bool:
+        if not await self.can_use_connector(principal, session.connector_type):
+            return False
         for one in self._identities(principal):
             if await self._may_read("can_read_recording", one, session):
                 return True
@@ -668,6 +686,8 @@ class AuthorizationService:
 
         A tunnel link counts for nothing here; see :meth:`can_drive_session`.
         """
+        if not await self.can_use_connector(principal, session.connector_type):
+            return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_mutate_session", None)
         if callable(method):
@@ -680,12 +700,16 @@ class AuthorizationService:
         For hijacking, typing and the input mode. Whatever outlives the link or
         is about the session itself is for :meth:`can_mutate_session`.
         """
+        if not await self.can_use_connector(principal, session.connector_type):
+            return False
         for one in self._identities(principal):
             if await self.can_mutate_session(one, session, action):
                 return True
         return False
 
     async def can_read_profile(self, principal: Principal, profile: ConnectionProfile) -> bool:
+        if not await self.can_use_connector(principal, profile.connector_type):
+            return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_read_profile", None)
         if callable(method):
@@ -693,6 +717,8 @@ class AuthorizationService:
         return await LocalAuthorizationProvider().can_read_profile(principal, profile)
 
     async def can_mutate_profile(self, principal: Principal, profile: ConnectionProfile) -> bool:
+        if not await self.can_use_connector(principal, profile.connector_type):
+            return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_mutate_profile", None)
         if callable(method):
@@ -700,6 +726,8 @@ class AuthorizationService:
         return await LocalAuthorizationProvider().can_mutate_profile(principal, profile)
 
     async def resolve_browser_role(self, principal: Principal, session: SessionDefinition) -> str:
+        if not await self.can_use_connector(principal, session.connector_type):
+            return "viewer"
         provider = self._provider
         if not hasattr(provider, "resolve_browser_role"):
             provider = LocalAuthorizationProvider()

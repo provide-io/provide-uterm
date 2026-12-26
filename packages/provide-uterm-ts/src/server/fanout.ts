@@ -14,7 +14,6 @@ import {
   sentRecord,
 } from "../fanout/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { isAdmin } from "./authorization.ts";
 import { fanOutControllerOf, sessionReader } from "./fanout-controller.ts";
 import type { AppServices, FeatureRoute, ServerFeature } from "./feature.ts";
 import { jsonBody } from "./request-body.ts";
@@ -33,7 +32,10 @@ function route(
       const routes = createFanoutRoutes({
         controller: fanOutControllerOf(app),
         registry: { getDefinition: async (workerId) => app.registry.definition(workerId) },
-        authz: { isAdmin: async (principal) => isAdmin(principal), canReadSession: sessionReader(app) },
+        authz: {
+          isAdmin: (principal) => app.hub.authorization.isAdmin(principal),
+          canReadSession: sessionReader(app),
+        },
         audit: (action, { detail }) => auditEvent(app, call, action, "", detail),
         now: app.clock,
       });

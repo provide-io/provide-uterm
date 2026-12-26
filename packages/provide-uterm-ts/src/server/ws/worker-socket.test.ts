@@ -85,7 +85,7 @@ describe("letting a worker in", () => {
       serveWorker(hub, "w1", connection, `Bearer ${WORKER_TOKEN}`, older),
     );
     await settled();
-    expect(late.closed).toEqual({ code: 1000, reason: "" });
+    expect(late.closed).toEqual({ code: 4409, reason: "another connection of this worker took over" });
     expect(info).toHaveBeenCalledWith({ worker_id: "w1" }, "worker_replaced_before_registration");
     expect(hub.registry.get("w1")?.workerWs).toBe(newer);
     await newer.leave();

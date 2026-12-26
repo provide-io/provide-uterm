@@ -142,6 +142,13 @@ class RecordingRuntime:
     async def push_worker_control(self, _op: str, **_kwargs: Any) -> None:
         pass
 
+    async def _apply_flow_control(self) -> None:
+        # Decided by the flow controller, which has a corpus of its own.
+        pass
+
+    async def tell_worker_flow(self) -> None:
+        self.actions.append({"kind": "tell_worker_flow"})
+
     def _attach(self, _ws: Any, _role: str, _browser_role: str, _resume_token: str | None) -> None:
         # What is written on the socket is the socket corpus's business.
         pass

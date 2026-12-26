@@ -24,15 +24,16 @@ from provide.uterm.cloudflare.api._body import body_problem, read_json_or_defaul
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
-    from provide.uterm.cloudflare.state.registry import kv_text
+    from provide.uterm.cloudflare.state.registry import kv_keys, kv_text
 else:
     try:
         from provide.uterm.cloudflare.cf_types import json_response
-        from provide.uterm.cloudflare.state.registry import kv_text
+        from provide.uterm.cloudflare.state.registry import kv_keys, kv_text
     except ImportError:  # pragma: no cover
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]
-        from state.registry import kv_text  # type: ignore[import-not-found,no-redef]
+        from state.registry import kv_keys, kv_text  # type: ignore[import-not-found,no-redef]
 
+_KEY_PREFIX = "profile:"
 _MUTABLE_FIELDS = {
     "name": "string",
     "host": "string",
@@ -53,15 +54,21 @@ async def route_profiles(
     path: str,
     method: str,
     principal_id: str,
+    *,
+    is_admin: bool,
 ) -> object:
-    """Dispatch /api/profiles routes.  *principal_id* is the authenticated user."""
+    """Dispatch /api/profiles routes.  *principal_id* is the authenticated user.
+
+    A shell of the edge is for admins, so nobody else may make a profile of
+    one, or a session from it.
+    """
     kv = getattr(env, "SESSION_REGISTRY", None)
     if kv is None:
         return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
 
     # POST /api/profiles (create)
     if path == "/api/profiles" and method == "POST":
-        return await _create(request, kv, principal_id)
+        return await _create(request, kv, principal_id, is_admin=is_admin)
 
     # GET /api/profiles (list)
     if path == "/api/profiles" and method == "GET":
@@ -76,7 +83,7 @@ async def route_profiles(
         return json_response({"error": "not_found"}, status=404)
 
     if sub == "connect" and method == "POST":
-        return await _connect(request, env, kv, pid, principal_id)
+        return await _connect(request, env, kv, pid, principal_id, is_admin=is_admin)
     if sub == "" and method == "GET":
         return await _get(kv, pid, principal_id)
     if sub == "" and method == "PUT":
@@ -92,16 +99,21 @@ async def route_profiles(
 # ---------------------------------------------------------------------------
 
 
-async def _kv_get_profile(kv: object, pid: str) -> dict[str, Any] | None:
-    raw = await kv_text(kv, f"profile:{pid}")
-    if raw is None:
+async def _load(kv: object, key: str) -> dict[str, Any] | None:
+    """The profile under *key*. One that cannot be read is one that is not there."""
+    try:
+        decoded = json.loads(await kv_text(kv, key) or "null")
+    except ValueError:
         return None
-    decoded: dict[str, Any] = json.loads(raw)
-    return decoded
+    return decoded if isinstance(decoded, dict) else None
+
+
+async def _kv_get_profile(kv: object, pid: str) -> dict[str, Any] | None:
+    return await _load(kv, f"{_KEY_PREFIX}{pid}")
 
 
 async def _kv_put_profile(kv: object, profile: dict[str, Any]) -> None:
-    await kv.put(f"profile:{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await kv.put(f"{_KEY_PREFIX}{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
 
 def _can_access(profile: dict[str, Any], principal_id: str) -> bool:
@@ -114,18 +126,10 @@ def _can_access(profile: dict[str, Any], principal_id: str) -> bool:
 
 
 async def _list(kv: object, principal_id: str) -> object:
-    keys_result = await kv.list(prefix="profile:")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-    keys = [k.get("name") or k for k in (getattr(keys_result, "keys", None) or keys_result or [])]
     profiles = []
-    for key in keys:
-        raw = await kv_text(kv, str(key))
-        if raw is None:
-            continue
-        try:
-            p = json.loads(raw)
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if _can_access(p, principal_id):
+    for key in await kv_keys(kv, _KEY_PREFIX):
+        p = await _load(kv, key)
+        if p is not None and _can_access(p, principal_id):
             profiles.append(p)
     return json_response(profiles)
 
@@ -139,7 +143,7 @@ async def _get(kv: object, pid: str, principal_id: str) -> object:
     return json_response(p)
 
 
-async def _create(request: object, kv: object, principal_id: str) -> object:
+async def _create(request: object, kv: object, principal_id: str, *, is_admin: bool) -> object:
     body = await read_json_or_default(request)
     problem = body_problem(body, _FIELDS)
     if problem is not None:
@@ -148,6 +152,8 @@ async def _create(request: object, kv: object, principal_id: str) -> object:
     ct = body.get("connector_type") or "ssh"
     if ct not in _CONNECTOR_TYPES:
         return json_response({"detail": f"invalid connector_type: {ct}"}, status=422)
+    if ct == "ushell" and not is_admin:
+        return json_response({"detail": "insufficient privileges"}, status=403)
     profile = {
         "profile_id": f"profile-{uuid.uuid4().hex[:12]}",
         "owner": principal_id,
@@ -191,7 +197,7 @@ async def _delete(kv: object, pid: str, principal_id: str) -> object:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
     if p.get("owner") != principal_id:
         return json_response({"detail": "insufficient privileges"}, status=403)
-    await kv.delete(f"profile:{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await kv.delete(f"{_KEY_PREFIX}{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
     return json_response({"ok": True})
 
 
@@ -201,11 +207,14 @@ async def _connect(
     kv: object,
     pid: str,
     principal_id: str,
+    *,
+    is_admin: bool,
 ) -> object:
     p = await _kv_get_profile(kv, pid)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_access(p, principal_id):
+    ct = str(p.get("connector_type") or "shell")
+    if not _can_access(p, principal_id) or (ct == "ushell" and not is_admin):
         return json_response({"detail": "insufficient privileges"}, status=403)
     # The request body is deliberately not read. The only field the FastAPI
     # route takes from it is ``password``, and credentials must never be
@@ -214,7 +223,6 @@ async def _connect(
     # Build session entry (same shape as /api/connect)
     import json as _json
 
-    ct = str(p.get("connector_type") or "shell")
     prefix = "ushell" if ct == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
     connector_config: dict[str, Any] = {}

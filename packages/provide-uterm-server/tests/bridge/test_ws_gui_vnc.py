@@ -6,12 +6,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
+import socket
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import APIRouter, FastAPI
@@ -19,8 +23,12 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.server.bridge.frames import make_hello_frame
+from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.routes import ws_gui_vnc
 from provide.uterm.server.bridge.routes.ws_gui_vnc import (
+    VncRelayAuth,
     _close_quietly,
+    _run_ws_relay,
     check_vnc_relay_authz,
     principal_role_name,
     register_gui_vnc_ws_routes,
@@ -291,6 +299,117 @@ def test_ws_relay_handles_text_empty_and_inject_messages() -> None:
     assert b"RFB 003.008\n" in bytes(up_w.buf)
 
 
+def _until(done: Any) -> None:
+    deadline = time.monotonic() + 10.0
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.005)
+
+
+_CTRL = bytes([4, 1, 0, 0, 0, 0, 0xFF, 0xE3])
+_CLICK = bytes([5, 1, 0, 9, 0, 9])
+_PASTE = bytes([6, 0, 0, 0, 0, 0, 0, 1]) + b"x"
+_ASK = bytes([3, 1]) + bytes(8)
+
+
+def _page(*sent: dict[str, Any]) -> MagicMock:
+    """The socket of a page that sends this and is closed."""
+    received = [*sent, {"type": "websocket.disconnect"}]
+    return MagicMock(receive=AsyncMock(side_effect=received), close=AsyncMock(), send_bytes=AsyncMock())
+
+
+_CTRL_UP = bytes([4, 0]) + _CTRL[2:]
+_CLICK_END = bytes([5, 0]) + _CLICK[2:]
+_ENDINGS = ["released", "expired", "taken over", "gone with the worker"]
+
+
+@contextmanager
+def _leased_console(*, start: bytes = b"") -> Iterator[tuple[Any, _FakeUpstreamW, Callable[[str], None]]]:
+    """A console on a real hub: its socket, what the VNC server gets, and how the lease ends."""
+    hub = TermHub()
+    up_w = _FakeUpstreamW()
+    hub.vnc_upstream_factory = AsyncMock(return_value=(_FakeUpstreamR(), up_w))  # type: ignore[attr-defined]
+    with _relay_client(hub) as client:
+        call = client.portal.call  # type: ignore[union-attr]
+        call(hub.register_worker, WID, AsyncMock())
+
+        def acquire(hijack_id: str) -> None:
+            async def acquired() -> bool:
+                return (
+                    await hub.try_acquire_rest_hijack(
+                        WID, owner="a", lease_s=60, hijack_id=hijack_id, now=time.monotonic(), acquired_by="alice"
+                    )
+                )[0]
+
+            assert call(acquired)
+
+        def end(how: str) -> None:
+            if how == "expired":
+                hub.registry.get(WID).hijack_session.lease_expires_at = time.monotonic()  # type: ignore[union-attr]
+            elif how == "gone with the worker":
+                hub.registry._workers.clear()
+            else:
+                call(hub.release_rest_hijack, WID, HID)
+                if how == "taken over":
+                    acquire("bb" * 16)
+
+        acquire(HID)
+        with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
+            assert ws.receive_bytes().startswith(b"RFB ")
+            ws.send_bytes(b"RFB 003.008\n" + bytes([1, 1]) + start)
+            _until(lambda: start in bytes(up_w.buf))
+            yield ws, up_w, end
+
+
+@pytest.mark.parametrize("how", _ENDINGS)
+@pytest.mark.parametrize("typed", [_CTRL + _CTRL_UP, _CLICK + _CLICK_END, _PASTE])
+def test_input_ends_with_the_lease(how: str, typed: bytes) -> None:
+    """The role and the lease were looked at when the socket was opened, and never again."""
+    with _leased_console(start=typed) as (ws, up_w, end):
+        end(how)
+        ws.send_bytes(typed)
+        ws.send_bytes(_ASK)
+        _until(lambda: _ASK in bytes(up_w.buf))
+        assert bytes(up_w.buf).count(typed) == 1
+
+
+@pytest.mark.parametrize("how", _ENDINGS)
+def test_what_is_held_down_when_the_lease_ends_is_let_go(how: str) -> None:
+    """The next one who drives would drive with it. The holder's own release comes too late, and is dropped."""
+    shift = bytes([4, 1, 0, 0, 0, 0, 0xFF, 0xE1])
+    moved = bytes([5, 1, 0, 20, 0, 30])
+    typed = _CTRL + shift + _CTRL + _CLICK + moved
+    with _leased_console(start=typed) as (ws, up_w, end):
+        end(how)
+        released = bytes([4, 0]) + shift[2:] + _CTRL_UP + bytes([5, 0]) + moved[2:]
+        _until(lambda: released in bytes(up_w.buf))
+        ws.send_bytes(_CTRL_UP + _CLICK_END + _ASK)
+        _until(lambda: _ASK in bytes(up_w.buf))
+        assert bytes(up_w.buf).count(_CTRL_UP) == 1
+        assert _CLICK_END not in bytes(up_w.buf)
+
+
+def test_what_is_held_down_when_the_socket_closes_is_let_go() -> None:
+    with _leased_console(start=_CTRL + _CLICK) as (ws, up_w, _end):
+        ws.close()
+        _until(lambda: bytes(up_w.buf).endswith(_CTRL_UP + _CLICK_END))
+
+
+def test_what_was_let_go_is_not_let_go_again() -> None:
+    with _leased_console(start=_CTRL + _CLICK + _CTRL_UP + _CLICK_END) as (_ws, up_w, end):
+        end("released")
+        time.sleep(0.3)
+    assert bytes(up_w.buf).endswith(_CTRL + _CLICK + _CTRL_UP + _CLICK_END)
+
+
+def test_a_console_that_is_gone_needs_no_release() -> None:
+    with _leased_console(start=_CTRL) as (_ws, up_w, end):
+        up_w.write = MagicMock(side_effect=BrokenPipeError)  # type: ignore[method-assign]
+        end("released")
+        _until(lambda: up_w.write.called)  # type: ignore[attr-defined]
+    assert up_w.write.call_count == 1  # type: ignore[attr-defined]
+
+
 def test_ws_factory_error_closes_connection() -> None:
     """A factory that raises is treated as upstream-unavailable (clean close)."""
 
@@ -372,18 +491,23 @@ def test_close_quietly_tolerates_none() -> None:
     _close_quietly(None)  # must not raise
 
 
-def test_ws_relay_logs_error_on_bad_security_type() -> None:
+async def test_ws_relay_logs_error_on_bad_security_type(monkeypatch: pytest.MonkeyPatch) -> None:
     """A relay-thread failure (unsupported RFB security type) is logged, not swallowed."""
-    up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))
-    with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
-        assert ws.receive_bytes().startswith(b"RFB ")
-        ws.send_bytes(b"RFB 003.008\n")  # 12-byte ProtocolVersion (pass-through)
-        ws.send_bytes(bytes([2]))  # security type 2 (not None=1) → filter raises ValueError
-        # The relay thread errors out; the endpoint records it and closes the WS.
-        msg = ws.receive()
-        assert isinstance(msg, dict)
-        assert msg.get("type") == "websocket.close"
+    log = MagicMock()
+    monkeypatch.setattr(ws_gui_vnc, "logger", log)
+    # A ProtocolVersion, and security type 2 (not None=1): the filter raises ValueError.
+    websocket = _page({"type": "websocket.receive", "bytes": b"RFB 003.008\n\x02"})
+    await _run_ws_relay(
+        websocket,
+        upstream_r=_FakeUpstreamR(),  # type: ignore[arg-type]
+        upstream_w=_FakeUpstreamW(),  # type: ignore[arg-type]
+        auth=VncRelayAuth("s", "l", "alice", "operator"),
+        worker_id=WID,
+        may_inject=lambda: True,
+    )
+    websocket.close.assert_awaited_once()
+    ((_message, worker_id, error), _) = log.warning.call_args
+    assert (worker_id, str(error)) == (WID, "unsupported security type 2")
 
 
 def test_ws_relay_thread_finishes_without_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -416,3 +540,34 @@ def test_ws_relay_thread_finishes_without_error(monkeypatch: pytest.MonkeyPatch)
         # The banner still crosses the relay, proving the clean pump ran; the
         # thread then exits with no error and the server closes normally.
         assert ws.receive_bytes().startswith(b"RFB ")
+
+
+async def test_a_closed_page_leaves_nothing_behind_at_a_console_that_says_nothing() -> None:
+    """Closing a stream does not wake who is reading from it: the server stood still for seven seconds."""
+    console, upstream = socket.socketpair()
+    websocket = _page({"type": "websocket.receive", "bytes": b"RFB 003.008\n\x01\x01" + _CTRL})
+    reader, writer = upstream.makefile("rb", buffering=0), upstream.makefile("wb", buffering=0)
+    upstream.close()
+    relay = asyncio.create_task(
+        _run_ws_relay(
+            websocket,
+            upstream_r=reader,  # type: ignore[arg-type]
+            upstream_w=writer,  # type: ignore[arg-type]
+            auth=VncRelayAuth("s", "l", "alice", "operator"),
+            worker_id=WID,
+            may_inject=lambda: True,
+        )
+    )
+    longest = 0.0
+    while not relay.done():
+        before = time.monotonic()
+        await asyncio.sleep(0.01)
+        longest = max(longest, time.monotonic() - before)
+    await relay
+    assert longest < 2
+    with console:
+        got = b""
+        while piece := console.recv(100):
+            got += piece
+    assert got == b"RFB 003.008\n\x01\x01" + _CTRL + _CTRL_UP
+    assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]

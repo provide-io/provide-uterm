@@ -1100,9 +1100,9 @@
         },
         "ts": 1700000000.0
       },
-      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: True",
+      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
       "sent": [],
-      "connected": true
+      "connected": false
     },
     {
       "name": "input sent upstream",

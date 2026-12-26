@@ -79,7 +79,7 @@ async def test_list_kv_sessions_skips_empty_raw_value() -> None:
         return ""  # falsy → `if raw:` is False
 
     async def _list(*, prefix: str = "") -> SimpleNamespace:
-        return SimpleNamespace(keys=[{"name": "session:ghost"}])
+        return SimpleNamespace(keys=[SimpleNamespace(name="session:ghost")])
 
     kv = SimpleNamespace(get=_get, list=_list)
     env = SimpleNamespace(SESSION_REGISTRY=kv)

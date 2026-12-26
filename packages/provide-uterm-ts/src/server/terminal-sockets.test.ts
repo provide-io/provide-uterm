@@ -158,7 +158,7 @@ describe("a browser", () => {
     expect(server.hub.registry.get("none")).toBeUndefined();
   });
 
-  it.each(ADHOC)("of a worker nobody made a session for: %j", (row) => {
+  it.each(ADHOC)("of a worker nobody made a session for: %j", async (row) => {
     const { hub, registry, auth } = serve();
     const app = {
       hub,
@@ -168,7 +168,7 @@ describe("a browser", () => {
       revocations: { revoked: () => false },
     } as unknown as AppServices;
     const principal = known("somebody", [row.role], row.admin_session_scope ?? undefined);
-    expect(terminalRole(app, principal, "w1") ?? null).toBe(row.browser_role);
+    expect((await terminalRole(app, principal, "w1")) ?? null).toBe(row.browser_role);
   });
 
   it("may watch a worker without a session where the configuration says so", async () => {

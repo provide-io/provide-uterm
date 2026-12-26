@@ -102,8 +102,39 @@ def _record_silent_client() -> dict[str, Any]:
     }
 
 
+def _record_let_go() -> dict[str, Any]:
+    """A browser that fell silent is sent everything again, after a screen."""
+    controller = _controller()
+    controller.on_sent("a", HIGH + 1)
+    controller.on_ack("a", 0, now=0.0)
+    on_the_boundary = {"decision": controller.decide(GRACE), "is_congested": controller.is_congested("a")}
+    past = {"decision": controller.decide(GRACE + 1), "is_congested": controller.is_congested("a")}
+    recovered = sorted(controller.take_recovered())
+    controller.on_sent("a", HIGH)
+    after_more = {"is_congested": controller.is_congested("a"), "recovered": sorted(controller.take_recovered())}
+    # It speaks again, and is as far behind as it was.
+    controller.on_ack("a", 1, now=GRACE + 2)
+    return {
+        "on_the_boundary": on_the_boundary,
+        "past_it": past,
+        "recovered": recovered,
+        "after_more": after_more,
+        "speaks_again": controller.is_congested("a"),
+    }
+
+
+def _record_wake() -> dict[str, Any]:
+    """Whoever has read more than was counted was sent that much before."""
+    controller = _controller()
+    controller.on_sent("a", 100)
+    controller.on_ack("a", 50_000, now=1.0)
+    in_flight = controller.max_inflight(1.0)
+    controller.on_sent("a", HIGH + 1)
+    return {"in_flight": in_flight, "then_congested": controller.is_congested("a")}
+
+
 def _record_no_ackers() -> dict[str, Any]:
-    """A session where nobody has ever acknowledged never pauses."""
+    """A session where nobody has ever acknowledged never pauses, and all of it is sent."""
     controller = _controller()
     controller.on_sent("a", HIGH * 10)
     return {
@@ -240,6 +271,8 @@ def main() -> int:
         "resume": RESUME,
         "monotonic_acks": _record_monotonic_acks(),
         "silent_client": _record_silent_client(),
+        "let_go": _record_let_go(),
+        "wake": _record_wake(),
         "no_ackers": _record_no_ackers(),
         "hysteresis": _record_hysteresis(),
         "fairness": _record_fairness(),

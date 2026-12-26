@@ -8,7 +8,9 @@ namespace Provide.Uterm.Manager;
 /// <summary>Entry point for the uterm-manager binary.</summary>
 public static class ManagerHost
 {
-    public static int Run(string[] args)
+    public static int Run(string[] args) => Run(args, Environment.GetEnvironmentVariable, Console.Error);
+
+    internal static int Run(string[] args, Func<string, string?> getenv, TextWriter errors)
     {
         if (args.Any(a => a is "-h" or "--help" or "help"))
         {
@@ -38,6 +40,16 @@ public static class ManagerHost
                 cfg.Port = p;
                 i++;
             }
+        }
+
+        try
+        {
+            ManagerAuth.TokenFor(cfg, getenv);
+        }
+        catch (InvalidOperationException refused)
+        {
+            errors.WriteLine(refused.Message);
+            return 1;
         }
 
         using var span = Provide.Telemetry.Tracing.GetTracer("provide.uterm.manager").StartSpan("Manager.Run");

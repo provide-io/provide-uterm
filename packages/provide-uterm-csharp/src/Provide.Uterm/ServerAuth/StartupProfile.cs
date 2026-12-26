@@ -49,16 +49,6 @@ internal static class StartupProfile
 
     private static void RefuseForgeableIdentity(AuthConfig auth)
     {
-        if (auth.WebhookIdpOnFailure == "viewer")
-        {
-            throw new ArgumentException(
-                "environment='production' on a non-loopback bind refuses "
-                + "auth.webhook_idp_on_failure='viewer': this fails open to an anonymous "
-                + "viewer principal whenever the webhook IdP errors (timeout, HTTP error, "
-                + "network down). Use auth.webhook_idp_on_failure='deny', or set "
-                + "environment='dev' to intentionally accept the fail-open behaviour.");
-        }
-
         if (auth.IdentityProvider == "webhook" && !auth.WebhookIdpRequireSignedResponse)
         {
             throw new ArgumentException(

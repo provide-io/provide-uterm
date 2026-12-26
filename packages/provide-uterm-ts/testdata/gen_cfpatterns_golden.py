@@ -4,8 +4,8 @@
 #
 """Generate golden vectors for the patterns that callers give the Worker.
 
-How much there is to try of each pattern, as the Python Worker counts it, and
-whether it takes the pattern for it.
+Whether the Worker takes a pattern for a watch or a webhook, and why it does
+not. The rule is that of the hosted server, which ``pattern_safety`` is about.
 
 Regenerate with:
     uv run --package provide-uterm-cloudflare python \
@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from provide.uterm.cloudflare.api import _patterns
+from provide.uterm.server._patterns import compile_bounded
 
 MAX_LENGTH = 256
 
@@ -105,16 +105,12 @@ PATTERNS = [
 ]
 
 
-def _row(pattern: str) -> dict[str, object]:
-    row: dict[str, object] = {"pattern": pattern}
+def _row(pattern: str) -> dict[str, str]:
     try:
-        _patterns.compile_filter(pattern, MAX_LENGTH)
+        compile_bounded(pattern, MAX_LENGTH)
     except ValueError as exc:
-        row["problem"] = str(exc)
-        if row["problem"] != "may take too long":
-            return row
-    row["ways"], row["length"] = _patterns._effort(_patterns._parser.parse(pattern))
-    return row
+        return {"pattern": pattern, "problem": str(exc)}
+    return {"pattern": pattern}
 
 
 def main() -> None:

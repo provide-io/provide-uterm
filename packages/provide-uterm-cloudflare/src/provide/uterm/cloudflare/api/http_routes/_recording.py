@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
-from ._shared import _safe_int
+from provide.uterm.cloudflare.api._numbers import int_or
+from provide.uterm.cloudflare.api._stream import stream_of
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
@@ -31,7 +32,12 @@ else:
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]  # CF flat path
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
+
+
+_LINES_AT_ONCE = 20
 
 
 async def route_recording(
@@ -72,9 +78,9 @@ def _recording_meta(runtime: RuntimeProtocol, session_id: str) -> object:
 
 def _recording_entries(runtime: RuntimeProtocol, _session_id: str, url: str) -> object:
     qs = parse_qs(urlparse(url).query)
-    limit = _safe_int(qs.get("limit", [None])[0], 200, min_val=1, max_val=500)
+    limit = int_or(200, qs.get("limit", [None])[0], min_val=1, max_val=500)
     raw_offset = qs.get("offset", [None])[0]
-    offset: int | None = None if raw_offset is None else _safe_int(raw_offset, 0, min_val=0)
+    offset: int | None = None if raw_offset is None else int_or(0, raw_offset, min_val=0)
     event = qs.get("event", [None])[0]
 
     entries = runtime.store.list_recording_entries(
@@ -84,6 +90,23 @@ def _recording_entries(runtime: RuntimeProtocol, _session_id: str, url: str) -> 
         event=event,
     )
     return json_response(entries)
+
+
+def _recorded(runtime: RuntimeProtocol, end: int) -> Iterator[str]:
+    """The whole recording up to *end*, some lines at a time: all of it may be more than there is memory."""
+    seq = 0
+    while page := runtime.store.list_events_since(runtime.worker_id, seq, _LINES_AT_ONCE):
+        seq = page[-1]["seq"]
+        entries = ({"ts": e["ts"], "event": e["type"], "data": e["data"]} for e in page if e["seq"] <= end)
+        if text := "".join(f"{json.dumps(entry, ensure_ascii=True)}\n" for entry in entries):
+            yield text
+        if seq >= end:
+            return
+
+
+def _file_name(name: str) -> str:
+    """The parameter of a header, which has room for ASCII only."""
+    return f'filename="{name}"' if name.isascii() else f"filename*=UTF-8''{quote(name)}"
 
 
 def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
@@ -96,14 +119,12 @@ def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
         except ImportError:  # pragma: no cover
             from cf_types import Response
 
-    entries = runtime.store.list_recording_entries(runtime.worker_id, limit=500, offset=0)
-    lines = [json.dumps(e, ensure_ascii=True) for e in entries]
-    body = "\n".join(lines) + ("\n" if lines else "")
+    end = runtime.store.current_event_seq(runtime.worker_id)
     return Response(
-        body,
+        stream_of(_recorded(runtime, end)),
         status=200,
         headers={
             "content-type": "application/x-ndjson",
-            "content-disposition": f'attachment; filename="{session_id}.jsonl"',
+            "content-disposition": f"attachment; {_file_name(f'{session_id}.jsonl')}",
         },
     )

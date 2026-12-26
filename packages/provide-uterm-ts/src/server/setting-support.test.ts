@@ -51,7 +51,6 @@ const TELLTALE = "https://telltale.example/x";
 /** What some settings have to be, or be next to, to pass the schema. */
 const PARTICULAR: Readonly<Record<string, Document>> = {
   "auth.require_upstream_proxy_secret": { require_upstream_proxy_secret: true, upstream_proxy_secret: TELLTALE },
-  "auth.identity_provider": { identity_provider: "webhook", webhook_idp_secret: TELLTALE },
   "control_plane.backend": { backend: "sqlite", database_url: TELLTALE },
   "session_persistence.persist_capture": { persist_capture: true, state_dir: "/telltale" },
   "session_persistence.previous_keep_days": { previous_keep_days: 1, state_dir: "/telltale" },
@@ -120,14 +119,7 @@ describe("the table of settings", () => {
 });
 
 describe("a setting that must not be ignored", () => {
-  it("stops the server beside the stub identity provider as it does the reference's", () => {
-    // The provider signs with HS256, so the reference's own complaint comes first.
-    expect(() => bootstrapServer({ document: documentSetting("auth.jwt_jwks_url") })).toThrow(
-      /^auth\.jwt_algorithms must not combine HMAC/,
-    );
-  });
-
-  it.each(named("refused").filter((name) => name !== "auth.jwt_jwks_url"))("stops the server: %s", (name) => {
+  it.each(named("refused"))("stops the server: %s", (name) => {
     const start = () => bootstrapServer({ document: documentSetting(name) });
     expect(start).toThrow(ServerBootstrapError);
     expect(start).toThrow(
@@ -137,15 +129,14 @@ describe("a setting that must not be ignored", () => {
     );
   });
 
-  it.each([
-    [{ auth: { mode: "header", header_mode_acknowledged: true } }, "auth.mode", "dev_token, jwt"],
-    [{ auth: { mode: "api_key" } }, "auth.mode", "dev_token, jwt"],
-    [{ recording: { store_type: "webhook" } }, "recording.store_type", "local, memory, null"],
-  ])("is as much a value that is not served: %j", (document, name, served) => {
-    expect(() => bootstrapServer({ document })).toThrow(
-      new ServerBootstrapError(`${name}: the TypeScript server does not implement this value: it serves ${served}`),
-    );
-  });
+  it.each([[{ recording: { store_type: "webhook" } }, "recording.store_type", "local, memory, null"]])(
+    "is as much a value that is not served: %j",
+    (document, name, served) => {
+      expect(() => bootstrapServer({ document })).toThrow(
+        new ServerBootstrapError(`${name}: the TypeScript server does not implement this value: it serves ${served}`),
+      );
+    },
+  );
 
   it("is named with every other one, and none is warned about by then", () => {
     const warn = vi.fn<Logger["warn"]>();
@@ -165,10 +156,6 @@ describe("a setting that must not be ignored", () => {
       "recording.retention_s",
     ]);
     expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("is refused however its mode was chosen", () => {
-    expect(() => bootstrapServer({ authMode: "webhook" })).toThrow("auth.mode: the TypeScript server");
   });
 
   it("is a misspelt one too, with where it stands", () => {
@@ -192,7 +179,9 @@ describe("a setting without effect", () => {
   });
 
   it("is an empty text too, where there is a text by default", () => {
-    expect(warningsOf({ auth: { role_cookie: "" } }).map(([fields]) => fields.name)).toEqual(["auth.role_cookie"]);
+    expect(warningsOf({ pam: { auto_session_command: "" } }).map(([fields]) => fields.name)).toEqual([
+      "pam.auto_session_command",
+    ]);
   });
 
   it("is said for each session that has it", () => {
@@ -203,7 +192,7 @@ describe("a setting without effect", () => {
   it("is said to the server's own log when nobody brings one", () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
-      bootstrapServer({ document: { auth: { role_cookie: "x" } } });
+      bootstrapServer({ document: { pam: { auto_session_command: "x" } } });
       expect(write.mock.calls.join("")).toContain("provide.uterm.server.config");
     } finally {
       write.mockRestore();
@@ -227,32 +216,22 @@ describe("a document that asks for nothing new", () => {
     expect(warningsOf(document)).toEqual([]);
   });
 
-  it("starts from the example configuration the repository ships", async () => {
-    const document = loadServerDocument(join(REPOSITORY, "scripts", "uterm-server.example.toml"));
+  it("starts from the example configurations the repository ships", async () => {
+    const load = (name: string) => loadServerDocument(join(REPOSITORY, "scripts", `uterm-server.${name}toml`));
+    expect(warningsOf(load("jwt.example."))).toEqual([]);
+    const document = load("example.");
     expect(warningsOf(document)).toEqual([]);
     // What a session writes beside the schema's own keys is its connector's.
     const { registry } = bootstrapServer({ document });
     expect(registry.definition("public-bbs")?.connector_config).toEqual({ host: "bbs.example.com", port: 23 });
   });
 
-  it.each([
-    ["uterm-server.jwt.example.toml", ["auth.jwt_algorithms"]],
-    ["uterm-server.cf-access.example.toml", ["auth.cf_access_team_domain", "auth.jwt_algorithms"]],
-    ["uterm-server.vnc-lab.example.toml", ["auth.mode"]],
-  ])("is told what it cannot have from %s", (file, names) => {
-    const document = loadServerDocument(join(REPOSITORY, "scripts", file));
-    let message = "";
-    try {
-      bootstrapServer({ document });
-    } catch (error) {
-      ({ message } = error as Error);
-    }
-    expect(
-      message
-        .split("\n")
-        .map((line) => line.split(":")[0])
-        .sort(),
-    ).toEqual(names);
+  it("starts from the ones for Cloudflare Access and for consoles", () => {
+    const load = (name: string) => loadServerDocument(join(REPOSITORY, "scripts", `uterm-server.${name}.example.toml`));
+    expect(warningsOf(load("cf-access"))).toEqual([]);
+    expect(warningsOf(load("vnc-lab")).map(([, message]) => message)).toEqual([
+      "auth_mode_header_trusts_identity_headers",
+    ]);
   });
 });
 

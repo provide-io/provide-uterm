@@ -157,7 +157,7 @@ async function reclaimHijack(session: BrowserSession): Promise<Reclaim> {
 async function undoReclaim(session: BrowserSession): Promise<void> {
   const { hub, workerId, peer } = session;
   session.tookOver = false;
-  const { ok, restActive } = await hub.lease.tryReleaseWs(workerId, peer);
+  const { ok, restActive } = await hub.releaseDashboard(workerId, peer);
   if (!ok) {
     return;
   }

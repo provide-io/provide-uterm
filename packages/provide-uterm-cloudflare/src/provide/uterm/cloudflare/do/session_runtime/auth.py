@@ -17,6 +17,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare._session_ids import is_a_shell
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.auth.jwt import (
         JwtValidationError,
@@ -50,6 +52,8 @@ class _AuthMixin:
     """Mixin providing JWT/share-token authentication helpers for SessionRuntime."""
 
     def _share_role_for_request(self, request: object) -> str | None:
+        if is_a_shell(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return None
         ip_binding = bool(getattr(self.config, "tunnel_ip_binding", False))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
         token = None
@@ -155,13 +159,27 @@ class _AuthMixin:
         but would get 403 on every mutation route (mode/hijack/…).
         Falls back to ``"viewer"`` if the token is missing or invalid (the token
         was already validated in ``fetch()``; this is only for role extraction).
+        Who holds a tunnel's link besides has the higher role of the two, as on the
+        hosted server.
         """
         if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return "admin"
-        share_role = self._share_role_for_request(request)
-        if share_role is not None:
-            return share_role
-        principal = await self._who_signed_in(request)
+        by_link = self._share_role_for_request(request)
+        if by_link == "admin":
+            return by_link
+        try:
+            by_sign_in = self._role_of(await self._who_signed_in(request))
+        except Exception as exc:
+            if by_link is None:
+                raise
+            # The link was good before he signed in, and is no worse now.
+            logger.warning("sign-in beside a link not verified worker_id=%s: %s", self.worker_id, exc)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return by_link
+        # What is left is the link of a viewer, and everybody is one at least.
+        return by_sign_in
+
+    def _role_of(self, principal: Any) -> str:
+        """The role on this session of whoever signed in, or of nobody."""
         if principal is None:
             return "viewer"
         jwt_role = _resolve_jwt_role(principal)

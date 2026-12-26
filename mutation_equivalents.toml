@@ -1493,154 +1493,159 @@ reason = """`_fo_is_admin = False` in the fan-out authz `except Exception:` hand
 # ---------------------------------------------------------------------------
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_4"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_4"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_8"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_8"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_9"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_9"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_10"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_10"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_43"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_43"
 reason = """typing.cast("dict[str, int]", cursor) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_47"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_47"
 reason = """typing.cast("dict[str, int]", cursor) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_48"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_48"
 reason = """typing.cast("dict[str, int]", cursor) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_107"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_107"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_111"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_111"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_112"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_112"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_113"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_113"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_117"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_117"
 reason = """typing.cast("str | None", raw_tail) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_121"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_121"
 reason = """typing.cast("str | None", raw_tail) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_122"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_122"
 reason = """typing.cast("str | None", raw_tail) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_123"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_123"
 reason = """typing.cast("str | None", raw_tail) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_145"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_145"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_149"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_149"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_150"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_150"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_151"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_151"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_176"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_176"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_180"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_180"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_181"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_181"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_182"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_182"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_101"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_101"
 reason = """bool(msg.get("has_trailing_space", False)) -> the default replaced by None. The value is
 wrapped in bool(), and bool(None) == bool(False), so a missing key yields False
 either way."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_103"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_103"
 reason = """bool(msg.get("has_trailing_space", False)) -> the default dropped (.get defaults to None). The value is
 wrapped in bool(), and bool(None) == bool(False), so a missing key yields False
 either way."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_7"
+reason = """json.dumps(ensure_ascii=False) -> ensure_ascii=None. The encoder only asks whether
+it is true, so what is not ASCII stays as it is either way."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__handle_worker_hello__mutmut_12"

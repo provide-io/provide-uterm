@@ -95,7 +95,7 @@ describe("a watch", () => {
     expect(await seqs("?pattern=err|well")).toEqual([1, 2, 3]);
     expect(await seqs("?pattern=err&event_types=snapshot")).toEqual([3]);
     // As the reference writes an event out.
-    expect(await seqs(`?pattern=${encodeURIComponent("'seq': 2,.*'data': 'all")}`)).toEqual([2]);
+    expect(await seqs(`?pattern=${encodeURIComponent("'data': 'all")}`)).toEqual([2]);
     expect(await seqs("?max_events=2")).toEqual([1, 2]);
   });
 

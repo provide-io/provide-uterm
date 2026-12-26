@@ -147,7 +147,7 @@ public sealed class Coverage100SessionShellTests
         Assert.Contains("late", clamped, StringComparison.Ordinal);
 
         Assert.Contains("no displayable output", await CastAsync("{\"version\":2}\n[0.0,\"o\",\"\"]\n"), StringComparison.Ordinal);
-        Assert.Contains("no output events", await CastAsync("{\"version\":2}\n[true,\"o\",\"x\"]\n"), StringComparison.Ordinal);
+        Assert.Contains("no output events", await CastAsync("{\"version\":2}\n[null,\"o\",\"x\"]\n"), StringComparison.Ordinal);
         Assert.Contains("version: None", await CastAsync("{\"version\":null}\n"), StringComparison.Ordinal);
         Assert.Contains("version: 2.5", await CastAsync("{\"version\":2.5}\n"), StringComparison.Ordinal);
         Assert.Contains("version: True", await CastAsync("{\"version\":true}\n"), StringComparison.OrdinalIgnoreCase);

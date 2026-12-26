@@ -48,19 +48,9 @@ export interface AuditChainOptions {
   now?: (() => number) | undefined;
   /** Monotonic nanoseconds. */
   mono?: (() => bigint) | undefined;
-  /** The longest line written, in bytes: {@link MAX_AUDIT_LINE_BYTES}. */
-  maxLineBytes?: number | undefined;
   /** Opens the file for one record. */
   open?: ((path: string) => LogFile) | undefined;
 }
-
-/**
- * The longest line written, in bytes.
- *
- * No reader has to take a longer one, and one that does not could not verify
- * any record behind it.
- */
-export const MAX_AUDIT_LINE_BYTES = 16 * 1024 * 1024;
 
 const LONE_SURROGATES = /\p{Cs}/gu;
 const WIRE = { sortKeys: false, ensureAscii: false } as const;
@@ -80,7 +70,7 @@ export function openLog(path: string): LogFile {
 }
 
 /** A record completed with its hash, as it is read back; nothing when no reader would find it whole. */
-function sealed(fields: AuditRecord, most: number): { line: string; hash: string } | undefined {
+function sealed(fields: AuditRecord): { line: string; hash: string } | undefined {
   let read: AuditRecord | undefined;
   try {
     read = readRecord(pyJsonDumps(fields, { ...WIRE, allowNan: false }).replace(LONE_SURROGATES, "\ufffd"));
@@ -91,15 +81,13 @@ function sealed(fields: AuditRecord, most: number): { line: string; hash: string
     return undefined;
   }
   const hash = computeRecordHash(canonicalPayload(read));
-  const line = `${pyJsonDumps({ ...read, record_hash: hash }, WIRE)}\n`;
-  return Buffer.byteLength(line) > most ? undefined : { line, hash };
+  return { line: `${pyJsonDumps({ ...read, record_hash: hash }, WIRE)}\n`, hash };
 }
 
 /** A detail that no record can hold, as text. */
-function textOf(detail: AuditEvent["detail"], most: number): string {
+function textOf(detail: AuditEvent["detail"]): string {
   try {
-    const text = pyJsonDumps(detail, { sortKeys: false });
-    return text.length > most / 2 ? "it is too long" : text;
+    return pyJsonDumps(detail, { sortKeys: false });
   } catch {
     return "it has no JSON form";
   }
@@ -111,7 +99,6 @@ export class AuditChain {
   readonly #now: () => number;
   readonly #mono: () => bigint;
   readonly #open: (path: string) => LogFile;
-  readonly #most: number;
   #head: AuditHead;
   /** Where the whole records end, if a part of one is behind them. */
   #tornAt: number | undefined;
@@ -124,7 +111,6 @@ export class AuditChain {
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#mono = options.mono ?? (() => process.hrtime.bigint());
     this.#open = options.open ?? openLog;
-    this.#most = options.maxLineBytes ?? MAX_AUDIT_LINE_BYTES;
   }
 
   /**
@@ -179,10 +165,9 @@ export class AuditChain {
       prev_hash: previous,
     });
     const detail = event.detail ?? {};
-    const record =
-      sealed(fields(detail), this.#most) ?? sealed(fields({ unrepresentable: textOf(detail, this.#most) }), this.#most);
+    const record = sealed(fields(detail)) ?? sealed(fields({ unrepresentable: textOf(detail) }));
     if (record === undefined) {
-      throw new RangeError("the record is too long for a line");
+      throw new Error("the record has no JSON form");
     }
     this.#write(Buffer.from(this.#lacksLineEnd ? `\n${record.line}` : record.line));
     this.#lacksLineEnd = false;

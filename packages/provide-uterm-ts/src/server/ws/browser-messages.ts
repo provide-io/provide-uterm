@@ -13,7 +13,7 @@
 import { makeHeartbeatAckFrame, makePongFrame } from "../../frames/index.ts";
 import { pyStr } from "../../pycompat/index.ts";
 import { typeFromBrowser } from "../browser-input.ts";
-import type { SessionHub } from "../session-hub.ts";
+import { SESSION_HUB_DASHBOARD_LEASE_S, type SessionHub } from "../session-hub.ts";
 import type { BrowserPeer } from "./browser-peer.ts";
 
 /** A browser in a session, and what its connection remembers. */
@@ -124,6 +124,9 @@ async function takeOver(session: BrowserSession): Promise<void> {
     return;
   }
   session.tookOver = true;
+  hub.report("hijack.acquired", workerId, {
+    metadata: { hijack_type: "dashboard", lease_s: SESSION_HUB_DASHBOARD_LEASE_S },
+  });
   await hub.router.broadcastHijackState(workerId);
   hub.store.metric("hijack_acquires_total");
   hub.store.notifyHijackChanged(workerId, { enabled: true, owner: "dashboard" });
@@ -151,7 +154,7 @@ async function step({ hub, workerId, peer }: BrowserSession): Promise<void> {
 
 async function giveBack(session: BrowserSession): Promise<void> {
   const { hub, workerId, peer } = session;
-  if (!(await hub.lease.tryReleaseWs(workerId, peer)).ok) {
+  if (!(await hub.releaseDashboard(workerId, peer)).ok) {
     return;
   }
   session.tookOver = false;

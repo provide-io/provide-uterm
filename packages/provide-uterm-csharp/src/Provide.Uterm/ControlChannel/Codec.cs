@@ -4,6 +4,7 @@
 //
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -125,12 +126,17 @@ public static class ControlChannelCodec
         }
     }
 
-    public static Dictionary<string, object?> JsonElementToDictionary(JsonElement el)
+    /// <param name="halfCharacters">
+    /// Whether a text may hold half of a character, which JSON has an escape for. Where it
+    /// may not, one that does is an <see cref="InvalidOperationException"/>.
+    /// </param>
+    public static Dictionary<string, object?> JsonElementToDictionary(JsonElement el, bool halfCharacters = false)
     {
         var dict = new Dictionary<string, object?>();
         foreach (var prop in el.EnumerateObject())
         {
-            dict[prop.Name] = JsonElementToObject(prop.Value);
+            var name = halfCharacters ? Unescaped(JsonMarshal.GetRawUtf8PropertyName(prop)) : prop.Name;
+            dict[name] = JsonElementToObject(prop.Value, halfCharacters);
         }
 
         return dict;
@@ -141,18 +147,46 @@ public static class ControlChannelCodec
     /// (integers stay long, or a JsonElement past 64 bits; fractional values stay
     /// double) for HMAC canonicalization.
     /// </summary>
-    internal static object? JsonElementToObject(JsonElement el) =>
+    internal static object? JsonElementToObject(JsonElement el, bool halfCharacters = false) =>
         el.ValueKind switch
         {
-            JsonValueKind.Object => JsonElementToDictionary(el),
-            JsonValueKind.Array => el.EnumerateArray().Select(JsonElementToObject).Cast<object?>().ToList(),
-            JsonValueKind.String => el.GetString(),
+            JsonValueKind.Object => JsonElementToDictionary(el, halfCharacters),
+            JsonValueKind.Array => el.EnumerateArray().Select(one => JsonElementToObject(one, halfCharacters)).ToList(),
+            JsonValueKind.String => halfCharacters ? Unescaped(JsonMarshal.GetRawUtf8Value(el)[1..^1]) : el.GetString(),
             JsonValueKind.Number => NumberFromJson(el),
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             // Null; Undefined only exists on a default(JsonElement), never a parsed one.
             _ => null,
         };
+
+    /// <summary>What a JSON text says, given without its quotes, which has been parsed and so is well written.</summary>
+    private static string Unescaped(ReadOnlySpan<byte> written)
+    {
+        var text = Encoding.UTF8.GetString(written);
+        if (!text.Contains('\\', StringComparison.Ordinal)) return text;
+        var said = new StringBuilder(text.Length);
+        for (var at = 0; at < text.Length; at++)
+        {
+            if (text[at] != '\\')
+            {
+                said.Append(text[at]);
+                continue;
+            }
+
+            var escape = text[++at];
+            if (escape == 'u')
+            {
+                said.Append((char)ushort.Parse(text.AsSpan(at + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                at += 4;
+                continue;
+            }
+
+            said.Append(escape switch { 'b' => '\b', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => escape });
+        }
+
+        return said.ToString();
+    }
 
     private static object NumberFromJson(JsonElement el)
     {
@@ -466,18 +500,9 @@ public class ControlFrameDecoder
                 throw ReportError("control payload must be an object");
             }
 
-            Dictionary<string, object?> obj;
-            try
-            {
-                obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement);
-            }
-            catch (InvalidOperationException)
-            {
-                // A string or key escaping half a surrogate pair parses, and
-                // only fails when it is read.
-                throw ReportError("invalid control json");
-            }
-
+            // Half of a character is no reason to distrust the stream: whoever reads
+            // the frame drops it where it does harm.
+            var obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement, halfCharacters: true);
             CheckJsonValues(obj, _maxFrameDepth);
             return obj;
         }

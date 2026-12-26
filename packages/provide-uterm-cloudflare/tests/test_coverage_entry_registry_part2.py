@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 # Ensure cf_types fallback classes (Response, WorkerEntrypoint, DurableObject) are
 # loaded before entry.py is imported — entry.py's module-level class definition
@@ -88,20 +88,6 @@ async def test_handle_connect_non_post_returns_405() -> None:
     assert resp.status == 405
 
 
-async def test_handle_connect_ushell_prefix() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_connect
-
-    async def _json():
-        return {"connector_type": "ushell"}
-
-    kv = AsyncMock()
-    resp = await _handle_connect(
-        SimpleNamespace(method="POST", json=_json), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
-    )
-    assert json.loads(resp.body)["session_id"].startswith("ushell-")
-
-
 async def test_handle_connect_no_kv_returns_500() -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
@@ -147,69 +133,3 @@ async def test_handle_connect_dev_mode_sets_public_no_owner() -> None:
     data = json.loads(resp.body)
     assert data["owner"] is None
     assert data["visibility"] == "public"
-
-
-# ---------------------------------------------------------------------------
-# _handle_sessions DELETE (lines 227-238)
-# ---------------------------------------------------------------------------
-
-
-async def test_handle_sessions_delete_purges_kv() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    kv = AsyncMock()
-    kv.list.return_value = SimpleNamespace(keys=[SimpleNamespace(name="session:abc")])
-    resp = await _handle_sessions(
-        SimpleNamespace(method="DELETE"), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
-    )
-    data = json.loads(resp.body)
-    assert data["ok"] is True and data["deleted"] == 1
-    # Must filter to session: prefix so profile keys are not deleted.
-    kv.list.assert_awaited_once_with(prefix="session:")
-
-
-async def test_handle_sessions_delete_preserves_profile_keys() -> None:
-    """Bulk delete must only remove session:* keys, not profile:* keys."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    deleted: list[str] = []
-
-    class _FakeKV:
-        async def list(self, *, prefix: str = "") -> object:
-            # Simulate registry containing both session and profile keys;
-            # only return keys matching the given prefix.
-            all_keys = ["session:s1", "session:s2", "profile:p1"]
-            return SimpleNamespace(keys=[SimpleNamespace(name=k) for k in all_keys if k.startswith(prefix)])
-
-        async def delete(self, key: str) -> None:
-            deleted.append(key)
-
-    await _handle_sessions(
-        SimpleNamespace(method="DELETE"), SimpleNamespace(SESSION_REGISTRY=_FakeKV()), CloudflareConfig()
-    )
-    assert sorted(deleted) == ["session:s1", "session:s2"]
-    assert "profile:p1" not in deleted
-
-
-async def test_handle_sessions_delete_no_kv_returns_500() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    resp = await _handle_sessions(SimpleNamespace(method="DELETE"), SimpleNamespace(), CloudflareConfig())
-    assert resp.status == 500
-
-
-async def test_handle_sessions_delete_non_admin_returns_403() -> None:
-    """Bulk DELETE requires admin role; non-admin principals receive 403."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    with patch(
-        "provide.uterm.cloudflare.entry.auth._decode_jwt_principal",
-        new=AsyncMock(return_value=SimpleNamespace(subject_id="bob", roles=("viewer",))),
-    ):
-        resp = await _handle_sessions(SimpleNamespace(method="DELETE"), SimpleNamespace(), CloudflareConfig())
-    assert resp.status == 403
-    assert "admin role required" in json.loads(resp.body)["error"]

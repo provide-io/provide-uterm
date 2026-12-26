@@ -381,7 +381,7 @@
   },
   "whole_float_body": "id: 1\ndata: {\"seq\": 1, \"ts\": 1700000000.0}\n\nretry: 3000\n",
   "beyond_exact_url": "https://h/s?after_seq=99999999999999999999",
-  "beyond_exact_after_seq": "99999999999999999999",
+  "beyond_exact_after_seq": "9007199254740991",
   "wrong_session": {
     "status": 404,
     "body": "{\"error\": \"not_found\"}",

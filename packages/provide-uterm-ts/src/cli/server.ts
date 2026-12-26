@@ -16,6 +16,7 @@ import { bootstrapServer } from "../server/bootstrap.ts";
 import { devTokenPath } from "../server/dev-token-file.ts";
 import { requireFrontend } from "../server/frontend-files.ts";
 import { serveApp } from "../server/node-http.ts";
+import { movedTo } from "../server/public-url.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
 import { type Command, parsed, portOf, type Surroundings } from "./command.ts";
 
@@ -40,11 +41,10 @@ function optionsOf(argv: readonly string[]): { document: Record<string, unknown>
     requireFrontend(frontendDir);
   }
   const document = config === undefined ? {} : loadServerDocument(config);
-  const server = {
-    ...(document.server as Record<string, unknown> | undefined),
+  const server = movedTo((document.server as Record<string, unknown> | undefined) ?? {}, {
     ...(host && { host }),
     ...(port !== undefined && { port: portOf("--port", port) }),
-  };
+  });
   return { document: { ...document, server }, frontendDir };
 }
 

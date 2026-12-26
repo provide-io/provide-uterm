@@ -95,6 +95,7 @@ class _LifecycleMixin:
         unregister_worker_socket: Any
         remove_browser_socket: Any
         broadcast_hijack_state: Any
+        tell_worker_flow: Any
 
     async def join(self, ws: CFWebSocket, role: str, browser_role: str) -> bool:
         """Take in a socket that was just accepted, and tell it and everybody else.
@@ -138,6 +139,7 @@ class _LifecycleMixin:
         if not await self.register_worker_socket(ws):
             return False
         self.lifecycle_state = "running"
+        await self.tell_worker_flow()
         await self.broadcast_worker_frame({"type": "worker_connected", "worker_id": self.worker_id, "ts": time.time()})
         await self.report_to_registry(connected=True)
         return True

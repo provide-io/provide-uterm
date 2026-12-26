@@ -317,6 +317,7 @@ public sealed class HttpInspectProxy : IAsyncDisposable
 public sealed class PtyShareSession : IAsyncDisposable
 {
     private System.Diagnostics.Process? _proc;
+    private Task _said = Task.CompletedTask;
     public string Command { get; }
     public bool Running => _proc is { HasExited: false };
 
@@ -325,7 +326,11 @@ public sealed class PtyShareSession : IAsyncDisposable
         Command = command;
     }
 
-    public async Task StartAsync(Client? tunnel = null, CancellationToken ct = default)
+    public Task StartAsync(Client? tunnel = null, CancellationToken ct = default) =>
+        StartAsync(data => tunnel is { Connected: true } ? tunnel.SendDataAsync(data, ct) : Task.CompletedTask, ct);
+
+    /// <summary>Start the program; <paramref name="say"/> gets all it writes, one piece at a time.</summary>
+    internal Task StartAsync(Func<ReadOnlyMemory<byte>, Task> say, CancellationToken ct = default)
     {
         // Portable launch:
         // - "cmd /c exit 0" / multi-token → FileName + Arguments
@@ -370,25 +375,31 @@ public sealed class PtyShareSession : IAsyncDisposable
         var proc = System.Diagnostics.Process.Start(psi)
             ?? throw new InvalidOperationException("share: failed to start process");
         _proc = proc;
-        _ = Task.Run(async () =>
-        {
-            var buf = new char[4096];
-            while (!ct.IsCancellationRequested && !proc.HasExited)
-            {
-                var n = await proc.StandardOutput.ReadAsync(buf.AsMemory(0, buf.Length), ct)
-                    .ConfigureAwait(false);
-                if (n <= 0)
-                {
-                    break;
-                }
+        var turn = new SemaphoreSlim(1, 1);
+        _said = Task.WhenAll(
+            PumpAsync(proc.StandardOutput.BaseStream, turn, say, ct), PumpAsync(proc.StandardError.BaseStream, turn, say, ct));
+        return Task.CompletedTask;
+    }
 
-                if (tunnel is { Connected: true })
-                {
-                    var bytes = Encoding.UTF8.GetBytes(buf.AsSpan(0, n).ToString());
-                    await tunnel.SendDataAsync(bytes, ct).ConfigureAwait(false);
-                }
+    /// <summary>
+    /// Pass on what comes until nobody can write there any more. That the program has ended
+    /// is no reason to stop: what it said last may not have been read yet.
+    /// </summary>
+    private static async Task PumpAsync(Stream from, SemaphoreSlim turn, Func<ReadOnlyMemory<byte>, Task> say, CancellationToken ct)
+    {
+        var buf = new byte[4096];
+        while (await from.ReadAsync(buf, ct).ConfigureAwait(false) is var n and > 0)
+        {
+            await turn.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await say(buf.AsMemory(0, n)).ConfigureAwait(false);
             }
-        }, ct);
+            finally
+            {
+                turn.Release();
+            }
+        }
     }
 
     public async Task WriteAsync(string data, CancellationToken ct = default)
@@ -409,6 +420,13 @@ public sealed class PtyShareSession : IAsyncDisposable
             return;
         }
 
+        // What a program that has ended said is still on its way. Something it left behind
+        // may hold its output open for as long as it likes, so not for ever.
+        if (_proc.HasExited)
+        {
+            await Task.WhenAny(_said, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+        }
+
         // Our own started child: Kill does not throw for it, and is a no-op
         // once it has exited.
         if (!_proc.HasExited)
@@ -418,6 +436,5 @@ public sealed class PtyShareSession : IAsyncDisposable
 
         _proc.Dispose();
         _proc = null;
-        await Task.CompletedTask;
     }
 }

@@ -367,10 +367,10 @@ export const MAX_SESSION_ID_BYTES = 200;
  *
  * CPython's is Unicode-aware, so `café` and `端末` are identifiers and a
  * JavaScript `\w` — ASCII-only — would refuse them. A combining accent is not
- * a letter, so `cafe\u0301` is refused by both.
- *
- * A number that is no digit (`²`, `½`, `①`) is one of its word characters too,
- * but no route could address a session of that name, so it is refused.
+ * a letter, so `cafe\u0301` is refused by both. A number that is no digit
+ * (`²`, `½`, `①`) is one of its word characters too, and refused all the same:
+ * the matcher of the routes does not take it, so nobody could address the
+ * session.
  */
 const SESSION_ID_PATTERN = /^[\p{L}\p{Nd}\p{Nl}_-]+$/u;
 

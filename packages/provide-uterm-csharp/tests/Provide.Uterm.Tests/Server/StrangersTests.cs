@@ -6,6 +6,7 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Provide.Uterm.Server;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.Tests.Hub;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -21,8 +23,11 @@ namespace Provide.Uterm.Tests.Server;
 /// but the few that have to answer before a caller can be known. Python hangs its
 /// <c>_require_authenticated</c> on every router; the same are open there.
 /// </summary>
-public sealed class StrangersTests
+public sealed partial class StrangersTests
 {
+    [GeneratedRegex(@"\{[^}]*\}")]
+    private static partial Regex PathValue();
+
     /// <summary>
     /// Everything that answers a stranger, and what: first what is asked for as a page is,
     /// then what is opened as a socket is. The scripts and styles of the pages are no
@@ -101,6 +106,31 @@ public sealed class StrangersTests
         var routes = server.Server.Endpoints.OfType<RouteEndpoint>().Count();
         Assert.True(routes > 60, $"only {routes} routes were found");
         Assert.Equal(Open, await AnswersAsync(server));
+    }
+
+    /// <summary>Every route that the reference has too answers a stranger as it does there.</summary>
+    [Fact]
+    public async Task A_stranger_is_answered_as_by_the_reference()
+    {
+        static string Shape(string path) => PathValue().Replace(path, "{}");
+        await using var server = await C100Server.StartAsync();
+        var answers = await AnswersAsync(server);
+        var here = server.Server.Endpoints.OfType<RouteEndpoint>()
+            .SelectMany(route => (route.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["WS"])
+                .Select(method => (Key: $"{method} {Shape(route.RoutePattern.RawText!)}", Path: route.RoutePattern.RawText)))
+            .ToDictionary(route => route.Key, route => route.Path);
+        var compared = 0;
+        foreach (var row in Rows("routeaccess_golden.json", "server", 118))
+        {
+            var (method, path) = (Text(row, "method")!, Text(row, "path")!);
+            if (!here.TryGetValue($"{method} {Shape(path)}", out var mine)) continue;
+            // The list has what is not refused by the gate with 401.
+            var said = answers.FirstOrDefault(answer => answer.StartsWith($"{(method == "WS" ? "socket" : method)} {mine}: ", StringComparison.Ordinal));
+            Assert.Equal((method, path, row.GetProperty("status").GetInt32()), (method, path, said is null ? 401 : int.Parse(said[^3..])));
+            compared++;
+        }
+
+        Assert.True(compared > 60, $"only {compared} routes were compared");
     }
 
     /// <summary>

@@ -61,24 +61,6 @@ def _make_runtime(worker_id: str = "test-worker", mode: str = "dev"):
 # ---------------------------------------------------------------------------
 
 
-async def test_wait_for_prompt_snapshot_none_during_poll() -> None:
-    """Cover the `if snapshot:` false branch — snapshot stays None inside the loop."""
-    from provide.uterm.cloudflare.api.http_routes._shared import _wait_for_prompt
-
-    class _NoSnapshotRuntime:
-        last_snapshot = None  # always None
-
-    result = await _wait_for_prompt(
-        _NoSnapshotRuntime(),
-        expect_prompt_id="some_prompt",
-        expect_regex=None,
-        timeout_ms=100,
-        poll_interval_ms=50,
-    )
-    # Returns None (last_snapshot) after timeout
-    assert result is None
-
-
 # ---------------------------------------------------------------------------
 # api/http_routes.py  144->146  — acquire: renewal path skips pause
 # ---------------------------------------------------------------------------

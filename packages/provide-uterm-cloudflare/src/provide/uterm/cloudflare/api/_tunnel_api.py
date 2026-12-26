@@ -12,7 +12,10 @@ import secrets
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
+
+from provide.uterm.cloudflare._session_ids import is_a_shell
+from provide.uterm.cloudflare.api._ask_session import ask_the_session
 
 from provide.uterm.tunnel.token_hash import hash_token, verify_token
 
@@ -200,22 +203,6 @@ def _principal_can_manage_tunnel(principal: object | None, entry: dict[str, Any]
     return owner is not None and subject_id == owner
 
 
-async def _ask_the_session(request: object, env: object, session_id: str, what: str, payload: dict[str, Any]) -> Any:
-    """Have a session's object do something that only this Worker may ask of it."""
-    from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
-    from pyodide.ffi import to_js
-
-    namespace: Any = env.SESSION_RUNTIME  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-    target = urlparse(str(getattr(request, "url", "https://worker.invalid")))
-    path = f"/_internal/tunnel-invite/{quote(session_id, safe='')}/{what}"
-    url = f"{target.scheme or 'https'}://{target.netloc or 'worker.invalid'}{path}"
-    headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
-    # A class of JavaScript, which takes ``new``, and a list of pairs: neither
-    # a call nor a Python dict means anything to it.
-    internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=json.dumps(payload))
-    return await namespace.get(namespace.idFromName(session_id)).fetch(internal_request)
-
-
 async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
     """Write an entry with other tokens, and see that it stays.
 
@@ -225,7 +212,7 @@ async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: 
     """
     entry["credentials_at"] = time.time()
     try:
-        response = await _ask_the_session(
+        response = await ask_the_session(
             request, env, tunnel_id, "credentials", {"credentials_at": entry["credentials_at"]}
         )
         told = int(response.status) == 200
@@ -253,7 +240,7 @@ async def handle_tunnel_revoke_tokens(
         raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
-    if raw is None:
+    if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
         entry = json.loads(raw)
@@ -289,7 +276,7 @@ async def handle_tunnel_rotate_tokens(
         raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
-    if raw is None:
+    if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
         entry = json.loads(raw)
@@ -344,7 +331,7 @@ async def resolve_share_context(
         raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
-    if raw is None:
+    if raw is None or is_a_shell(tunnel_id):
         return None
     try:
         session = json.loads(raw)
@@ -423,11 +410,11 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
     except Exception:
         invite = None
     # A made-up invitation wakes no object, let alone one that nobody created.
-    if not invite or not await entry_has_digest_of(env, tunnel_id, invite, _INVITE_DIGESTS):
+    if not invite or is_a_shell(tunnel_id) or not await entry_has_digest_of(env, tunnel_id, invite, _INVITE_DIGESTS):
         return None
 
     try:
-        response = await _ask_the_session(request, env, tunnel_id, "redeem", {"invite": str(invite)})
+        response = await ask_the_session(request, env, tunnel_id, "redeem", {"invite": str(invite)})
         if int(getattr(response, "status", 500)) != 200:
             return None
         raw = await response.text() if hasattr(response, "text") else getattr(response, "body", "")

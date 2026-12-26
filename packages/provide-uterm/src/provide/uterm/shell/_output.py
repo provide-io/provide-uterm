@@ -32,7 +32,7 @@ CLEAR_SCREEN = "\x1b[2J\x1b[H"
 PROMPT = f"{GREEN}❯{RESET} "  # noqa: RUF001
 
 BANNER = (
-    f"{BOLD}{CYAN}ushell{RESET} {DIM}— Python REPL inside your terminal{RESET}\r\n"
+    f"{BOLD}{CYAN}ushell{RESET} {DIM}— a small command shell in your terminal{RESET}\r\n"
     f"{DIM}Type {RESET}help{DIM} for available commands.{RESET}\r\n\r\n"
 )
 

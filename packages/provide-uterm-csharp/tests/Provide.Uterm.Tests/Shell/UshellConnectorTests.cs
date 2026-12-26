@@ -154,44 +154,45 @@ public class UshellConnectorTests
         Assert.False(conn.IsConnected());
     }
 
-    [Fact]
-    public async Task Animated_Render_Queues_Frames_On_Poll()
+    private sealed class Answers(string body) : HttpMessageHandler
     {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent(body) });
+    }
+
+    [Fact]
+    public async Task An_animation_waits_for_its_reader()
+    {
+        using var web = new HttpClient(new Answers("picture"));
         var c = new UshellConnector("anim", new UshellConnectorConfig
         {
             PollSleep = _ => { },
-            RenderImage = (_, _, _, _) => (new[] { "F1", "F2" }, 100.0),
+            PollDelay = TimeSpan.FromMilliseconds(1),
+            HttpClient = web,
+            RenderImage = (_, _, _, _) => (["F1", "F2"], 1000.0),
         });
         c.Start();
         _ = c.PollMessages(); // welcome
-        // write temp image file for render
-        var path = Path.Combine(Path.GetTempPath(), "ush-anim-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
-        try
-        {
-            _ = c.HandleInput("render --loop file://" + path + "\r");
-            // animation streams into pending
-            var deadline = DateTime.UtcNow.AddSeconds(2);
-            var saw = new List<string>();
-            while (DateTime.UtcNow < deadline && saw.Count < 2)
-            {
-                foreach (var f in c.PollMessages())
-                {
-                    if (f.TryGetValue("data", out var d) && d is string s)
-                    {
-                        saw.Add(s);
-                    }
-                }
+        _ = c.HandleInput("render --loop http://example.test/x\r");
 
-                await Task.Delay(5);
-            }
-
-            Assert.Contains(saw, s => s.Contains("F1", StringComparison.Ordinal) || s.Contains("F2", StringComparison.Ordinal));
-        }
-        finally
+        // It repeats without end, but nobody reads it.
+        IReadOnlyList<Dictionary<string, object?>> Read() => ((IConnector)c).Events();
+        var played = 0;
+        for (var i = 0; i < 3; i++)
         {
-            File.Delete(path);
-            c.Stop();
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            var frames = Read();
+            Assert.InRange(frames.Count, 1, UshellConnector.MaxPending);
+            Assert.All(frames, frame => Assert.Contains((string)frame["data"]!, new[] { "F1", "F2" }));
+            played += frames.Count;
         }
+
+        Assert.True(played > UshellConnector.MaxPending, $"{played} frames");
+
+        // Nor does it go on while the reader has asked for a pause.
+        c.HandleControl("flow_pause");
+        await Task.Delay(50);
+        c.HandleControl("flow_resume");
+        c.Stop();
     }
 }

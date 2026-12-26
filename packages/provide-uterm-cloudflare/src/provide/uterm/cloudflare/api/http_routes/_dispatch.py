@@ -5,8 +5,8 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
+from provide.uterm.cloudflare._session_ids import path_of
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
 
 from ._hijack import route_hijack
@@ -35,7 +35,7 @@ async def _check_session_visibility(runtime: RuntimeProtocol, request: object) -
 
 async def route_http(runtime: RuntimeProtocol, request: object) -> object:
     url = str(getattr(request, "url", ""))
-    path = urlparse(url).path
+    path = path_of(request)
     method = str(getattr(request, "method", "GET")).upper()
 
     # CSRF guard: reject cross-site browser requests to state-changing routes.

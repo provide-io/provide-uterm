@@ -83,6 +83,9 @@ public sealed class HijackLease
 public sealed class WorkerTermState
 {
     public IWorkerWs? WorkerWs { get; set; }
+
+    /// <summary>When <see cref="WorkerWs"/> arrived, by <see cref="ConnectionManager.NextArrival"/>.</summary>
+    internal long WorkerArrival { get; set; }
     public Dictionary<object, string> Browsers { get; } = new();
     public object? HijackOwner { get; set; }
     public double? HijackOwnerExpiresAt { get; set; }

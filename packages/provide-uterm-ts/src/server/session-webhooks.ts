@@ -13,8 +13,9 @@
 
 import { randomUUID } from "node:crypto";
 import { displayUrl, validateWebhookUrl } from "../egress/index.ts";
+import type { PatternError } from "../patterns/index.ts";
 import { getLogger } from "../telemetry/index.ts";
-import { compileWatchPattern, EventSubscription } from "./event-subscription.ts";
+import { compileWatchPattern, EventSubscription, type TooManyWatchersError } from "./event-subscription.ts";
 import {
   type AppServices,
   perApp,
@@ -194,8 +195,8 @@ async function requested(app: AppServices, call: RouteCall): Promise<WebhookRequ
     }
     try {
       compileWatchPattern(pattern);
-    } catch {
-      return refusal(422, "webhook pattern is not a valid regex");
+    } catch (error) {
+      return refusal(422, `invalid pattern: ${(error as PatternError).message}`);
     }
   }
   if (typeof (secret ?? "") !== "string") {
@@ -211,7 +212,7 @@ async function requested(app: AppServices, call: RouteCall): Promise<WebhookRequ
 
 /** `POST /api/sessions/{session_id}/webhooks`. */
 async function register(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = changeableSession(app, call, CAPABILITY);
+  const session = await changeableSession(app, call, CAPABILITY);
   if (session instanceof Response) {
     return session;
   }
@@ -226,14 +227,14 @@ async function register(app: AppServices, call: RouteCall): Promise<Response> {
   if (app.registry.life(sessionId) !== life) {
     return refusal(404, `unknown session: ${sessionId}`);
   }
-  const now = changeableSession(app, call, CAPABILITY);
+  const now = await changeableSession(app, call, CAPABILITY);
   if (now instanceof Response) {
     return now;
   }
   try {
     return Response.json(webhooksOf(app).register(sessionId, request, call));
   } catch (error) {
-    return refusal(422, (error as Error).message);
+    return refusal(429, (error as TooManyWatchersError).message);
   }
 }
 
@@ -241,7 +242,7 @@ async function register(app: AppServices, call: RouteCall): Promise<Response> {
 const ofSession =
   (answer: (app: AppServices, session: SessionDefinition, call: RouteCall) => Promise<Response>) =>
   async (app: AppServices, call: RouteCall): Promise<Response> => {
-    const session = changeableSession(app, call, CAPABILITY);
+    const session = await changeableSession(app, call, CAPABILITY);
     return session instanceof Response ? session : answer(app, session, call);
   };
 
