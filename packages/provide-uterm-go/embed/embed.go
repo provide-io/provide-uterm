@@ -206,12 +206,15 @@ func (p DefaultTelnetPolicy) OnOption(command, option byte) []byte {
 func (p DefaultTelnetPolicy) OnSubnegotiation(option byte, body []byte) []byte {
 	const iac, sb, se = 255, 250, 240
 	if option == 24 && len(body) > 0 && body[0] == 1 {
-		term := []byte(p.TerminalType())
-		out := make([]byte, 0, 4+len(term)+2)
-		out = append(out, iac, sb, 24, 0)
-		out = append(out, term...)
-		out = append(out, iac, se)
-		return out
+		out := []byte{iac, sb, 24, 0}
+		for _, char := range p.TerminalType() {
+			// ASCII is all that a terminal type can be told in.
+			if char > 127 {
+				char = '?'
+			}
+			out = append(out, byte(char))
+		}
+		return append(out, iac, se)
 	}
 	if option == 31 {
 		c, r := p.WindowSize()
