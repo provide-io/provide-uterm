@@ -5,7 +5,7 @@
 
 /** What the SQLite backend does with a file, which the one in memory does not have. */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -111,10 +111,16 @@ describe("opening", () => {
     expect(existsSync(path)).toBe(true);
   });
 
-  it("leaves the mode of a file that is there", async () => {
-    writeFileSync(path, "", { mode: 0o640 });
+  it("takes a file that others may read away from them, and those beside it", async () => {
+    const first = planeAt();
+    await first.migrate();
+    const files = ["", "-wal", "-shm"].map((beside) => `${path}${beside}`);
+    for (const file of files) {
+      chmodSync(file, 0o644);
+    }
+    // The first is still open, so that none of them goes.
     await planeAt().migrate();
-    expect(statSync(path).mode & 0o777).toBe(0o640);
+    expect(files.map((file) => statSync(file).mode & 0o777)).toEqual([0o600, 0o600, 0o600]);
   });
 
   it("does not name a file that does not open", async () => {

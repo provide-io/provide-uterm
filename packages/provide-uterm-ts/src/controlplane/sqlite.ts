@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
+import { keepPrivate } from "../file-io/index.ts";
 import { ControlPlaneConnectionError } from "./errors.ts";
 import { MIGRATIONS } from "./sqlite-schema.ts";
 import {
@@ -267,9 +268,12 @@ function connect(url: string): DatabaseSync {
   try {
     if (path !== IN_MEMORY) {
       mkdirSync(dirname(path), { recursive: true });
-      // It holds tokens, so a new one is nobody else's. The files beside it
-      // are given the mode it has.
+      // It holds tokens, so it is nobody else's. The files beside it are made
+      // with the mode it has, but some may be there from before.
       closeSync(openSync(path, "a", 0o600));
+      for (const beside of ["", "-wal", "-shm"]) {
+        keepPrivate(`${path}${beside}`);
+      }
     }
     // Nothing that waits for a lock may hold this process up, but here, where
     // it has just started.
