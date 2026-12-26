@@ -19,6 +19,7 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.uterm.cloudflare.api._tunnel_text import end_of_all, show
 from provide.uterm.cloudflare.auth.resume_token import resume_token_for
 from provide.uterm.cloudflare.auth.visitor import NOBODY
 
@@ -303,6 +304,8 @@ class _LifecycleMixin:
         self._remove_ws(ws)
         if current_worker and not deleted:
             self.lifecycle_state = state
+            runtime = cast("RuntimeProtocol", self)
+            await show(runtime, end_of_all(runtime, ws))
             await self.broadcast_worker_frame(
                 {"type": "worker_disconnected", "worker_id": self.worker_id, "ts": time.time()}
             )

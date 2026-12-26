@@ -157,6 +157,10 @@ class RecordingRuntime:
         # What is written on the socket is the socket corpus's business.
         pass
 
+    def _attachment_data(self, _ws: Any) -> dict[str, str]:
+        # Nor is the start of a character that waits there: see the frame corpus.
+        return {}
+
     async def _join_worker(self, ws: Any, browser_role: str, visitor: Any, *, is_tunnel: bool) -> bool:
         return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role, visitor, is_tunnel=is_tunnel)
 

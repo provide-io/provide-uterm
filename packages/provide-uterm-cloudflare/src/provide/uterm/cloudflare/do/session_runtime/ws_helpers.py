@@ -91,6 +91,13 @@ class _WsHelperMixin:
             value["visitor"] = visitor
         ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(value, separators=(",", ":"), sort_keys=True))
 
+    def _attach_note(self, ws: CFWebSocket, name: str, value: str | None) -> None:
+        """Put *value* down on a socket beside all that is there, or take it away with ``None``."""
+        noted = {key: item for key, item in self._attachment_data(ws).items() if key != name}
+        if value is not None:
+            noted[name] = value
+        ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(noted, separators=(",", ":"), sort_keys=True))
+
     def _set_browser_ownership_attachment(
         self,
         ws: CFWebSocket,
