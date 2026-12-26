@@ -204,8 +204,8 @@ async def _handle_control(
 
     if msg_type == "open":
         mode = msg.get("input_mode", "open")
-        if mode in ("hijack", "open"):
-            await hub.set_worker_hello_mode(worker_id, mode)
+        if mode in ("hijack", "open") and await hub.set_worker_hello_mode(worker_id, mode):
+            await hub.broadcast_hijack_state(worker_id)
         logger.info(
             "tunnel_open worker_id=%s tunnel_type=%s term_size=%s",
             worker_id,
