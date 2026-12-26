@@ -136,12 +136,9 @@ describe("a tunnel that is made", () => {
   it.each(golden.cloudflare_tunnel)("is what the reference makes of a body with $name", async (row) => {
     const edge = new Edge();
     const [status, made] = await create(edge, row.body);
-    // What is not JSON was to say something. The corpus still takes it for an empty body.
-    const broken = row.name === "not JSON" && { status: 422, error: "request body must be a JSON object", tags: null };
-    const expected = { ...row, ...broken };
-    expect(status).toBe(expected.status);
-    expect(made.error ?? null).toBe(expected.error);
-    expect(edge.kv.session(String(made.tunnel_id))?.tags ?? null).toEqual(expected.tags);
+    expect(status).toBe(row.status);
+    expect(made.error ?? null).toBe(row.error);
+    expect(edge.kv.session(String(made.tunnel_id))?.tags ?? null).toEqual(row.tags);
   });
 
   it.each(golden.tunnel_ttl)("lasts as long as in the reference for $name", async (row) => {
