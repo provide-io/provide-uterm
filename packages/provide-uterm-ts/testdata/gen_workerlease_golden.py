@@ -19,6 +19,10 @@ closed. ``watcher_got`` are the frames of the browser, from the newcomer on, tha
 tell of workers and leases, each with who has the lease. ``mode`` and ``leased``
 are how the session is then.
 
+``how`` can also be ``in between``, of a lease taken by the ``browser``: the
+first has been told to pause when the newcomer takes its place, and only then is
+the lease the browser's. ``then_got`` is told once the browser has it.
+
 ``asked`` are requests that follow, one after the other, each with its answer and
 with what the connection that stands is sent for it: over REST a ``status`` and
 an ``error``, null for none; a browser that has the lease asks over its
@@ -36,6 +40,7 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from contextlib import ExitStack
@@ -59,7 +64,7 @@ TOLD = ("hijack_state", "worker_connected", "worker_disconnected")
 #: The last thing that a connection is sent when it is asked what it got so far.
 MARK = "that is all"
 
-STILL_THERE, EXPIRED, GONE = "still there", "expired", "gone"
+STILL_THERE, EXPIRED, GONE, BETWEEN = "still there", "expired", "gone", "in between"
 
 
 class Peer:
@@ -133,6 +138,19 @@ class Server:
         app = create_server_app(config, api_only=True)
         self.client = self.closing.enter_context(TestClient(app, raise_server_exceptions=False))
         self.hub = app.state.uterm_hub
+        self.go_on: asyncio.Event | None = None
+
+    def wait_after_the_pause(self) -> None:
+        """Let whoever asks for the lease wait, once the worker is told, for ``go_on``."""
+        send_worker, self.go_on = self.hub.send_worker, asyncio.Event()
+        go_on = self.go_on
+
+        async def then_wait(*args: Any, **how: Any) -> bool:
+            sent: bool = await send_worker(*args, **how)
+            await go_on.wait()
+            return sent
+
+        self.hub.send_worker = then_wait
 
     @property
     def state(self) -> Any:
@@ -224,6 +242,9 @@ def case(folder: Path, first: str, taken: str, how: str, then: str | None, says:
             answer = server.client.post("/worker/s1/hijack/acquire", json={"owner": "me", "lease_s": 60}, headers=ADMIN)
             assert answer.status_code == 200, answer.text
             hijack_id = answer.json()["hijack_id"]
+        elif how == BETWEEN:
+            server.wait_after_the_pause()
+            browser.says({"type": "hijack_request"})
         else:
             browser.says({"type": "hijack_request"})
             server.until(lambda: server.state.hijack_owner is not None)
@@ -239,6 +260,11 @@ def case(folder: Path, first: str, taken: str, how: str, then: str | None, says:
             server.until(lambda: server.state.worker_ws is None)
         if then is not None:
             before, stands = stands, server.worker(then)
+            if server.go_on is not None:
+                assert server.state.hijack_owner is None
+                assert server.client.portal is not None
+                server.client.portal.call(server.go_on.set)
+                server.until(lambda: server.state.hijack_owner is not None)
             row["then_got"] = stands.got()
             row["first_ended"] = before.ended() if how != GONE else None
             hello(stands, says)
@@ -269,16 +295,18 @@ def hello(peer: Peer, mode: str | None) -> None:
         peer.says({"type": "worker_hello", "input_mode": mode})
 
 
-CASES: list[tuple[str, str, str, str | None, str | None]] = [
-    (first, taken, STILL_THERE, None, None) for first in ("worker", "tunnel") for taken in ("rest", "browser")
-] + [
-    (first, taken, how, then, says)
-    for taken in ("rest", "browser")
-    for first in ("worker", "tunnel")
-    for how in (STILL_THERE, EXPIRED, GONE)
-    for then in ("worker", "tunnel")
-    for says in ((None, "hijack", "open") if how == STILL_THERE else ("hijack",))
-]
+CASES: list[tuple[str, str, str, str | None, str | None]] = (
+    [(first, taken, STILL_THERE, None, None) for first in ("worker", "tunnel") for taken in ("rest", "browser")]
+    + [
+        (first, taken, how, then, says)
+        for taken in ("rest", "browser")
+        for first in ("worker", "tunnel")
+        for how in (STILL_THERE, EXPIRED, GONE)
+        for then in ("worker", "tunnel")
+        for says in ((None, "hijack", "open") if how == STILL_THERE else ("hijack",))
+    ]
+    + [(first, "browser", BETWEEN, then, "hijack") for first in ("worker", "tunnel") for then in ("worker", "tunnel")]
+)
 
 
 def main() -> None:
