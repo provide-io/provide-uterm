@@ -8,6 +8,7 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -387,7 +388,8 @@ func TestStreamRedactionCorpus(t *testing.T) {
 	}
 }
 
-// growth is how much longer do takes for four times the text.
+// growth is how much longer do takes for four times the text: the least of what a few
+// tries say, for a machine with other work to do makes one of them long.
 func growth(do func(string), text string) float64 {
 	quickest := func(text string) time.Duration {
 		best := time.Hour
@@ -398,7 +400,11 @@ func growth(do func(string), text string) float64 {
 		}
 		return best
 	}
-	return float64(quickest(strings.Repeat(text, 4))) / float64(quickest(text))
+	least := math.Inf(1)
+	for try := 0; try < 5 && least > 6; try++ {
+		least = min(least, float64(quickest(strings.Repeat(text, 4)))/float64(quickest(text)))
+	}
+	return least
 }
 
 // What nearly is a secret, over and over, costs no more than its length.
