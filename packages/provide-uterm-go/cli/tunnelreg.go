@@ -86,7 +86,7 @@ func createTunnel(ctx context.Context, server string, body map[string]any, token
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := egress.NamedClient().Do(req)
+	resp, err := egress.NamedClient(nil).Do(req)
 	if err != nil {
 		return tunnelInfo{}, fmt.Errorf("cannot reach server: %s", egress.ErrorText(err))
 	}
