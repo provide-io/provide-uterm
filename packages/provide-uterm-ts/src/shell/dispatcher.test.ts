@@ -228,9 +228,7 @@ describe("the commands a host supplies", () => {
   });
 
   it("refuses one that was not, rather than pretending", async () => {
-    // This port does not carry the reference's Python sandbox, so `py` is a
-    // command a host either supplies or does not have. Silently accepting it
-    // would be worse than saying so.
+    // No command evaluates code: `py` is a word like any other.
     const output = (await dispatcher().dispatch("py 1 + 1"))[0] as string;
     expect(output).toContain("unknown command");
     expect(output).toContain("py");
