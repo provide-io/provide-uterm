@@ -36,8 +36,16 @@ public sealed class SessionPtyTests
         // Load the runtime support for each path before measuring it.
         await EndAsync(true);
         await EndAsync(false);
-        _ = Count();
+        // In a shared host, the previous test's background work can still load assemblies
+        // and close runtime handles. Wait for the baseline to stop moving before sampling.
         var before = Count();
+        for (var stable = 0; stable < 5;)
+        {
+            await Task.Delay(100, limit.Token);
+            var sample = Count();
+            stable = sample == before ? stable + 1 : 0;
+            before = sample;
+        }
         for (var n = 0; n < 30; n++) await EndAsync(n % 2 == 0);
         var after = Count();
         Assert.Equal(before.Terminals, after.Terminals);
