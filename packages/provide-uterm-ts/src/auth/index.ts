@@ -4,9 +4,10 @@
 //
 
 /**
- * What names an SSH key.
+ * What names an SSH key, and whose somebody is.
  *
- * Port of the Python module `provide.uterm.auth`.
+ * Port of the Python module `provide.uterm.auth`, and of what the reference has of tenants.
  */
 
 export * from "./fingerprint.ts";
+export * from "./tenancy.ts";
