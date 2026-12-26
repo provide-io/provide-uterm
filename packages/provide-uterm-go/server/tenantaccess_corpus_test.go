@@ -86,6 +86,7 @@ func tenantServer(t *testing.T, opt func(*serverconfig.UtermServerConfig, *Deps)
 	})
 	for _, one := range tenantSessions(t) {
 		ts.reg.add(one.ID, "", one.Visibility)
+		ts.reg.defs[one.ID].Presence = true
 		ts.reg.defs[one.ID].Owner, ts.reg.statuses[one.ID].Owner = one.Owner, one.Owner
 		ts.reg.inTenant(one.ID, one.TenantID)
 		ts.srv.deps.TunnelStore.PutToken(one.ID, tunnel.TokenRecord{ShareTokenHash: tunnel.HashToken("share"), ExpiresAt: farFuture})

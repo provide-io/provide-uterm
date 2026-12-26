@@ -55,7 +55,15 @@ export function hostedConnectors(logger: Logger): ReadonlyMap<string, SessionCon
     ["pty_capture", (id, _name, config) => new CaptureConnector(id, config, logger)],
     ["pty", (id, name, config) => new HostedPty(id, name, config)],
     // What the server hands in, and nothing that a session says of itself.
-    ["ushell", (id, _name, { send }) => new UshellConnector(id, { send: send as Send | undefined, codec: loadCodec })],
+    [
+      "ushell",
+      (id, _name, { send, input_mode }) =>
+        new UshellConnector(id, {
+          inputMode: String(input_mode ?? "open"),
+          send: send as Send | undefined,
+          codec: loadCodec,
+        }),
+    ],
   ]);
 }
 

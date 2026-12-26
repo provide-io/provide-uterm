@@ -26,10 +26,22 @@ public sealed partial class UtermServer
     {
         // Pending requests past their deadline become a timeout, and long-settled ones are pruned.
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
+        Sweep(TimeSpan.FromSeconds(1), CheckDeckAsync);
         Sweep(TunnelTokenSweepInterval, ForgetEndedTunnelTokens);
         Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
         if (_gateways is { } logins) _sweeps.Add(KeepLookingAsync(logins, _sweeping.Token));
-        if (_captureState is { } kept) Sweep(PreviousSessionSweepInterval, kept.Prune);
+        if (_captureState is { } kept)
+        {
+            Sweep(PreviousSessionSweepInterval, kept.Prune);
+            if (_deps.Config.SessionPersistence.PersistCapture)
+            {
+                Sweep(TimeSpan.FromSeconds(1), async () =>
+                {
+                    foreach (var hosted in _hosted.Values)
+                        if (hosted.Capture is { } capture) await capture.SaveAsync().ConfigureAwait(false);
+                });
+            }
+        }
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {
             Sweep(_deps.RecordingSweepInterval ?? DefaultRecordingSweepInterval, () => DeleteOldRecordings(files));

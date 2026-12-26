@@ -72,7 +72,7 @@ class HostedPresence(DeckMuxPresence):
         if state is None or not self.enabled(name):
             return False
         role = state.browsers.get(ws)
-        return role == "admin" or (role == "operator" and state.input_mode == "open")
+        return bool(role == "admin" or (role == "operator" and state.input_mode == "open"))
 
     def activity(self, name: str, ws: Any) -> None:
         turn = self.turns.get(name)
@@ -132,7 +132,9 @@ class HostedPresence(DeckMuxPresence):
             keys
             and self.turns.get(name) is turn
             and self._eligible(name, ws)
-            and store.get_owner() is store.get(target)
+            and (current := store.get_owner()) is not None
+            and current.user_id == target
+            and self.connections.get(name, {}).get(id(ws)) == target
         ):
             await self._tell(name, {**frame, "queued_keys": keys}, {ws})
 

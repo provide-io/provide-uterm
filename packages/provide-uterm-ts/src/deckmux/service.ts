@@ -175,6 +175,7 @@ export class DeckMuxPresence {
     socket: BrowserSocket,
     role: string,
     principal?: DeckMuxPrincipal,
+    settings?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const store = this.getPresenceStore(workerId);
     const userId = this.#userId(socket, principal);
@@ -198,7 +199,7 @@ export class DeckMuxPresence {
       present.role = role;
     }
 
-    const sync = store.getSyncPayload({ ...SYNC_CONFIG });
+    const sync = store.getSyncPayload({ ...SYNC_CONFIG, ...settings });
     if (store.count > 1) {
       await this.#hub.broadcast(workerId, sync);
     }

@@ -205,9 +205,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.tenant_id": applied("the tenant it belongs to"),
   "sessions.visibility": applied("who may see it"),
   "sessions.ephemeral": applied("whether it goes with its last browser"),
-  "sessions.presence": warned("every session shows who is in it"),
-  "sessions.auto_transfer_idle_s": warned("it is 30 seconds for every session"),
-  "sessions.keystroke_queue": warned("queued keys are shown and not typed, in every session"),
+  "sessions.presence": applied("whether browsers meet one another"),
+  "sessions.auto_transfer_idle_s": applied("how long a waiting browser waits for an idle turn"),
+  "sessions.keystroke_queue": applied("whether a waiting browser displays or replays its own keys"),
+  "sessions.keystroke_replay_confirm": applied("whether a browser asks before replaying keys"),
 
   graphical_targets: applied("the consoles that are there from the start"),
 
@@ -216,6 +217,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   browser_rate_limit_per_sec: applied("how much one browser may type"),
   rest_acquire_rate_limit_per_sec: applied("how many leases one address may ask for"),
   rest_send_rate_limit_per_sec: applied("how much one address may type"),
+  join_screen_timeout: applied("what to do when a worker has not answered a viewer’s request for its screen"),
   worker_frame_on_invalid: applied("whether a worker may stay that sent a frame which is none"),
   max_connections_per_principal: applied("how many browsers the hub holds for one principal"),
   allow_stale_owner_role_resume: applied("whether a role comes back although the hijack is another's"),

@@ -20,6 +20,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._session_ids import is_a_shell
 
 from provide.uterm.json_nesting import loads
 
@@ -232,6 +233,8 @@ class SessionRuntime(
 
     def _learn_what_it_is(self, entry: dict[str, Any]) -> None:
         self._learn_turn_settings(entry)
+        if is_a_shell(self.worker_id):
+            self.input_mode = "open" if entry.get("input_mode", "open") == "open" else "hijack"
         self.meta = {
             "display_name": entry.get("display_name") or self.worker_id,
             "connector_type": entry.get("connector_type") or "unknown",
@@ -264,6 +267,8 @@ class SessionRuntime(
 
     def _store_what_it_is(self) -> None:
         if is_described(self.meta) and not self._meta_stored:
+            if is_a_shell(self.worker_id):
+                self.store.save_input_mode(self.worker_id, self.input_mode)
             self.store.save_session_meta(self.worker_id, self.meta)
             self._meta_stored = True
 

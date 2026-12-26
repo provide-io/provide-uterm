@@ -180,7 +180,7 @@ func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, 
 		}
 		h.lock.Lock()
 		if st := h.registry.Get(workerID); st != nil && st.WorkerWS == worker && st.WorkerGeneration == workerGeneration {
-			st.WorkerWS = nil
+			st.clearWorker()
 			st.WorkerGeneration++
 		}
 		h.lock.Unlock()

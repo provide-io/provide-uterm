@@ -21,7 +21,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleRegisterWebhook(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
@@ -85,7 +85,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleListWebhooks(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
@@ -107,7 +107,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleUnregisterWebhook(HttpContext ctx, string sessionId, string webhookId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         if (!SafeId.IsMatch(webhookId)) return DetailError(422, "invalid webhook_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);

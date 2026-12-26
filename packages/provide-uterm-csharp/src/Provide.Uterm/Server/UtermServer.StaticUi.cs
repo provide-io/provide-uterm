@@ -53,7 +53,7 @@ public sealed partial class UtermServer
     private async Task<IResult> SessionPage(HttpContext ctx, string kind, string sessionId)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!WorkerPathId(sessionId)) return DetailError(422, "invalid session_id");
         if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanReadSession(p, def)) return DetailError(403, "insufficient privileges");

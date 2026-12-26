@@ -456,7 +456,7 @@ async fn a_blocked_write_does_not_block_stopping() {
 async fn a_command_that_does_not_exist() {
     let dir = short_dir();
     let connector = connector(&socket_in(&dir, "missing-binary"), &[], json!({}));
-    assert_err(connector.start().await, "spawn");
+    assert_err(connector.start().await, "cannot run");
     assert!(!connector.is_connected());
 }
 

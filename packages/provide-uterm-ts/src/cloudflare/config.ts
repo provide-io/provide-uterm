@@ -75,6 +75,7 @@ export interface CloudflareConfig {
   limits: LimitsConfig;
   upstream: UpstreamConfig;
   worker_bearer_token: string | null;
+  session_retention_s: number;
   tunnel_token_ttl_s: number;
   tunnel_token_transport: string;
   tunnel_ip_binding: boolean;
@@ -227,6 +228,7 @@ export function defaultConfig(): CloudflareConfig {
     },
     upstream: { base_ws_url: "", connect_timeout_ms: 3_000, heartbeat_s: 25, max_backoff_s: 5 },
     worker_bearer_token: null,
+    session_retention_s: 86400,
     tunnel_token_ttl_s: 3600,
     tunnel_token_transport: "cookie",
     tunnel_ip_binding: false,
@@ -267,6 +269,14 @@ function readInt(raw: string | null, fallback: string, floor: number, name: stri
     throw new CloudflareConfigError(`${name} must be a whole number, not ${JSON.stringify(raw)}`);
   }
   return Math.max(floor, parsed);
+}
+
+/** Refuse a bad deletion interval instead of silently shortening it. */
+function retentionSeconds(raw: string): number {
+  if (!/^[0-9]{1,10}$/.test(raw) || Number(raw) < 1 || Number(raw) > 2147483647) {
+    throw new CloudflareConfigError("SESSION_RETENTION_S must be a whole number between 1 and 2147483647");
+  }
+  return Number(raw);
 }
 
 /** Read a fractional number, clamped to a floor. */
@@ -423,6 +433,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
       max_backoff_s: readInt(get("UPSTREAM_MAX_BACKOFF_S"), "5", 1, "UPSTREAM_MAX_BACKOFF_S"),
     },
     worker_bearer_token: workerBearerToken,
+    session_retention_s: retentionSeconds(get("SESSION_RETENTION_S") ?? "86400"),
     tunnel_token_ttl_s: readInt(get("TUNNEL_TOKEN_TTL_S"), "3600", 60, "TUNNEL_TOKEN_TTL_S"),
     tunnel_token_transport: orElse("TUNNEL_TOKEN_TRANSPORT", defaults.tunnel_token_transport),
     tunnel_ip_binding: readSwitch(get("TUNNEL_IP_BINDING"), false, "TUNNEL_IP_BINDING"),

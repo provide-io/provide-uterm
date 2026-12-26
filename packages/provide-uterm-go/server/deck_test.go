@@ -7,12 +7,16 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // DeckMux collaborative-presence integration tests.
@@ -22,6 +26,7 @@ func TestDeckPresenceSyncOnJoin(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.srv.MarkReady()
 	ts.reg.add("deck", "admin1", "public")
+	ts.reg.defs["deck"].Presence = true
 
 	httpSrv := httptest.NewServer(ts.srv.Handler())
 	defer httpSrv.Close()
@@ -45,6 +50,7 @@ func TestDeckPresenceBroadcastSecondBrowser(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.srv.MarkReady()
 	ts.reg.add("deck2", "admin1", "public")
+	ts.reg.defs["deck2"].Presence = true
 
 	httpSrv := httptest.NewServer(ts.srv.Handler())
 	defer httpSrv.Close()
@@ -74,6 +80,7 @@ func TestDeckControlRequestTransfer(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.srv.MarkReady()
 	ts.reg.add("deck3", "admin1", "public")
+	ts.reg.defs["deck3"].Presence = true
 
 	httpSrv := httptest.NewServer(ts.srv.Handler())
 	defer httpSrv.Close()
@@ -90,5 +97,159 @@ func TestDeckControlRequestTransfer(t *testing.T) {
 	xfer := bc.waitFrame(t, "control_transfer", 5*time.Second)
 	if xfer["to_user_id"] != "/admin1" || xfer["reason"] != "handover" {
 		t.Fatalf("control_transfer frame: %v", xfer)
+	}
+}
+
+func TestDeckSessionSettings(t *testing.T) {
+	ts := newTestServer(t, nil)
+	ts.srv.MarkReady()
+	ts.reg.add("off", "admin1", "public")
+	ts.reg.add("on", "admin1", "public")
+	def := ts.reg.defs["on"]
+	def.Presence, def.AutoTransferIdleS, def.KeystrokeQueue = true, 19, "replay"
+	srv := httptest.NewServer(ts.srv.Handler())
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	dial := func(id string) *browserClient {
+		return dialBrowser(t, ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/browser/"+id+"/term", "admin1", "admin")
+	}
+	off := dial("off")
+	defer func() { _ = off.conn.CloseNow() }()
+	if off.waitFrame(t, "hello", 5*time.Second)["presence_enabled"] == true {
+		t.Error("presence despite opt-out")
+	}
+	on := dial("on")
+	defer func() { _ = on.conn.CloseNow() }()
+	cfg, _ := on.waitFrame(t, "presence_sync", 5*time.Second)["config"].(map[string]any)
+	if cfg["auto_transfer_idle_s"] != json.Number("19") || cfg["keystroke_queue"] != "replay" || cfg["keystroke_replay_confirm"] != false {
+		t.Errorf("wrong per-session options: %#v", cfg)
+	}
+}
+
+type hostedDeck struct {
+	Idle  int `json:"idle_s"`
+	Warn  int `json:"warn_s"`
+	Cases []struct{ Queue, Keys, Display, Transfer, Public string }
+}
+
+func TestDeckPrivateQueue(t *testing.T) {
+	var corpus hostedDeck
+	sharedcorpus.Read(t, "deckmux_hosted", &corpus)
+	if len(corpus.Cases) != 2 {
+		t.Fatal("missing queue modes")
+	}
+	for _, row := range corpus.Cases {
+		t.Run(row.Queue, func(t *testing.T) {
+			ts := newTestServer(t, nil)
+			ts.srv.MarkReady()
+			ts.reg.add("private", "admin1", "public")
+			def := ts.reg.defs["private"]
+			def.Presence, def.AutoTransferIdleS, def.KeystrokeQueue = true, 0, row.Queue
+			srv := httptest.NewServer(ts.srv.Handler())
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			dial := func(id string) *browserClient {
+				c := dialBrowser(t, ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/browser/private/term", id, "admin")
+				c.waitFrame(t, "presence_sync", 3*time.Second)
+				return c
+			}
+			a, b := dial("a"), dial("b")
+			defer func() { _ = a.conn.CloseNow(); _ = b.conn.CloseNow() }()
+			b.send(t, ctx, map[string]any{"type": "queued_input", "keys": row.Keys})
+			if b.waitFrame(t, "presence_update", 3*time.Second)["queued_keys"] != row.Display {
+				t.Error("missing private display")
+			}
+			b.send(t, ctx, map[string]any{"type": "control_request"})
+			if b.waitFrame(t, "control_transfer", 3*time.Second)["queued_keys"] != row.Transfer {
+				t.Error("missing replay")
+			}
+			for {
+				select {
+				case frame := <-a.frames:
+					if keys, _ := frame["queued_keys"].(string); keys != row.Public {
+						t.Fatal("private keys leaked")
+					}
+					if frame["type"] == "control_transfer" {
+						return
+					}
+				case <-ctx.Done():
+					t.Fatal("no transfer")
+				}
+			}
+		})
+	}
+}
+
+// Exercise the sweep at exact monotonic times, independently of socket delivery.
+func TestDeckIdle(t *testing.T) {
+	var corpus hostedDeck
+	sharedcorpus.Read(t, "deckmux_hosted", &corpus)
+	if corpus.Idle != 30 || corpus.Warn != 10 {
+		t.Fatal("unexpected timer settings")
+	}
+	ts := newTestServer(t, nil)
+	s := ts.srv
+	clock := hub.NewManualClock(100)
+	s.clock = clock
+	ctx := t.Context()
+	const id = "idle"
+	def := &serverconfig.SessionDefinition{Presence: true, AutoTransferIdleS: corpus.Idle, KeystrokeQueue: "display"}
+	forTurn := func(name, role string) *browserConn {
+		bc := &browserConn{}
+		if _, err := ts.hub.RegisterBrowser(ctx, id, bc, role, false); err != nil {
+			t.Fatal(err)
+		}
+		s.deck().GetPresenceStore(id).Add("/"+name, name, "", role, name)
+		s.joinDeck(id, bc, "/"+name, def)
+		return bc
+	}
+	a, b, c, d := forTurn("a", "admin"), forTurn("b", "admin"), forTurn("c", "admin"), forTurn("d", "admin")
+	r := s.turns.sessions[id]
+	act := func(bc *browserConn, typ string) []deckNotice {
+		return r.advance(s, id, bc, map[string]any{"type": typ, "keys": "hi\r", "typing": true}, true)
+	}
+	act(a, "control_request")
+	act(b, "control_request")
+	act(c, "queued_input")
+	act(d, "queued_input")
+	tick := func(now float64) []deckNotice { clock.SetMonotonic(now); return act(nil, "") }
+	if len(tick(19)) != 0 {
+		t.Fatal("early warning")
+	}
+	if got := tick(20); len(got) != 1 || got[0].to != a || got[0].frame["seconds_remaining"] != float64(corpus.Warn) {
+		t.Fatal("missing owner warning")
+	}
+	if len(tick(21)) != 0 {
+		t.Fatal("duplicate warning")
+	}
+	act(a, "presence_update")
+	ts.hub.SetBrowserRole(ctx, id, b, "viewer")
+	s.leaveDeck(id, c)
+	if got := tick(41); len(got) != 1 || got[0].frame["to_user_id"] != "/d" {
+		t.Fatal("activity or authorization ignored")
+	}
+	if got := tick(51); len(got) != 3 {
+		t.Fatal("no handoff")
+	} else {
+		for _, one := range got {
+			keys := ""
+			if one.to == d {
+				keys = "hi↵"
+			}
+			if one.frame["reason"] != "auto_idle" || one.frame["queued_keys"] != keys {
+				t.Fatal("unsafe queue delivery")
+			}
+		}
+	}
+	act(d, "control_request")
+	act(a, "queued_input")
+	if _, err := ts.hub.RegisterWorker(ctx, id, &fakeWorkerWS{}); err != nil {
+		t.Fatal(err)
+	}
+	s.deckTurn(id, nil, nil)
+	if len(r.line) != 0 {
+		t.Fatal("kept keys across workers")
 	}
 }

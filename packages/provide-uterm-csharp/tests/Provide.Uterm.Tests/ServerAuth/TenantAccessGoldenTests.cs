@@ -21,7 +21,6 @@ namespace Provide.Uterm.Tests.ServerAuth;
 
 /// <summary>
 /// Sessions belong to a tenant: who reaches one by which way, as the reference answers.
-/// Not applicable: <c>logins</c> and <c>previous</c>, no PAM and no previous sessions here.
 /// </summary>
 public sealed class TenantAccessGoldenTests
 {
@@ -47,7 +46,7 @@ public sealed class TenantAccessGoldenTests
                 [
                     .. Golden(Corpus, "sessions").EnumerateArray().Select(one => new SessionDefinition
                     {
-                        SessionId = Text(one, "session_id")!, ConnectorType = "shell", AutoStart = false,
+                        SessionId = Text(one, "session_id")!, ConnectorType = "shell", AutoStart = false, Presence = true,
                         Owner = Text(one, "owner"), TenantId = Text(one, "tenant_id"), Visibility = Text(one, "visibility")!,
                     }),
                 ];
@@ -348,6 +347,30 @@ public sealed class TenantAccessGoldenTests
         }
     }
 
+    [Fact]
+    public async Task A_relay_login_can_be_closed_only_by_its_tenant()
+    {
+        const string path = "/api/pam-events";
+        static string Login(string? kind) => JsonSerializer.Serialize(new { @event = kind, username = "ada", tty = "/dev/pts/3", mode = "capture" });
+        foreach (var row in Rows(Corpus, "logins", 16))
+        {
+            await using var server = await StartAsync(described: false);
+            using var alice = Client(server, "alice of acme");
+            var opened = await SendAsync(alice, "POST", path, Login("open"));
+            Assert.Equal(200, opened.Status);
+            var id = Text(opened.Body, "session_id")!;
+            Assert.Equal("pam-ada-3", id);
+            Assert.True(server.Deps.Registry.TryGetDefinition(id, out var before));
+            Assert.Equal(("ada", "acme", "operator", false, false), (before.Owner, before.TenantId, before.Visibility, before.AutoStart, before.RecordingEnabled));
+            Assert.Equal(["pam", "capture", "ada"], before.Tags);
+            using var client = Client(server, Text(row, "by")!);
+            var answer = await SendAsync(client, "POST", path, Login(Text(row, "event")));
+            Assert.Equal(row.GetProperty("status").GetInt32(), answer.Status);
+            Assert.Equal(row.GetProperty("there").GetBoolean(), server.Deps.Registry.TryGetDefinition(id, out var after));
+            if (after is not null) Assert.Same(before, after);
+        }
+    }
+
     private static readonly object Profile = new { name = "p", connector_type = "ssh", host = "192.0.2.1" };
 
     private static async Task<string> MakeProfileAsync(HttpClient http, object profile) =>
@@ -359,7 +382,6 @@ public sealed class TenantAccessGoldenTests
         foreach (var row in Rows(Corpus, "makes", 8))
         {
             var (method, template) = (Text(row, "method")!, Text(row, "path")!);
-            if (template == "/api/pam-events") continue; // not applicable: no PAM
             var made = row.GetProperty("tenant_id");
             var changes = made.ValueKind == JsonValueKind.Null;
             foreach (var name in changes ? ["alice of acme"] : made.EnumerateObject().Select(one => one.Name))

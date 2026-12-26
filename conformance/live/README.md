@@ -54,9 +54,11 @@ which a session is used:
 7. start it again, and see the other side come back in the browser that stayed;
 8. delete it, and see the browser told.
 
-Telnet and SSH sessions read code page 437, as the reference does, so what an
-other side prints in UTF-8 is shown as that. `hosting.json` has it, under `shows`,
-and under `hears` the bytes that reach an other side.
+Hosted SSH uses `connector_config.encoding` for both input and output.
+The default is `"utf-8"`. With `"cp437"`, SSH uses code page 437 like Telnet
+and sends `?` for each character outside that code page. The `hosting_ssh`
+and `hosting_ssh_cp437` cases check both the text viewers see (`shows`)
+and the exact bytes the upstream receives (`hears`).
 
 In `hosting_telnet_late` nobody listens at the address for the first second, and
 the session has to come to it all the same. `hosting_ssh_revoked` is the other way round: the server's key is in

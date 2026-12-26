@@ -62,47 +62,23 @@ public static partial class ShellOutput
             return InfoMsg("(no results)");
         }
 
-        var ncols = 0;
-        foreach (var r in rows)
-        {
-            if (r.Count > ncols)
-            {
-                ncols = r.Count;
-            }
-        }
-
+        // zip(*rows) in the reference stops at the shortest row, headers included.
+        var ncols = rows.Min(r => r.Count);
+        if (headers is { Count: > 0 }) ncols = Math.Min(ncols, headers.Count);
         var widths = new int[ncols];
-        foreach (var r in rows)
+        for (var i = 0; i < ncols; i++)
         {
-            for (var i = 0; i < r.Count; i++)
-            {
-                var w = r[i].Length; // ASCII table cells like Go's rune count for ASCII
-                if (w > widths[i])
-                {
-                    widths[i] = w;
-                }
-            }
-        }
-
-        if (headers is not null)
-        {
-            for (var i = 0; i < headers.Count && i < ncols; i++)
-            {
-                var w = headers[i].Length;
-                if (w > widths[i])
-                {
-                    widths[i] = w;
-                }
-            }
+            widths[i] = rows.Max(row => row[i].EnumerateRunes().Count());
+            if (headers is { Count: > 0 }) widths[i] = Math.Max(widths[i], headers[i].EnumerateRunes().Count());
         }
 
         var lines = new List<string>();
-        if (headers is not null)
+        if (headers is { Count: > 0 })
         {
             var cells = new List<string>();
-            for (var i = 0; i < headers.Count; i++)
+            for (var i = 0; i < ncols; i++)
             {
-                var w = i < widths.Length ? widths[i] : 0;
+                var w = widths[i];
                 cells.Add(Bold + PadRight(headers[i], w) + Reset);
             }
 
@@ -113,10 +89,10 @@ public static partial class ShellOutput
 
         foreach (var r in rows)
         {
-            var cells = new string[r.Count];
-            for (var i = 0; i < r.Count; i++)
+            var cells = new string[ncols];
+            for (var i = 0; i < ncols; i++)
             {
-                var w = i < widths.Length ? widths[i] : 0;
+                var w = widths[i];
                 cells[i] = PadRight(r[i], w);
             }
 
@@ -128,11 +104,12 @@ public static partial class ShellOutput
 
     public static string PadRight(string s, int w)
     {
-        if (s.Length >= w)
+        var count = s.EnumerateRunes().Count();
+        if (count >= w)
         {
             return s;
         }
 
-        return s + new string(' ', w - s.Length);
+        return s + new string(' ', w - count);
     }
 }

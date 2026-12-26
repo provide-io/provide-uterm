@@ -106,3 +106,108 @@ async fn joined_screen() {
         }
     }
 }
+
+#[test]
+fn screen_timeout_policy_is_strict() {
+    use provide_uterm::serverconfig::UtermServerConfig;
+    let read = |value: Value| {
+        UtermServerConfig::from_value(&provide_uterm::serverconfig::ConfigValue::from(&value))
+    };
+    assert_eq!(
+        read(json!({})).unwrap().to_value().to_json().unwrap()["join_screen_timeout"],
+        "keep"
+    );
+    for mode in ["keep", "retry", "warn"] {
+        let value = read(json!({"join_screen_timeout":mode}))
+            .unwrap()
+            .to_value()
+            .to_json()
+            .unwrap();
+        assert_eq!(value["join_screen_timeout"], mode);
+    }
+    for mode in [json!(null), json!(false), json!("Retry"), json!("")] {
+        assert!(read(json!({"join_screen_timeout":mode})).is_err());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_timeout_per_waiting_group() {
+    use provide_uterm::serverconfig::{ConfigValue, UtermServerConfig};
+    let corpus = golden("joinscreentimeout");
+    let limit = std::time::Duration::from_secs(corpus["seconds"].as_u64().unwrap());
+    assert_eq!(limit.as_secs(), 5);
+    for case in cases(&corpus, "cases") {
+        let config = ConfigValue::from(&json!({"join_screen_timeout":case["mode"]}));
+        let mode = UtermServerConfig::from_value(&config)
+            .unwrap()
+            .join_screen_timeout;
+        for finish in ["timeout", "answer", "replace", "leave"] {
+            let kit = hub_kit::kit_with(|c| c.join_screen_timeout = mode);
+            let hub = &kit.hub;
+            let (worker, wire) = kit.worker("w").await;
+            let (_, observer) = kit.browser("w", Role::Admin).await;
+            let (first, a) = kit.browser("w", Role::Admin).await;
+            let (second, b) = kit.browser("w", Role::Admin).await;
+            hub.request_screen_for("w", &first).await;
+            hub.request_screen_for("w", &second).await;
+            let sent = wire.take();
+            assert_eq!(sent.len(), 1);
+            let request = sent[0]["req_id"].as_str().unwrap();
+            match finish {
+                "answer" => hub
+                    .receive_snapshot(
+                        "w",
+                        &worker,
+                        &object(json!({"type":"snapshot","screen":"done"})),
+                        Some(request),
+                    )
+                    .await
+                    .unwrap(),
+                "replace" => {
+                    kit.worker("w").await;
+                }
+                "leave" => {
+                    for ws in [&first, &second] {
+                        hub.cleanup_browser_disconnect("w", ws, false)
+                            .await
+                            .unwrap();
+                    }
+                }
+                _ => {}
+            }
+            tokio::time::advance(
+                limit
+                    .checked_sub(std::time::Duration::from_millis(1))
+                    .unwrap(),
+            )
+            .await;
+            tokio::task::yield_now().await;
+            assert!(wire.of_type("snapshot_req").is_empty());
+            assert!(a.of_type("error").is_empty());
+            tokio::time::advance(std::time::Duration::from_millis(1)).await;
+            tokio::task::yield_now().await;
+            let asks = wire.of_type("snapshot_req");
+            let expected = if finish == "timeout" {
+                case["asked"].as_u64().unwrap()
+            } else {
+                0
+            };
+            assert_eq!(asks.len() as u64, expected, "{finish} {case}");
+            for ask in asks {
+                assert_ne!(ask["req_id"], request);
+            }
+            let warned = finish == "timeout" && case["warned"] == true;
+            for out in [a, b] {
+                let errors = out.of_type("error");
+                assert_eq!(errors.len(), usize::from(warned));
+                if warned {
+                    assert_eq!(json!(errors[0]), corpus["warning"]);
+                }
+            }
+            assert!(observer.of_type("error").is_empty());
+            tokio::time::advance(limit * 2).await;
+            tokio::task::yield_now().await;
+            assert_eq!(wire.of_type("snapshot_req").len() as u64, expected);
+        }
+    }
+}

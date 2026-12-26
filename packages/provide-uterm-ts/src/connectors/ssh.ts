@@ -25,7 +25,7 @@ import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION 
 import { SSH_REMOTE_PORT, TELNET_HOST } from "../defaults/index.ts";
 import { assertIpAllowed } from "../egress/index.ts";
 import { pyInt } from "../pycompat/index.ts";
-import { decodeCp437 } from "../screen/index.ts";
+import { decodeCp437, encodeCp437 } from "../screen/index.ts";
 import { lastOutput, type SessionConnector, type WorkerMessage } from "./base.ts";
 import {
   boundedBuffer,
@@ -57,6 +57,7 @@ export const SSH_CONNECTOR_KEYS: ReadonlySet<string> = new Set([
   "host",
   "port",
   "username",
+  "encoding",
   "password",
   "client_keys",
   "client_key_path",
@@ -138,6 +139,7 @@ export class SshSessionConnector implements SessionConnector {
   readonly #host: string;
   readonly #port: number;
   readonly #username: string;
+  readonly #decoder: TextDecoder | undefined;
   readonly #password: string | undefined;
   readonly #knownHosts: string | undefined;
   readonly #clientKeys: readonly string[];
@@ -162,6 +164,11 @@ export class SshSessionConnector implements SessionConnector {
     options: SshConnectorOptions,
   ) {
     rejectUnknownConnectorKeys("ssh", config, SSH_CONNECTOR_KEYS);
+    const { encoding = "utf-8" } = config;
+    if (encoding !== "utf-8" && encoding !== "cp437") {
+      throw new Error("ssh connector_config.encoding must be 'utf-8' or 'cp437'");
+    }
+    if (encoding === "utf-8") this.#decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     this.#clientKeys = collectClientKeys(config);
     this.#sessionId = sessionId;
     this.#displayName = displayName;
@@ -257,6 +264,8 @@ export class SshSessionConnector implements SessionConnector {
         throw error;
       }
     }
+    // Bytes left over from a previous connection cannot complete this one.
+    this.#decoder?.decode();
     this.#session = session;
     this.#ended = false;
   }
@@ -304,38 +313,35 @@ export class SshSessionConnector implements SessionConnector {
       if (error instanceof SshReadTimeout) {
         return [];
       }
-      this.#ended = true;
       this.#onLost?.(this.#sessionId, error);
-      return [];
+      chunk = { binary: true, data: new Uint8Array() };
     }
-    // Text is put back into bytes before it is read as CP437, which is what
-    // the reference does — so a character latin-1 cannot hold becomes `?`
-    // rather than passing through.
-    const payload = chunk.binary ? chunk.data : latin1Bytes(chunk.data);
-    if (payload.length === 0) {
-      this.#ended = true;
-      return [];
-    }
+    const payload = chunk.binary ? chunk.data : this.#encode(chunk.data);
+    this.#ended = payload.length === 0;
     this.#receivedBytes += payload.length;
-    const text = decodeCp437(payload);
+    const text = this.#decoder?.decode(payload, { stream: !this.#ended }) ?? decodeCp437(payload);
+    // A partial UTF-8 character is held until its remaining bytes arrive.
+    if (!text) return [];
     this.#screenBuffer = boundedBuffer(this.#screenBuffer, text);
     this.#banner = `Received ${this.#receivedBytes} bytes from SSH upstream.`;
     return [{ type: "term", data: text, ts: this.#now() }, this.#snapshot()];
   }
 
+  #encode(data: string): Uint8Array {
+    return this.#decoder === undefined ? encodeCp437(data) : new TextEncoder().encode(data);
+  }
+
   async handleInput(data: string): Promise<WorkerMessage[]> {
     const session = this.#session;
     if (session !== undefined && !this.#ended) {
-      // Sent as UTF-8, unlike telnet's CP437: a modern shell reads UTF-8, and
-      // this connector's own overlay is the only thing that speaks CP437.
       try {
-        await session.write(new TextEncoder().encode(data));
+        await session.write(this.#encode(data));
       } catch {
         const said = await lastOutput(this);
         this.#ended = true;
         return [...said, this.#snapshot()];
       }
-      this.#banner = `Sent ${data.length} characters upstream.`;
+      this.#banner = `Sent ${[...data].length} characters upstream.`;
     }
     return [this.#snapshot()];
   }
@@ -437,16 +443,4 @@ function collectClientKeys(config: Readonly<Record<string, unknown>>): string[] 
       }
       return value;
     });
-}
-
-/** Text back into bytes the way `str.encode("latin-1", errors="replace")` does. */
-function latin1Bytes(text: string): Uint8Array {
-  return Uint8Array.from(
-    [...text].map((character) => {
-      const code = character.codePointAt(0) as number;
-      // A character latin-1 cannot hold becomes `?`, as the reference's
-      // `errors="replace"` makes it.
-      return code > 0xff ? 0x3f : code;
-    }),
-  );
 }

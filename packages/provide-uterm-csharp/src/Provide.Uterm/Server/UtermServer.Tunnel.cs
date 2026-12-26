@@ -243,7 +243,7 @@ public sealed partial class UtermServer
 
     private IResult HandleShareConsumer(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!WorkerPathId(sessionId))
         {
             return DetailError(422, "invalid session_id");
         }
@@ -304,7 +304,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;
@@ -418,7 +418,7 @@ public sealed partial class UtermServer
 
         if (frame.IsEof)
         {
-            return await ShowTunnelOutputAsync(workerId, worker, output.End(frame.Channel), cancellationToken).ConfigureAwait(false);
+            return await ShowTunnelOutputAsync(workerId, worker, output.End(frame.Channel), cancellationToken, frame.Channel).ConfigureAwait(false);
         }
 
         if (frame.Channel == TunnelProtocol.ChannelHttp)
@@ -447,15 +447,17 @@ public sealed partial class UtermServer
             return true;
         }
 
-        return await ShowTunnelOutputAsync(workerId, worker, output.More(frame.Channel, frame.Payload), cancellationToken)
+        return await ShowTunnelOutputAsync(workerId, worker, output.More(frame.Channel, frame.Payload), cancellationToken, frame.Channel)
             .ConfigureAwait(false);
     }
 
     /// <summary>Show what a tunnel's program printed; false if a newer connection stands in the agent's place.</summary>
-    private async Task<bool> ShowTunnelOutputAsync(string workerId, IWorkerWs worker, string text, CancellationToken cancellationToken)
+    private async Task<bool> ShowTunnelOutputAsync(string workerId, IWorkerWs worker, string text, CancellationToken cancellationToken, int channel = -1)
     {
         if (text.Length == 0) return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
-        if (!_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "term", new Dictionary<string, object?> { ["data"] = text }))
+        var share = channel == TunnelProtocol.ChannelData &&
+            (!_deps.Registry.TryGetDefinition(workerId, out var def) || def.ConnectorConfig.GetValueOrDefault("tunnel_type") is null or "terminal");
+        if (!_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "term", new Dictionary<string, object?> { ["data"] = text }, shareScreen: share))
         {
             return false;
         }

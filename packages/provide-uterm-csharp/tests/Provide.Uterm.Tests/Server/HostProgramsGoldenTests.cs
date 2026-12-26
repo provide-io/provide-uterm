@@ -16,8 +16,7 @@ namespace Provide.Uterm.Tests.Server;
 
 /// <summary>
 /// Only an admin of the server runs programs on it: who is answered what at every door, as the
-/// reference answers. Not applicable: making a session of <c>pty_capture</c>, which this server does
-/// not have; an admin of the server is told so, and everybody else that it is not theirs to do.
+/// reference answers.
 /// </summary>
 public sealed class HostProgramsGoldenTests
 {
@@ -100,11 +99,6 @@ public sealed class HostProgramsGoldenTests
                     var (status, said) = await SendAsync(http, method, path, body == "null" ? null : body);
                     var expected = door.GetProperty(answers).GetProperty(kind).GetProperty(person.Name);
                     var (code, detail) = (expected.GetProperty("status").GetInt32(), Detail(expected));
-                    if (code == 200 && kind == "pty_capture" && !path.Contains("their", StringComparison.Ordinal))
-                    {
-                        (code, detail) = (422, "connector_type must be one of ['pty', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'pty_capture'");
-                    }
-
                     if (status != code || (detail is not null && detail != Detail(said)))
                     {
                         wrong.Add($"{person.Name}, {kind}: {method} {path} {body}: expected {code} {detail}, was {status} {(status == 200 ? "" : said)}");

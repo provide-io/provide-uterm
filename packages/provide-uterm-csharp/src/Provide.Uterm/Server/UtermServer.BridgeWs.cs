@@ -24,7 +24,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;
@@ -90,6 +90,7 @@ public sealed partial class UtermServer
         }
         catch (BrowserRegistrationException ex)
         {
+            LeaveDeck(workerId, conn);
             await PutAwayAsync(workerId, conn).ConfigureAwait(false);
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, (WebSocketCloseStatus)ex.CloseCode, ex.Message)
@@ -113,7 +114,9 @@ public sealed partial class UtermServer
             var resumeToken = await _resumeTokens.MintAsync(workerId, role, conn.Holder).ConfigureAwait(false);
             await BindResumeTokenAsync(conn, resumeToken).ConfigureAwait(false);
             var hello = BrowserHello(workerId, role, state, resumeToken);
-            if (!onlyWatches) hello["presence_enabled"] = true;
+            var deck = _deps.Registry.TryGetDefinition(workerId, out var currentDefinition) ? currentDefinition
+                : new ServerConfig.SessionDefinition { Presence = true };
+            if (!onlyWatches && deck.Presence) hello["presence_enabled"] = true;
             await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(hello), ctx.RequestAborted).ConfigureAwait(false);
             // Per-browser owner="me"/"other" — required for second-browser tests.
             var hijackState = _deps.Hub.Router.HijackStateMsgFor(workerId, conn);
@@ -123,12 +126,13 @@ public sealed partial class UtermServer
 
             // DeckMux: presence_sync on join (+ fan-out when others present).
             // Whoever only watches is not one of the people, and is not told of them.
-            if (!onlyWatches)
+            if (!onlyWatches && deck.Presence)
             {
                 // In a browser test every tab is somebody of its own, though all have one login.
                 var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
                 var presenceSync = await _deckMux.OnBrowserConnectAsync(
                     workerId, conn, role, known ? p : null, ctx.RequestAborted).ConfigureAwait(false);
+                JoinDeck(workerId, conn, (string)presenceSync["your_id"]!, deck);
                 await conn.SendTextAsync(
                     ControlChannelCodec.EncodeControlFrame(presenceSync),
                     ctx.RequestAborted).ConfigureAwait(false);
@@ -221,6 +225,7 @@ public sealed partial class UtermServer
         }
         finally
         {
+            LeaveDeck(workerId, conn);
             await PutAwayAsync(workerId, conn).ConfigureAwait(false);
             // A session is idle from when the last one left, however long nothing was said.
             _deps.Hub.State.TouchActivity(workerId);
@@ -321,6 +326,7 @@ public sealed partial class UtermServer
         switch (mtype)
         {
             case "input" when message.GetValueOrDefault("data")?.ToString() is { Length: > 0 } typed:
+                await DeckTurnAsync(workerId, conn, message, ct).ConfigureAwait(false);
                 await HandleBrowserInputAsync(workerId, conn, typed, ct).ConfigureAwait(false);
                 break;
             case "hijack_request":
@@ -368,8 +374,8 @@ public sealed partial class UtermServer
             case "control_request":
             case "queued_input":
                 // Whoever only watches is not among the people there, and so is not heard.
-                await _deckMux.HandleMessageAsync(workerId, conn, message, ct)
-                    .ConfigureAwait(false);
+                await DeckTurnAsync(workerId, conn, message, ct).ConfigureAwait(false);
+                if (mtype == "presence_update") await _deckMux.HandleMessageAsync(workerId, conn, message, ct).ConfigureAwait(false);
                 break;
             case "fanout_send":
                 await BrowserFanoutSendAsync(conn, message, ct).ConfigureAwait(false);
@@ -416,7 +422,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;

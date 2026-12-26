@@ -21,7 +21,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleAnnotateSession(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
@@ -186,7 +186,7 @@ public sealed partial class UtermServer
     /// <summary>Returns null when authorized; otherwise an error <see cref="IResult"/>.</summary>
     private async Task<IResult?> RecordingGate(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!SessionPathId(sessionId))
         {
             return DetailError(422, "invalid session_id");
         }

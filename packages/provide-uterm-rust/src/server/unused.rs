@@ -4,7 +4,7 @@
 //! Settings that are read and checked but change nothing here. An operator who
 //! made one is told so.
 
-use crate::serverconfig::{SessionDefinition, TokenTransport, UtermServerConfig};
+use crate::serverconfig::{TokenTransport, UtermServerConfig};
 
 /// What there is to say about `config`, one line for each setting.
 pub(super) fn unused_settings(config: &UtermServerConfig) -> Vec<String> {
@@ -21,27 +21,6 @@ pub(super) fn unused_settings(config: &UtermServerConfig) -> Vec<String> {
              a cookie"
                 .to_owned(),
         );
-    }
-    let plain = SessionDefinition::provide_shell();
-    for session in &config.sessions {
-        for (name, is_set) in [
-            ("presence", session.presence != plain.presence),
-            (
-                "auto_transfer_idle_s",
-                session.auto_transfer_idle_s != plain.auto_transfer_idle_s,
-            ),
-            (
-                "keystroke_queue",
-                session.keystroke_queue != plain.keystroke_queue,
-            ),
-        ] {
-            if is_set {
-                let id = &session.session_id;
-                lines.push(format!(
-                    "setting_without_effect name=sessions.{name} session_id={id}"
-                ));
-            }
-        }
     }
     lines
 }
@@ -71,14 +50,8 @@ mod tests {
              [[sessions]]\nsession_id = \"a\"\npresence = true\nauto_transfer_idle_s = 5\n\
              keystroke_queue = \"replay\"\n",
         );
-        assert_eq!(said.len(), 5, "{said:?}");
-        for (line, name) in said.iter().zip([
-            "\"my.plugin\"",
-            "tunnel.token_transport",
-            "sessions.presence session_id=a",
-            "sessions.auto_transfer_idle_s",
-            "sessions.keystroke_queue",
-        ]) {
+        assert_eq!(said.len(), 2, "{said:?}");
+        for (line, name) in said.iter().zip(["\"my.plugin\"", "tunnel.token_transport"]) {
             assert!(line.contains(name), "{name}: {line}");
         }
     }

@@ -296,8 +296,9 @@ async def _login_record_case(
         fields[0], fields[4] = stat.S_IFMT(fields[0]) | mode, owner
         return os.stat_result(fields)
 
-    async def on_open(event: Any, *_args: Any, **_options: Any) -> None:
+    async def on_open(event: Any, *_args: Any, **_options: Any) -> bool:
         opened.append(event.username)
+        return True
 
     with tempfile.TemporaryDirectory() as made:
         path = Path(made).resolve()

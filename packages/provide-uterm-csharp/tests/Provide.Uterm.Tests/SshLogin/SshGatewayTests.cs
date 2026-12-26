@@ -142,7 +142,7 @@ public sealed class SshGatewayTests : IAsyncLifetime
         var key = NewKey(type);
         var client = Client([key]);
         await client.ConnectAsync(CancellationToken.None);
-        using var shell = client.CreateShellStream("xterm-256color", 80, 3, 0, 0, 4096);
+        var shell = Open(client.CreateShellStream("xterm-256color", 80, 3, 0, 0, 4096));
         Assert.NotNull(shell.Expect("[38;5;196mhere", Limit));
         shell.Write("ls\r");
         Assert.NotNull(shell.Expect("you typed ls\r", Limit));
@@ -303,7 +303,7 @@ public sealed class SshGatewayTests : IAsyncLifetime
         Serve();
         var client = Client([NewKey("ed25519")]);
         await client.ConnectAsync(CancellationToken.None);
-        using var shell = client.CreateShellStream("vt100", 80, 3, 0, 0, 4096);
+        var shell = Open(client.CreateShellStream("vt100", 80, 3, 0, 0, 4096));
         Assert.NotNull(shell.Expect("here", Limit));
         await _stop.CancelAsync();
         await _serving.WaitAsync(Limit);

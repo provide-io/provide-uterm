@@ -326,7 +326,7 @@ func withUshellWeb(def serverconfig.SessionDefinition, web http.RoundTripper) se
 	if def.ConnectorType != "ushell" {
 		return def
 	}
-	def.ConnectorConfig = map[string]any{connectors.UshellWebKey: web}
+	def.ConnectorConfig = map[string]any{connectors.UshellWebKey: web, "input_mode": def.InputMode}
 	return def
 }
 

@@ -119,6 +119,7 @@ export interface SessionHubOptions {
   /** Let any worker in when there is no token to ask for. */
   allowWorkersWithoutToken?: boolean | undefined;
   /** End the connection of a worker that sends a frame which is not what it says, rather than drop the frame. */
+  joinScreenTimeout?: "keep" | "retry" | "warn" | undefined;
   rejectInvalidWorkerFrames?: boolean | undefined;
   /** How much of one piece of output an event keeps, in characters. */
   maxEventDataChars?: number | undefined;
@@ -254,6 +255,8 @@ export class SessionHub {
   /** How fast each session may print for the browsers it has. */
   readonly browserPaces = new Map<string, SessionPace>();
   /** What the first hello says besides to the people of a session: what the parts of the server have to offer them. */
+  presenceEnabled?: (workerId: string) => boolean;
+  resetTurn?: (workerId: string) => void;
   readonly offers: Record<string, unknown> = {};
   /** Told of a browser once it was greeted and before it is shown the screen. */
   readonly browserJoinHooks: BrowserJoinHook[] = [];
@@ -341,6 +344,14 @@ export class SessionHub {
       },
     });
     this.presence = new PresenceManager({
+      joinScreenTimeout: options.joinScreenTimeout,
+      warn: (workerId, state) =>
+        this.router.tellOnly(
+          workerId,
+          { type: "error", message: "The worker has not sent its current screen." },
+          state,
+          state.awaitingScreen,
+        ),
       hub: {
         registry: this.registry,
         isHijacked: (state) => this.store.isHijacked(state),
@@ -580,6 +591,8 @@ export class SessionHub {
     // without the screen.
     const committed = await this.commitSnapshotEvent(workerId, snapshot, worker);
     if (committed !== undefined) {
+      const state = this.registry.require(workerId);
+      if (state.screenTimer !== undefined && state.workerWs === worker) takeWhoWaits(state);
       await this.router.broadcast(workerId, committed, worker, Number(committed.event_seq));
     }
   }
@@ -713,6 +726,7 @@ export class SessionHub {
   /** Attach `socket` as the worker for `workerId`, and say whether a lease has run out with that. */
   joinWorker(workerId: string, socket: WorkerSocket, arrival?: number): boolean {
     const leaseEnded = this.connections.registerWorker(workerId, socket, arrival);
+    this.resetTurn?.(workerId);
     this.report("session.registered", workerId, { metadata: { session_type: "worker" } });
     return leaseEnded;
   }

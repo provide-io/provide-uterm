@@ -38,7 +38,7 @@ internal static class SessionLoader
         if (Server.UtermServer.SessionIdError(def.SessionId) is { } idError)
         {
             // A configured id obeys the same rule as a created one, so its recording can always be retired.
-            throw new ArgumentException($"{idError}, got: '{def.SessionId}'");
+            throw new ArgumentException($"{idError}, got: {PyText.PyRepr(def.SessionId)}");
         }
 
         Take<string>(table, "display_name", v => def.DisplayName = v);
@@ -58,6 +58,10 @@ internal static class SessionLoader
         Take<string>(table, "input_mode", v => def.InputMode = v);
         Take<bool>(table, "auto_start", v => def.AutoStart = v);
         Take<bool>(table, "recording_enabled", v => def.RecordingEnabled = v);
+        Take<bool>(table, "presence", v => def.Presence = v);
+        Take<long>(table, "auto_transfer_idle_s", v => def.AutoTransferIdleS = v);
+        Take<string>(table, "keystroke_queue", v => def.KeystrokeQueue = v);
+        Take<bool>(table, "keystroke_replay_confirm", v => def.KeystrokeReplayConfirm = v);
         Take<bool>(table, "ephemeral", v => def.Ephemeral = v);
         Take<List<object>>(table, "tags", v => def.Tags = Texts(v));
         return def;

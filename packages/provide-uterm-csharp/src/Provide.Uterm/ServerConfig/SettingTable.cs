@@ -34,8 +34,7 @@ internal static class SettingTable
     private const string NoRegistry = "it announces itself to no registry";
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
-    private const string NoCapture = "it brings no captured session back";
-    private const string NoPam = "it serves no PAM integration";
+    private const string NoPam = "this PAM option is not implemented";
     private const string NoWebhookStore = "it does not serve recording.store_type='webhook'";
     private const string WrittenAtOnce = "it writes every event at once";
 
@@ -163,7 +162,7 @@ internal static class SettingTable
         }),
         ["session_persistence"] = new("SessionPersistenceConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
-            ["persist_capture"] = Refused(Flag, NoCapture, false),
+            ["persist_capture"] = Applied(Flag),
             ["previous_keep_days"] = Applied(Whole)
                 with { Check = v => (long)v is >= 0 and <= 3650 ? null : $"session_persistence.previous_keep_days must be between 0 (keep no previous sessions) and 3650, got: {v}" },
             ["previous_scrollback_lines"] = Applied(Whole)
@@ -172,20 +171,20 @@ internal static class SettingTable
         }, Rule: StateDirectoryWhereNeeded),
         ["pam"] = new("PamConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
-            ["notify_socket"] = Refused(Text, "it listens for no logins, so none would be captured"),
-            ["mode"] = Warned(Choice("notify", "capture"), NoPam, "notify"),
-            ["auto_session"] = Warned(Flag, NoPam, false),
+            ["notify_socket"] = Applied(Text),
+            ["mode"] = Applied(Choice("notify", "capture")),
+            ["auto_session"] = Refused(Flag, "it cannot start a shell as a PAM login", false),
             ["auto_session_command"] = Warned(Text, NoPam, "/bin/bash"),
-            ["relay_url"] = Warned(Text, NoPam),
+            ["relay_url"] = Refused(Text, "it does not forward logins to another relay"),
             ["relay_token"] = Warned(Text, NoPam),
-            ["capture_socket_dir"] = Warned(Text, NoPam),
-            ["capture_owner"] = Warned(Choice("pam_user", "hook", "none"), NoPam, "pam_user"),
-            ["tenant_id"] = Warned(Text, NoPam),
-            ["capture_owner_hook_url"] = Warned(Text, NoPam),
-            ["capture_owner_hook_secret"] = Warned(Text, NoPam),
-            ["capture_owner_hook_timeout_s"] = Warned(Number, NoPam, 1.0),
-            ["require_peer_uids"] = Warned(Wholes, NoPam),
-            ["capture_socket_mode"] = Warned(SocketMode, NoPam, 384L) with { Check = CaptureSocketMode },
+            ["capture_socket_dir"] = Applied(Text),
+            ["capture_owner"] = Applied(Choice("pam_user", "hook", "none")),
+            ["tenant_id"] = Applied(Text),
+            ["capture_owner_hook_url"] = Applied(Text),
+            ["capture_owner_hook_secret"] = Applied(Text),
+            ["capture_owner_hook_timeout_s"] = Applied(Number),
+            ["require_peer_uids"] = Applied(Wholes),
+            ["capture_socket_mode"] = Applied(SocketMode) with { Check = CaptureSocketMode },
         }, Rule: PamRules.Require),
         ["governance"] = new("GovernanceConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
@@ -219,8 +218,7 @@ internal static class SettingTable
         {
             ["session_id"] = Applied(Text),
             ["display_name"] = Applied(Text),
-            ["connector_type"] = Warned(Text, "it dials nothing, so the session waits for a worker to attach", "shell")
-                with { Serves = ["shell", "ushell"] },
+            ["connector_type"] = Applied(Text),
             ["connector_config"] = Applied(Table),
             ["input_mode"] = Applied(Choice("hijack", "open")),
             ["auto_start"] = Applied(Flag),
@@ -231,9 +229,10 @@ internal static class SettingTable
             ["tenant_id"] = Applied(Text),
             ["visibility"] = Applied(Choice("public", "operator", "private")),
             ["ephemeral"] = Applied(Flag),
-            ["presence"] = Warned(Flag, "presence is shown on every session", false),
-            ["auto_transfer_idle_s"] = Warned(Whole, "nobody idle is taken control from", 30L),
-            ["keystroke_queue"] = Warned(Choice("display", "replay"), "what is typed without control is always shown and never replayed", "display"),
+            ["presence"] = Applied(Flag),
+            ["auto_transfer_idle_s"] = Applied(Whole),
+            ["keystroke_queue"] = Applied(Choice("display", "replay")),
+            ["keystroke_replay_confirm"] = Applied(Flag),
         }, Many: true),
         ["graphical_targets"] = new("GraphicalTargetConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
@@ -261,6 +260,7 @@ internal static class SettingTable
         ["browser_rate_limit_per_sec"] = Applied(Number),
         ["rest_acquire_rate_limit_per_sec"] = Applied(Number),
         ["rest_send_rate_limit_per_sec"] = Applied(Number),
+        ["join_screen_timeout"] = Applied(Choice("keep", "retry", "warn")),
         ["worker_frame_on_invalid"] = Applied(Choice("drop", "reject")),
         ["max_connections_per_principal"] = Applied(Whole),
         ["allow_stale_owner_role_resume"] = Applied(Flag),

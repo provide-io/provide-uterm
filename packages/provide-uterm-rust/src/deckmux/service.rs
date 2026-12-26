@@ -166,6 +166,21 @@ impl DeckMuxPresence {
         role: &str,
         principal: Option<&dyn Principal>,
     ) -> Result<Message, DeckMuxError> {
+        let config = object([
+            ("auto_transfer_idle_s", 30.into()),
+            ("keystroke_queue", QueueMode::Display.as_str().into()),
+        ]);
+        self.connect_with_config(worker_id, ws, role, principal, config)
+    }
+
+    pub(crate) fn connect_with_config(
+        &self,
+        worker_id: &str,
+        ws: &dyn Conn,
+        role: &str,
+        principal: Option<&dyn Principal>,
+        config: Message,
+    ) -> Result<Message, DeckMuxError> {
         let user_id = resolve_user_id(ws, principal);
         let name = match principal {
             Some(p) => p
@@ -188,10 +203,6 @@ impl DeckMuxPresence {
         }
         drop(connections);
 
-        let config = object([
-            ("auto_transfer_idle_s", 30.into()),
-            ("keystroke_queue", QueueMode::Display.as_str().into()),
-        ]);
         let result = store.get_sync_payload(config);
         if store.count() > 1 {
             self.hub.broadcast(worker_id, &result)?;

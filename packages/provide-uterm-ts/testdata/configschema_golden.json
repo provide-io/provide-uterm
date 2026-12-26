@@ -907,6 +907,11 @@
         ],
         "optional": false,
         "required": false
+      },
+      "keystroke_replay_confirm": {
+        "kind": "bool",
+        "optional": false,
+        "required": false
       }
     }
   },
@@ -1043,6 +1048,16 @@
     },
     "rest_send_rate_limit_per_sec": {
       "kind": "float",
+      "optional": false,
+      "required": false
+    },
+    "join_screen_timeout": {
+      "kind": "literal",
+      "choices": [
+        "keep",
+        "retry",
+        "warn"
+      ],
       "optional": false,
       "required": false
     },
@@ -5028,7 +5043,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5037,6 +5053,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -5240,7 +5257,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5249,6 +5267,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -5269,6 +5288,419 @@
           "msg": "Input should be 'drop' or 'reject'"
         }
       ]
+    },
+    {
+      "name": "an invalid join screen policy",
+      "kwargs": {
+        "join_screen_timeout": "close"
+      },
+      "errors": [
+        {
+          "type": "literal_error",
+          "loc": [
+            "join_screen_timeout"
+          ],
+          "msg": "Input should be 'keep', 'retry' or 'warn'"
+        }
+      ]
+    },
+    {
+      "name": "a shared retry on join",
+      "kwargs": {
+        "join_screen_timeout": "retry"
+      },
+      "accepted": {
+        "environment": "production",
+        "server": {
+          "host": "127.0.0.1",
+          "port": 8780,
+          "public_base_url": "http://127.0.0.1:8780",
+          "title": "provide-uterm-server",
+          "node_id": "default",
+          "allowed_origins": [],
+          "max_sessions": null
+        },
+        "auth": {
+          "mode": "dev_token",
+          "principal_header": "x-uterm-principal",
+          "role_header": "x-uterm-role",
+          "tenant_header": "x-uterm-tenant",
+          "principal_cookie": "uterm_principal",
+          "role_cookie": "uterm_role",
+          "tenant_cookie": "uterm_tenant",
+          "surface_cookie": "uterm_surface",
+          "token_cookie": "uterm_token",
+          "jwt_issuer": "provide-uterm",
+          "jwt_audience": "provide-uterm-server",
+          "jwt_jwks_url": null,
+          "jwt_public_key_pem": null,
+          "jwt_algorithms": [
+            "HS256"
+          ],
+          "clock_skew_seconds": 15,
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_tenant_claim": "tenant_id",
+          "worker_bearer_token": null,
+          "api_keys_enabled": false,
+          "header_mode_acknowledged": false,
+          "require_jwt_in_production": false,
+          "trusted_proxy_ips": [],
+          "jwt_default_role": null,
+          "cf_access_team_domain": null,
+          "identity_provider": "local",
+          "delegate_roles": true,
+          "webhook_idp_url": null,
+          "webhook_idp_secret": null,
+          "webhook_idp_timeout_s": 2.0,
+          "webhook_idp_require_signed_response": true,
+          "webhook_idp_require_response_nonce": false,
+          "webhook_idp_forward_headers": [],
+          "webhook_idp_forward_cookies": [],
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
+        },
+        "control_plane": {
+          "backend": "memory",
+          "database_url": null,
+          "reap_interval_s": 3600,
+          "reap_retention_s": 604800
+        },
+        "ui": {
+          "app_path": "/app",
+          "assets_path": "/_terminal",
+          "xterm_cdn": "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0",
+          "fitaddon_cdn": "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0",
+          "fonts_cdn": "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap",
+          "xterm_cdn_integrity": "",
+          "fitaddon_cdn_integrity": ""
+        },
+        "recording": {
+          "enabled_by_default": false,
+          "directory": ".uterm-recordings",
+          "max_bytes": 0,
+          "retention_s": 0,
+          "control_channel_mode": "exclude",
+          "redact_sensitive": true,
+          "store_type": "local",
+          "webhook_url": null,
+          "webhook_secret": null,
+          "webhook_timeout_s": 2.0,
+          "flush_interval_s": 5.0,
+          "flush_batch_size": 100,
+          "screen_interval_s": 0.0
+        },
+        "profiles": {
+          "directory": ".uterm-profiles"
+        },
+        "security": {
+          "mode": "strict",
+          "dev_mode_acknowledged": false,
+          "csp": null,
+          "hsts": null,
+          "x_frame_options": null,
+          "x_content_type_options": null,
+          "referrer_policy": null,
+          "permissions_policy": null,
+          "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
+        },
+        "tunnel": {
+          "token_ttl_s": 3600,
+          "token_transport": "cookie",
+          "cookie_secure": true,
+          "cookie_samesite": "lax",
+          "ip_binding": false
+        },
+        "webhooks": {
+          "allow_loopback_destinations": false
+        },
+        "session_persistence": {
+          "persist_capture": false,
+          "previous_keep_days": 0,
+          "previous_scrollback_lines": 1000,
+          "state_dir": null
+        },
+        "pam": {
+          "notify_socket": null,
+          "mode": "notify",
+          "auto_session": false,
+          "auto_session_command": "/bin/bash",
+          "relay_url": null,
+          "relay_token": null,
+          "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "tenant_id": null,
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
+          "require_peer_uids": null,
+          "capture_socket_mode": 384
+        },
+        "governance": {
+          "policy_webhook_url": null,
+          "policy_webhook_secret": null,
+          "policy_webhook_timeout_s": 2.0,
+          "discovery_provider": "webhook",
+          "registry_webhook_url": null,
+          "registry_webhook_secret": null,
+          "registry_webhook_interval_s": 60.0,
+          "authz_webhook_url": null,
+          "authz_webhook_secret": null,
+          "authz_webhook_timeout_s": 2.0,
+          "behavioral_audit_url": null,
+          "behavioral_audit_secret": null,
+          "behavioral_audit_interval_s": 30.0,
+          "behavioral_max_cps": null,
+          "behavioral_min_jitter": null,
+          "behavioral_fail_open": false,
+          "telemetry_webhook_url": null,
+          "telemetry_webhook_secret": null,
+          "telemetry_webhook_timeout_s": 2.0,
+          "external_connectors": []
+        },
+        "audit": {
+          "chain_enabled": false,
+          "chain_file": null
+        },
+        "fanout_allow_unknown_members": false,
+        "sessions": [
+          {
+            "session_id": "provide-shell",
+            "display_name": "Provide Shell",
+            "connector_type": "shell",
+            "connector_config": {},
+            "input_mode": "open",
+            "auto_start": true,
+            "tags": [
+              "shell",
+              "reference"
+            ],
+            "recording_enabled": null,
+            "owner": null,
+            "tenant_id": null,
+            "visibility": "public",
+            "ephemeral": false,
+            "presence": false,
+            "auto_transfer_idle_s": 30,
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
+          }
+        ],
+        "graphical_targets": [],
+        "session_idle_timeout_s": 0,
+        "session_retention_s": 0,
+        "browser_rate_limit_per_sec": 300.0,
+        "rest_acquire_rate_limit_per_sec": 5.0,
+        "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "retry",
+        "worker_frame_on_invalid": "drop",
+        "max_connections_per_principal": 25,
+        "allow_stale_owner_role_resume": false,
+        "max_workers": 10000
+      }
+    },
+    {
+      "name": "a warning on join",
+      "kwargs": {
+        "join_screen_timeout": "warn"
+      },
+      "accepted": {
+        "environment": "production",
+        "server": {
+          "host": "127.0.0.1",
+          "port": 8780,
+          "public_base_url": "http://127.0.0.1:8780",
+          "title": "provide-uterm-server",
+          "node_id": "default",
+          "allowed_origins": [],
+          "max_sessions": null
+        },
+        "auth": {
+          "mode": "dev_token",
+          "principal_header": "x-uterm-principal",
+          "role_header": "x-uterm-role",
+          "tenant_header": "x-uterm-tenant",
+          "principal_cookie": "uterm_principal",
+          "role_cookie": "uterm_role",
+          "tenant_cookie": "uterm_tenant",
+          "surface_cookie": "uterm_surface",
+          "token_cookie": "uterm_token",
+          "jwt_issuer": "provide-uterm",
+          "jwt_audience": "provide-uterm-server",
+          "jwt_jwks_url": null,
+          "jwt_public_key_pem": null,
+          "jwt_algorithms": [
+            "HS256"
+          ],
+          "clock_skew_seconds": 15,
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_tenant_claim": "tenant_id",
+          "worker_bearer_token": null,
+          "api_keys_enabled": false,
+          "header_mode_acknowledged": false,
+          "require_jwt_in_production": false,
+          "trusted_proxy_ips": [],
+          "jwt_default_role": null,
+          "cf_access_team_domain": null,
+          "identity_provider": "local",
+          "delegate_roles": true,
+          "webhook_idp_url": null,
+          "webhook_idp_secret": null,
+          "webhook_idp_timeout_s": 2.0,
+          "webhook_idp_require_signed_response": true,
+          "webhook_idp_require_response_nonce": false,
+          "webhook_idp_forward_headers": [],
+          "webhook_idp_forward_cookies": [],
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
+        },
+        "control_plane": {
+          "backend": "memory",
+          "database_url": null,
+          "reap_interval_s": 3600,
+          "reap_retention_s": 604800
+        },
+        "ui": {
+          "app_path": "/app",
+          "assets_path": "/_terminal",
+          "xterm_cdn": "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0",
+          "fitaddon_cdn": "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0",
+          "fonts_cdn": "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap",
+          "xterm_cdn_integrity": "",
+          "fitaddon_cdn_integrity": ""
+        },
+        "recording": {
+          "enabled_by_default": false,
+          "directory": ".uterm-recordings",
+          "max_bytes": 0,
+          "retention_s": 0,
+          "control_channel_mode": "exclude",
+          "redact_sensitive": true,
+          "store_type": "local",
+          "webhook_url": null,
+          "webhook_secret": null,
+          "webhook_timeout_s": 2.0,
+          "flush_interval_s": 5.0,
+          "flush_batch_size": 100,
+          "screen_interval_s": 0.0
+        },
+        "profiles": {
+          "directory": ".uterm-profiles"
+        },
+        "security": {
+          "mode": "strict",
+          "dev_mode_acknowledged": false,
+          "csp": null,
+          "hsts": null,
+          "x_frame_options": null,
+          "x_content_type_options": null,
+          "referrer_policy": null,
+          "permissions_policy": null,
+          "block_private_connector_targets": false,
+          "ushell_block_private_addresses": false,
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
+        },
+        "tunnel": {
+          "token_ttl_s": 3600,
+          "token_transport": "cookie",
+          "cookie_secure": true,
+          "cookie_samesite": "lax",
+          "ip_binding": false
+        },
+        "webhooks": {
+          "allow_loopback_destinations": false
+        },
+        "session_persistence": {
+          "persist_capture": false,
+          "previous_keep_days": 0,
+          "previous_scrollback_lines": 1000,
+          "state_dir": null
+        },
+        "pam": {
+          "notify_socket": null,
+          "mode": "notify",
+          "auto_session": false,
+          "auto_session_command": "/bin/bash",
+          "relay_url": null,
+          "relay_token": null,
+          "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "tenant_id": null,
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
+          "require_peer_uids": null,
+          "capture_socket_mode": 384
+        },
+        "governance": {
+          "policy_webhook_url": null,
+          "policy_webhook_secret": null,
+          "policy_webhook_timeout_s": 2.0,
+          "discovery_provider": "webhook",
+          "registry_webhook_url": null,
+          "registry_webhook_secret": null,
+          "registry_webhook_interval_s": 60.0,
+          "authz_webhook_url": null,
+          "authz_webhook_secret": null,
+          "authz_webhook_timeout_s": 2.0,
+          "behavioral_audit_url": null,
+          "behavioral_audit_secret": null,
+          "behavioral_audit_interval_s": 30.0,
+          "behavioral_max_cps": null,
+          "behavioral_min_jitter": null,
+          "behavioral_fail_open": false,
+          "telemetry_webhook_url": null,
+          "telemetry_webhook_secret": null,
+          "telemetry_webhook_timeout_s": 2.0,
+          "external_connectors": []
+        },
+        "audit": {
+          "chain_enabled": false,
+          "chain_file": null
+        },
+        "fanout_allow_unknown_members": false,
+        "sessions": [
+          {
+            "session_id": "provide-shell",
+            "display_name": "Provide Shell",
+            "connector_type": "shell",
+            "connector_config": {},
+            "input_mode": "open",
+            "auto_start": true,
+            "tags": [
+              "shell",
+              "reference"
+            ],
+            "recording_enabled": null,
+            "owner": null,
+            "tenant_id": null,
+            "visibility": "public",
+            "ephemeral": false,
+            "presence": false,
+            "auto_transfer_idle_s": 30,
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
+          }
+        ],
+        "graphical_targets": [],
+        "session_idle_timeout_s": 0,
+        "session_retention_s": 0,
+        "browser_rate_limit_per_sec": 300.0,
+        "rest_acquire_rate_limit_per_sec": 5.0,
+        "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "warn",
+        "worker_frame_on_invalid": "drop",
+        "max_connections_per_principal": 25,
+        "allow_stale_owner_role_resume": false,
+        "max_workers": 10000
+      }
     },
     {
       "name": "the reject frame policy",
@@ -5452,7 +5884,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5461,6 +5894,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "reject",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -5649,7 +6083,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5658,6 +6093,7 @@
         "browser_rate_limit_per_sec": 10.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -5846,7 +6282,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -5855,6 +6292,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 2.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -6043,7 +6481,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6052,6 +6491,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 100.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -6240,7 +6680,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6249,6 +6690,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 2.5,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -6437,7 +6879,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6446,6 +6889,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 1.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -6841,7 +7285,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -6850,6 +7295,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,
@@ -7077,7 +7523,8 @@
             "ephemeral": false,
             "presence": false,
             "auto_transfer_idle_s": 30,
-            "keystroke_queue": "display"
+            "keystroke_queue": "display",
+            "keystroke_replay_confirm": true
           }
         ],
         "graphical_targets": [],
@@ -7086,6 +7533,7 @@
         "browser_rate_limit_per_sec": 300.0,
         "rest_acquire_rate_limit_per_sec": 5.0,
         "rest_send_rate_limit_per_sec": 20.0,
+        "join_screen_timeout": "keep",
         "worker_frame_on_invalid": "drop",
         "max_connections_per_principal": 25,
         "allow_stale_owner_role_resume": false,

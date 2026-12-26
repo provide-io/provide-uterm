@@ -156,7 +156,7 @@ async fn clear_and_mode() {
     assert_eq!(data(&c.clear()), [format!("{CLEAR_SCREEN}{PROMPT}")]);
     assert!(c.analysis().contains("current_line: ''"));
     for mode in ["hijack", "open"] {
-        let frames = c.set_mode(mode);
+        let frames = c.set_mode(crate::pty::InputMode::from_name(mode).unwrap());
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0]["input_mode"], json!(mode));
     }

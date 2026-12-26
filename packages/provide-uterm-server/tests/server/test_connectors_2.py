@@ -244,12 +244,13 @@ class TestSshSessionConnector:
 
     @pytest.mark.asyncio
     async def test_poll_messages_str_data(self) -> None:
-        """str data from asyncssh is encoded as latin-1 for the payload."""
+        """Already decoded text uses the selected encoding for byte counts."""
         c = _make_ssh_connector()
         _, _, mock_stdout = _attach_mock_ssh(c)
-        with patch("asyncio.wait_for", new=AsyncMock(return_value="hello")):
+        with patch("asyncio.wait_for", new=AsyncMock(return_value="é界")):
             msgs = await c.poll_messages()
-        assert any(m["type"] == "term" for m in msgs)
+        assert msgs[0]["data"] == "é界"
+        assert c._bytes_received == 5
 
     @pytest.mark.asyncio
     async def test_poll_messages_not_connected(self) -> None:
@@ -434,3 +435,36 @@ class TestSshSessionConnector:
         mock_stdin.write_eof.assert_called_once()
         mock_process.close.assert_called_once()
         assert c._conn is None
+
+
+@pytest.mark.parametrize("encoding", ["UTF-8", "utf8", " cp437", "", None, 1, []])
+def test_ssh_rejects_unknown_encoding(encoding: Any) -> None:
+    with pytest.raises(ValueError, match="ssh connector_config.encoding"):
+        _make_ssh_connector({"known_hosts": "keys", "encoding": encoding})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encoding", [None, "utf-8", "cp437"])
+async def test_ssh_encoding_in_both_directions(encoding: str | None) -> None:
+    config = {"known_hosts": "keys"}
+    if encoding is not None:
+        config["encoding"] = encoding
+    shell = _make_ssh_connector(config)
+    _, stdin, stdout = _attach_mock_ssh(shell)
+    text = "é界🙂"
+    data = text.encode(encoding or "utf-8", errors="replace")
+    stdout.read = AsyncMock(side_effect=[bytes([byte]) for byte in data])
+    await shell.handle_input(text)
+    stdin.write.assert_called_once_with(data)
+    printed = [frame["data"] for _ in data for frame in await shell.poll_messages() if frame["type"] == "term"]
+    assert "".join(printed) == ("é??" if encoding == "cp437" else text)
+
+
+@pytest.mark.asyncio
+async def test_ssh_incomplete_character_at_eof() -> None:
+    shell = _make_ssh_connector()
+    _, _, stdout = _attach_mock_ssh(shell)
+    stdout.read = AsyncMock(side_effect=[b"\xf0\x9f", b""])
+    assert await shell.poll_messages() == []
+    assert (await shell.poll_messages())[0]["data"] == "\ufffd"
+    assert not shell.is_connected()

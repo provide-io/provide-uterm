@@ -312,3 +312,16 @@ func (h *TermHub) spawnWorkerEmpty(_ context.Context, workerID string) {
 
 // SessionTenant is the tenant that the session is of, or nil.
 func (h *TermHub) SessionTenant(workerID string) *string { return h.State.SessionTenant(workerID) }
+
+// DeckAccess checks advisory control eligibility against current membership.
+// It grants no right to type and does not change a hijack.
+func (h *TermHub) DeckAccess(id string, ws BrowserConn) (uint64, bool) {
+	h.lock.Lock()
+	defer h.lock.Unlock()
+	st := h.registry.Get(id)
+	if st == nil {
+		return 0, false
+	}
+	role := st.Browsers[ws]
+	return st.WorkerGeneration, role == "admin" || role == "operator" && st.InputMode == InputModeOpen
+}

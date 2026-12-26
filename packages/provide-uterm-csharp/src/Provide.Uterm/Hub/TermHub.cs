@@ -42,6 +42,7 @@ public sealed class TermHubConfig
 
     /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
     public string WorkerFrameOnInvalid { get; set; } = "drop";
+    public string JoinScreenTimeout { get; set; } = "keep";
     public int MaxWorkers { get; set; } = 10000;
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public TimeSpan BrowserSendTimeout { get; set; } = TimeSpan.FromSeconds(5);
@@ -236,7 +237,7 @@ public sealed partial class TermHub : ILeaseHub
         Router = new MessageRouter(this, config.EventDequeMaxlen <= 0 ? 2000 : config.EventDequeMaxlen);
         Conn = new ConnectionManager(this);
         Presence = new PresenceManager(this);
-        Screens = new ScreenForOne(this);
+        Screens = new ScreenForOne(this, config.JoinScreenTimeout);
         Polling = new PollingCoordinator(this);
     }
 

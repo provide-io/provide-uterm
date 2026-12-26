@@ -76,7 +76,8 @@ public static class RfbInputFilter
             var rest = type[0] switch
             {
                 2 => BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(1, 2)) * 4u,
-                6 => BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(3, 4)),
+                // The high bit marks an extended clipboard message, outside the payload length.
+                6 => BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(3, 4)) & 0x7fff_ffffu,
                 _ => 0u,
             };
             if (type[0] == 6 && rest > MaxCutText)

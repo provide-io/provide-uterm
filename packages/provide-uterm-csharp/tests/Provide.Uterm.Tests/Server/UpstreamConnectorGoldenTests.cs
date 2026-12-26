@@ -95,14 +95,16 @@ public sealed class UpstreamConnectorGoldenTests
     }
 
     /// <summary>
-    /// What the script has the other side say; the corpus writes bytes as Latin-1. An SSH
-    /// channel carries bytes alone, so what the reference's library may hand over as text is
-    /// what it makes of that; and an empty read is its end.
+    /// The corpus writes bytes as Latin-1 and marks already decoded SSH text separately.
     /// </summary>
     private static List<UpstreamData?> Chunks(JsonElement written) => [.. written.EnumerateArray()
         .Where(one => one.ValueKind != JsonValueKind.String || one.GetString() != "")
-        .Select(one => one.ValueKind == JsonValueKind.String ? one.GetString()! : Text(one, "data")!)
-        .Select(said => said.Length == 0 ? null : new UpstreamData(Encoding.Latin1.GetBytes(said)))];
+        .Select(one =>
+        {
+            var text = one.ValueKind == JsonValueKind.Object && !one.GetProperty("binary").GetBoolean();
+            var said = one.ValueKind == JsonValueKind.String ? one.GetString()! : Text(one, "data")!;
+            return said.Length == 0 ? null : new UpstreamData((text ? Encoding.UTF8 : Encoding.Latin1).GetBytes(said), text);
+        })];
 
     /// <summary>The same of a WebSocket, whose messages say of themselves whether they are text.</summary>
     private static List<UpstreamData?> Messages(JsonElement written) => [.. written.EnumerateArray().Select(one =>
@@ -136,6 +138,7 @@ public sealed class UpstreamConnectorGoldenTests
     {
         "a session that says nothing" => [],
         "nothing to read" => [("poll", "")],
+        "CP437 input" => [("input", "é界🙂")],
         "input sent upstream" => [("input", "")],
         "input the endpoint cannot spell" or "input outside ASCII sent upstream" => [("input", "")],
         "control taken and held" => [("control", "pause")],
@@ -165,7 +168,7 @@ public sealed class UpstreamConnectorGoldenTests
 
     [Theory]
     [InlineData(Telnet, 14)]
-    [InlineData(Ssh, 40)]
+    [InlineData(Ssh, 44)]
     [InlineData(Ws, 21)]
     public async Task Settings_are_read_as_the_reference_reads_them(string corpus, int count)
     {
@@ -188,7 +191,7 @@ public sealed class UpstreamConnectorGoldenTests
 
     [Theory]
     [InlineData(Telnet, 20, "list\r\n", "naïve\r\n")]
-    [InlineData(Ssh, 23, "ls -la\r\n", "echo naïve\r\n")]
+    [InlineData(Ssh, 26, "ls -la\r\n", "echo naïve\r\n")]
     [InlineData(Ws, 23, "list\r\n", "naïve\r\n")]
     public async Task A_session_goes_as_the_references_does(string corpus, int count, string typed, string unusual)
     {
@@ -205,7 +208,7 @@ public sealed class UpstreamConnectorGoldenTests
                 said.AddRange(action switch
                 {
                     "poll" => await PolledAsync(connector),
-                    "input" => await connector.AnswerInputAsync(name == "input sent upstream" ? typed : unusual, CancellationToken.None),
+                    "input" => await connector.AnswerInputAsync(argument.Length > 0 ? argument : name == "input sent upstream" ? typed : unusual, CancellationToken.None),
                     "control" => connector.HandleControl(argument),
                     "mode" => connector.SetMode(argument),
                     _ => connector.ClearScreen(),

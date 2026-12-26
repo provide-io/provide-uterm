@@ -112,7 +112,7 @@ public static class Png
         s.Write(crcBytes);
     }
 
-    private static uint Crc32(ReadOnlySpan<byte> data)
+    internal static uint Crc32(ReadOnlySpan<byte> data)
     {
         // System.IO.Hashing not always available; use polynomial table.
         uint crc = 0xFFFF_FFFF;

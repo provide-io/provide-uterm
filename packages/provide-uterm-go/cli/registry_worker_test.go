@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
 )
 
 // hubLinkedRegistry is a registry wired to a real hub, with fake connectors and
@@ -239,3 +241,34 @@ func TestWorkersAttachedNeedsBothHalves(t *testing.T) {
 type stubWorkerWS struct{}
 
 func (stubWorkerWS) SendText(context.Context, string) error { return nil }
+
+type clearingConnector struct {
+	*fakeConnector
+	actions []string
+}
+
+func (c *clearingConnector) Clear() error {
+	c.actions = append(c.actions, "clear")
+	return nil
+}
+
+func (c *clearingConnector) Snapshot() session.Snapshot {
+	c.actions = append(c.actions, "snapshot")
+	return c.fakeConnector.Snapshot()
+}
+
+func TestClearRepaintsTheWorkerAfterTheConnectorClears(t *testing.T) {
+	r := newTestRegistry(t)
+	c := &clearingConnector{fakeConnector: newFakeConnector()}
+	defer func() { _ = c.Stop(context.Background()) }()
+	e := r.entries["provide-shell"]
+	e.conn = c
+	// Keep the bridge offline so no initial connection can request a snapshot.
+	e.bridge = bridge.New(bridge.Config{Worker: &sessionWorker{conn: c}})
+	if _, err := r.ClearSession(t.Context(), e.def.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.actions, ","); got != "clear,snapshot" {
+		t.Fatalf("connector actions = %q", got)
+	}
+}

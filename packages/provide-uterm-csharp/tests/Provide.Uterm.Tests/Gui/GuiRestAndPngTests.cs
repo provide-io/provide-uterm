@@ -280,22 +280,14 @@ public class GuiRestAndPngTests
     }
 
     [Fact]
-    public async Task Gui_Attach_Litevirt_Returns_501()
+    public async Task Gui_Attach_Litevirt_Respects_Egress_Guards()
     {
-        // litevirt is a canonical protocol, but this C# port ships no litevirt
-        // client → attach must fail closed with 501 (not supported).
         var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync();
         await using (server)
         {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var targetId = await CreateGraphicalTargetAsync(
-                graphicalTargets,
-                protocol: "litevirt",
-                endpoint: "10.0.0.5:7443");
-
-            var notSupported = await Assert.ThrowsAsync<ApiException>(() =>
-                client.GuiAttachAsync("demo", new Dictionary<string, object?> { ["target_id"] = targetId }));
-            Assert.Equal(501, notSupported.StatusCode);
+            var targetId = await CreateGraphicalTargetAsync(graphicalTargets, protocol: "litevirt", endpoint: "169.254.169.254:7443");
+            var (status, _) = await RawAttachAsync(baseUrl, token, targetId);
+            Assert.Equal(403, status);
         }
     }
 

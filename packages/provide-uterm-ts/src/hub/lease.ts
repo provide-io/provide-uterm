@@ -509,7 +509,7 @@ export class HijackLeaseManager {
     const state = this.#registry.get(workerId);
     if (state !== undefined) {
       for (const ws of dead) {
-        state.browsers.delete(ws);
+        state.removeBrowser(ws);
         if (this.#hub.isDashboardHijackActive(state) && state.hijackOwner === ws) {
           state.hijackOwner = undefined;
           state.hijackOwnerExpiresAt = undefined;

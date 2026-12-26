@@ -80,6 +80,7 @@ class UshellConnector(_SessionConnector):
         self._display_name = display_name or session_id
         self._connected = False
         self._welcomed = False
+        self._input_mode = (config or {}).get("input_mode", "open")
         self._buf = LineBuffer()
         self._dispatcher = CommandDispatcher(dict(extra_ctx or {}), send=(config or {}).get("send"))
         self._limit_s: float | None = (config or {}).get("limit_s")
@@ -135,8 +136,7 @@ class UshellConnector(_SessionConnector):
     async def poll_messages(self) -> list[dict[str, Any]]:
         """Return the initial welcome frames on first call after connect.
 
-        Returns a ``worker_hello`` frame (sets ``input_mode=open`` so all
-        operators can type) followed by the banner + first prompt.
+        Announce the current input mode before the banner and first prompt.
         Subsequent calls sleep briefly so the HostedSessionRuntime's
         recv_task can win the poll/recv race and deliver browser input.
         """
@@ -146,7 +146,7 @@ class UshellConnector(_SessionConnector):
             return []
         if not self._welcomed:
             self._welcomed = True
-            return [worker_hello("open"), *self._hand_out([term(BANNER + PROMPT)])]
+            return [worker_hello(self._input_mode), *self._hand_out([term(BANNER + PROMPT)])]
         if self._pending_frames:
             frames = self._hand_out(self._pending_frames)
             self._pending_frames = []
@@ -273,5 +273,5 @@ class UshellConnector(_SessionConnector):
         return self._hand_out([term(CLEAR_SCREEN + PROMPT)])
 
     async def set_mode(self, mode: str) -> list[dict[str, Any]]:
-        # Ushell is always open mode; silently accept set_mode calls.
+        self._input_mode = mode
         return [worker_hello(mode)]

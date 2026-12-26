@@ -121,6 +121,8 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("a visibility the set has", {"session_id": "s", "visibility": "private"}),
     ("a visibility nobody defined", {"session_id": "s", "visibility": "everyone"}),
     ("a keystroke queue nobody defined", {"session_id": "s", "keystroke_queue": "drop"}),
+    ("replay without confirmation", {"session_id": "s", "keystroke_replay_confirm": False}),
+    ("a malformed replay switch", {"session_id": "s", "keystroke_replay_confirm": "maybe"}),
     ("the replay keystroke queue", {"session_id": "s", "keystroke_queue": "replay"}),
     ("recording left unsaid", {"session_id": "s"}),
     ("recording turned on", {"session_id": "s", "recording_enabled": True}),

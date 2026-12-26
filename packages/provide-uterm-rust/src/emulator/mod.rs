@@ -202,8 +202,19 @@ impl TerminalEmulator {
             Encoding::Cp437 => decode_cp437(data),
             Encoding::Utf8 => self.utf8.decode(data),
         };
-        self.stream.feed(&mut self.screen, &text);
-        self.raw_tail.push_str(&text);
+        self.feed(&text);
+    }
+
+    pub(crate) fn finish(&mut self) {
+        let tail = self.utf8.finish();
+        if !tail.is_empty() {
+            self.feed(tail);
+        }
+    }
+
+    fn feed(&mut self, text: &str) {
+        self.stream.feed(&mut self.screen, text);
+        self.raw_tail.push_str(text);
         let mut last = self.raw_tail.char_indices().rev();
         if let Some((start, _)) = last.nth(RAW_TAIL_CHARS - 1) {
             self.raw_tail.drain(..start);

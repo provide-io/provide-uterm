@@ -195,5 +195,6 @@ it("keeps what a definition says of what this server has no use for", () => {
     presence: false,
     auto_transfer_idle_s: 30,
     keystroke_queue: "replay",
+    keystroke_replay_confirm: true,
   });
 });

@@ -178,12 +178,12 @@ public sealed class ShellStartsNoProgramTests
 
     /// <summary>It is no ushell under another name, which would work with the rights of the server.</summary>
     [Fact]
-    public async Task A_terminal_that_is_not_hosted_says_so()
+    public async Task A_terminal_requires_an_explicit_program()
     {
         await using var server = await C100Server.StartAsync();
         using var admin = server.Http(server.AdminToken);
         var (_, made) = await SendAsync(admin, "POST", "/api/connect", "{\"connector_type\":\"pty\"}");
         Assert.Equal("stopped", Text(made, "lifecycle_state"));
-        Assert.Equal("unsupported connector_type: 'pty'", Text(made, "last_error"));
+        Assert.Equal("PTYConnector requires 'command' in connector_config", Text(made, "last_error"));
     }
 }

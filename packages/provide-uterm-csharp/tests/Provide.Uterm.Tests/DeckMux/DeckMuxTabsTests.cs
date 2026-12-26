@@ -37,7 +37,7 @@ public sealed class DeckMuxTabsTests
     [Fact]
     public async Task Somebody_leaves_with_the_last_of_their_tabs()
     {
-        await using var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
+        await using var server = await C100Server.StartAsync(new() { Configure = config => { config.Sessions[^1].AutoStart = false; config.Sessions[^1].Presence = true; } });
         using var watcher = await server.BrowserAsync(server.Token("bob", "admin"));
         Assert.Equal(["/bob"], await PresentAsync(watcher));
         using var first = await server.BrowserAsync(server.Token("alice", "admin"));
@@ -59,7 +59,7 @@ public sealed class DeckMuxTabsTests
     [Fact]
     public async Task In_a_browser_test_every_tab_is_somebody()
     {
-        await using var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
+        await using var server = await C100Server.StartAsync(new() { Configure = config => { config.Sessions[^1].AutoStart = false; config.Sessions[^1].Presence = true; } });
         var saved = Environment.GetEnvironmentVariable(TestMode);
         Environment.SetEnvironmentVariable(TestMode, "1");
         try
@@ -74,4 +74,61 @@ public sealed class DeckMuxTabsTests
             Environment.SetEnvironmentVariable(TestMode, saved);
         }
     }
+
+    [Fact]
+    public async Task An_idle_handoff_returns_queued_keys_only_to_the_sender()
+    {
+        foreach (var row in SecurityCorpus.Rows("deckmux_hosted_golden.json", "cases", 2))
+        {
+            await using var server = await C100Server.StartAsync(new() { Configure = config =>
+            {
+                var session = config.Sessions[^1];
+                session.AutoStart = false;
+                session.Presence = true;
+                session.AutoTransferIdleS = 1;
+                session.KeystrokeQueue = SecurityCorpus.Text(row, "queue")!;
+            } });
+            using var first = await server.BrowserAsync(server.AdminToken);
+            var config = (await NextAsync(first, "presence_sync")).GetProperty("config");
+            Assert.Equal(1, config.GetProperty("auto_transfer_idle_s").GetInt32());
+            Assert.True(config.GetProperty("keystroke_replay_confirm").GetBoolean());
+            using var second = await server.BrowserAsync(server.Token("second", "admin"));
+            _ = await PresentAsync(second);
+            await SendAsync(first, new() { ["type"] = "control_request" });
+            _ = await NextAsync(first, "control_transfer");
+            _ = await NextAsync(second, "control_transfer");
+            await SendAsync(second, new() { ["type"] = "queued_input", ["keys"] = SecurityCorpus.Text(row, "keys") });
+            Assert.Equal(SecurityCorpus.Text(row, "display"), (await NextAsync(second, "presence_update")).GetProperty("queued_keys").GetString());
+            var held = await NextAsync(first, "presence_update", "control_transfer");
+            Assert.Equal("control_transfer", held.GetProperty("type").GetString());
+            Assert.Equal(SecurityCorpus.Text(row, "public"), held.GetProperty("queued_keys").GetString());
+            var got = await NextAsync(second, "control_transfer");
+            Assert.Equal("auto_idle", got.GetProperty("reason").GetString());
+            Assert.Equal(SecurityCorpus.Text(row, "transfer"), got.GetProperty("queued_keys").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Default_session_does_not_announce_a_deck()
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
+        using var tab = await server.BrowserAsync(server.AdminToken);
+        Assert.False((await NextAsync(tab, "hello")).TryGetProperty("presence_enabled", out _));
+        await SendAsync(tab, new() { ["type"] = "control_request" });
+        await SendAsync(tab, new() { ["type"] = "ping" });
+        var next = await NextAsync(tab, "control_transfer", "presence_sync", "pong");
+        Assert.Equal("pong", next.GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public void Display_keeps_at_most_256_complete_characters()
+    {
+        var tail = string.Concat(Enumerable.Repeat("🙂", 256));
+        Assert.Equal(tail, Provide.Uterm.Server.DeckKeys.Append("x", tail));
+        Assert.Equal("↑↓→←↵↵⇥⌫⌫⎋", Provide.Uterm.Server.DeckKeys.Display("\x1b[A\x1b[B\x1b[C\x1b[D\r\n\t\b\x7f\x1b\x01"));
+    }
+
+    private static Task SendAsync(WebSocket socket, Dictionary<string, object?> values) =>
+        socket.SendAsync(System.Text.Encoding.UTF8.GetBytes(Provide.Uterm.ControlChannel.ControlChannelCodec.EncodeControlFrame(values)),
+            WebSocketMessageType.Text, true, default);
 }

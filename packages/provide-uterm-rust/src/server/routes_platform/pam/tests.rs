@@ -171,3 +171,18 @@ async fn nobody_is_asked_whose_a_session_is_that_was_not_made() {
     assert_eq!(asked(false).await, 1);
     assert_eq!(asked(true).await, 0);
 }
+
+#[tokio::test]
+async fn failed_adoption_leaves_no_login_and_can_be_retried() {
+    let server = down(&[7], |_| ());
+    let open = event(&json!({"event":"open","mode":"capture","username":"ada","pid":7}));
+    let id = "pam-ada-capture-7-70";
+    server
+        .registry
+        .fail_next(RegistryError::Conflict("full".into()));
+    server.integration.adopt().await;
+    assert!(!server.integration.logins.lock().await.is_open(&open, id));
+    server.integration.adopt().await;
+    assert!(server.integration.logins.lock().await.is_open(&open, id));
+    assert_eq!(server.registry.calls(), ["create pam-ada-capture-7-70"; 2]);
+}

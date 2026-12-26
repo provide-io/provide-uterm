@@ -56,9 +56,7 @@ public sealed partial class UtermServer
         line => _deps.Hub.Log("warning", $"{line} session_id={sessionId}"));
 
     /// <summary>
-    /// The connector that a session of this kind runs. <c>shell</c> starts no program and
-    /// reaches nothing. A <c>pty</c> is not hosted yet, and says so: it is no other kind of
-    /// session instead.
+    /// The connector that a session of this kind runs. Only pty starts a local program.
     /// </summary>
     /// <exception cref="ArgumentException">Its configuration is none.</exception>
     private IHostedConnector ConnectorFor(string sessionId, SessionDefinition def)
@@ -75,9 +73,11 @@ public sealed partial class UtermServer
         Action<string> log = line => _deps.Hub.Log("warning", line);
         return def.ConnectorType switch
         {
+            "pty" => new Pty.PtyConnector(config),
+            "pty_capture" => new Pty.CaptureConnector(sessionId, config, _captureState),
             "shell" => new ReferenceShellConnector(sessionId, name, config),
             "ushell" => new Shell.UshellConnector(
-                sessionId, new Shell.UshellConnectorConfig { DisplayName = name, HttpClient = _ushellWeb }),
+                sessionId, new Shell.UshellConnectorConfig { DisplayName = name, InputMode = def.InputMode, HttpClient = _ushellWeb }),
             "ssh" => new SshSessionConnector(sessionId, name, config, log),
             "telnet" => new TelnetSessionConnector(sessionId, name, config, log),
             "websocket" => new WebSocketSessionConnector(sessionId, name, config, log),

@@ -149,6 +149,7 @@ impl Setup {
         });
         let registry = Arc::new(MemoryRegistry::new());
         let mut public = session("s", Some("alice"), "public");
+        public.presence = true;
         public.created_at = "2020-01-01T00:00:00Z".parse().unwrap();
         registry.insert(public);
         for session in &config.sessions {
@@ -294,8 +295,10 @@ pub async fn browser(server: &TestServer, id: &str, token: &str) -> (Peer, Objec
     assert_eq!(hello["type"], "hello");
     let state = browser.next().await;
     assert_eq!(state["type"], "hijack_state");
-    let roster = browser.next().await;
-    assert_eq!(roster["type"], "presence_sync");
+    if hello.get("presence_enabled") == Some(&json!(true)) {
+        let roster = browser.next().await;
+        assert_eq!(roster["type"], "presence_sync");
+    }
     (browser, hello)
 }
 

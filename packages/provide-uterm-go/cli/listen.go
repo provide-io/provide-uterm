@@ -7,7 +7,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os/signal"
@@ -71,14 +70,14 @@ func newListenCmd() *cobra.Command {
 // runListen serves telnet clients until SIGINT/SIGTERM or the end of ctx.
 func runListen(ctx context.Context, opts listenOptions, out io.Writer) error {
 	if opts.Port == 0 {
-		return errors.New("--port must be non-zero")
+		return usageErrorf("--port must be non-zero")
 	}
 	mode := colors.ColorMode(opts.ColorMode)
 	if mode != colors.ModePassthrough && mode != colors.Mode256 && mode != colors.Mode16 {
-		return fmt.Errorf("--color-mode must be passthrough, 256, or 16, got %q", opts.ColorMode)
+		return usageErrorf("--color-mode must be passthrough, 256, or 16, got %q", opts.ColorMode)
 	}
 	if opts.TextEncoding != gateway.Latin1 && opts.TextEncoding != gateway.CP437 {
-		return fmt.Errorf("--text-encoding must be latin-1 or cp437, got %q", opts.TextEncoding)
+		return usageErrorf("--text-encoding must be latin-1 or cp437, got %q", opts.TextEncoding)
 	}
 	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

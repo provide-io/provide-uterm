@@ -153,6 +153,9 @@ func runValidators(cfg *UtermServerConfig) error {
 	if !inSet(cfg.Environment, "dev", "production") {
 		return literalError("environment", "dev", "production")
 	}
+	if !inSet(cfg.JoinScreenTimeout, "keep", "retry", "warn") {
+		return literalError("join_screen_timeout", "keep", "retry", "warn")
+	}
 	if !inSet(cfg.WorkerFrameOnInvalid, "drop", "reject") {
 		return literalError("worker_frame_on_invalid", "drop", "reject")
 	}

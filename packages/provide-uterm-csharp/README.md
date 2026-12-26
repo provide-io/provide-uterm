@@ -9,6 +9,15 @@ C# port of the provide-uterm terminal session platform, wire-compatible with
 the Python reference and aligned with the Go port's package map. Target
 framework: **.NET 10**.
 
+## Terminal images
+
+`ushell render` accepts PNG, APNG, GIF, JPEG and WebP, including animated
+WebP. The .NET package uses SkiaSharp for JPEG and WebP. Blending overlapping
+WebP frames can differ from the Python reference by two levels per channel.
+BMP and TIFF return format-specific errors. Decoding is bounded to 16 MiB of
+input, 16,777,216 pixels per frame, 2,000 frames and 64 Mi characters of ANSI
+output. The total source and scaled pixel budgets are each 268,435,456.
+
 ## Compatibility contract
 
 Python remains the behavioral oracle. Wire formats and observable text
@@ -26,6 +35,16 @@ Parity-label definitions — `served`, `unserved`, `unsupported`, `partial`,
 | `Frames` | Frame types + builders |
 | `Vt` / `Emulator` | pyte-compatible screen/stream |
 | `Hub` / `Server` | Lease, presence, REST health/sessions, WS host |
+
+Idle WebSockets use a 20-second ping interval and a 20-second reply timeout.
+After a missed pong, .NET aborts the socket. The C# transport reports code
+1011 and `keepalive ping timeout` locally. The peer can see a dropped
+connection without a close frame.
+
+On Linux and macOS, a server administrator can host a `pty` session with an
+absolute `command`, a list of `args`, and optional `env`, `cols`, and `rows`.
+Programs run under the server account with a restricted environment. C#
+refuses account switching, PAM credentials, and capture library injection.
 
 ## Package map (mirrors Go)
 
@@ -78,16 +97,58 @@ what each command takes.
 
 ## Sessions
 
-The server runs sessions of the types `shell`, `ushell`, `telnet`, `ssh` and
+The server runs sessions of the types `shell`, `ushell`, `pty`, `pty_capture`, `telnet`, `ssh` and
 `websocket`. A session that cannot reach its other side tries again, up to five
 seconds apart; one whose other side has ended, or refuses it for good, stops and
 says why in `last_error`. An `ssh` session trusts the host keys of the
 `known_hosts` file it names, and refuses a key that is marked `@revoked` there.
 
-A session of the type `pty` or `pty_capture` can be made, but stops when it is
-started: this port starts no program for a session yet.
+On Unix, `pty_capture` receives framed output and terminal sizes from local
+producers on an absolute `socket_path` in a trusted directory. The socket mode
+defaults to 0600 and also accepts 0660. Input requires a `stdin_socket_path`
+or, on Linux, an announcement from the capture login or its descendants.
+Producer disconnects leave the terminal available for reconnection.
+
+The `[pam]` section accepts an absolute `notify_socket` on Unix. Its mode is
+0600. Set `require_peer_uids` to restrict callers by kernel credentials.
+An empty list rejects all peers. With `mode = "capture"`, a login can open a
+capture socket directly under `capture_socket_dir` or, by default, beside
+the notification socket. Use a directory owned by root or the service
+account, without world write access. Logout removes that login's session.
+
+On Linux, the server also adopts root-owned login records on startup and
+checks process start times to retire sessions after exit or PID reuse.
+`capture_owner` accepts `pam_user`, `none` or `hook`. For `hook`, set
+`capture_owner_hook_url` and `capture_owner_hook_secret`. The signed request
+includes SSH key fingerprints. Only a signed reply with the same nonce can
+set the owner or restrict visibility to private. A failed request leaves
+the capture ownerless with operator visibility.
+
+For restart recovery set `session_persistence.persist_capture` and supply
+an absolute, private `session_persistence.state_dir`. Linux restores the
+screen when the login still has the recorded process start time and the
+socket is still confined. With `previous_keep_days` above zero, the last
+screen and up to `previous_scrollback_lines` are available as a previous
+session after logout. Treat these files as sensitive terminal recordings.
+
+The server accepts inbound relay events on `POST /api/pam-events`.
+Outbound forwarding and account switching remain unimplemented.
+
+### LiteVirt consoles
+
+Both GUI attach and the browser VNC relay support `protocol = "litevirt"`.
+Set the target address to the gRPC host and port and `vm_name` to the
+machine. The client uses system TLS trust and dials only addresses approved
+by the connector egress guard. Plaintext requires `config.insecure_no_tls = true`
+and every resolved address must be loopback.
 
 ## Settings
+
+`join_screen_timeout` applies when a browser waits five seconds for a worker
+to send its current screen. The default `keep` continues waiting. Choose
+`retry` to ask once more or `warn` to notify only the browsers still waiting.
+A shared terminal tunnel keeps the latest 32,768 Unicode characters in
+memory until it disconnects or another worker replaces it.
 
 The configuration document is the one every backend reads, and
 [`ServerConfig/SettingTable.cs`](src/Provide.Uterm/ServerConfig/SettingTable.cs)
@@ -98,8 +159,8 @@ says of each setting in it what this server does:
   the server does not start when it is set to anything but its default. Those are
   `auth.delegate_roles` off,
   the recording store `webhook`,
-  `recording.screen_interval_s`, the persistence of PAM capture sessions,
-  `pam.notify_socket`, the registry, behavioral audit and telemetry webhooks and
+  `recording.screen_interval_s`,
+  `pam.auto_session`, `pam.relay_url`, the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

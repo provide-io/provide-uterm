@@ -232,6 +232,7 @@ public sealed partial class ConnectionManager
             if (st is not null)
             {
                 st.Browsers.Remove(ws);
+                if (st.AwaitingScreen.Remove(ws) && st.AwaitingScreen.Count == 0 && st.ScreenDeadline is not null) ScreenForOne.ForgetWhoWaits(st);
                 if (ReferenceEquals(st.PendingDashboardBrowser, ws))
                 {
                     var canceledReservation = st.PendingPauseReservation;
@@ -310,12 +311,14 @@ public sealed partial class ConnectionManager
     public async Task<(bool Ok, Exception? Error)> SendWorkerAsync(
         string workerId,
         Dictionary<string, object?> msg,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IWorkerWs? expected = null)
     {
         IWorkerWs? ws;
         lock (_hub.SharedLock)
         {
             ws = _hub.Registry.Get(workerId)?.WorkerWs;
+            if (expected is not null && !ReferenceEquals(ws, expected)) return (false, null);
         }
 
         if (ws is null)

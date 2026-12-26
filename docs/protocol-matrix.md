@@ -110,6 +110,14 @@ infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
 `scripts/run_fanout_security_scenarios.py`.
 
+## Hosted SSH terminal encoding
+
+Set `connector_config.encoding` to `"utf-8"` (the default) or `"cp437"`.
+The same setting controls keystrokes and output. UTF-8 characters can span
+multiple reads. Invalid sequences and an incomplete final character appear
+as U+FFFD. CP437 hosts receive `?` for each unrepresentable character.
+All other values, including explicit null, are rejected.
+
 ## Logging in through an SSH gateway
 
 The design, and what every port is held to, is in
@@ -135,7 +143,7 @@ A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
 | `/docs`, `/redoc` and `/openapi.json` | served; they come with the web framework | not there |
 | A host name to listen on that has several addresses, as `localhost` has | listens on all of them | Rust and TypeScript: on its IPv4 address |
 | Half of a character in what a client sends (`"\ud800"` in JSON) | becomes `?` | Go: becomes U+FFFD |
-| `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | Go: PNG, APNG, GIF and JPEG. Rust: all but a TIFF in YCbCr or Lab colours. TypeScript: also WebP, BMP and TIFF, with the exceptions its README names. What is not read is refused by name |
+| `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | Go: PNG, APNG, GIF and JPEG. C# also reads WebP. Rust: all but a TIFF in YCbCr or Lab colours. TypeScript: also WebP, BMP and TIFF, with the exceptions its README names. What is not read is refused by name |
 
 ## Hijack control
 

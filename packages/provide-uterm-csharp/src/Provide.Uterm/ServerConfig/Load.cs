@@ -62,6 +62,7 @@ public static class ConfigLoader
         Take<double>(root, "browser_rate_limit_per_sec", v => cfg.BrowserRateLimitPerSec = v);
         Take<double>(root, "rest_acquire_rate_limit_per_sec", v => cfg.RestAcquireRateLimitPerSec = v);
         Take<double>(root, "rest_send_rate_limit_per_sec", v => cfg.RestSendRateLimitPerSec = v);
+        Take<string>(root, "join_screen_timeout", v => cfg.JoinScreenTimeout = v);
         Take<string>(root, "worker_frame_on_invalid", v => cfg.WorkerFrameOnInvalid = v);
         Take<long>(root, "max_workers", v => cfg.MaxWorkers = Clamped(v));
         Take<long>(root, "max_connections_per_principal", v => cfg.MaxConnectionsPerPrincipal = Clamped(v));
@@ -80,6 +81,19 @@ public static class ConfigLoader
             Take<long>(t, "reap_interval_s", v => cfg.ControlPlane.ReapIntervalS = v);
             Take<long>(t, "reap_retention_s", v => cfg.ControlPlane.ReapRetentionS = v);
         });
+        Take<TomlTable>(root, "pam", t =>
+        {
+            Take<string>(t, "mode", v => cfg.Pam.Mode = v);
+            Take<string>(t, "notify_socket", v => cfg.Pam.NotifySocket = v);
+            Take<List<object>>(t, "require_peer_uids", v => cfg.Pam.RequirePeerUids = v.Cast<long>().ToList());
+            Take<string>(t, "capture_socket_dir", v => cfg.Pam.CaptureSocketDir = v);
+            Take<long>(t, "capture_socket_mode", v => cfg.Pam.CaptureSocketMode = Clamped(v));
+            Take<string>(t, "capture_owner_hook_url", v => cfg.Pam.CaptureOwnerHookUrl = v);
+            Take<string>(t, "capture_owner_hook_secret", v => cfg.Pam.CaptureOwnerHookSecret = v);
+            Take<double>(t, "capture_owner_hook_timeout_s", v => cfg.Pam.CaptureOwnerHookTimeoutS = v);
+            Take<string>(t, "capture_owner", v => cfg.Pam.CaptureOwner = v);
+            Take<string>(t, "tenant_id", v => cfg.Pam.TenantId = v);
+        });
         Take<TomlTable>(root, "audit", t =>
         {
             Take<bool>(t, "chain_enabled", v => cfg.Audit.ChainEnabled = v);
@@ -87,6 +101,7 @@ public static class ConfigLoader
         });
         Take<TomlTable>(root, "session_persistence", t =>
         {
+            Take<bool>(t, "persist_capture", v => cfg.SessionPersistence.PersistCapture = v);
             Take<long>(t, "previous_keep_days", v => cfg.SessionPersistence.PreviousKeepDays = Clamped(v));
             Take<long>(t, "previous_scrollback_lines", v => cfg.SessionPersistence.PreviousScrollbackLines = Clamped(v));
             Take<string>(t, "state_dir", v => cfg.SessionPersistence.StateDir = v);

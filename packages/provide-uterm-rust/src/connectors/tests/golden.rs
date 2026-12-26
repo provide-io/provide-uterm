@@ -14,9 +14,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::super::config::Config;
 use super::super::wsurl::WsUrl;
-use super::super::{build, remote, OutputEvent};
+use super::super::{build, remote, Notice};
 use super::*;
-use crate::screen::decode_cp437;
 use crate::transports::TextEncoding;
 
 pub(super) fn corpus(name: &str) -> Value {
@@ -35,7 +34,7 @@ fn cases<'a>(corpus: &'a Value, section: &str, want: usize) -> &'a [Value] {
 fn configurations_are_taken_as_the_reference_takes_them() {
     for (kind, file, count) in [
         ("telnet", "telnetconnector_golden.json", 14),
-        ("ssh", "sshconnector_golden.json", 40),
+        ("ssh", "sshconnector_golden.json", 44),
         ("websocket", "wsconnector_golden.json", 21),
     ] {
         for case in cases(&corpus(file), "config_cases", count) {
@@ -99,11 +98,15 @@ fn output(case: &Value) -> String {
         .collect()
 }
 
-fn decoded(events: &[OutputEvent]) -> String {
-    events
-        .iter()
-        .map(|event| decode_cp437(&event.data))
-        .collect()
+fn watch_output(connector: &dyn Connector) -> Arc<Mutex<String>> {
+    let said = Arc::new(Mutex::new(String::new()));
+    let output = Arc::clone(&said);
+    connector.add_watch(Box::new(move |notice| {
+        if let Notice::Text(text) = notice {
+            lock(&output).push_str(text);
+        }
+    }));
+    said
 }
 
 /// The generators name each script's steps; the corpora hold the outcomes.
@@ -120,6 +123,7 @@ async fn act(connector: &dyn Connector, name: &str) {
         "input the endpoint cannot spell" | "input outside ASCII sent upstream" => {
             input("naïve\r\n").await.expect("input");
         }
+        "CP437 input" => input("é界🙂").await.expect("input"),
         "control taken and held" => connector.handle_control("pause"),
         "control taken and released" => {
             connector.handle_control("pause");
@@ -147,36 +151,50 @@ fn received(chunk: &Value) -> Result<Vec<u8>, TransportError> {
 
 /// [`received`] from an SSH channel, where nothing at all is its end.
 fn received_by_ssh(chunk: &Value) -> Result<Vec<u8>, TransportError> {
+    if chunk["binary"] == false && chunk["data"] != "" {
+        return Ok(chunk["data"].as_str().expect("text").as_bytes().to_vec());
+    }
     let ended = json!({"closed": true});
     received(if chunk["data"] == "" { &ended } else { chunk })
 }
 
-async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Value) {
+async fn replay(connector: TransportConnector, ssh: bool, case: &Value) {
     let name = case["name"].as_str().expect("a name");
     let fake = Arc::new(Fake::default());
     let dialed = Arc::clone(&fake);
-    let build = move || {
-        session_with(
-            Arc::clone(&dialed),
-            target(false),
-            encoding,
-            Encoding::Cp437,
-        )
+    let (send, receive) = if ssh {
+        remote::ssh_encoding(case["config"].get("encoding")).expect("encoding")
+    } else {
+        (SendEncoding::Cp437, Encoding::Cp437)
     };
+    let build = move || session_with(Arc::clone(&dialed), target(false), send, receive);
     let connector = connector.with_build(Box::new(build));
     connector.start().await.expect("start");
+    let said = watch_output(&connector);
     for chunk in case["chunks"].as_array().expect("chunks") {
-        fake.queue(match encoding {
-            SendEncoding::Utf8 => received_by_ssh(chunk),
-            SendEncoding::Cp437 => received(chunk),
+        fake.queue(if ssh {
+            received_by_ssh(chunk)
+        } else {
+            received(chunk)
         });
     }
     let want = output(case);
     let connected = case["connected"].as_bool().expect("a bool");
     eventually(name, || {
-        decoded(&connector.events()) == want && connector.is_connected() == connected
+        *lock(&said) == want && connector.is_connected() == connected
     })
     .await;
+    if name == "incomplete UTF-8 at EOF" {
+        shows(&connector, "�").await;
+        assert_eq!(
+            connector
+                .events()
+                .iter()
+                .flat_map(|e| e.data.iter().copied())
+                .collect::<Vec<_>>(),
+            [0xf0, 0x9f]
+        );
+    }
     act(&connector, name).await;
     assert_eq!(connector.analysis(), case["analysis"], "{name}");
     // Bytes were written one character each here too.
@@ -200,7 +218,7 @@ async fn telnet_sessions_replay() {
     let corpus = corpus("telnetconnector_golden.json");
     for case in cases(&corpus, "drive_cases", 20) {
         let connector = remote::telnet("sess-1", &config(&case["config"])).expect("built");
-        replay(connector, SendEncoding::Cp437, case).await;
+        replay(connector, false, case).await;
     }
     refuses_a_mode(&corpus, &remote::telnet("s", &Map::new()).expect("built"));
 }
@@ -208,11 +226,11 @@ async fn telnet_sessions_replay() {
 #[tokio::test]
 async fn ssh_sessions_replay() {
     let corpus = corpus("sshconnector_golden.json");
-    for case in cases(&corpus, "drive_cases", 23) {
+    for case in cases(&corpus, "drive_cases", 26) {
         let mut config = config(&case["config"]);
         config.insert("insecure_no_host_check".into(), true.into());
         let connector = remote::ssh("sess-1", &config).expect("built");
-        replay(connector, SendEncoding::Utf8, case).await;
+        replay(connector, true, case).await;
     }
 }
 
@@ -294,7 +312,7 @@ async fn failed_writes_replay() {
     for kind in ["telnet", "ssh", "ws"] {
         let (built, encoding): (fn(&_, &_) -> _, _) = match kind {
             "telnet" => (remote::telnet, Encoding::Cp437),
-            "ssh" => (remote::ssh, Encoding::Cp437),
+            "ssh" => (remote::ssh, Encoding::Utf8),
             _ => (remote::websocket, Encoding::Utf8),
         };
         let config = match kind {
@@ -313,28 +331,22 @@ async fn failed_writes_replay() {
                 session_with(dialed, target(false), SendEncoding::Utf8, encoding)
             }));
             connector.start().await.expect("start");
+            let said = watch_output(&connector);
             fake.is_gone.store(true, Ordering::SeqCst);
             connector.handle_input("x").await.expect(&name);
             for left in case["left"].as_array().expect("left") {
                 let data = left.as_str().expect("text");
-                fake.queue(Ok(match encoding {
-                    Encoding::Utf8 => data.as_bytes().to_vec(),
-                    Encoding::Cp437 => received(left).expect("bytes"),
-                }));
+                fake.queue(if kind == "ws" {
+                    Ok(data.as_bytes().to_vec())
+                } else {
+                    received(left)
+                });
             }
             fake.queue(received(&json!({"closed": true})));
             eventually(&name, || !connector.is_connected()).await;
             assert_eq!(connector.is_connected(), case["connected"], "{name}");
-            let said: Vec<u8> = connector
-                .events()
-                .into_iter()
-                .flat_map(|e| e.data)
-                .collect();
             let want = output(case);
-            match encoding {
-                Encoding::Utf8 => assert_eq!(said, want.as_bytes(), "{name}"),
-                Encoding::Cp437 => assert_eq!(decode_cp437(&said), want, "{name}"),
-            }
+            assert_eq!(*lock(&said), want, "{name}");
             assert_eq!(connector.analysis(), case["analysis"], "{name}");
             for line in want.lines() {
                 shows(&connector, line).await;

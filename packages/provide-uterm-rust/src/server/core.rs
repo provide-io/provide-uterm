@@ -82,6 +82,7 @@ impl ServerCore {
                 .worker_bearer_token
                 .as_ref()
                 .map(|token| token.expose().to_owned()),
+            join_screen_timeout: config.join_screen_timeout,
             worker_frame_on_invalid: match config.worker_frame_on_invalid {
                 InvalidFramePolicy::Drop => WorkerFrameOnInvalid::Drop,
                 InvalidFramePolicy::Reject => WorkerFrameOnInvalid::Reject,

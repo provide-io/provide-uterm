@@ -24,6 +24,7 @@ public sealed partial class UtermServer
     private void MapHostRestRoutes(WebApplication app)
     {
         MapProfileRoutes(app);
+        app.MapPost("/api/pam-events", (Delegate)HandlePamEvent);
 
         // API keys
         app.MapPost("/api/keys", (Delegate)HandleCreateApiKey);

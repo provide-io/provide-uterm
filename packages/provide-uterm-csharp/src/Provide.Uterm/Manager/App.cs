@@ -5,6 +5,14 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Provide.Uterm.Defaults;
+using Provide.Uterm.Server;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -12,16 +20,21 @@ using Provide.Uterm.Screen;
 
 namespace Provide.Uterm.Manager;
 
-public sealed class ManagerConfig
+public sealed partial class ManagerConfig
 {
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 8790;
     public string? AuthToken { get; set; }
+    public string AuthTokenEnvVar { get; set; } = ManagerAuth.TokenEnvVar;
+    public string AuthWorkerTokenEnvVar { get; set; } = "UTERM_MANAGER_WORKER_TOKEN";
+    public bool EnforcePerAgentWorkerToken { get; set; }
+    public HashSet<string> PublicPaths { get; set; } = ["/", "/dashboard", "/hijack", "/hijack/", "/hijack/hijack.html"];
+    public List<string> PublicPrefixes { get; set; } = ["/static/", "/hijack/assets/"];
     public string LogDir { get; set; } = ".uterm-manager-logs";
     public List<string> CorsOrigins { get; set; } = new() { "http://127.0.0.1:8790" };
 }
 
-public sealed class AgentRecord
+public sealed partial class AgentRecord
 {
     public required string AgentId { get; set; }
     public string WorkerType { get; set; } = "default";
@@ -40,6 +53,10 @@ public sealed partial class AgentManager
     private readonly ConcurrentDictionary<string, AgentRecord> _agents = new();
     private readonly ConcurrentQueue<Dictionary<string, object?>> _timeseries = new();
     private readonly ManagerConfig _cfg;
+
+    internal event Action? Changed;
+    internal void Announce() => Changed?.Invoke();
+    internal int Clients;
 
     public AgentManager(ManagerConfig? cfg = null) => _cfg = cfg ?? new ManagerConfig();
 
@@ -61,21 +78,28 @@ public sealed partial class AgentManager
             throw new ArgumentException($"Invalid agent id: {PyText.PyRepr(id)}", nameof(agentId));
         }
 
-        var rec = new AgentRecord { AgentId = id, WorkerType = workerType, State = "running" };
-        _agents[id] = rec;
-        _timeseries.Enqueue(new Dictionary<string, object?>
+        _gate.Wait();
+        try
         {
-            ["ts"] = rec.CreatedAt,
-            ["event"] = "spawn",
-            ["agent_id"] = id,
-            ["worker_type"] = workerType,
-        });
-        return rec;
+            if (_agents.Count >= _cfg.MaxAgents || _agents.ContainsKey(id)) throw new InvalidOperationException("Agent unavailable");
+            var rec = new AgentRecord { AgentId = id, WorkerType = workerType, State = "running", Updated = Now };
+            _agents[id] = rec;
+            _timeseries.Enqueue(new Dictionary<string, object?>
+            {
+                ["ts"] = rec.CreatedAt,
+                ["event"] = "spawn",
+                ["agent_id"] = id,
+                ["worker_type"] = workerType,
+            });
+            Announce();
+            return rec;
+        }
+        finally { _gate.Release(); }
     }
 
     public bool Stop(string agentId)
     {
-        if (!_agents.TryGetValue(agentId, out var rec)) return false;
+        if (!_agents.TryGetValue(agentId, out var rec) || rec.ConfigPath != null) return false;
         rec.State = "stopped";
         _timeseries.Enqueue(new Dictionary<string, object?>
         {
@@ -83,10 +107,11 @@ public sealed partial class AgentManager
             ["event"] = "stop",
             ["agent_id"] = agentId,
         });
+        Announce();
         return true;
     }
 
-    public bool Remove(string agentId) => _agents.TryRemove(agentId, out _);
+    public bool Remove(string agentId) => Get(agentId)?.ConfigPath == null && _agents.TryRemove(agentId, out _);
 
     public AgentRecord? Get(string agentId) => _agents.TryGetValue(agentId, out var r) ? r : null;
 
@@ -114,13 +139,14 @@ public sealed partial class AgentManager
 }
 
 /// <summary>HTTP surface for the agent manager (health + swarm routes).</summary>
-public sealed class ManagerServer : IAsyncDisposable
+public sealed partial class ManagerServer : IAsyncDisposable
 {
     private readonly AgentManager _manager;
-    private HttpListener? _listener;
-    private CancellationTokenSource? _cts;
-    private Task? _loop;
+    private WebApplication? _app;
+    private bool _onlyHere;
+    private HashSet<string> _origins = [];
     private string? _token;
+    private string? _workerToken;
 
     public ManagerServer(AgentManager manager) => _manager = manager;
 
@@ -129,7 +155,7 @@ public sealed class ManagerServer : IAsyncDisposable
     /// so the handler's fault path (and a 500 that cannot be written either)
     /// can be provoked over a real listener.
     /// </summary>
-    internal Func<HttpListenerContext, int, object, Task> WriteResponse { get; set; } = WriteJson;
+    internal Func<HttpContext, int, object, Task> WriteResponse { get; set; } = WriteJson;
 
     /// <summary>Where the settings of the environment are read from.</summary>
     internal Func<string, string?> Getenv { get; init; } = Environment.GetEnvironmentVariable;
@@ -141,71 +167,107 @@ public sealed class ManagerServer : IAsyncDisposable
     {
         var cfg = _manager.Config;
         _token = ManagerAuth.TokenFor(cfg, Getenv);
-        var prefix = $"http://{cfg.Host}:{cfg.Port}/";
-        _listener = new HttpListener();
-        _listener.Prefixes.Add(prefix);
-        _listener.Start();
-        BaseAddress = prefix.TrimEnd('/');
-        _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _loop = Task.Run(() => AcceptLoopAsync(_cts.Token));
-        await Task.CompletedTask.ConfigureAwait(false);
+        cfg.Validate();
+        _workerToken = Getenv(cfg.AuthWorkerTokenEnvVar)?.Trim();
+        _onlyHere = _token is null && !ManagerAuth.OptedOut(Getenv);
+        IEnumerable<string> origins = Getenv("UTERM_CORS_ORIGINS") is { Length: > 0 } named
+            ? named.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            : cfg.CorsOrigins;
+        _origins = origins.Select(o => o.TrimEnd('/')).Where(o => o.Length != 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (_origins.Count == 0 || _origins.Contains("*")) throw new InvalidOperationException("Manager requires explicit CORS origins.");
+        var host = cfg.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ? "127.0.0.1" : cfg.Host;
+        var address = IPAddress.TryParse(host, out var ip) ? ip : (await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false)).First();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel(k =>
+        {
+            k.RequestHeaderEncodingSelector = name => name.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("X-Api-Token", StringComparison.OrdinalIgnoreCase) ? Encoding.Latin1 : null;
+            k.Listen(address, cfg.Port);
+        });
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(TerminalDefaults.ShutdownLimitS));
+        var app = builder.Build();
+        _app = app;
+        app.UseWebSockets();
+        app.UseMiddleware<RequestBodyLimit>();
+        app.Run(HandleAsync);
+        _manager.Idle += app.Lifetime.StopApplication;
+        _manager.Begin(Getenv, _workerToken);
+        app.Lifetime.ApplicationStopping.Register(_manager.RequestShutdown);
+        await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        BaseAddress = app.Urls.Single();
     }
 
     public async Task StopAsync()
     {
-        _cts?.Cancel();
-        try
+        if (Interlocked.Exchange(ref _app, null) is not { } app) return;
+        try { await app.StopAsync().ConfigureAwait(false); }
+        finally
         {
-            _listener?.Stop();
-        }
-        catch (ObjectDisposedException)
-        {
-            // already closed
-        }
-
-        if (_loop is not null)
-        {
-            // The accept loop turns every accept failure into a break, so this
-            // never throws.
-            await _loop.ConfigureAwait(false);
+            _manager.Idle -= app.Lifetime.StopApplication;
+            try { await _manager.CloseAsync().ConfigureAwait(false); }
+            finally { await app.DisposeAsync().ConfigureAwait(false); }
         }
     }
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
-    private async Task AcceptLoopAsync(CancellationToken ct)
+    private async Task<bool> AcceptPageAsync(HttpContext ctx)
     {
-        while (!ct.IsCancellationRequested && _listener is not null)
+        var req = ctx.Request;
+        var origin = req.Headers.Origin;
+        if (origin.Count != 0)
         {
-            HttpListenerContext ctx;
-            try
+            var page = origin.ToString().TrimEnd('/');
+            if (origin.Count != 1 || (!_origins.Contains(page) && !page.Equals($"{req.Scheme}://{req.Host}", StringComparison.OrdinalIgnoreCase)))
             {
-                ctx = await _listener.GetContextAsync().WaitAsync(ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                break;
+                await WriteResponse(ctx, 403, new { error = "origin not allowed" }).ConfigureAwait(false);
+                return false;
             }
 
-            _ = Task.Run(() => HandleAsync(ctx), CancellationToken.None);
+            var headers = ctx.Response.Headers;
+            headers.AccessControlAllowOrigin = origin;
+            headers.AccessControlAllowCredentials = "true";
+            headers.Vary = "Origin";
         }
+        if (_onlyHere && req.Host.Host.ToLowerInvariant() is not ("127.0.0.1" or "localhost" or "[::1]"))
+        {
+            await WriteResponse(ctx, 403, new { error = "host not allowed" }).ConfigureAwait(false);
+            return false;
+        }
+        if (req.Method == "OPTIONS" && origin.Count != 0 && req.Headers.AccessControlRequestMethod.Count != 0)
+        {
+            var headers = ctx.Response.Headers;
+            headers.AccessControlAllowMethods = "GET, POST, PUT, DELETE, OPTIONS";
+            headers.AccessControlAllowHeaders = req.Headers.AccessControlRequestHeaders;
+            headers.AccessControlMaxAge = "600";
+            await ctx.Response.WriteAsync("OK").ConfigureAwait(false);
+            return false;
+        }
+        return true;
     }
 
     private static readonly Provide.Telemetry.Logger ManagerLog =
         Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager");
 
-    private async Task HandleAsync(HttpListenerContext ctx)
+    private async Task HandleAsync(HttpContext ctx)
     {
         try
         {
+            if (!await AcceptPageAsync(ctx).ConfigureAwait(false)) return;
+            if (ctx.WebSockets.IsWebSocketRequest)
+            {
+                await SocketAsync(ctx).ConfigureAwait(false);
+                return;
+            }
             if (!Authorize(ctx))
             {
                 await WriteResponse(ctx, 401, new { error = "Unauthorized" }).ConfigureAwait(false);
                 return;
             }
 
-            var path = ctx.Request.Url?.AbsolutePath.TrimEnd('/') ?? "";
-            var method = ctx.Request.HttpMethod.ToUpperInvariant();
+            var path = ctx.Request.Path.Value?.TrimEnd('/') ?? "";
+            var method = ctx.Request.Method.ToUpperInvariant();
 
             if (method == "GET" && path is "/health" or "")
             {
@@ -213,28 +275,11 @@ public sealed class ManagerServer : IAsyncDisposable
                 return;
             }
 
-            if (method == "GET" && path == "/swarm/status")
+            if (path == "/agents" || path.StartsWith("/agent/", StringComparison.Ordinal)
+                || path.StartsWith("/swarm/", StringComparison.Ordinal) && !path.StartsWith("/swarm/agents", StringComparison.Ordinal))
             {
-                await WriteResponse(ctx, 200, _manager.GetSwarmStatus()).ConfigureAwait(false);
-                return;
-            }
-
-            if (method == "GET" && path == "/swarm/timeseries/info")
-            {
-                await WriteResponse(ctx, 200, _manager.GetTimeseriesInfo()).ConfigureAwait(false);
-                return;
-            }
-
-            if (method == "GET" && path == "/swarm/timeseries/recent")
-            {
-                var limit = 200;
-                var q = ctx.Request.QueryString["limit"];
-                if (int.TryParse(q, out var n)) limit = n;
-                await WriteResponse(ctx, 200, new
-                {
-                    rows = _manager.GetTimeseriesRecent(limit),
-                    info = _manager.GetTimeseriesInfo(),
-                }).ConfigureAwait(false);
+                var reply = await _manager.DispatchAsync(ctx.Request, path).ConfigureAwait(false);
+                await WriteResponse(ctx, reply.Status, reply.Body).ConfigureAwait(false);
                 return;
             }
 
@@ -248,7 +293,13 @@ public sealed class ManagerServer : IAsyncDisposable
             {
                 var body = await ReadBody(ctx).ConfigureAwait(false);
                 var workerType = body.TryGetValue("worker_type", out var wt) ? Convert.ToString(wt) ?? "default" : "default";
-                var rec = _manager.Spawn(workerType);
+                AgentRecord rec;
+                try { rec = _manager.Spawn(workerType); }
+                catch (InvalidOperationException)
+                {
+                    await WriteResponse(ctx, 429, new { detail = "Agent unavailable" }).ConfigureAwait(false);
+                    return;
+                }
                 await WriteResponse(ctx, 200, rec).ConfigureAwait(false);
                 return;
             }
@@ -280,8 +331,8 @@ public sealed class ManagerServer : IAsyncDisposable
             // the manager, not the request. The reference answers its generic 500.
             ManagerLog.Error("manager_request_failed", new Dictionary<string, object?>
             {
-                ["method"] = ctx.Request.HttpMethod,
-                ["path"] = ctx.Request.Url?.AbsolutePath,
+                ["method"] = ctx.Request.Method,
+                ["path"] = ctx.Request.Path.Value,
                 ["error"] = ex.Message,
             });
             try { await WriteResponse(ctx, 500, new { detail = "internal error" }).ConfigureAwait(false); }
@@ -289,17 +340,21 @@ public sealed class ManagerServer : IAsyncDisposable
         }
     }
 
-    private bool Authorize(HttpListenerContext ctx)
+    private bool Authorize(HttpContext ctx)
     {
         // A browser asks what it may send before it sends the token.
-        if (_token is null || ctx.Request.HttpMethod == "OPTIONS") return true;
-        return ManagerAuth.IsOperator(
-            ManagerAuth.Presented(ctx.Request.Headers["Authorization"], ctx.Request.Headers["X-Api-Token"]), _token);
+        if (_token is null || ctx.Request.Method == "OPTIONS") return true;
+        var cfg = _manager.Config;
+        var path = ctx.Request.Path.Value ?? "";
+        if (cfg.PublicPaths.Contains(path) || cfg.PublicPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal))) return true;
+        return ManagerAuth.Allows(
+            ManagerAuth.Presented(ctx.Request.Headers.Authorization, ctx.Request.Headers["X-Api-Token"]),
+            _token, ctx.Request.Method, path, _workerToken, _workerToken, cfg.EnforcePerAgentWorkerToken);
     }
 
-    private static async Task<Dictionary<string, object?>> ReadBody(HttpListenerContext ctx)
+    private static async Task<Dictionary<string, object?>> ReadBody(HttpContext ctx)
     {
-        using var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding);
+        using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
         var raw = await reader.ReadToEndAsync().ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(raw)) return new Dictionary<string, object?>();
         try
@@ -312,15 +367,15 @@ public sealed class ManagerServer : IAsyncDisposable
         }
     }
 
-    private static async Task WriteJson(HttpListenerContext ctx, int status, object body)
+    private static async Task WriteJson(HttpContext ctx, int status, object body)
     {
         var json = JsonSerializer.Serialize(body);
         var bytes = Encoding.UTF8.GetBytes(json);
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = "application/json";
-        ctx.Response.ContentLength64 = bytes.Length;
-        await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
-        ctx.Response.OutputStream.Close();
+        ctx.Response.ContentLength = bytes.Length;
+        await ctx.Response.Body.WriteAsync(bytes).ConfigureAwait(false);
+
     }
 }
 
@@ -351,21 +406,35 @@ public static class ManagerProgram
             return 0;
         }
 
+        if (args.Any(a => a is "-V" or "--version" or "version"))
+        {
+            Console.WriteLine(Cli.Root.Version);
+            return 0;
+        }
         var cfg = new ManagerConfig();
         for (var i = 0; i < args.Length; i++)
         {
+            if (args[i] == "--once") continue;
             if (args[i] == "--host" && i + 1 < args.Length) cfg.Host = args[++i];
-            else if (args[i] == "--port" && i + 1 < args.Length && int.TryParse(args[++i], out var p)) cfg.Port = p;
+            else if (args[i] == "--port" && i + 1 < args.Length && int.TryParse(args[i + 1], out var p) && p is >= 0 and <= 65535)
+            {
+                cfg.Port = p;
+                i++;
+            }
             else if (args[i] == "--token" && i + 1 < args.Length) cfg.AuthToken = args[++i];
+            else
+            {
+                await errors.WriteLineAsync("Expected --host HOST, --port PORT or --token TOKEN").ConfigureAwait(false);
+                return 2;
+            }
         }
-
         var manager = new AgentManager(cfg);
         await using var server = new ManagerServer(manager) { Getenv = getenv };
         try
         {
             await server.StartAsync().ConfigureAwait(false);
         }
-        catch (InvalidOperationException refused)
+        catch (Exception refused) when (refused is InvalidOperationException or IOException or System.Net.Sockets.SocketException or ArgumentException)
         {
             await errors.WriteLineAsync(refused.Message).ConfigureAwait(false);
             return 1;
@@ -374,7 +443,7 @@ public static class ManagerProgram
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager");
         log.Info("uterm-manager listening", new Dictionary<string, object?> { ["url"] = server.BaseAddress?.ToString() });
         // Interactive wait: production blocks on Ctrl-C; tests assign WaitForCancel.
-        await Task.Run(WaitForCancel).ConfigureAwait(false);
+        if (!args.Contains("--once")) await Task.Run(WaitForCancel).ConfigureAwait(false);
         return 0;
     }
 

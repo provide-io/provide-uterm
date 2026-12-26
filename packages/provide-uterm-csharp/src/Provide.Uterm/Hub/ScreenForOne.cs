@@ -21,7 +21,7 @@ namespace Provide.Uterm.Hub;
 /// <para>Many who join at once lead to one question. The worker's answer comes after the join
 /// in its stream, so it is new enough for whoever joined while the question was out.</para>
 /// </summary>
-internal sealed class ScreenForOne(TermHub hub)
+internal sealed class ScreenForOne(TermHub hub, string timeout)
 {
     /// <summary>What the id of such a question begins with.</summary>
     internal const string Prefix = "join:";
@@ -35,6 +35,7 @@ internal sealed class ScreenForOne(TermHub hub)
     /// <summary>Have the worker's present screen shown to a browser of the session.</summary>
     internal async Task RequestAsync(string workerId, object browser, CancellationToken ct = default)
     {
+        IWorkerWs worker;
         lock (hub.SharedLock)
         {
             // The agent of a tunnel has no answer to give.
@@ -45,15 +46,56 @@ internal sealed class ScreenForOne(TermHub hub)
             st.AwaitingScreen.Add(browser);
             var now = hub.Clock.Monotonic();
             if (now - st.ScreenAskedAt < LostAfterSeconds) return;
+            worker = st.WorkerWs;
             st.ScreenAskedAt = now;
+            StopDeadline(st);
+            if (timeout is "retry" or "warn")
+            {
+                st.ScreenDeadline = new CancellationTokenSource();
+                st.ScreenTimeoutTask = OnTimeoutAsync(workerId, worker, st.ScreenDeadline.Token);
+            }
         }
 
-        await hub.SendWorkerAsync(workerId, new Dictionary<string, object?>
+        await AskAsync(workerId, worker, ct).ConfigureAwait(false);
+    }
+
+    private Task AskAsync(string workerId, IWorkerWs worker, CancellationToken ct) =>
+        hub.Conn.SendWorkerAsync(workerId, new Dictionary<string, object?>
         {
             ["type"] = "snapshot_req",
             ["req_id"] = Prefix + Guid.NewGuid(),
             ["ts"] = hub.Clock.Wall(),
-        }, ct).ConfigureAwait(false);
+        }, ct, worker);
+
+    private async Task OnTimeoutAsync(string workerId, IWorkerWs worker, CancellationToken ct)
+    {
+        try
+        {
+            await hub.Clock.SleepAsync(LostAfterSeconds, ct).ConfigureAwait(false);
+            HashSet<object> waiting;
+            lock (hub.SharedLock)
+            {
+                if (ct.IsCancellationRequested || hub.Registry.Get(workerId) is not { } state ||
+                    !ReferenceEquals(worker, state.WorkerWs) || state.AwaitingScreen.Count == 0) return;
+                waiting = [.. state.AwaitingScreen];
+                if (timeout == "retry") state.ScreenAskedAt = hub.Clock.Monotonic();
+            }
+
+            if (timeout == "retry") await AskAsync(workerId, worker, ct).ConfigureAwait(false);
+            else await hub.Conn.BroadcastToBrowsersAsync(workerId, new()
+            {
+                ["type"] = "error", ["message"] = "The worker has not sent its current screen.",
+            }, ct, only: waiting).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    internal static void StopDeadline(WorkerTermState st)
+    {
+        var deadline = st.ScreenDeadline;
+        st.ScreenDeadline = null;
+        deadline?.Cancel();
+        deadline?.Dispose();
     }
 
     /// <summary>Show those who wait the screen that a worker answered with. False when that worker does not stand any more.</summary>
@@ -74,6 +116,7 @@ internal sealed class ScreenForOne(TermHub hub)
     /// <summary>There is no question out any more. To be called with the lock held.</summary>
     internal static void ForgetWhoWaits(WorkerTermState st)
     {
+        StopDeadline(st);
         st.AwaitingScreen.Clear();
         st.ScreenAskedAt = null;
     }

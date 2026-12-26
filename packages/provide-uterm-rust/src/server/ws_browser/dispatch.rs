@@ -58,7 +58,7 @@ impl Browser {
         match kind {
             "resume" => self.resume(&frame).await,
             "presence_update" | "queued_input" | "control_request" => {
-                self.presence(&frame);
+                self.presence(&frame).await;
                 Ok(())
             }
             "fanout_send" => self.fan_out(&frame).await,
@@ -99,6 +99,7 @@ impl Browser {
             return self.tell("rate_limited").await;
         }
         hub.touch_activity(&self.worker_id);
+        hub.turn_activity(&self.worker_id, self.conn());
         // Who may type is the hub's to say, and it tells the browser itself.
         let submitted = hub.submit_browser_input(&self.worker_id, self.conn(), data);
         if let Err(error) = submitted.await {

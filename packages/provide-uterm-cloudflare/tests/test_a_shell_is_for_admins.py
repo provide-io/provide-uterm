@@ -194,3 +194,40 @@ async def test_a_name_that_only_looks_like_one_is_an_ordinary_session() -> None:
     assert (await edge.ask("/api/sessions/ushells", headers=OTHERS["a viewer"]))[0] == 200
     assert (await edge.knock("/ws/browser/ushells/term", OTHERS["a viewer"]))[0] == 101
     assert edge.runtime._ushell is None
+
+
+async def test_a_restricted_shell_stays_restricted_when_its_first_browser_joins() -> None:
+    edge = Edge(SHELL, Registry({SHELL: {**_entry(), "input_mode": "hijack"}}))
+    terminal = await edge.join(f"/ws/browser/{SHELL}/term", ADMIN)
+    assert edge.runtime.input_mode == "hijack"
+    terminal.take()
+    await edge.say(terminal, {"type": "input", "data": "help\r"})
+    assert not any("sessions" in str(frame.get("data")) for frame in terminal.take())
+
+
+async def test_a_generated_shell_waits_for_its_description_before_sharing_input() -> None:
+    session_id = "ushell-012345abcdef"
+    edge = Edge(session_id)
+    await edge.join(f"/ws/browser/{session_id}/term", ADMIN)
+    assert edge.runtime.input_mode == "hijack"
+
+
+async def test_an_unknown_input_mode_is_refused_at_creation() -> None:
+    fleet = Fleet()
+    answer = await fleet.ask("/api/connect", ADMIN, "POST", {**CONNECTORS, "input_mode": "shared"})
+    assert answer.status == 422
+    assert fleet.registry.data == {}
+
+
+@pytest.mark.parametrize("mode", ["open", "hijack"])
+async def test_a_shell_remembers_its_mode_after_sleep(mode: str) -> None:
+    edge = Edge(SHELL, Registry({SHELL: {**_entry(), "input_mode": mode}}))
+    await edge.join(f"/ws/browser/{SHELL}/term", ADMIN)
+    assert edge.wake().input_mode == mode
+
+
+async def test_an_undescribed_generated_shell_does_not_publish_a_guessed_mode() -> None:
+    session_id = "ushell-012345abcdef"
+    edge = Edge(session_id)
+    await edge.join(f"/ws/browser/{session_id}/term", ADMIN)
+    assert edge.registry.data == {}

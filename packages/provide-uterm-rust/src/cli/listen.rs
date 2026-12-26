@@ -25,7 +25,7 @@ pub(super) struct ListenArgs {
     /// bind address
     #[arg(long, value_name = "ADDR", default_value = BIND_ALL)]
     bind: String,
-    /// ANSI color downgrade mode
+    /// ANSI color downgrade mode (passthrough, 256 or 16)
     #[arg(long, value_name = "MODE", default_value = "passthrough", value_parser = color_mode)]
     color_mode: ColorMode,
     /// Codec used to turn upstream WebSocket TEXT frames into bytes for the

@@ -259,6 +259,7 @@ func (s *Server) periodicHijackCleanup(ctx context.Context, workerID string) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.deckTurn(workerID, nil, nil)
 			_, _ = s.deps.Hub.CleanupExpiredHijack(context.Background(), workerID)
 		}
 	}

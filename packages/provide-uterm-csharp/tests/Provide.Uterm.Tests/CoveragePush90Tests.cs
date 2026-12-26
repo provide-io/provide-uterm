@@ -158,7 +158,7 @@ public class CoveragePush90Tests
         (await http.GetAsync("/swarm/agents")).EnsureSuccessStatusCode();
         (await http.GetAsync("/swarm/timeseries/info")).EnsureSuccessStatusCode();
         (await http.GetAsync("/swarm/timeseries/recent?limit=2")).EnsureSuccessStatusCode();
-        (await http.GetAsync("/swarm/timeseries/recent?limit=nope")).EnsureSuccessStatusCode();
+        Assert.Equal(422, (int)(await http.GetAsync("/swarm/timeseries/recent?limit=nope")).StatusCode);
 
         var spawn = await http.PostAsync("/swarm/agents",
             new StringContent("""{"worker_type":"w"}""", Encoding.UTF8, "application/json"));

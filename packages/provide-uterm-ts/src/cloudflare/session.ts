@@ -27,6 +27,7 @@ import {
   browserRole,
   encodeAttachment,
   isOutsider,
+  isTunnel,
   type SocketIdentity,
   type SocketKind,
   socketKind,
@@ -160,9 +161,7 @@ export class Session {
     return result;
   }
 
-  // ---------------------------------------------------------------------
   // Who is connected
-  // ---------------------------------------------------------------------
 
   /** The worker, if one is attached. */
   get worker(): RuntimeSocket | undefined {
@@ -233,9 +232,7 @@ export class Session {
     return limits[kind].allow();
   }
 
-  // ---------------------------------------------------------------------
   // Arriving and leaving
-  // ---------------------------------------------------------------------
 
   /**
    * Accept a socket and tell it, and everybody else, what it is there for.
@@ -254,14 +251,14 @@ export class Session {
     const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
     const resumeToken = kind === "browser" && resumeEnabled ? resumeTokenFor(as.visitor) : undefined;
     this.attach(socket, kind, role, randomId(), { resumeToken, ...as });
-    if (kind === "worker" && !this.#installWorker(socket, as)) {
-      return false;
+    if (kind === "worker") {
+      const install = () => !this.state.deleted && this.#installWorker(socket, as);
+      if (!(this.state.tunnelDue === undefined ? install() : await this.exclusive(async () => install()))) {
+        return false;
+      }
     }
     // Its shell starts once this browser was told of the session.
     const starts = kind === "browser" && isAShell(this.state.workerId) && !this.online;
-    if (starts) {
-      this.state.inputMode = "open";
-    }
     const actions = onSocketOpen({
       role: kind,
       deleted: false,
@@ -337,6 +334,10 @@ export class Session {
     };
     if (departure.workerCurrent) {
       finishTunnel(this, socket);
+      if (isTunnel(socket)) {
+        this.state.showing(undefined);
+        this.state.tunnelDue = departure.now + this.config.session_retention_s;
+      }
     }
     this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
     await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
@@ -479,6 +480,8 @@ export class Session {
       }
     }
     const before = this.worker;
+    if (before && isTunnel(before)) this.state.showing(undefined);
+    this.state.tunnelDue = undefined;
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     this.questions.forget();
@@ -531,9 +534,7 @@ export class Session {
     return await this.controlWorker("resume", owner, 0);
   }
 
-  // ---------------------------------------------------------------------
   // Sending
-  // ---------------------------------------------------------------------
 
   /** Send a browser one frame. A browser that cannot take it has left. */
   send(socket: RuntimeSocket, frame: Record<string, unknown>): void {
@@ -691,9 +692,7 @@ export class Session {
     return this.sendWorker({ type: "input", data });
   }
 
-  // ---------------------------------------------------------------------
   // Telling where things stand
-  // ---------------------------------------------------------------------
 
   /** Where the hijack stands, for one browser. */
   hijackState(socket: RuntimeSocket): ReturnType<typeof hijackStateFrame> {
@@ -753,6 +752,7 @@ export class Session {
 
   async #writeRegistry(connected: boolean | null): Promise<void> {
     const { state } = this;
+    if (state.awaitingShellDescription) return;
     const done = await updateKvSession(this.env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,

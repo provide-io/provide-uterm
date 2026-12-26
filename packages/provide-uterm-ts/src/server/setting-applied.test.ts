@@ -501,6 +501,32 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: asking({ roles: ["operator"] }),
     answers: [200, 404],
   }),
+  "sessions.presence": () => ({
+    given: session({ auto_start: false }),
+    set: session({ auto_start: false, presence: true }),
+    ask: async (server) => (await connect(server, "browser", bearer(server))).socket?.of("presence_sync").length,
+    answers: [0, 1],
+  }),
+  ...Object.fromEntries(
+    [
+      ["auto_transfer_idle_s", 30, 19],
+      ["keystroke_queue", "display", "replay"],
+      ["keystroke_replay_confirm", true, false],
+    ].map(([key, before, after]) => [
+      `sessions.${key}`,
+      () => ({
+        given: session({ auto_start: false, presence: true }),
+        set: session({ auto_start: false, presence: true, [String(key)]: after }),
+        ask: async (server: BootstrappedServer) =>
+          (
+            (await connect(server, "browser", bearer(server))).socket?.of("presence_sync")[0]?.config as
+              | Document
+              | undefined
+          )?.[String(key)],
+        answers: [before, after],
+      }),
+    ]),
+  ),
   "sessions.ephemeral": () => ({
     given: session({ auto_start: false }),
     set: session({ auto_start: false, ephemeral: true }),
@@ -575,6 +601,22 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [[], ["rate_limited"]],
   }),
   ...GATEWAY_PROBES,
+  join_screen_timeout: () => ({
+    set: { join_screen_timeout: "warn" },
+    ask: async (server) => {
+      const { worker_bearer_token: token } = server.auth as { worker_bearer_token: string };
+      await connect(server, "worker", { authorization: `Bearer ${token}` });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { socket } = await connect(server, "browser", bearer(server));
+        await vi.advanceTimersByTimeAsync(5000);
+        return socket?.of("error").map(({ message }) => message);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+    answers: [[], ["The worker has not sent its current screen."]],
+  }),
   worker_frame_on_invalid: () => ({
     set: { worker_frame_on_invalid: "reject" },
     ask: async (server) => {

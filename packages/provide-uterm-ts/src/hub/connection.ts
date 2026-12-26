@@ -369,7 +369,7 @@ export class ConnectionManager {
       return registration;
     } catch (error) {
       // Nobody else will: the caller has no registration to disconnect.
-      this.#hub.registry.get(workerId)?.browsers.delete(ws);
+      this.#hub.registry.get(workerId)?.removeBrowser(ws);
       this.#hub.startupPendingBrowsers.delete(ws);
       this.#hub.startupPendingFrames.delete(ws);
       this.#releaseQuota(ws);
@@ -401,7 +401,7 @@ export class ConnectionManager {
 
     if (state !== undefined) {
       wasOwner = this.#hub.isDashboardHijackActive(state) && state.hijackOwner === ws;
-      state.browsers.delete(ws);
+      state.removeBrowser(ws);
       if (wasOwner) {
         state.hijackOwner = undefined;
         state.hijackOwnerExpiresAt = undefined;

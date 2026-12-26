@@ -11,6 +11,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // deckBroadcaster adapts the hub's browser broadcast to deckmux.Broadcaster so
@@ -81,11 +82,29 @@ func (s *Server) deckPrincipal(bc *browserConn) any {
 	return deckPrincipalFor(bc)
 }
 
+// A worker without a definition keeps the historical ad-hoc presence behavior.
+func (s *Server) deckOptions(id string) *serverconfig.SessionDefinition {
+	if def, ok := s.definition(id); ok {
+		return def
+	}
+	return &serverconfig.SessionDefinition{Presence: true, KeystrokeQueue: "display", AutoTransferIdleS: 30, KeystrokeReplayConfirm: true}
+}
+
 func (s *Server) deckOnConnect(ctx context.Context, bc *browserConn, workerID, role string) {
 	if bc.onlyWatches {
 		return
 	}
-	sync, err := s.deck().OnBrowserConnect(workerID, bc, role, s.deckPrincipal(bc))
+	def := s.deckOptions(workerID)
+	if !def.Presence {
+		return
+	}
+	config := map[string]any{"auto_transfer_idle_s": def.AutoTransferIdleS, "keystroke_queue": def.KeystrokeQueue}
+	if _, known := s.definition(workerID); known {
+		config["keystroke_replay_confirm"] = def.KeystrokeReplayConfirm
+	}
+	sync, err := s.deck().ConnectConfigured(workerID, bc, role, s.deckPrincipal(bc), config)
+	user, _ := sync["your_id"].(string)
+	s.joinDeck(workerID, bc, user, def)
 	if err != nil {
 		s.logger.Debug("deckmux_connect_failed", "worker_id", workerID, "error", err)
 	}
@@ -103,6 +122,14 @@ func (s *Server) deckHandle(workerID string, bc *browserConn, msg map[string]any
 	if bc.onlyWatches {
 		return
 	}
+	def := s.deckOptions(workerID)
+	if !def.Presence {
+		return
+	}
+	s.deckTurn(workerID, bc, msg)
+	if msg["type"] != deckmux.MsgPresenceUpdate {
+		return
+	}
 	if err := s.deck().HandleMessage(workerID, bc, msg, s.deckPrincipal(bc)); err != nil {
 		s.logger.Debug("deckmux_handle_failed", "worker_id", workerID, "error", err)
 	}
@@ -111,6 +138,7 @@ func (s *Server) deckHandle(workerID string, bc *browserConn, msg map[string]any
 // deckOnDisconnect removes a disconnecting browser from DeckMux (broadcasting a
 // presence_leave with the last one of its user). Port of the deckmux_on_browser_disconnect finally branch.
 func (s *Server) deckOnDisconnect(workerID string, bc *browserConn) {
+	s.leaveDeck(workerID, bc)
 	if err := s.deck().OnBrowserDisconnect(workerID, bc); err != nil {
 		s.logger.Debug("deckmux_disconnect_failed", "worker_id", workerID, "error", err)
 	}

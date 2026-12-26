@@ -328,7 +328,7 @@ func (h *TermHub) finishOwnedInput(
 				result.LeaseExpiresAt = &expires
 			}
 		} else if sendErr != nil && !unsupported && ctx.Err() == nil && st.WorkerWS == reservation.Worker && st.WorkerGeneration == reservation.WorkerGeneration {
-			st.WorkerWS = nil
+			st.clearWorker()
 		}
 	}
 	close(reservation.Done)

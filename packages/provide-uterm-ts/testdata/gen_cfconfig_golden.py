@@ -91,6 +91,7 @@ VALID: list[tuple[str, dict[str, str]]] = [
             "UPSTREAM_HEARTBEAT_S": "30",
             "UPSTREAM_MAX_BACKOFF_S": "10",
             "TUNNEL_TOKEN_TTL_S": "7200",
+            "SESSION_RETENTION_S": "1800",
             "TUNNEL_TOKEN_TRANSPORT": "header",
             "TUNNEL_IP_BINDING": "true",
             "SECURITY_MODE": "dev",
@@ -176,6 +177,10 @@ NON_STRING: list[tuple[str, dict[str, Any]]] = [
 
 # (name, env) — configurations the reference refuses to start with.
 INVALID: list[tuple[str, dict[str, str]]] = [
+    *[
+        (f"invalid session retention {v!r}", {**BASE_ENV, "SESSION_RETENTION_S": v})
+        for v in ("", "-1", "0", "1.1", "oops", "2147483648")
+    ],
     ("no bearer token", {}),
     ("an empty bearer token", {"WORKER_BEARER_TOKEN": ""}),
     ("a placeholder bearer token", {"WORKER_BEARER_TOKEN": "change-me"}),

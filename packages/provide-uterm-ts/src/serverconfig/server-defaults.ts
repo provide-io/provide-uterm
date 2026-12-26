@@ -79,6 +79,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
   },
   environment: "production",
   fanout_allow_unknown_members: false,
+  join_screen_timeout: "keep",
   governance: {
     authz_webhook_secret: null,
     authz_webhook_timeout_s: 2.0,
@@ -181,6 +182,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
       ephemeral: false,
       input_mode: "open",
       keystroke_queue: "display",
+      keystroke_replay_confirm: true,
       owner: null,
       presence: false,
       recording_enabled: null,
@@ -246,6 +248,7 @@ export const SERVER_CONFIG_TOP_LEVEL: readonly string[] = [
   "browser_rate_limit_per_sec",
   "environment",
   "fanout_allow_unknown_members",
+  "join_screen_timeout",
   "max_connections_per_principal",
   "max_workers",
   "rest_acquire_rate_limit_per_sec",

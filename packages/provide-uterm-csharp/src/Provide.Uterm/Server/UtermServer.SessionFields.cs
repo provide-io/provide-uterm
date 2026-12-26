@@ -74,6 +74,16 @@ public sealed partial class UtermServer
             return DetailError(422, $"visibility must be 'public', 'operator', or 'private', got: {PyText.PyRepr(visibility)}");
         }
 
+        foreach (var key in new[] { "presence", "keystroke_replay_confirm" })
+            if (body.TryGetValue(key, out var value) && value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return DetailError(422, $"{key} must be a boolean");
+        var idle = 30L;
+        if (body.TryGetValue("auto_transfer_idle_s", out var seconds)
+            && (seconds.ValueKind != JsonValueKind.Number || !seconds.TryGetInt64(out idle) || idle < 0))
+            return DetailError(422, "auto_transfer_idle_s must be a non-negative integer");
+        var queue = PyStr(body, "keystroke_queue", "display");
+        if (queue is not ("display" or "replay")) return DetailError(422, "keystroke_queue must be 'display' or 'replay'");
+
         var def = new SessionDefinition
         {
             SessionId = id,
@@ -87,6 +97,10 @@ public sealed partial class UtermServer
             Owner = owner,
             TenantId = p.TenantId,
             Visibility = visibility,
+            Presence = Truthy(body, "presence") ?? false,
+            AutoTransferIdleS = idle,
+            KeystrokeQueue = queue,
+            KeystrokeReplayConfirm = Truthy(body, "keystroke_replay_confirm") ?? true,
             Ephemeral = Truthy(body, "ephemeral") ?? false,
         };
 
@@ -142,9 +156,17 @@ public sealed partial class UtermServer
             if (await TargetRefusalAsync(ctx, session!.ConnectorType, config).ConfigureAwait(false) is { } elsewhere) return elsewhere;
         }
 
+        var capture = body.ContainsKey("connector_config") && _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Capture : null;
+        if (capture is not null)
+        {
+            try { capture.ValidateChange(ConfigOf(body["connector_config"])); }
+            catch (ArgumentException invalid) { return DetailError(422, invalid.Message); }
+        }
+
         var st = body.TryGetValue("input_mode", out var mode)
             ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
             : Change();
+        if (st is not null && _captureState is not null) await _captureState.SaveAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);
 
         SessionStatus? Change()
@@ -156,6 +178,14 @@ public sealed partial class UtermServer
                 changes.ForEach(change => change(def));
                 newOwner = def.Owner;
             });
+            if (capture is not null && changed is not null)
+            {
+                changed = _deps.Registry.Report(sessionId, status =>
+                {
+                    if (status.Connected && capture.Reconfigure(session!.ConnectorConfig)) status.ConfigPendingRestart = false;
+                });
+            }
+
             _visits.SessionChanged(sessionId);
             // At once, for whatever fails after this does not bring the old owner back.
             if (newOwner != owner)
