@@ -221,7 +221,7 @@ class TestRegisterWebhookFilters:
             await _register({"url": "u", "event_types": "send"}, manager=mgr)
 
         assert exc.value.status_code == 422
-        assert exc.value.detail == "event_types must be a list"
+        assert exc.value.detail == "event_types must be a list of event types"
         mgr.register.assert_not_awaited()
 
     async def test_absent_event_types_are_allowed(self) -> None:

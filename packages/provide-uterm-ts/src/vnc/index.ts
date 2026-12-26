@@ -11,6 +11,5 @@
  * that act on it are gated.
  */
 
-export * from "./held-input.ts";
 export * from "./human-relay.ts";
 export * from "./rfb-filter.ts";

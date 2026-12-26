@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from fastapi import APIRouter, HTTPException, Path, Request
 from fastapi.responses import HTMLResponse
 
-from provide.uterm.server.auth import extract_bearer_token, resolve_http_principal
+from provide.uterm.server.auth import extract_bearer_token, name_in_cookie, resolve_http_principal
 from provide.uterm.server.config_schema import mount_prefix
 from provide.uterm.server.ui import (
     connect_page_html,
@@ -67,7 +67,7 @@ def _set_page_cookies(
     secure: bool,
     session_id: str | None = None,
 ) -> None:
-    _set_auth_cookie(response, cfg.auth.principal_cookie, principal_name, secure=secure)
+    _set_auth_cookie(response, cfg.auth.principal_cookie, name_in_cookie(principal_name), secure=secure)
     _set_auth_cookie(response, cfg.auth.surface_cookie, surface, secure=secure)
     if cfg.auth.mode == "jwt" and principal_name != "anonymous":
         token = extract_bearer_token(request.headers)

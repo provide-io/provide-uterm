@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
 import { must } from "../testing/golden.ts";
-import { ask, bearer, converse, serve } from "../testing/served.ts";
+import { bearer, converse, serve } from "../testing/served.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { CONSOLE_CLOSE_TIMEOUT_MS, CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
@@ -24,6 +24,12 @@ const HELLO = [...SCREEN, 1, 1];
 const KEY = [4, 1, 0, 0, 0, 0, 0, 65];
 const CLICK = [5, 1, 0, 2, 0, 3];
 const PASTE = [6, 0, 0, 0, 0, 0, 0, 2, 104, 105];
+const KEY_UP = [4, 0, ...KEY.slice(2)];
+const SHIFT = [4, 1, 0, 0, 0, 0, 0xff, 0xe1];
+const SHIFT_UP = [4, 0, ...SHIFT.slice(2)];
+const CLICK_UP = [5, 0, ...CLICK.slice(2)];
+const MOVED = [5, 1, 0, 20, 0, 30];
+const MOVED_UP = [5, 0, ...MOVED.slice(2)];
 const UPDATE = [3, 0, 0, 0, 0, 0, 0, 8, 0, 4];
 
 afterEach(() => {
@@ -74,73 +80,64 @@ describe("a console in a browser", () => {
 
   const leaseOf = ({ hub }: BootstrappedServer) => must(hub.registry.get("s1")?.hijackSession, "the lease");
 
-  it.each<[string, (server: BootstrappedServer) => unknown]>([
+  const ENDINGS: [string, (server: BootstrappedServer) => unknown][] = [
     ["is released", ({ hub }) => hub.forceReleaseHijack("s1")],
     ["has expired", (server) => Object.assign(leaseOf(server), { leaseExpiresAt: server.hub.monotonic() })],
     ["is another's", (server) => Object.assign(leaseOf(server), { hijackId: "another" })],
     ["went with its worker", ({ hub }) => hub.registry.discard("s1")],
-  ])("hears nothing more once the lease %s, and is still shown", async (_what, end) => {
+  ];
+
+  /** A page with the lease, on a console that shows nothing new. */
+  async function held(...bytes: number[]) {
     const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
-    await say(socket, ...HELLO, ...KEY, ...CLICK, ...PASTE);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...PASTE)));
+    await say(socket, ...HELLO, ...bytes);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...bytes)));
+    return { server, socket, heard, console: must(sockets[0], "the console's socket") };
+  }
+
+  it.each(ENDINGS)("has let go of what was held down once the lease %s", async (_what, end) => {
+    const { server, socket, heard } = await held(...KEY, ...SHIFT, ...KEY, ...CLICK, ...MOVED);
     await end(server);
-    await say(socket, ...KEY, ...CLICK, ...PASTE, ...UPDATE);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...PASTE, ...UPDATE)));
+    const sent = [...HELLO, ...KEY, ...SHIFT, ...KEY, ...CLICK, ...MOVED, ...SHIFT_UP, ...KEY_UP, ...MOVED_UP];
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...sent)), { timeout: 500 });
+    // The holder's own release comes too late.
+    await say(socket, ...KEY_UP, ...CLICK_UP, ...UPDATE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...sent, ...UPDATE)));
+    await socket.leave();
+  });
+
+  it("has let go of it when the page is closed, and is closed too, though its picture stands still", async () => {
+    const { socket, heard, console } = await held(...KEY, ...CLICK);
+    const ended = once(console, "close");
+    await socket.leave();
+    await ended;
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...KEY_UP, ...CLICK_UP));
+  });
+
+  it.each(ENDINGS)("hears nothing more once the lease %s, and is still shown", async (_what, end) => {
+    const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
+    const input = [...KEY, ...KEY_UP, ...CLICK, ...CLICK_UP, ...PASTE];
+    await say(socket, ...HELLO, ...input);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input)));
+    await end(server);
+    await say(socket, ...input, ...UPDATE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input, ...UPDATE)));
     sockets[0]?.write(Buffer.of(7));
     await vi.waitFor(() => expect(socket.bytes).toEqual([...SCREEN, 7]));
     await socket.leave();
   });
 
-  const CLICK = [5, 1, 0, 9, 0, 9];
-  const PASTE = [6, 0, 0, 0, 0, 0, 0, 1, 120];
-  const CTRL = [4, 1, 0, 0, 0, 0, 0xff, 0xe3];
-
-  it.each(
-    (["released", "expired", "taken over", "gone with the worker"] as const).flatMap((end) =>
-      [
-        { what: "a key", input: CTRL, released: [4, 0, 0, 0, 0, 0, 0xff, 0xe3] },
-        { what: "a click", input: CLICK, released: [5, 0, 0, 9, 0, 9] },
-        { what: "a paste", input: PASTE, released: [] },
-      ].map((one) => ({ end, ...one })),
-    ),
-  )("takes $what until the lease is $end, and holds nothing down for the next", async ({ end, input, released }) => {
-    const { endpoint, heard } = await listeningConsole(Buffer.from(SCREEN));
-    const server = build(endpoint);
-    const lease = await takenOver(server, ROOT);
-    const socket = await open(server, `${lease}/gui/vnc?target_id=console`);
-    await say(socket, ...HELLO, ...input);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input)));
-
-    const { hub } = server;
-    if (end === "expired") {
-      (hub.registry.get("s1")?.hijackSession as { leaseExpiresAt: number }).leaseExpiresAt = hub.monotonic();
-    } else if (end === "gone with the worker") {
-      vi.spyOn(hub.registry, "get").mockReturnValue(undefined);
-    } else {
-      expect((await ask(server, "POST", `${lease}/release`, {}, ROOT)).status).toBe(200);
-      if (end === "taken over") {
-        expect((await ask(server, "POST", "/worker/s1/hijack/acquire", {}, ROOT)).status).toBe(200);
-      }
-    }
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input, ...released)));
-    await say(socket, ...input, ...UPDATE);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input, ...released, ...UPDATE)));
-    await socket.leave();
-  });
-
-  it("has nothing held down by a browser that is gone, however much the console had to say", async () => {
-    const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
-    const server = build(endpoint);
-    const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
-    await say(socket, ...HELLO, ...CTRL);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...CTRL)));
+  it("has let go of it when the page breaks off, however much the console had to say", async () => {
+    const { socket, heard, console } = await held(...KEY);
+    const ended = once(console, "close");
     socket.broken = true;
-    const ended = once(sockets[0] as (typeof sockets)[0], "close");
-    sockets[0]?.write(Buffer.alloc(1 << 20));
+    console.write(Buffer.alloc(1 << 20));
     await ended;
-    expect(typed(heard)).toBe(text(...HELLO, ...CTRL, 4, 0, 0, 0, 0, 0, 0xff, 0xe3));
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
   });
 
   it("leaves out a text message that is no bytes", async () => {

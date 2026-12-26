@@ -19,8 +19,8 @@ import {
   DRIVE_HANDSHAKE_WAIT_S,
   type HumanRelayOptions,
   isShutdownRace,
-  LEASE_CHECK_INTERVAL_S,
-  RELEASE_WAIT_S,
+  LET_GO_WAIT_S,
+  LET_GO_WITHIN_S,
   RfbProtocolError,
   runHumanRelay,
 } from "./index.ts";
@@ -36,6 +36,9 @@ const golden = loadGolden<{
 const HANDSHAKE = [...Buffer.from("RFB 003.008\n"), 1, 1];
 const UPDATE = [3, 0, 0, 0, 0, 0, 0, 9, 0, 9];
 const KEY = [4, 1, 0, 0, 0, 0, 0, 65];
+const KEY_UP = [4, 0, ...KEY.slice(2)];
+const DRAG = [5, 1, 0, 2, 0, 3];
+const DROP = [5, 0, ...DRAG.slice(2)];
 
 const turn = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const named = (name: string): Error => Object.assign(new Error("gone"), { name });
@@ -153,8 +156,7 @@ describe("what the relay moves", () => {
 
   it("takes what the browser may send upstream, and nothing else", async () => {
     for (const [may, sent] of [
-      // The key it held down is let go of at the end.
-      [true, [...HANDSHAKE, ...KEY, ...UPDATE, 4, 0, ...KEY.slice(2)]],
+      [true, [...HANDSHAKE, ...KEY, ...UPDATE, ...KEY_UP]],
       [false, [...HANDSHAKE, ...UPDATE]],
     ] as const) {
       browser = new Peer();
@@ -246,7 +248,8 @@ describe("the update driver", () => {
     const ended = relay({ driveUpdateIntervalS: 0.04 });
     browser.say(...HANDSHAKE);
     await vi.advanceTimersByTimeAsync(DRIVE_HANDSHAKE_WAIT_S * 1000);
-    expect(vi.getTimerCount()).toBe(0);
+    // The one that looks after what is held down.
+    expect(vi.getTimerCount()).toBe(1);
     browser.say(...UPDATE);
     await vi.advanceTimersByTimeAsync(1000);
     browser.hangUp();
@@ -289,6 +292,68 @@ describe("the update driver", () => {
   });
 });
 
+describe("what a client holds down", () => {
+  let may: boolean;
+  beforeEach(() => {
+    may = true;
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+  });
+  const news = () => upstream.writes.splice(0).flatMap((write) => [...write]);
+
+  it("is let go once, and only when it may type no more", async () => {
+    const ended = relay({ canInject: () => may });
+    browser.say(...HANDSHAKE, ...KEY, ...DRAG);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(news()).toEqual([...HANDSHAKE, ...KEY, ...DRAG]);
+    may = false;
+    await vi.advanceTimersByTimeAsync(LET_GO_WITHIN_S * 1000);
+    expect(news()).toEqual([...KEY_UP, ...DROP]);
+    await vi.advanceTimersByTimeAsync(1000);
+    browser.hangUp();
+    await ended;
+    expect(news()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("is nothing that it has let go of itself, nor anything else it sent", async () => {
+    // As long as a key's message, and as a pointer's.
+    const encodings = [2, 0, 0, 1, 0, 0, 0, 5];
+    const paste = [6, 0, 0, 0, 0, 0, 0, 1, 1];
+    const input = [...KEY, ...DRAG, ...KEY_UP, ...DROP, ...encodings, ...paste];
+    const ended = relay({ canInject: () => may });
+    browser.say(...HANDSHAKE, ...input);
+    browser.hangUp();
+    await ended;
+    expect(news()).toEqual([...HANDSHAKE, ...input]);
+  });
+
+  it("does not matter to a console that is gone", async () => {
+    const ended = relay({ canInject: () => may });
+    browser.say(...HANDSHAKE, ...KEY, ...DRAG);
+    await vi.advanceTimersByTimeAsync(0);
+    upstream.broken = named("OSError");
+    may = false;
+    await vi.advanceTimersByTimeAsync(LET_GO_WITHIN_S * 1000);
+    browser.hangUp();
+    expect(await ended).toEqual({ driven: 0, races: [] });
+  });
+
+  it("does not keep a relay whose console has stopped reading", async () => {
+    const ended = relay();
+    browser.say(...HANDSHAKE, ...KEY);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.spyOn(upstream, "write").mockReturnValue(new Promise(() => undefined));
+    browser.hangUp();
+    await vi.advanceTimersByTimeAsync(LET_GO_WAIT_S * 1000 - 1);
+    expect(closed).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(closed).toBe(1);
+    await ended;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe("a console that goes away", () => {
   it.each(golden.pump_errors)("with $error", async ({ error, reraised }) => {
     const gone = named(error);
@@ -305,111 +370,5 @@ describe("a console that goes away", () => {
     for (const fault of [new TypeError("x"), new Error("x"), "x", null, undefined]) {
       expect(isShutdownRace(fault)).toBe(false);
     }
-  });
-});
-
-describe("what the browser holds down when it may type no more", () => {
-  const CTRL = [0, 0, 0xff, 0xe3];
-  const SHIFT = [0, 0, 0xff, 0xe1];
-  const key = (down: number, keysym: number[]) => [4, down, 0, 0, ...keysym];
-  const pointer = (buttons: number, x: number) => [5, buttons, 0, x, 0, 9];
-  const RELEASED = [...pointer(0, 9), ...key(0, SHIFT), ...key(0, CTRL)];
-  /** Both keys and a button, of which the button moved; a third key came up again. */
-  const HELD = [
-    ...key(1, CTRL),
-    ...key(1, SHIFT),
-    ...key(1, [0, 0, 0, 65]),
-    ...key(0, [0, 0, 0, 65]),
-    ...pointer(1, 3),
-    ...pointer(1, 9),
-  ];
-
-  it("is let go of when the lease ends, buttons first, and only once", async () => {
-    let may = true;
-    const ended = relay({ canInject: () => may });
-    browser.say(...HANDSHAKE, ...HELD);
-    await vi.waitFor(() => expect(upstream.written).toEqual([...HANDSHAKE, ...HELD]));
-    may = false;
-    await vi.waitFor(() => expect(upstream.written).toEqual([...HANDSHAKE, ...HELD, ...RELEASED]));
-    // What the browser lets go of now is no longer its to let go of.
-    browser.say(...key(0, CTRL), ...pointer(0, 4));
-    browser.hangUp();
-    await ended;
-    expect(upstream.written).toEqual([...HANDSHAKE, ...HELD, ...RELEASED]);
-  });
-
-  it("is let go of whatever came before it", async () => {
-    const PASTE = [6, 0, 0, 0, 0, 0, 0, 1, 120];
-    let may = true;
-    const ended = relay({ canInject: () => may });
-    const typed = [...PASTE, ...key(1, CTRL), ...key(0, CTRL)];
-    browser.say(...HANDSHAKE, ...typed);
-    await turn(LEASE_CHECK_INTERVAL_S * 1000 * 2);
-    browser.say(...key(1, CTRL));
-    await vi.waitFor(() => expect(upstream.written).toEqual([...HANDSHAKE, ...typed, ...key(1, CTRL)]));
-    may = false;
-    await vi.waitFor(() =>
-      expect(upstream.written).toEqual([...HANDSHAKE, ...typed, ...key(1, CTRL), ...key(0, CTRL)]),
-    );
-    browser.hangUp();
-    await ended;
-  });
-
-  it.each([
-    ["the browser leaves", () => browser.hangUp()],
-    ["what it says is no RFB", () => browser.say(99)],
-    [
-      "the browser takes nothing more",
-      () => {
-        browser.broken = named("OSError");
-        upstream.say(1, 2);
-      },
-    ],
-  ])("is let go of when %s, before the console is closed", async (_when, end) => {
-    const ended = relay().catch(() => undefined);
-    browser.say(...HANDSHAKE, ...HELD);
-    await vi.waitFor(() => expect(upstream.written).toEqual([...HANDSHAKE, ...HELD]));
-    let atClose: number[] = [];
-    upstream.hangUp = () => {
-      atClose = upstream.written;
-      Peer.prototype.hangUp.call(upstream);
-    };
-    end();
-    await ended;
-    expect(atClose).toEqual([...HANDSHAKE, ...HELD, ...RELEASED]);
-  });
-
-  it("is nothing when all came up again", async () => {
-    const typed = [...key(1, CTRL), ...key(0, CTRL), ...pointer(1, 3), ...pointer(0, 5)];
-    browser.say(...HANDSHAKE, ...typed);
-    browser.hangUp();
-    await relay();
-    expect(upstream.written).toEqual([...HANDSHAKE, ...typed]);
-  });
-
-  it("does not keep a relay from ending whose console takes nothing", async () => {
-    vi.useFakeTimers();
-    onTestFinished(() => void vi.useRealTimers());
-    const ended = relay();
-    browser.say(...HANDSHAKE, ...key(1, CTRL));
-    await vi.advanceTimersByTimeAsync(1);
-    upstream.write = () => new Promise(() => undefined);
-    browser.hangUp();
-    await vi.advanceTimersByTimeAsync(RELEASE_WAIT_S * 1000);
-    expect(await ended).toEqual({ driven: 0, races: [] });
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("is given up for a console that is gone", async () => {
-    const gone = named("OSError");
-    let may = true;
-    const ended = relay({ canInject: () => may });
-    browser.say(...HANDSHAKE, ...key(1, CTRL));
-    await vi.waitFor(() => expect(upstream.written).toHaveLength(HANDSHAKE.length + 8));
-    upstream.broken = gone;
-    may = false;
-    await turn(LEASE_CHECK_INTERVAL_S * 1000 * 3);
-    browser.hangUp();
-    expect(await ended).toEqual({ driven: 0, races: [gone] });
   });
 });

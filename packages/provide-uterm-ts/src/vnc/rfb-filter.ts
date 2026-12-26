@@ -19,8 +19,8 @@
 const SET_PIXEL_FORMAT = 0;
 const SET_ENCODINGS = 2;
 const FRAMEBUFFER_UPDATE_REQUEST = 3;
-const KEY_EVENT = 4;
-const POINTER_EVENT = 5;
+export const KEY_EVENT = 4;
+export const POINTER_EVENT = 5;
 const CLIENT_CUT_TEXT = 6;
 
 /** How much clipboard a viewer may paste at once. */
@@ -32,8 +32,8 @@ const SECURITY_NONE = 1;
 /** How many bytes each fixed-size message carries after its type byte. */
 const PIXEL_FORMAT_BYTES = 19;
 const UPDATE_REQUEST_BYTES = 9;
-const KEY_EVENT_BYTES = 7;
-const POINTER_EVENT_BYTES = 5;
+export const KEY_EVENT_BYTES = 7;
+export const POINTER_EVENT_BYTES = 5;
 const CUT_TEXT_HEADER_BYTES = 7;
 const ENCODINGS_HEADER_BYTES = 3;
 
@@ -74,8 +74,6 @@ export interface RfbFilterOptions {
   principalRole: string;
   /** Called once the client's first update request has gone upstream. */
   onClientReady?: (() => void) | undefined;
-  /** Called with every message that acts on the session, as it goes upstream. */
-  onInjected?: ((message: Uint8Array) => void) | undefined;
 }
 
 /** Read exactly `size` bytes, or fail. */
@@ -138,14 +136,6 @@ export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, optio
   await dst.write(security);
   await dst.write(await readExact(src, 1));
 
-  /** Write a message that acts on the session, if this viewer still may. */
-  const inject = async (message: Uint8Array): Promise<void> => {
-    if (mayInject(options)) {
-      options.onInjected?.(message);
-      await dst.write(message);
-    }
-  };
-
   let clientReadyFired = false;
   for (;;) {
     const header = await src.read(1);
@@ -182,13 +172,17 @@ export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, optio
 
       case KEY_EVENT: {
         const payload = await readExact(src, KEY_EVENT_BYTES);
-        await inject(joined(header, payload));
+        if (mayInject(options)) {
+          await dst.write(joined(header, payload));
+        }
         break;
       }
 
       case POINTER_EVENT: {
         const payload = await readExact(src, POINTER_EVENT_BYTES);
-        await inject(joined(header, payload));
+        if (mayInject(options)) {
+          await dst.write(joined(header, payload));
+        }
         break;
       }
 
@@ -223,7 +217,9 @@ export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, optio
         }
 
         const payload = length > 0 ? await readExact(src, length) : new Uint8Array(0);
-        await inject(joined(header, cutHeader, payload));
+        if (mayInject(options)) {
+          await dst.write(joined(header, cutHeader, payload));
+        }
         break;
       }
 

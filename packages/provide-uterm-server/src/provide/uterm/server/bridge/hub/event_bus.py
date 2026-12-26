@@ -96,6 +96,7 @@ class _Subscription:
     queue: asyncio.Queue[dict[str, Any] | None]  # None = worker-disconnected sentinel
     event_types: frozenset[str] | None  # None = accept all types
     pattern: re.Pattern[str] | None  # None = no text filter
+    beyond_worker: bool = False  # stays when the worker goes, for the next one
     max_queue_bytes: int = DEFAULT_MAX_QUEUE_BYTES
     dropped: int = field(default=0)
 
@@ -222,13 +223,17 @@ class EventBus:
         """Signal end-of-stream to all subscribers for *worker_id*.
 
         Puts a ``None`` sentinel into every active subscription queue and
-        removes the worker's subscription list.  After this call, new
-        subscriptions for *worker_id* are still accepted (for the next
-        worker connection).
+        removes the subscriptions, but for those that asked to stay
+        ``beyond_worker``.  After this call, new subscriptions for *worker_id*
+        are still accepted (for the next worker connection).
         """
         subs = self._subs.pop(worker_id, [])
+        staying = [sub for sub in subs if sub.beyond_worker]
+        if staying:
+            self._subs[worker_id] = staying
         for sub in subs:
-            self._put_sentinel(sub)
+            if not sub.beyond_worker:
+                self._put_sentinel(sub)
 
     def close(self) -> None:
         """Synchronously wake and remove every active subscription.
@@ -285,6 +290,7 @@ class EventBus:
         event_types: list[str] | None = None,
         pattern: str | None = None,
         max_queue_bytes: int | None = None,
+        beyond_worker: bool = False,
     ) -> AsyncGenerator[_Subscription]:
         """Context manager that yields a :class:`_Subscription` for *worker_id*.
 
@@ -301,11 +307,14 @@ class EventBus:
             max_queue_bytes: Maximum UTF-8 JSON bytes retained by this
                 subscription. Defaults to 1 MiB. When full, oldest events are
                 dropped and oversized terminal text keeps its newest suffix.
+            beyond_worker: Stay subscribed when the worker disconnects, for the
+                events of the next one under the id.
 
         Yields:
             A :class:`_Subscription` whose ``queue`` the caller drains with
             ``await asyncio.wait_for(sub.queue.get(), timeout=...)``.
-            A ``None`` item signals worker disconnect.
+            A ``None`` item signals worker disconnect, or with *beyond_worker*
+            the end of the bus.
         """
         self.require_room(worker_id)
         compiled = None if pattern is None else compile_bounded(pattern, self._max_pattern_length)
@@ -319,6 +328,7 @@ class EventBus:
                 1,
                 int(self._default_max_queue_bytes if max_queue_bytes is None else max_queue_bytes),
             ),
+            beyond_worker=beyond_worker,
         )
         if self._closed:
             self._put_sentinel(sub)

@@ -25,9 +25,8 @@
  * **Teardown stops the driver before it closes anything**, so the driver
  * starts no write into a stream being torn down.
  *
- * **What the browser holds down is let go of** when it may type no more, and
- * before the console is closed. Nobody else would: whoever has the console next
- * would type with Ctrl held.
+ * **What the client holds down is let go before that**, and already when it may
+ * no longer act on the session: nobody else can release it.
  *
  * **A shutdown race is reported, not raised.** A closed pipe while the relay is
  * ending is the ordinary way this stops; anything else is a real fault and is
@@ -37,7 +36,7 @@
  * and then goes quiet: without it, an animating screen freezes on frame one.
  */
 
-import { HeldInput } from "./held-input.ts";
+import { HeldDown } from "./held-down.ts";
 import {
   type ByteSink,
   type ByteSource,
@@ -57,12 +56,6 @@ export const DEFAULT_UPDATE_DRIVE_INTERVAL_S = 0.04;
 /** How long the driver waits for the client's first request before giving up. */
 export const DRIVE_HANDSHAKE_WAIT_S = 10;
 
-/** How often it is asked whether the browser may still type, while it holds something down, in seconds. */
-export const LEASE_CHECK_INTERVAL_S = 0.04;
-
-/** How long an ending relay waits for the console to take what lets go of the keys, in seconds. */
-export const RELEASE_WAIT_S = 1;
-
 /**
  * The incremental FramebufferUpdateRequest the driver injects.
  *
@@ -70,6 +63,12 @@ export const RELEASE_WAIT_S = 1;
  * sixteen-bit maximum — the server clamps them to the real framebuffer.
  */
 export const DRIVE_FBUR: Uint8Array = new Uint8Array([3, 1, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
+
+/** How long a key may stay down once whoever held it may no longer type, in seconds. */
+export const LET_GO_WITHIN_S = 0.1;
+
+/** How long an upstream that is slow to read holds up the end of a relay, in seconds. */
+export const LET_GO_WAIT_S = 2;
 
 /** Where the relay's bytes come from and go. */
 export interface RelayStreams {
@@ -86,7 +85,7 @@ export interface RelayStreams {
 }
 
 /** What a caller may say about a relay. */
-export interface HumanRelayOptions extends Omit<RfbFilterOptions, "onClientReady" | "onInjected"> {
+export interface HumanRelayOptions extends Omit<RfbFilterOptions, "onClientReady"> {
   /** Seconds. Absent or not positive means no driver at all. */
   driveUpdateIntervalS?: number | undefined;
   /** Called once the upstream side has drained and ended: the browser side is to end too. */
@@ -161,14 +160,13 @@ export interface RelayResult {
  */
 export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOptions): Promise<RelayResult> {
   const upstream = new WriteQueue(streams.upstreamWrite);
+  const held = new HeldDown(upstream);
   const races: unknown[] = [];
   const over = new AbortController();
   const interval = options.driveUpdateIntervalS ?? 0;
   let clientReady = false;
   let noteReady = (): void => undefined;
   let driven = 0;
-  const held = new HeldInput();
-  let watching: Promise<void> | undefined;
 
   async function pump(): Promise<void> {
     let gone: { error: unknown } | undefined;
@@ -176,7 +174,7 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
       for await (const chunk of streams.upstreamRead) {
         if (gone !== undefined) {
           // Read all the same: leaving would destroy a stream that is still
-          // to hear which keys are let go of.
+          // to hear what is let go.
           continue;
         }
         try {
@@ -198,26 +196,6 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
     if (gone !== undefined) {
       throw gone.error;
     }
-  }
-
-  /** Let go of what the browser holds down. */
-  async function letGo(): Promise<void> {
-    try {
-      await Promise.all(held.release().map((message) => upstream.write(message)));
-    } catch (error) {
-      races.push(error);
-    }
-  }
-
-  /** Let go as soon as the browser may type no more, for as long as it holds something down. */
-  async function watch(): Promise<void> {
-    while (held.any && !over.signal.aborted) {
-      await pause(LEASE_CHECK_INTERVAL_S, over.signal);
-      if (!mayInject(options)) {
-        await letGo();
-      }
-    }
-    watching = undefined;
   }
 
   async function drive(): Promise<void> {
@@ -244,19 +222,18 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
     (error: unknown) => ({ error }),
   );
   const driving = interval > 0 ? drive() : undefined;
+  const watching = setInterval(() => {
+    if (held.anything && !mayInject(options)) {
+      void held.letGo();
+    }
+  }, LET_GO_WITHIN_S * 1000);
   let failed: { error: unknown } | undefined;
   try {
-    await filterRfbClientInput(upstream, streams.browserRead, {
+    await filterRfbClientInput(held, streams.browserRead, {
       ...options,
       onClientReady: () => {
         clientReady = true;
         noteReady();
-      },
-      onInjected: (message) => {
-        held.note(message);
-        if (held.any) {
-          watching ??= watch();
-        }
       },
     });
   } finally {
@@ -264,11 +241,14 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
     // stopped reading holds up. Both are waited for: work that outlives the
     // session it was for is nobody's.
     over.abort();
-    const released = new AbortController();
-    await Promise.race([letGo().then(() => released.abort()), pause(RELEASE_WAIT_S, released.signal)]);
+    clearInterval(watching);
+    if (held.anything) {
+      const done = new AbortController();
+      void held.letGo().then(() => done.abort());
+      await pause(LET_GO_WAIT_S, done.signal);
+    }
     streams.closeUpstream();
     await driving;
-    await watching;
     failed = await pumped;
   }
   if (failed !== undefined) {

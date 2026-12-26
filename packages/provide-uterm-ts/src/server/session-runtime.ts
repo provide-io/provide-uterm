@@ -46,6 +46,7 @@ import type { InputMode } from "../hub/index.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
 import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import type { Send } from "../shell/web.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -97,6 +98,8 @@ export interface SessionRuntimeOptions {
   detector?: PatternDetector | undefined;
   /** `security.block_private_connector_targets`. Off unless supplied. */
   blockPrivateConnectorTargets?: boolean | undefined;
+  /** What makes the requests of a shell's commands. The shell itself unless supplied. */
+  ushellSend?: Send | undefined;
   /** How long to wait before each further attempt. */
   backoffMs?: readonly number[] | undefined;
   /** Where failures are logged. The reference's own logger unless one is supplied. */
@@ -106,20 +109,31 @@ export interface SessionRuntimeOptions {
 /** The connectors that dial a host a session names. */
 const REMOTE_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ssh", "telnet", "websocket"]);
 
+/** What the server says of every session, whatever the session asks for. */
+export interface ConnectorRules {
+  /** `security.block_private_connector_targets`. */
+  blockPrivate: boolean;
+  /** What makes the requests of a shell's commands, if not the shell itself. */
+  ushellSend?: Send | undefined;
+}
+
 /**
  * The settings a connector is built from: the stored ones, the session's input
- * mode, and the server's own rule over both.
+ * mode, and the server's own rules over both.
  *
  * Port of `HostedSessionRuntime._effective_connector_config`. A session may ask
  * to be kept off private addresses; it cannot lift the deployment's block.
  */
-export function connectorSettings(definition: SessionDefinition, blockPrivate: boolean): Record<string, unknown> {
+export function connectorSettings(definition: SessionDefinition, rules: ConnectorRules): Record<string, unknown> {
   const own = definition.connector_config;
   const settings = { ...own, input_mode: definition.input_mode };
+  if (definition.connector_type === "ushell") {
+    return { ...settings, send: rules.ushellSend };
+  }
   return REMOTE_CONNECTOR_TYPES.has(definition.connector_type)
     ? {
         ...settings,
-        block_private_connector_targets: blockPrivate || pyTruthy(own.block_private_connector_targets),
+        block_private_connector_targets: rules.blockPrivate || pyTruthy(own.block_private_connector_targets),
       }
     : settings;
 }
@@ -182,7 +196,7 @@ export class SessionRuntimes {
   readonly #recordingStore: RecordingStore;
   readonly #recordingSettings: RecordingSettings;
   readonly #detector: PatternDetector | undefined;
-  readonly #blockPrivate: boolean;
+  readonly #rules: ConnectorRules;
   readonly #backoffMs: readonly number[];
   readonly #logger: Logger;
 
@@ -195,7 +209,7 @@ export class SessionRuntimes {
     this.#recordingSettings =
       options.recordingSettings ?? recordingSettingsFrom(SERVER_CONFIG_DEFAULTS.recording as Record<string, unknown>);
     this.#detector = options.detector;
-    this.#blockPrivate = options.blockPrivateConnectorTargets ?? false;
+    this.#rules = { blockPrivate: options.blockPrivateConnectorTargets ?? false, ushellSend: options.ushellSend };
     this.#backoffMs = options.backoffMs ?? RETRY_BACKOFF_MS;
     this.#logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   }
@@ -281,7 +295,7 @@ export class SessionRuntimes {
   reconfigure(definition: SessionDefinition): void {
     const connector = this.connector(definition.session_id);
     if (connector !== undefined) {
-      const applied = connector.reconfigure?.(connectorSettings(definition, this.#blockPrivate)) ?? false;
+      const applied = connector.reconfigure?.(connectorSettings(definition, this.#rules)) ?? false;
       this.#registry.setState(definition.session_id, { config_pending_restart: !applied });
     }
   }
@@ -463,7 +477,7 @@ export class SessionRuntimes {
         definition.session_id,
         definition.display_name,
         definition.connector_type,
-        connectorSettings(definition, this.#blockPrivate),
+        connectorSettings(definition, this.#rules),
       );
     } catch (error) {
       throw new ConnectorRefusedError(errorText(error), { cause: error });

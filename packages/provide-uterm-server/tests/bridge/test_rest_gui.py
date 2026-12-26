@@ -20,7 +20,7 @@ import struct
 import time
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import APIRouter
@@ -35,6 +35,7 @@ from provide.uterm.server.graphical_targets import (
     InMemoryGraphicalTargetRegistry,
 )
 from provide.uterm.server.gui_session import MemoryGraphicalSession
+from provide.uterm.server.rfb_session import RfbGraphicalSession
 
 WID = "gui-worker"
 HID = "00000000-0000-0000-0000-000000000000"
@@ -338,6 +339,28 @@ class TestAttach:
         assert resp == {"ok": True, "target_id": "gt-mem"}
         assert closed == ["closed"]
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
+
+    async def test_a_session_deleted_while_its_console_is_dialled_gets_none(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The next session under the id would have found somebody else's console."""
+        hub = _hub(worker_state=WorkerTermState())
+        console = MagicMock()
+
+        def connect(*_dial: Any) -> Any:
+            hub.registry.end_session(WID)
+            return console
+
+        monkeypatch.setattr(RfbGraphicalSession, "connect", connect)
+        targets = InMemoryGraphicalTargetRegistry()
+        targets.add_static(
+            GraphicalTargetDefinition(target_id="lab", tenant_id="acme", protocol="rfb", endpoint="93.184.215.14:5900")
+        )
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+        resp = await _endpoint(hub, ATTACH)(req, WID)
+        assert (resp.status_code, _body(resp)) == (404, {"error": "session not found"})
+        console.close.assert_called_once_with()
+        assert hub.registry.get(WID).graphical_session is None
 
     async def test_a_replaced_session_that_cannot_close_still_attaches(self) -> None:
         """Closing the old session is best-effort: the new attach still wins.

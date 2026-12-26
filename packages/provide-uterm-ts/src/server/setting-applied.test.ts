@@ -412,6 +412,20 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     },
     answers: [false, true],
   }),
+  "security.ushell_block_private_addresses": () => ({
+    given: session({ connector_type: "ushell" }),
+    set: { security: { ushell_block_private_addresses: true } },
+    ask: async ({ runtimes }) => {
+      await runtimes.startAutoStart();
+      const shell = must(runtimes.connector("one"), "a shell");
+      const line = "fetch http://127.0.0.1:1/\r\n";
+      await shell.handleInput(line);
+      const screen = async () => String((await shell.getSnapshot()).screen);
+      await vi.waitFor(async () => expect(await screen()).toContain("error:"));
+      return (await screen()).includes("the address is internal");
+    },
+    answers: [false, true],
+  }),
   "security.egress_proxy_url": () => ({
     given: { governance: { policy_webhook_url: "https://policy.invalid/" } },
     set: { security: { egress_proxy_url: engineUrl } },
