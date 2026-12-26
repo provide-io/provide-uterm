@@ -12,7 +12,8 @@
  * with. The registry holds their digests; they themselves are only in the
  * answer to whoever made them. The two for guests are not even there: a link
  * carries an invitation, which is good for one guest and a few minutes, and
- * which the session's object exchanges for the token.
+ * which the session's object exchanges for the token. For that the registry has
+ * the token too, but as only the invitation opens it.
  */
 
 import { randomBytes } from "node:crypto";
@@ -21,6 +22,7 @@ import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
+import { seal } from "./invitations.ts";
 import { isAdminOf, isOwnerOf, isThereFor, mayMake } from "./jwt.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
 import { isAShell } from "./session-id.ts";
@@ -79,10 +81,10 @@ function issueTokens(
     issued_ip: request.headers.get("CF-Connecting-IP") ?? "",
     share_page: entry.tunnel_type === HTTP ? "inspect" : "session",
     share_invite_hash: hashToken(shareInvite),
-    share_invite_token: share,
+    share_invite_token: seal(share, shareInvite),
     share_invite_expires_at: inviteExpiresAt,
     control_invite_hash: hashToken(controlInvite),
-    control_invite_token: control,
+    control_invite_token: seal(control, controlInvite),
     control_invite_expires_at: inviteExpiresAt,
   });
   const tunnelId = String(entry.session_id);

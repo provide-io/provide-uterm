@@ -8,6 +8,7 @@ import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, ORIGIN, stubWorkerd } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { hashToken } from "../tunnel/token-hash.ts";
+import { seal, unseal } from "./invitations.ts";
 
 type Row = Record<string, unknown>;
 
@@ -62,7 +63,10 @@ describe("a tunnel that is made", () => {
     });
 
     const entry = edge.kv.session(String(id)) as Row;
-    const { share_invite_token: share, control_invite_token: control } = entry;
+    // The registry lets nobody in: it has the tokens of the guests as only their invitations open them.
+    const share = unseal(entry.share_invite_token, invited(made.share_url));
+    const control = unseal(entry.control_invite_token, invited(made.control_url));
+    expect([share, control]).toEqual([expect.stringMatching(/^[\w-]{43}$/), expect.stringMatching(/^[\w-]{43}$/)]);
     expect(entry).toEqual({
       session_id: id,
       display_name: "build",
@@ -88,10 +92,10 @@ describe("a tunnel that is made", () => {
       issued_ip: "192.0.2.7",
       share_page: "session",
       share_invite_hash: hashToken(invited(made.share_url)),
-      share_invite_token: expect.stringMatching(/^[\w-]{43}$/),
+      share_invite_token: seal(String(share), invited(made.share_url)),
       share_invite_expires_at: NOW_S + 300,
       control_invite_hash: hashToken(invited(made.control_url)),
-      control_invite_token: expect.stringMatching(/^[\w-]{43}$/),
+      control_invite_token: seal(String(control), invited(made.control_url)),
       control_invite_expires_at: NOW_S + 300,
     });
     // Five secrets, and no two the same.

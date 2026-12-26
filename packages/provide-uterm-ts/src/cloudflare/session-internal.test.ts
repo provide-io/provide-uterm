@@ -13,6 +13,7 @@ import {
   KV_REFRESH_S,
   WORKER_ID_PREFIXES,
 } from "./index.ts";
+import { seal } from "./invitations.ts";
 
 const START = 1_800_000_000;
 
@@ -39,10 +40,10 @@ const TUNNEL = {
   control_token_hash: hashToken("drive"),
   expires_at: START + 3600,
   share_invite_hash: hashToken("come-look"),
-  share_invite_token: "look",
+  share_invite_token: seal("look", "come-look"),
   share_invite_expires_at: START + LEASE_S,
   control_invite_hash: hashToken("come-drive"),
-  control_invite_token: "drive",
+  control_invite_token: seal("drive", "come-drive"),
   control_invite_expires_at: START + LEASE_S,
 };
 
@@ -86,7 +87,13 @@ describe("an invitation", () => {
     // The other one is still there, and there may be new ones.
     const other = invite === "come-look" ? "come-drive" : "come-look";
     expect(await redeem(app, other)).toMatchObject([200, {}]);
-    app.register({ ...TUNNEL, share_invite_hash: hashToken("again"), control_invite_hash: hashToken("again") });
+    app.register({
+      ...TUNNEL,
+      share_invite_hash: hashToken("again"),
+      share_invite_token: seal("look", "again"),
+      control_invite_hash: hashToken("again"),
+      control_invite_token: seal("drive", "again"),
+    });
     expect(await redeem(app, "again")).toMatchObject([200, { token: "drive" }]);
     expect(await redeem(app, "again")).toMatchObject([200, { token: "look" }]);
     expect(await redeem(app, "again")).toEqual(REFUSED);
@@ -99,11 +106,13 @@ describe("an invitation", () => {
   it.each([
     ["made up", "come", {}],
     ["not there", undefined, {}],
-    ["empty", "", { share_invite_hash: hashToken("") }],
+    ["empty", "", { share_invite_hash: hashToken(""), share_invite_token: seal("look", "") }],
     ["no text", 7, {}],
     ["over", "come-look", { share_invite_expires_at: START - 1 }],
     ["taken back", "come-look", { share_invite_hash: undefined }],
     ["without a token", "come-look", { share_invite_token: undefined }],
+    ["with a token that is not sealed", "come-look", { share_invite_token: "look" }],
+    ["with a token that is sealed for another", "come-look", { share_invite_token: seal("look", "come-drive") }],
     ["for a token that is no more", "come-look", { share_token_hash: hashToken("other") }],
     ["for a token that was revoked", "come-look", { share_token_hash: null }],
     ["to a tunnel that was revoked", "come-look", { revoked: true }],

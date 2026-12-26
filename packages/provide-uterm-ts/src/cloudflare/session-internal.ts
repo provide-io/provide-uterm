@@ -17,8 +17,8 @@
 
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
-import { guestPage, INVITATIONS, isFor } from "./invitations.ts";
-import { isOfAnother, isOutdated, readKvSession } from "./registry.ts";
+import { guestPage, INVITATIONS, isFor, unseal } from "./invitations.ts";
+import { isOfAnother, isOutdated, KV_REFRESH_S, readKvSession } from "./registry.ts";
 import type { Session } from "./session.ts";
 import {
   INVITE_REDEEM_HEADER,
@@ -50,7 +50,7 @@ async function redeem(session: Session, { invite }: Record<string, unknown>): Pr
   const consumed = { ...(kept?.[CONSUMED] as Record<string, unknown> | undefined) };
   for (const { role, kind } of INVITATIONS) {
     const digest = entry[`${kind}_invite_hash`];
-    const token = entry[`${kind}_invite_token`];
+    const token = unseal(entry[`${kind}_invite_token`], String(invite));
     const isGood =
       isFor(invite, digest) &&
       isFor(token, entry[`${kind}_token_hash`]) &&
