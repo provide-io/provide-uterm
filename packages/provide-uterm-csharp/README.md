@@ -109,6 +109,12 @@ restore still need implementation.
 
 ## Settings
 
+`join_screen_timeout` applies when a browser waits five seconds for a worker
+to send its current screen. The default `keep` continues waiting. Choose
+`retry` to ask once more or `warn` to notify only the browsers still waiting.
+A shared terminal tunnel keeps the latest 32,768 Unicode characters in
+memory until it disconnects or another worker replaces it.
+
 The configuration document is the one every backend reads, and
 [`ServerConfig/SettingTable.cs`](src/Provide.Uterm/ServerConfig/SettingTable.cs)
 says of each setting in it what this server does:

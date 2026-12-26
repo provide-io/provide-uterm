@@ -98,7 +98,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleHijackAcquire(HttpContext ctx, string workerId)
     {
-        if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
+        if (!WorkerPathId(workerId)) return DetailError(422, "invalid worker_id");
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
         var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
@@ -431,7 +431,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleInputMode(HttpContext ctx, string workerId)
     {
-        if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
+        if (!WorkerPathId(workerId)) return DetailError(422, "invalid worker_id");
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.mode").ConfigureAwait(false);
         if (authError is not null) return authError;
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
@@ -458,7 +458,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleDisconnectWorker(HttpContext ctx, string workerId)
     {
-        if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
+        if (!WorkerPathId(workerId)) return DetailError(422, "invalid worker_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
         // The hub knows workers that no session describes, which are for an admin of the whole server.
         if (!_deps.Authz.IsSystemAdmin(p))
@@ -539,7 +539,7 @@ public sealed partial class UtermServer
 
     private static bool ValidateIds(string workerId, string hijackId, out IResult? error)
     {
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             error = DetailError(422, "invalid worker_id");
             return false;

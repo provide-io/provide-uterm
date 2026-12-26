@@ -40,7 +40,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleGuiAttach(HttpContext ctx, string workerId)
     {
-        if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
+        if (!WorkerPathId(workerId)) return DetailError(422, "invalid worker_id");
         using var life = _deps.Hub.Registry.WatchSession(workerId);
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;

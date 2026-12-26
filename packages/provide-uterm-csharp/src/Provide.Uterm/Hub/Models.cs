@@ -144,6 +144,8 @@ public sealed class WorkerTermState
 
     /// <summary>When (monotonic) it was asked last, if it has not answered yet.</summary>
     internal double? ScreenAskedAt { get; set; }
+    internal CancellationTokenSource? ScreenDeadline { get; set; }
+    internal Task ScreenTimeoutTask { get; set; } = Task.CompletedTask;
     public List<Dictionary<string, object?>> Events { get; } = new();
     public int EventSeq { get; set; }
     public int MinEventSeq { get; set; }

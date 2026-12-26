@@ -38,7 +38,7 @@ internal static class SessionLoader
         if (Server.UtermServer.SessionIdError(def.SessionId) is { } idError)
         {
             // A configured id obeys the same rule as a created one, so its recording can always be retired.
-            throw new ArgumentException($"{idError}, got: '{def.SessionId}'");
+            throw new ArgumentException($"{idError}, got: {PyText.PyRepr(def.SessionId)}");
         }
 
         Take<string>(table, "display_name", v => def.DisplayName = v);

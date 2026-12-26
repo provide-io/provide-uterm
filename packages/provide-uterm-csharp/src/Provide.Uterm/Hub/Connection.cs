@@ -577,6 +577,7 @@ public sealed partial class ConnectionManager
         var wasHijacked = st.HijackSession is not null || st.HijackOwner is not null;
         if (st.IsTunnelWorker) st.LastSnapshot = null;
         st.WorkerWs = null;
+        ScreenForOne.ForgetWhoWaits(st);
         st.HijackSession = null;
         st.HijackOwner = null;
         st.HijackOwnerExpiresAt = null;
@@ -630,6 +631,7 @@ public sealed partial class ConnectionManager
             if (st?.WorkerWs is null) return false;
             if (st.IsTunnelWorker) st.LastSnapshot = null;
             st.WorkerWs = null;
+            ScreenForOne.ForgetWhoWaits(st);
             EndStreams(workerId);
             return true;
         }
