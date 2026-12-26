@@ -116,6 +116,8 @@ describe("opening", () => {
     await planeAt("~/cp.db").migrate();
     expect(existsSync(path)).toBe(true);
     await expect(planeAt("~").migrate()).rejects.toThrow("EISDIR");
+    // It is that directory, and not one of the name "~" here.
+    expect(existsSync("~")).toBe(false);
     await planeAt(join(dir, "cp~")).migrate();
     expect(existsSync(join(dir, "cp~"))).toBe(true);
   });
