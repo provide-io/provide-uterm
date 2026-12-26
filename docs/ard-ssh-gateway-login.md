@@ -316,6 +316,11 @@ no longer the person's to see (`docs/security-considerations.md`).
 - The TypeScript and C# gateways offer no key exchange that withstands a quantum
   computer, since their SSH libraries have none. The C# one exchanges keys over
   P-384 and P-256 only.
+- The C# gateway speaks `aes256-gcm@openssh.com` and no other cipher. Its SSH
+  library has no strict key exchange, and with AES-GCM none is needed: the cipher
+  checks every packet together with a count of its own, which begins with the
+  first one that is encrypted. Clients without it do not get in: OpenSSH before
+  6.2, PuTTY before 0.78, Paramiko before 3.5.
 - A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
   client says when it asks for one or when its window changes. The number of
   pixels is not used.

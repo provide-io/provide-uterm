@@ -13,9 +13,9 @@ public class EgressGuardTests
     [Fact]
     public async Task Metadata_Ip_Always_Blocked()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("169.254.169.254", blockPrivate: false));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("100.100.100.200", blockPrivate: false));
     }
 
@@ -29,7 +29,7 @@ public class EgressGuardTests
     [Fact]
     public async Task Loopback_Blocked_When_BlockPrivate_True()
     {
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("127.0.0.1", blockPrivate: true));
 
         // The exception type alone does not distinguish this refusal from the
@@ -70,7 +70,7 @@ public class EgressGuardTests
     [InlineData("203.0.113.5")]
     public async Task Private_And_Special_Ipv4_Blocked_When_Enabled(string ip)
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync(ip, blockPrivate: true));
     }
 
@@ -107,7 +107,7 @@ public class EgressGuardTests
         // range for connector targets, and the C# connector guard's hand-rolled
         // range list — which had no notion of it — was the divergence, not the
         // CPython-derived list it has now been pointed at.
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("2001:db8::1", blockPrivate: true));
     }
 
@@ -130,7 +130,7 @@ public class EgressGuardTests
         // posture this reached the metadata service — and the permissive posture
         // is the default. Cloud metadata is refused unconditionally in the
         // reference (`_METADATA_IPS`, checked before the block_private branch).
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("fd00:ec2::254", blockPrivate: false));
     }
 
@@ -147,21 +147,21 @@ public class EgressGuardTests
         // the first of them reaches the v4 metadata service. The connector guard
         // did not decode at all, so every one of these was a wrapper it read as
         // "some IPv6 address" and waved through.
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync(host, blockPrivate: false));
     }
 
     [Fact]
     public async Task Ipv6_Link_Local_Blocked()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("fe80::1", blockPrivate: true));
     }
 
     [Fact]
     public async Task Ipv6_Unique_Local_Blocked()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("fc00::1", blockPrivate: true));
     }
 
@@ -169,7 +169,7 @@ public class EgressGuardTests
     public async Task Hostname_Localhost_Resolves_And_Honors_BlockPrivate()
     {
         await EgressGuard.AssertConnectorTargetAllowedAsync("localhost", blockPrivate: false);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<EgressBlockedException>(() =>
             EgressGuard.AssertConnectorTargetAllowedAsync("localhost", blockPrivate: true));
     }
 
