@@ -125,6 +125,9 @@ async def test_a_hijack_is_given_back_though_another_browser_does_not_read(cance
         peer.leaves()
         await peer.handler
     assert hub.registry.get("w1") is None
+    await _until(lambda: not hub._background_tasks)
+    # Nor does anybody look after the leases of a session that is gone.
+    assert asyncio.all_tasks() == {asyncio.current_task()}
 
 
 @pytest.mark.parametrize("path", ["/ws/worker/w1/term", "/tunnel/w1"])

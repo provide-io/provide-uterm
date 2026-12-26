@@ -1812,114 +1812,99 @@ fails `startswith("Bearer ")` exactly as "" does, the else branch substitutes it
 "", and `auth_header` is never read again."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_59"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_78"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_82"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_83"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_84"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_168"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_172"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_173"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_174"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_109"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_132"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_221"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_255"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_38"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_42"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_43"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_44"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_67"
 reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
 owner=None)`; the parameter defaults to None, so the call is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_344"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__browser_left__mutmut_38"
 reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
 owner=None)`; the parameter defaults to None, so the call is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_66"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_70"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_71"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_72"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_156"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_160"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_161"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_162"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_315"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_319"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_320"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_321"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_97"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_120"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_150"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_215"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_249"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_353"
-reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
-owner=None)`; the parameter defaults to None, so the call is identical."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_342"
-reason = """`_do_resume` = False -> None; the flag is only read as a truthiness check afterwards, so
-None and False are indistinguishable."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_368"
-reason = """`resume_without_owner` = False -> None; the flag is only read as a truthiness check
-afterwards, so None and False are indistinguishable."""
+mutant = "provide.uterm.server.bridge.routes.departure.x_see_through__mutmut_11"
+reason = """`left > 0` -> `>= 0`. With exactly nothing left `asyncio.wait` returns at once, and the next time
+around there is less than nothing, so the handler goes on in the same moment."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.public_key_text.x_algorithms_for_key__mutmut_9"

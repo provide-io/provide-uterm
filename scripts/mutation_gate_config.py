@@ -277,6 +277,8 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/server/test_reads_that_cannot_be_answered.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_loop_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
+    "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_core_delegates_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_semantics_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_redaction_kill.py",

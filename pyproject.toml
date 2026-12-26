@@ -977,6 +977,7 @@ pytest_add_cli_args_test_selection = [
     # browser_outbox.py, routes/departure.py, json_nesting.py and server/json_bodies.py.
     "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
     "packages/provide-uterm-server/tests/bridge/test_departure.py",
+    "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
     "packages/provide-uterm/tests/test_json_nesting.py",
     "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     # app/factory_impl.py — the authentication dependency, the browser-role
