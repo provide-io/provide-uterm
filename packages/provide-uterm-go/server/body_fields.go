@@ -62,8 +62,8 @@ func boundedText(body map[string]any, key, preset string, least, most int) (stri
 	return text, nil
 }
 
-// optionalText is boundedText for a field that may be null as well.
-func optionalText(body map[string]any, key string, most int) (string, error) {
+// boundedOptionalText is boundedText for a field that may be null as well.
+func boundedOptionalText(body map[string]any, key string, most int) (string, error) {
 	if body[key] == nil {
 		return "", nil
 	}
@@ -91,10 +91,10 @@ type promptGuard struct {
 }
 
 func readGuard(body map[string]any) (guard promptGuard, err error) {
-	if guard.promptID, err = optionalText(body, "expect_prompt_id", longestPrompt); err != nil {
+	if guard.promptID, err = boundedOptionalText(body, "expect_prompt_id", longestPrompt); err != nil {
 		return guard, err
 	}
-	if guard.regex, err = optionalText(body, "expect_regex", longestPrompt); err != nil {
+	if guard.regex, err = boundedOptionalText(body, "expect_regex", longestPrompt); err != nil {
 		return guard, err
 	}
 	if guard.timeoutMS, err = boundedNumber(body, "timeout_ms", presetGuardMS, shortestGuardMS, longestGuardMS); err != nil {
