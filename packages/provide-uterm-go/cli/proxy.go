@@ -163,9 +163,9 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 			if len(data) == 0 {
 				continue
 			}
-			if err := tr.Send(ctx, data); err != nil {
-				return
-			}
+			// The remote may have gone, and still have said something: it is read to its
+			// end below, which ends this too.
+			_ = tr.Send(ctx, data)
 		}
 	}()
 
@@ -180,6 +180,8 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 			}
 			data, err := tr.Receive(ctx, 4096, time.Duration(defaults.ProxyPollMS)*time.Millisecond)
 			if err != nil {
+				// Before cancel, which cuts the browser off without a word.
+				_ = conn.Close(websocket.StatusNormalClosure, "")
 				return
 			}
 			if len(data) == 0 {

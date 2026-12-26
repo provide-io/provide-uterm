@@ -277,9 +277,21 @@ func (t *SSHTransport) readLoop(stdout io.Reader, w sshWaiter, rxCh chan []byte,
 // Disconnect closes the session and client. Idempotent.
 func (t *SSHTransport) Disconnect(ctx context.Context) error {
 	t.mu.Lock()
+	quit := t.quit
+	t.mu.Unlock()
+	t.hangUp(ctx, quit)
+	return nil
+}
+
+// hangUp ends the connection that quit is of, if that is the one still.
+func (t *SSHTransport) hangUp(ctx context.Context, quit chan struct{}) {
+	t.mu.Lock()
+	if t.quit != quit {
+		t.mu.Unlock()
+		return
+	}
 	session := t.session
 	client := t.client
-	quit := t.quit
 	t.session = nil
 	t.client = nil
 	t.stdin = nil
@@ -290,7 +302,7 @@ func (t *SSHTransport) Disconnect(ctx context.Context) error {
 		close(quit) // unblock a parked readLoop goroutine
 	}
 	if session == nil && client == nil {
-		return nil
+		return
 	}
 	if session != nil {
 		_ = session.Close()
@@ -299,17 +311,17 @@ func (t *SSHTransport) Disconnect(ctx context.Context) error {
 		_ = client.Close()
 	}
 	ptel.GetLogger(ctx, "provide.uterm.transports.ssh").Debug("ssh_transport disconnected")
-	return nil
 }
 
 // Send writes data to the session stdin. A write failure is reported as a
 // *TransportClosedError: the reader's close when it has already seen the
 // stream end, else remote for EOF (the peer closed the channel) and unknown
-// with the error as detail for anything else.
+// with the error as detail for anything else. After it, Receive still hands out what came
+// in before, for LastOutputFor at most.
 func (t *SSHTransport) Send(ctx context.Context, data []byte) error {
 	t.mu.Lock()
 	stdin := t.stdin
-	closed, end := t.closed, t.end
+	closed, end, quit := t.closed, t.end, t.quit
 	t.mu.Unlock()
 	if stdin == nil {
 		return fmt.Errorf("%w: ssh send", ErrNotConnected)
@@ -324,7 +336,7 @@ func (t *SSHTransport) Send(ctx context.Context, data []byte) error {
 			tc = *end
 		default:
 		}
-		_ = t.Disconnect(ctx)
+		time.AfterFunc(LastOutputFor, func() { t.hangUp(context.WithoutCancel(ctx), quit) })
 		return closedError("send failed", tc, err)
 	}
 	return nil

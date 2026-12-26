@@ -204,6 +204,18 @@ func (e *wsEnd) record(err error) {
 func (t *WebSocketTransport) Disconnect(ctx context.Context) error {
 	t.mu.Lock()
 	conn := t.conn
+	t.mu.Unlock()
+	t.hangUp(ctx, conn)
+	return nil
+}
+
+// hangUp closes conn, if that is the connection still.
+func (t *WebSocketTransport) hangUp(ctx context.Context, conn *websocket.Conn) {
+	t.mu.Lock()
+	if t.conn != conn {
+		t.mu.Unlock()
+		return
+	}
 	cancel := t.baseCancel
 	end := t.end
 	t.conn = nil
@@ -227,12 +239,12 @@ func (t *WebSocketTransport) Disconnect(ctx context.Context) error {
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 		ptel.GetLogger(ctx, "provide.uterm.transports.websocket").Debug("WebSocketTransport disconnected")
 	}
-	return nil
 }
 
 // Send transmits data. By default it uses a TEXT frame (mirroring Python, whose
 // text-based Cloudflare Worker silently drops BINARY frames); set
-// WSOptions.SendBinary to force BINARY.
+// WSOptions.SendBinary to force BINARY. After one that fails, Receive still hands out what
+// came in before, for LastOutputFor at most.
 func (t *WebSocketTransport) Send(ctx context.Context, data []byte) error {
 	t.mu.Lock()
 	conn := t.conn
@@ -257,7 +269,7 @@ func (t *WebSocketTransport) Send(ctx context.Context, data []byte) error {
 			tc = end.close
 		default:
 		}
-		_ = t.Disconnect(ctx)
+		time.AfterFunc(LastOutputFor, func() { t.hangUp(context.WithoutCancel(ctx), conn) })
 		return closedError("connection closed", tc, err)
 	}
 	return nil
