@@ -145,9 +145,10 @@ export function wireStrings(blob: Buffer): Buffer[] | undefined {
 
 /** How many bits the positive number in `part` has, if it is odd and spelt the one way there is. */
 function oddBits(part: Buffer): number | undefined {
-  const [first, second = 0] = part;
+  // Of an empty one there is no first byte, and it is no number either.
+  const [first = 0x80, second = 0] = part;
   // A zero before a first bit that is set, and no other.
-  const oneWay = first !== undefined && first < 0x80 && (first > 0 || second >= 0x80);
+  const oneWay = first < 0x80 && (first > 0 || second >= 0x80);
   if (!oneWay || (part.readUInt8(part.length - 1) & 1) === 0) {
     return undefined;
   }
@@ -156,13 +157,9 @@ function oddBits(part: Buffer): number | undefined {
 
 /** What is wrong with the two numbers of an RSA key. */
 function rsaComplaint(parts: readonly Buffer[]): KeyRefusal | undefined {
-  const [exponent, modulus] = parts;
-  if (exponent === undefined || modulus === undefined || parts.length !== 2) {
-    return "damaged";
-  }
-  const [exponentBits, bits] = [oddBits(exponent), oddBits(modulus)];
+  const [exponentBits, bits, ...more] = parts.map(oddBits);
   // An odd number of one bit is 1.
-  if (exponentBits === undefined || bits === undefined || exponentBits < 2 || exponentBits > 24) {
+  if (more.length > 0 || exponentBits === undefined || bits === undefined || exponentBits < 2 || exponentBits > 24) {
     return "damaged";
   }
   return bits < MIN_RSA_BITS || bits > MAX_RSA_BITS ? "rsa_size" : undefined;
@@ -207,7 +204,7 @@ export function parsePublicKey(line: string): PublicKey {
     throw new SshKeyTextError("characters");
   }
   const [keyType, ...others] = text.split(/[ \t]+/);
-  if (keyType === undefined || keyType === "") {
+  if (!keyType) {
     throw new SshKeyTextError("empty");
   }
   const shape = SHAPES.get(keyType);

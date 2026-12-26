@@ -10,7 +10,6 @@
  * things out of one. Port of the reading in `provide.uterm.server.gateway_pass`.
  */
 
-import { isIP } from "node:net";
 import { ipAddress, ipToString, ipv4Mapped } from "../pycompat/index.ts";
 import { isGatewayId, isSessionId } from "../serverconfig/index.ts";
 import { hasHalfCharacter } from "./key-text.ts";
@@ -140,12 +139,13 @@ function isAmbiguous(json: string): boolean {
       continue;
     }
     const text = JSON.parse(string) as string;
-    const names = objects.at(-1);
-    if (hasHalfCharacter(text) || (colon !== undefined && names?.has(text))) {
+    // What has a colon after it is in an object.
+    const names = objects.at(-1) as Set<string>;
+    if (hasHalfCharacter(text) || (colon !== undefined && names.has(text))) {
       return true;
     }
     if (colon !== undefined) {
-      names?.add(text);
+      names.add(text);
     }
   }
   return false;
@@ -156,16 +156,15 @@ function object(data: Buffer): Record<string, unknown> {
   const digits = (_name: string, value: unknown, context: { source: string }): unknown =>
     typeof value === "number" && !/^[0-9]+$/.test(context.source) ? null : value;
   let value: unknown;
-  let ambiguous = false;
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
     // The reviver's third argument is ES2025's; `lib` does not declare it yet.
-    value = JSON.parse(text, digits as (name: string, value: unknown) => unknown);
-    ambiguous = isAmbiguous(text);
+    const read = JSON.parse(text, digits as (name: string, value: unknown) => unknown) as unknown;
+    value = isAmbiguous(text) ? undefined : read;
   } catch {
     // Then it is none.
   }
-  if (ambiguous || typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new PassRefusedError("malformed");
   }
   return value as Record<string, unknown>;
@@ -177,16 +176,11 @@ function object(data: Buffer): Record<string, unknown> {
  * @throws {PassRefusedError} If it is not spelt as a pass is.
  */
 export function readPass(authorization: string): PassParts {
-  const [, signed, header, claims, signature] = CREDENTIALS.exec(authorization) ?? [];
-  if (
-    signed === undefined ||
-    header === undefined ||
-    claims === undefined ||
-    signature === undefined ||
-    authorization.length > PASS_SCHEME.length + 1 + MAX_PASS_CHARS
-  ) {
+  const match = CREDENTIALS.exec(authorization);
+  if (match === null || authorization.length > PASS_SCHEME.length + 1 + MAX_PASS_CHARS) {
     throw new PassRefusedError("malformed");
   }
+  const [, signed, header, claims, signature] = match as unknown as [string, string, string, string, string];
   return { signed, header: object(decode(header)), claims: object(decode(claims)), signature: decode(signature) };
 }
 
@@ -205,7 +199,7 @@ export function isPassHeader(header: Record<string, unknown>): boolean {
  * An IPv4 address is written as one, never as the IPv6 address it maps to.
  */
 function isAddress(text: string): boolean {
-  const address = isIP(text) === 0 ? undefined : ipAddress(text);
+  const address = ipAddress(text);
   return (
     address !== undefined &&
     address.scopeId === undefined &&

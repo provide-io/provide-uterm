@@ -88,23 +88,25 @@ class SqliteTransaction implements Transaction {
   }
 
   async commit(): Promise<void> {
-    this.#end("COMMIT");
+    this.#end(true);
   }
 
   async rollback(): Promise<void> {
-    this.#end("ROLLBACK");
+    this.#end(false);
   }
 
-  #end(statement: "COMMIT" | "ROLLBACK"): void {
+  #end(stores: boolean): void {
     if (this.#closed) {
       return;
     }
     this.#closed = true;
     try {
-      this.#database.exec(statement);
+      if (stores) {
+        this.#database.exec("COMMIT");
+      }
     } finally {
-      // A commit that failed leaves the unit of work open, and SQLite ends one
-      // by itself after some errors.
+      // A commit that failed leaves it open, and SQLite ends one by itself
+      // after some errors.
       if (this.#database.isTransaction) {
         this.#database.exec("ROLLBACK");
       }
@@ -292,7 +294,7 @@ function connect(url: string): DatabaseSync {
     const { version } = database.prepare("SELECT MAX(version) AS version FROM cp_schema_version").get() as {
       version: number | null;
     };
-    if (version !== null && version > MIGRATIONS.length) {
+    if ((version ?? 0) > MIGRATIONS.length) {
       throw new Error(`its schema is version ${version}, and this program knows ${MIGRATIONS.length}`);
     }
     database.exec("PRAGMA busy_timeout=0");
