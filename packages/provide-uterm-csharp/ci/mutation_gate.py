@@ -62,7 +62,6 @@ PERIMETER = (
     SRC / "Filters" / "Filters.cs",
     SRC / "Sanitizer" / "Sanitizer.cs",
     SRC / "Redaction" / "Redaction.cs",
-    SRC / "Auth" / "Auth.cs",  # authorized_keys + option parse boolean ops
     SRC / "Channels" / "Channels.cs",  # hello/grant boolean negotiation arms
 )
 

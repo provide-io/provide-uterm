@@ -24,6 +24,9 @@ internal sealed record SettingKind(string Name, Func<object?, (string? Problem, 
     public static readonly SettingKind Wholes = ListOf(Whole);
     public static readonly SettingKind Table = new("dict", value => (value is TomlTable ? null : "Input should be a valid dictionary", value));
 
+    /// <summary>The SSH gateways of <c>auth.gateways</c>.</summary>
+    public static readonly SettingKind Gateways = new("list", GatewayRules.Read);
+
     public static readonly SettingKind Moment = new("datetime", value => (
         value is TomlDateTime or long or double
             || value is string text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, out _)

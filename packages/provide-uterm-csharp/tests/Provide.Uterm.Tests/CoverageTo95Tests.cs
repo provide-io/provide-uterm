@@ -940,37 +940,6 @@ public class CoverageTo95Tests
         h.SetHijacked(false);
     }
 
-    // ---------- Gateway accept-loop residual ----------
-
-    [Fact]
-    public async Task Gateway_Ssh_NoHandler_AcceptsAndCloses()
-    {
-        var port = FreePort();
-        await using var ssh = new SshGateway();
-        await ssh.StartAsync("127.0.0.1", port);
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(40);
-        }
-
-        // OnAccept throws → dispose client
-        var port2 = FreePort();
-        await using var ssh2 = new SshGateway
-        {
-            OnAccept = (_, _) => throw new InvalidOperationException("boom"),
-        };
-        await ssh2.StartAsync("127.0.0.1", port2);
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh2.Port);
-            await Task.Delay(40);
-        }
-
-        await ssh.StopAsync();
-        await ssh2.StopAsync();
-    }
-
     // ---------- Audit residual ----------
 
     [Fact]

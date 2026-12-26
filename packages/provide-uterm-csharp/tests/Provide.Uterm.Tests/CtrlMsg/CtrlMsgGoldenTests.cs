@@ -35,31 +35,6 @@ public sealed class CtrlMsgGoldenTests
     private static void SameFrame(JsonElement expected, Dictionary<string, object?> actual) =>
         Assert.Equal(CanonicalJson.Serialize(expected), CanonicalJson.Serialize(actual));
 
-    private static Dictionary<string, object?> Identity(JsonElement row, byte[]? secret)
-    {
-        var claims = row.GetProperty("claims");
-        var hasClaims = claims.ValueKind == JsonValueKind.Object;
-        return Builders.MakeIdentity(
-            row.GetProperty("subject").GetString()!,
-            hasClaims ? Dict(claims) : null,
-            hasClaims,
-            row.GetProperty("fingerprint").GetString() ?? "",
-            row.GetProperty("transport").GetString() ?? "ssh",
-            secret);
-    }
-
-    [Fact]
-    public void Identity_frames_match_the_reference()
-    {
-        var rows = Rows("identity").ToList();
-        Assert.Equal(29, rows.Count);
-        foreach (var row in rows)
-        {
-            var secret = row.GetProperty("secret").GetString();
-            SameFrame(row.GetProperty("frame"), Identity(row, secret is null ? null : Encoding.UTF8.GetBytes(secret)));
-        }
-    }
-
     [Fact]
     public void Token_frames_match_the_reference()
     {
@@ -110,15 +85,6 @@ public sealed class CtrlMsgGoldenTests
         }
     }
 
-    // The secrets gen_builder_golden.py signs with; every other row is unsigned.
-    private static readonly Dictionary<string, byte[]> BuilderSecrets = new()
-    {
-        ["identity_signed"] = "proxy-secret"u8.ToArray(),
-        ["identity_signed_no_claims"] = "proxy-secret"u8.ToArray(),
-        ["identity_empty_claims_signed"] = "k"u8.ToArray(),
-        ["identity_unicode_claims"] = "s"u8.ToArray(),
-    };
-
     [Fact]
     public void Builder_frames_match_the_go_corpus()
     {
@@ -129,13 +95,6 @@ public sealed class CtrlMsgGoldenTests
             var player = frame.GetValueOrDefault("player_id") is long id ? (int?)id : null;
             var actual = Text("type") switch
             {
-                "identity" => Builders.MakeIdentity(
-                    Text("subject"),
-                    frame.GetValueOrDefault("claims") as Dictionary<string, object?>,
-                    frame.ContainsKey("claims"),
-                    Text("fingerprint"),
-                    Text("transport"),
-                    BuilderSecrets.GetValueOrDefault(entry.Name)),
                 "link_patterns" => Builders.MakeLinkPatterns(Entries(entry.Value.GetProperty("patterns"))),
                 "presence_update" => Builders.MakePresenceUpdate(
                     Text("user_id"),

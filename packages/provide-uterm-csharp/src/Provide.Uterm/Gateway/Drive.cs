@@ -12,7 +12,7 @@ using Provide.Uterm.Server;
 namespace Provide.Uterm.Gateway;
 
 /// <summary>
-/// Bidirectional pump: local stream (TCP/SSH channel) ↔ remote terminal WebSocket.
+/// Bidirectional pump: local stream ↔ remote terminal WebSocket.
 /// Port of packages/provide-uterm-go/gateway pumpOnce / drive (core path).
 /// </summary>
 public static class GatewayDrive
@@ -52,19 +52,7 @@ public static class GatewayDrive
         Stream local,
         string wsUrl,
         CancellationToken cancellationToken = default) =>
-        PumpAsync(local, wsUrl, identityFrame: null, TelnetWriteTransform, cancellationToken);
-
-    /// <summary>
-    /// Run one SSH session against <paramref name="wsUrl"/>. An identity frame, when
-    /// there is one, is the first message sent. Output reaches the client unchanged:
-    /// an SSH client's terminal is in raw mode.
-    /// </summary>
-    public static Task RunSshAsync(
-        Stream local,
-        string wsUrl,
-        IReadOnlyDictionary<string, object?>? identityFrame,
-        CancellationToken cancellationToken = default) =>
-        PumpAsync(local, wsUrl, identityFrame, static raw => raw, cancellationToken);
+        PumpAsync(local, wsUrl, cancellationToken);
 
     /// <summary>
     /// Pumps one client against <paramref name="wsUrl"/>, and against every address of
@@ -73,14 +61,12 @@ public static class GatewayDrive
     private static async Task PumpAsync(
         Stream local,
         string wsUrl,
-        IReadOnlyDictionary<string, object?>? identityFrame,
-        Func<byte[], byte[]> toClient,
         CancellationToken cancellationToken)
     {
         var st = new GatewayPump.ControlState();
         for (var redirects = 0; ; redirects++)
         {
-            await PumpOnceAsync(local, wsUrl, st, identityFrame, toClient, cancellationToken).ConfigureAwait(false);
+            await PumpOnceAsync(local, wsUrl, st, cancellationToken).ConfigureAwait(false);
             if (st.Redirect is not { } path)
             {
                 return;
@@ -104,15 +90,13 @@ public static class GatewayDrive
         Stream local,
         string wsUrl,
         GatewayPump.ControlState st,
-        IReadOnlyDictionary<string, object?>? identityFrame,
-        Func<byte[], byte[]> toClient,
         CancellationToken cancellationToken)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var ws = await ConnectWebSocketAsync(new Uri(wsUrl), cts.Token).ConfigureAwait(false);
 
         var resume = st.Token is { } held ? GatewayPump.ResumeFrame(held) : null;
-        foreach (var frame in new[] { identityFrame, resume, GatewayPump.HelloFrame() })
+        foreach (var frame in new[] { resume, GatewayPump.HelloFrame() })
         {
             if (frame is not null)
             {
@@ -227,7 +211,7 @@ public static class GatewayDrive
 
         async Task WriteAsync(byte[] raw)
         {
-            await local.WriteAsync(toClient(raw), token).ConfigureAwait(false);
+            await local.WriteAsync(TelnetWriteTransform(raw), token).ConfigureAwait(false);
             await local.FlushAsync(token).ConfigureAwait(false);
         }
 

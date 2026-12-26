@@ -35,7 +35,7 @@ public static class FrameCodec
 
     private static readonly HashSet<string> AllowTypes = new(StringComparer.Ordinal)
     {
-        FrameTypeNames.Identity, FrameTypeNames.Status, FrameTypeNames.PresenceUpdate, FrameTypeNames.PresenceSync,
+        FrameTypeNames.Status, FrameTypeNames.PresenceUpdate, FrameTypeNames.PresenceSync,
     };
 
     private static readonly Dictionary<string, HashSet<string>> KnownKeys = new(StringComparer.Ordinal)
@@ -58,7 +58,6 @@ public static class FrameCodec
         [FrameTypeNames.Pong] = ["type", "ts"],
         [FrameTypeNames.Hello] = ["type", "worker_id", "can_hijack", "hijacked", "hijacked_by_me", "worker_online", "input_mode", "role", "hijack_control", "hijack_step_supported", "capabilities", "resume_supported", "resume_token", "resumed", "protocol_version", "protocol", "ts"],
         [FrameTypeNames.Resume] = ["type", "token", "player_id"],
-        [FrameTypeNames.Identity] = ["type", "version", "subject", "fingerprint", "transport", "claims", "signature"],
         [FrameTypeNames.SessionToken] = ["type", "token", "player_id"],
         [FrameTypeNames.ResumeOk] = ["type"],
         [FrameTypeNames.ResumeFailed] = ["type", "reason"],
