@@ -61,6 +61,7 @@ public sealed class ServerIntegrationHostRestTests
             TokenPath = Path.Combine(Path.GetTempPath(), "hostrest-" + Guid.NewGuid().ToString("N")),
             Subject = "admin",
             Roles = new[] { "admin" },
+            Tenant = "acme",
         });
         var hub = new TermHub(new TermHubConfig { RestAcquireRateLimitPerSec = 1000, RestSendRateLimitPerSec = 1000 });
         var apiKeys = new ApiKeyStore();
@@ -163,7 +164,8 @@ public sealed class ServerIntegrationHostRestTests
             Assert.True((await list.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength() >= 1);
 
             Assert.True((await http.DeleteAsync($"/api/keys/{kid}")).IsSuccessStatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await http.DeleteAsync($"/api/keys/{kid}")).StatusCode);
+            Assert.True((await http.DeleteAsync($"/api/keys/{kid}")).IsSuccessStatusCode); // and again, as in the reference
+            Assert.Equal(HttpStatusCode.NotFound, (await http.DeleteAsync("/api/keys/missing")).StatusCode);
         }
     }
 

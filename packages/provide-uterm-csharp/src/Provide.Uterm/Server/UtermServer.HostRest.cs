@@ -323,8 +323,13 @@ public sealed partial class UtermServer
         if (badExpiry is not null) return badExpiry;
         if (expires < 60) return DetailError(422, "expires_in_s must be >= 60");
 
-        var tenant = p.TenantId ?? "";
-        var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, tenant);
+        // The tenant is the caller's, never the body's. A key without one would log in nowhere.
+        if (string.IsNullOrEmpty(p.TenantId))
+        {
+            return DetailError(403, "an API key belongs to the tenant of whoever creates it, and this login has no tenant");
+        }
+
+        var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, p.TenantId);
         Audit(ctx, "api_key.create", p, detail: new() { ["key_id"] = rec.KeyId, ["name"] = rec.Name, ["tenant_id"] = rec.TenantId });
         return Results.Json(new
         {
