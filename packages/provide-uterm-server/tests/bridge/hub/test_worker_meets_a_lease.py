@@ -170,7 +170,7 @@ async def test_nobody_types_into_a_worker_that_is_being_told() -> None:
 
     newcomer.send_text = slowly
     connecting = asyncio.create_task(hub.register_worker("w1", newcomer))
-    await told.wait()
+    await asyncio.wait_for(told.wait(), 2)
     typing = asyncio.create_task(hub.send_owned_worker("w1", {"type": "status"}, rest_hijack_id="h1"))
     release = asyncio.create_task(hub.release_rest_hijack("w1", "h1"))
     await asyncio.sleep(0.01)
@@ -192,7 +192,7 @@ async def test_a_worker_that_is_gone_while_it_is_told_does_not_stand() -> None:
 
     newcomer.send_text = hangs
     connecting = asyncio.create_task(hub.register_worker("w1", newcomer))
-    await told.wait()
+    await asyncio.wait_for(told.wait(), 2)
     connecting.cancel()
     with pytest.raises(asyncio.CancelledError):
         await connecting
