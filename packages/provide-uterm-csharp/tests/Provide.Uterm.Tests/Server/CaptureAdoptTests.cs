@@ -6,6 +6,7 @@
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Platform;
+using Provide.Uterm.CaptureState;
 using Provide.Uterm.Server;
 using Provide.Uterm.Tests.Coverage100;
 using static Provide.Uterm.Tests.SecurityCorpus;
@@ -110,6 +111,55 @@ public sealed class CaptureAdoptTests
             await world.Server.ReapLoginsAsync(_ => 234);
             Assert.Empty(world.Deps.Registry.ListWithDefinitions());
             Assert.False(File.Exists(path));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(123, true)]
+    [InlineData(234, true)]
+    [InlineData(123, false)]
+    public async Task Restart_requires_the_same_login_and_a_confined_socket(int ticks, bool confined)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            const string id = "pam-ada-capture-4242-123";
+            var state = Path.Combine(dir.FullName, "state");
+            var socket = Path.Combine(dir.FullName, confined ? "s.sock" : "sub/s.sock");
+            await using var world = await C100Server.StartAsync(new() { Configure = cfg =>
+            {
+                cfg.Sessions.Clear();
+                cfg.Pam.Mode = "capture";
+                cfg.Pam.CaptureSocketDir = dir.FullName;
+                cfg.SessionPersistence.PersistCapture = true;
+                cfg.SessionPersistence.PreviousKeepDays = 7;
+                cfg.SessionPersistence.PreviousScrollbackLines = 1;
+                cfg.SessionPersistence.StateDir = state;
+            } });
+            var store = CaptureStateStore.For(world.Config.SessionPersistence, (_, _) => { })!;
+            store.Track(new() { SessionId = id, ConnectorType = "pty_capture", Owner = "resolved",
+                Visibility = "private", ConnectorConfig = new() { ["socket_path"] = socket } }, "instance");
+            store.KeepScreen(id, "retained", 80, 24, ["old", "new"]);
+            await store.SaveAsync(id);
+            Assert.Equal("instance", Assert.Single(store.LoadLive()).RecordingInstance);
+            await world.Server.RestoreCapturesAsync(_ => ticks);
+            if (ticks == 123 && confined)
+            {
+                var session = Assert.Single(world.Deps.Registry.ListWithDefinitions());
+                Assert.Equal("resolved", session.Definition!.Owner);
+                Assert.True(session.Status!.Connected);
+                await world.Server.ReapLoginsAsync(_ => 999);
+            }
+
+            Assert.Empty(world.Deps.Registry.ListWithDefinitions());
+            Assert.Empty(store.LoadLive());
+            store.Load();
+            var ended = await store.ReadAsync(id);
+            Assert.Equal("instance", ended!.RecordingInstance);
+            Assert.Contains("retained", ended.Screen, StringComparison.Ordinal);
+            Assert.Equal(["new"], ended.Scrollback);
         }
         finally { dir.Delete(true); }
     }

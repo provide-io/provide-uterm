@@ -34,7 +34,6 @@ internal static class SettingTable
     private const string NoRegistry = "it announces itself to no registry";
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
-    private const string NoCapture = "it brings no captured session back";
     private const string NoPam = "this PAM option is not implemented";
     private const string NoWebhookStore = "it does not serve recording.store_type='webhook'";
     private const string WrittenAtOnce = "it writes every event at once";
@@ -163,7 +162,7 @@ internal static class SettingTable
         }),
         ["session_persistence"] = new("SessionPersistenceConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
-            ["persist_capture"] = Refused(Flag, NoCapture, false),
+            ["persist_capture"] = Applied(Flag),
             ["previous_keep_days"] = Applied(Whole)
                 with { Check = v => (long)v is >= 0 and <= 3650 ? null : $"session_persistence.previous_keep_days must be between 0 (keep no previous sessions) and 3650, got: {v}" },
             ["previous_scrollback_lines"] = Applied(Whole)

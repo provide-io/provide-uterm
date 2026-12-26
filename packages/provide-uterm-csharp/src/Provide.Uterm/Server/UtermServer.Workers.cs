@@ -74,7 +74,7 @@ public sealed partial class UtermServer
         return def.ConnectorType switch
         {
             "pty" => new Pty.PtyConnector(config),
-            "pty_capture" => new Pty.CaptureConnector(sessionId, config),
+            "pty_capture" => new Pty.CaptureConnector(sessionId, config, _captureState),
             "shell" => new ReferenceShellConnector(sessionId, name, config),
             "ushell" => new Shell.UshellConnector(
                 sessionId, new Shell.UshellConnectorConfig { DisplayName = name, InputMode = def.InputMode, HttpClient = _ushellWeb }),

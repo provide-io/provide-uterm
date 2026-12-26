@@ -152,6 +152,7 @@ public sealed partial class UtermServer
         var st = body.TryGetValue("input_mode", out var mode)
             ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
             : Change();
+        if (st is not null && _captureState is not null) await _captureState.SaveAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);
 
         SessionStatus? Change()

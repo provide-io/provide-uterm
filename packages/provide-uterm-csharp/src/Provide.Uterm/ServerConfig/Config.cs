@@ -194,6 +194,8 @@ public sealed class ControlPlaneConfig
 /// <summary>What stays of the sessions of captured logins, and where; see docs/operations/recording-data-handling.md.</summary>
 public sealed class SessionPersistenceConfig
 {
+    public bool PersistCapture { get; set; }
+
     /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
     public int PreviousKeepDays { get; set; }
 
