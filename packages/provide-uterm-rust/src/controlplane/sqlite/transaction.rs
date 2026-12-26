@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use super::Shared;
 use crate::controlplane::{
     ApprovalStore, ControlPlaneError, GraphicalTargetStore, LeaseStore, Result, SessionStore,
-    TokenStore, Transaction,
+    SshKeyStore, TokenStore, Transaction,
 };
 
 /// An open transaction; `connection` is given back when it closes.
@@ -95,6 +95,10 @@ impl Transaction for SqliteTransaction {
     }
 
     fn graphical_target_store(&mut self) -> &mut dyn GraphicalTargetStore {
+        self
+    }
+
+    fn ssh_key_store(&mut self) -> &mut dyn SshKeyStore {
         self
     }
 }

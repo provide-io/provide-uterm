@@ -114,7 +114,7 @@ fn is_ascii_space(byte: &u8) -> bool {
 }
 
 /// The SSH wire-format bytes of `blob`: decoded from the OpenSSH text form, or
-/// the (stripped) input when it is already binary.
+/// the input when it is already binary, in which every byte counts.
 fn binary_pubkey(blob: &[u8]) -> Result<Vec<u8>, AuthError> {
     if blob.len() > MAX_KEY_BYTES {
         return Err(AuthError::TooLarge);
@@ -129,7 +129,7 @@ fn binary_pubkey(blob: &[u8]) -> Result<Vec<u8>, AuthError> {
         .iter()
         .any(|p| stripped.starts_with(p.as_bytes()))
     {
-        return Ok(stripped.to_vec());
+        return Ok(blob.to_vec());
     }
     let payload = stripped
         .split(is_ascii_space)

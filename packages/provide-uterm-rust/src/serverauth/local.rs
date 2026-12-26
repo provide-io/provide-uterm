@@ -3,6 +3,7 @@
 
 //! Authentication by API key, JWT or the headers of a trusted proxy.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::net::IpAddr;
@@ -17,7 +18,7 @@ use super::jwt::{JwtError, JwtOptions, JwtVerifier, UnverifiedToken};
 use super::principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };
-use super::request::{extract_bearer_token, parse_peer_ip, AuthRequest};
+use super::request::{extract_bearer_token, name_from_cookie, parse_peer_ip, AuthRequest};
 use super::roles::{filter_known_roles, Role};
 use super::route::Egress;
 use super::{object, warn};
@@ -237,22 +238,25 @@ impl LocalIdentityProvider {
         }
         let headers = names.map(|name| request.header(name).map(strip));
         let [principal, role, tenant] = if headers.iter().any(Option::is_some) {
-            headers.map(|value| value.filter(|value| !value.is_empty()))
+            headers.map(|value| value.filter(|value| !value.is_empty()).map(Cow::from))
         } else {
             [
-                &auth.principal_cookie,
-                &auth.role_cookie,
-                &auth.tenant_cookie,
+                request.cookie(&auth.principal_cookie).map(name_from_cookie),
+                request.cookie(&auth.role_cookie).map(Cow::from),
+                request.cookie(&auth.tenant_cookie).map(Cow::from),
             ]
-            .map(|name| request.cookie(name))
         };
+        let tenant = tenant.as_deref();
         let tenant_id = tenant.and_then(canonical_tenant_id);
         if tenant.is_some() && tenant_id.is_none() {
             return anonymous();
         }
         Principal {
             tenant_id: tenant_id.map(str::to_owned),
-            ..Principal::new(principal.unwrap_or(ANONYMOUS), filter_known_roles(role))
+            ..Principal::new(
+                principal.as_deref().unwrap_or(ANONYMOUS),
+                filter_known_roles(role.as_deref()),
+            )
         }
     }
 

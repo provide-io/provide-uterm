@@ -16,6 +16,7 @@ use crate::hub::{
     EventBus, HubError, InMemoryApprovalStore, PolicyGateError, PrincipalRef, PromptRegexError,
     SharedClock, TermHub,
 };
+use crate::patterns::Flags;
 use crate::serverauth::{Principal, ANONYMOUS};
 
 /// Most members of a group, unless configured.
@@ -252,7 +253,7 @@ impl FanOutController {
         if size > max {
             return Err(GroupRejected::TooLarge { size, max });
         }
-        compile_expect_regex(group.error_pattern.as_deref())?;
+        compile_expect_regex(group.error_pattern.as_deref(), Flags::NONE)?;
         if self.config.store.count() >= MAX_GROUPS {
             return Err(GroupRejected::TooMany);
         }

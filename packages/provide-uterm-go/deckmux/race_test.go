@@ -72,7 +72,7 @@ func TestServiceConcurrent(t *testing.T) {
 					d.GetTransferManager(worker, nil).CheckAutoTransfer(float64(i), []string{"x"})
 				}
 			}
-			_ = d.OnBrowserDisconnect(worker, ws, nil)
+			_ = d.OnBrowserDisconnect(worker, ws)
 		}(g)
 	}
 	wg.Wait()

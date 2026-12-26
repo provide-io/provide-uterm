@@ -19,6 +19,11 @@
  * browser is by the hosted server, and never pauses the producer. See
  * `docs/ard-cloudflare-backpressure.md`.
  *
+ * What a browser that has gone silent does not read stays in the object's
+ * memory. So there is an end to that: past it the browser misses the output
+ * until it reads again, and one that is too far behind even so is given up. Of
+ * one that never acknowledged anything it is not known what it has read.
+ *
  * Pure logic: the session runtime wires it into the broadcast and
  * acknowledgement paths.
  */
@@ -40,6 +45,10 @@ export interface FlowControllerOptions {
   lowWater: number;
   /** How long a browser may go without acknowledging before it is ignored. */
   ackGraceS: number;
+  /** How far behind the high mark output goes on to a browser that is ignored, in bytes, and all else behind that. */
+  room: number;
+  /** How long a browser may miss output before it is given up. */
+  idleS: number;
 }
 
 /** Tracks what each browser has consumed and decides whether to keep sending. */
@@ -47,6 +56,8 @@ export class FlowController {
   readonly #highWater: number;
   readonly #lowWater: number;
   readonly #ackGraceS: number;
+  readonly #room: number;
+  readonly #idleS: number;
   readonly #sent = new Map<string, number>();
   readonly #acked = new Map<string, number>();
   readonly #lastAck = new Map<string, number>();
@@ -54,12 +65,16 @@ export class FlowController {
   readonly #congested = new Map<string, boolean>();
   /** Browsers that just stopped being congested and need a fresh snapshot. */
   #recovered = new Set<string>();
+  /** Browsers that have missed output since they were last shown the screen, and since when. */
+  readonly #missed = new Map<string, number>();
   #paused = false;
 
   constructor(options: FlowControllerOptions) {
     this.#highWater = options.highWater;
     this.#lowWater = options.lowWater;
     this.#ackGraceS = options.ackGraceS;
+    this.#room = options.room;
+    this.#idleS = options.idleS;
   }
 
   /** Whether the producer has been told to stop. */
@@ -89,6 +104,10 @@ export class FlowController {
     this.#acked.set(wsId, acked);
     this.#sent.set(wsId, Math.max(this.#sent.get(wsId) ?? 0, acked));
     this.#lastAck.set(wsId, now);
+    if (this.#missed.has(wsId) && this.#inflight(wsId) < this.#lowWater) {
+      this.#missed.delete(wsId);
+      this.#recovered.add(wsId);
+    }
     this.#refreshCongestion(wsId);
   }
 
@@ -110,6 +129,26 @@ export class FlowController {
     this.#lastAck.delete(wsId);
     this.#congested.delete(wsId);
     this.#recovered.delete(wsId);
+    this.#missed.delete(wsId);
+  }
+
+  /** Whether a browser misses output from here on, or already does: there is no more room for it. */
+  misses(wsId: string, now: number): boolean {
+    if (!this.#missed.has(wsId) && this.#isOver(wsId, this.#highWater + this.#room)) {
+      this.#missed.set(wsId, now);
+    }
+    return this.#missed.has(wsId);
+  }
+
+  /** Whether nothing more is to be sent to a browser: what it cannot miss is too much too, or it reads no more. */
+  isLost(wsId: string, now: number): boolean {
+    const since = this.#missed.get(wsId) ?? now;
+    return now - since > this.#idleS || this.#isOver(wsId, this.#highWater + 2 * this.#room);
+  }
+
+  /** Whether more is outstanding, for a browser that ever said what it has read. */
+  #isOver(wsId: string, bytes: number): boolean {
+    return this.#acked.has(wsId) && this.#inflight(wsId) > bytes;
   }
 
   /** What one browser has outstanding. */
@@ -151,7 +190,9 @@ export class FlowController {
       this.#lastAck.delete(wsId);
       if (this.isCongested(wsId)) {
         this.#congested.delete(wsId);
-        this.#recovered.add(wsId);
+        if (!this.#missed.has(wsId)) {
+          this.#recovered.add(wsId);
+        }
       }
     }
   }

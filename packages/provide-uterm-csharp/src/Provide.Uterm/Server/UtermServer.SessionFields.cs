@@ -31,6 +31,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.CanCreateSession(p)) return DetailError(403, "insufficient privileges");
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (!_deps.Authz.CanUseConnector(p, Str(body, "connector_type"))) return DetailError(403, "insufficient privileges");
         var owner = body.TryGetValue("owner", out var named) && named.ValueKind != JsonValueKind.Null ? Str(body, "owner") : null;
         if (!_deps.Authz.IsAdmin(p))
         {

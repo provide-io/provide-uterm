@@ -8,15 +8,15 @@
 
 mod server_support;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::{SinkExt as _, StreamExt as _};
-use provide_uterm::graphical::InMemoryRegistry;
+use provide_uterm::graphical::{Definition, GraphicalError, InMemoryRegistry, Registry, Scope};
 use provide_uterm::hub::{
-    new_real_clock, ManualClock, RestHijackRequest, SharedClock, SocketError, WorkerConn,
+    new_real_clock, ManualClock, RestHijackRequest, SharedClock, SocketError, TermHub, WorkerConn,
     WorkerSocket,
 };
 use provide_uterm::server::{seed_graphical_targets, MemoryRegistry, ServerBuilder, ServerCore};
@@ -24,7 +24,7 @@ use provide_uterm::serverauth::{validate_startup, DevIdpOptions};
 use provide_uterm::serverconfig::{ConnectorConfig, GraphicalTargetConfig, UtermServerConfig};
 use provide_uterm::vnc::DRIVE_FBUR;
 use serde_json::{json, Value};
-use server_support::{config, object, token, within, TestServer, WORKER_TOKEN};
+use server_support::{config, golden, object, token, within, TestServer, WORKER_TOKEN};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -80,17 +80,27 @@ async fn leased(
 /// [`leased`] by the time of `clock`.
 async fn leased_by(
     clock: SharedClock,
-    mut config: UtermServerConfig,
+    config: UtermServerConfig,
     targets: &[GraphicalTargetConfig],
     holder: Option<&str>,
 ) -> TestServer {
     let consoles = InMemoryRegistry::new();
     seed_graphical_targets(targets, &consoles).unwrap();
+    leased_with(clock, config, Arc::new(consoles), holder).await
+}
+
+/// [`leased_by`] with these targets.
+async fn leased_with(
+    clock: SharedClock,
+    mut config: UtermServerConfig,
+    consoles: Arc<dyn Registry>,
+    holder: Option<&str>,
+) -> TestServer {
     validate_startup(&mut config, &DevIdpOptions::default()).unwrap();
     let core = ServerCore::new(&config, clock, |_| {}).unwrap();
     let registry = Arc::new(MemoryRegistry::new());
     let server = ServerBuilder::new(config, core, registry.clone())
-        .graphical(Arc::new(consoles))
+        .graphical(consoles)
         .test_mode(false)
         .build();
     let server = TestServer::run(server, registry).await;
@@ -158,18 +168,15 @@ async fn only_the_holder_of_the_lease_gets_near() {
     assert_eq!(denied, policy("insufficient privileges"));
     for (wrong, why) in [
         ("vm/hijack/ffff", "invalid or expired hijack session"),
-        ("else/hijack/abc123", "insufficient privileges"),
+        ("else/hijack/abc123", "invalid or expired hijack session"),
     ] {
         let denied = refusal(&server, &format!("/worker/{wrong}/gui/vnc"), &owner()).await;
         assert_eq!(denied, policy(why));
     }
-    for (role, why) in [
-        ("operator", "insufficient privileges"),
-        ("admin", "hijack lease not owned by caller"),
-    ] {
+    for role in ["operator", "admin"] {
         let other = token("oper2", role, json!({"tenant_id": "acme"}));
         let denied = refusal(&server, &path("x"), &other).await;
-        assert_eq!(denied, policy(why));
+        assert_eq!(denied, policy("hijack lease not owned by caller"));
     }
     for bad in [
         "/worker/a%20b/hijack/abc/gui/vnc",
@@ -329,6 +336,72 @@ async fn a_console_is_relayed_both_ways() {
     assert_eq!(binary(&mut socket).await, b"pixels");
     drop(console);
     assert_eq!(close_of(&mut socket).await, (1000, "eof".to_owned()));
+}
+
+/// Targets that are found just when the session of [`SESSION`] is deleted.
+struct Deleting(InMemoryRegistry, OnceLock<TermHub>);
+
+impl Registry for Deleting {
+    fn get(&self, scope: &Scope, id: &str) -> Result<Option<Definition>, GraphicalError> {
+        if let Some(hub) = self.1.get() {
+            hub.registry().end_session(SESSION);
+        }
+        self.0.get(scope, id)
+    }
+
+    fn list(&self, scope: &Scope) -> Result<Vec<Definition>, GraphicalError> {
+        self.0.list(scope)
+    }
+
+    fn create(&self, scope: &Scope, target: &Definition) -> Result<Definition, GraphicalError> {
+        self.0.create(scope, target)
+    }
+
+    fn update(&self, scope: &Scope, target: &Definition) -> Result<Definition, GraphicalError> {
+        self.0.update(scope, target)
+    }
+
+    fn delete(&self, scope: &Scope, id: &str) -> Result<(), GraphicalError> {
+        self.0.delete(scope, id)
+    }
+
+    fn add_static(&self, target: &Definition) -> Result<(), GraphicalError> {
+        self.0.add_static(target)
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_session_ends_its_consoles() {
+    let ended = (1000, "session ended".to_owned());
+    let (server, mut socket, mut console) = watching().await;
+    let state = server.server.state();
+    state.remove_session(SESSION).await.unwrap();
+    assert_eq!(close_of(&mut socket).await, ended);
+    dropped(&mut console).await;
+
+    // Deleted while the console is dialled, it gets none either.
+    let row = &golden("guiroutes")["deleted_while_dialled"];
+    let (listener, address) = self::console().await;
+    let targets = Arc::new(Deleting(InMemoryRegistry::new(), OnceLock::new()));
+    let seeds = [
+        target("x", "rfb", &address, json!({})),
+        target("m", "memory", "", json!({})),
+    ];
+    seed_graphical_targets(&seeds, &*targets).unwrap();
+    let server = leased_with(new_real_clock(), config(), targets.clone(), Some("oper1")).await;
+    let hub = server.server.state().hub.clone();
+    assert!(targets.1.set(hub.clone()).is_ok());
+    assert_eq!(refusal(&server, &path("x"), &owner()).await, ended);
+    for target in ["m", "x"] {
+        let attach = format!("/worker/{SESSION}/gui/attach");
+        let body = json!({"target_id": target});
+        let reply = server.send("POST", &attach, &owner(), Some(&body)).await;
+        assert_eq!(reply.status, row["status"], "{target}: {}", reply.body);
+        assert_eq!(reply.json(), row["response"], "{target}");
+        let attached = hub.registry().graphical_session(SESSION).is_some();
+        assert_eq!(attached, row["attached_afterwards"], "{target}");
+    }
+    drop(listener);
 }
 
 /// A console whose picture stands still is dropped at once, not when it next has

@@ -73,19 +73,14 @@ func (f *flakyGUISession) InjectKey(uint32, bool) error {
 
 func (f *flakyGUISession) Close() error { return nil }
 
-// installGUISession swaps the live console behind the attached session manager
-// for sess, using the manager's own public Replace so the swap is lock-safe.
+// installGUISession swaps the console attached to workerID for sess.
 func installGUISession(t *testing.T, ts *testServer, workerID string, sess *flakyGUISession) {
 	t.Helper()
-	st, err := ts.hub.Registry.Require(workerID)
-	if err != nil {
-		t.Fatalf("require %s: %v", workerID, err)
+	console := NewGraphicalSessionManager()
+	console.Attach(sess, nil, nil)
+	if !ts.hub.Registry.AttachConsole(workerID, console, nil) {
+		t.Fatalf("no console for %s", workerID)
 	}
-	mgr, ok := st.GraphicalSession.(*GraphicalSessionManager)
-	if !ok {
-		t.Fatalf("worker %s has no graphical session manager", workerID)
-	}
-	mgr.Replace(sess, nil, nil)
 }
 
 // guiOpsFailing builds the standard GUI-attached hijack, then swaps in sess.

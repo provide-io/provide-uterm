@@ -75,7 +75,7 @@ public static class SshAuth
             return Convert.FromBase64String(parts[1]);
         }
 
-        return Encoding.Latin1.GetBytes(stripped); // already the wire format
+        return blob; // already the wire format, in which every byte counts
     }
 
     /// <summary>Resolver over an OpenSSH authorized_keys file.</summary>

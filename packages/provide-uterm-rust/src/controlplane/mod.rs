@@ -32,13 +32,16 @@ pub mod sqlite;
 
 pub use config::{Backend, Config, EngineCapabilities};
 pub use engine::{
-    ApprovalStore, Engine, GraphicalTargetStore, LeaseStore, SessionStore, TokenStore, Transaction,
+    ApprovalStore, Engine, GraphicalTargetStore, LeaseStore, SessionStore, SshKeyStore, TokenStore,
+    Transaction,
 };
 pub use error::{ControlPlaneError, Result};
 pub use records::{
     ApprovalRecord, ApprovalState, AuditHead, GraphicalTargetRecord, LeaseRecord, LifecycleState,
-    ResumeTokenRecord, SessionRecord, SessionTokenRecord, Visibility,
+    ResumeTokenRecord, SessionRecord, SessionTokenRecord, SshKeyRecord, Visibility,
 };
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ssh_keys;

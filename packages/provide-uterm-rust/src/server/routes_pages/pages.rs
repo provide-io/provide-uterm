@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use super::ui::{base_data, Shell, Ui};
 use crate::server::routes_tunnels::ShareLink;
 use crate::server::{ApiError, AppState, AuthPrincipal, SessionId};
-use crate::serverauth::{extract_bearer_token, AuthRequest, Principal, ANONYMOUS};
+use crate::serverauth::{extract_bearer_token, name_in_cookie, AuthRequest, Principal, ANONYMOUS};
 
 /// Which page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +121,8 @@ fn cookies(
     let request = AuthRequest::from_headers(headers, None);
     let mut cookies = Cookies(HeaderMap::new());
     let name = principal.name();
-    cookies.set(&auth.principal_cookie, name, "lax", secure);
+    let shown = name_in_cookie(name);
+    cookies.set(&auth.principal_cookie, &shown, "lax", secure);
     cookies.set(&auth.surface_cookie, page.surface(), "lax", secure);
     if auth.mode == "jwt" && name != ANONYMOUS {
         if let Some(token) = extract_bearer_token(&request) {

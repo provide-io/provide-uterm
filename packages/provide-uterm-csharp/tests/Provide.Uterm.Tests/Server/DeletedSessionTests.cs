@@ -24,7 +24,7 @@ public sealed class DeletedSessionTests
         var id = made.GetProperty("session_id").GetString()!;
         Assert.NotNull(server.Hub.Registry.Get(id)?.WorkerWs);
 
-        using var request = new HttpRequestMessage(HttpMethod.Delete, all ? "/api/sessions" : "/api/sessions/" + id) { Content = all ? C100Server.Json(new { }) : null };
+        using var request = new HttpRequestMessage(HttpMethod.Delete, all ? "/api/sessions" : "/api/sessions/" + id) { Content = all ? C100Server.Json(new { filter = new { } }) : null };
         Assert.Equal(HttpStatusCode.OK, (await admin.SendAsync(request)).StatusCode);
         Assert.Null(server.Hub.Registry.Get(id)?.WorkerWs);
 

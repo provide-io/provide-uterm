@@ -34,7 +34,7 @@ func TestGraphicalSessionManagerNilSession(t *testing.T) {
 }
 
 // TestGraphicalSessionManagerLifecycle covers Attach, the live-session op paths,
-// Close (cancel + closer), Replace, and Detach.
+// and Close (cancel + closer).
 func TestGraphicalSessionManagerLifecycle(t *testing.T) {
 	m := NewGraphicalSessionManager()
 	sess := gui.NewMemoryGraphicalSession(8, 8)
@@ -53,21 +53,7 @@ func TestGraphicalSessionManagerLifecycle(t *testing.T) {
 		t.Fatalf("InjectKey live: %v", err)
 	}
 
-	// Replace closes the current session's cancel + closer, then attaches anew.
-	sess2 := gui.NewMemoryGraphicalSession(4, 4)
-	closed2 := false
-	cancelled2 := false
-	m.Replace(sess2, recordingCloser{&closed2}, func() { cancelled2 = true })
-	if !closed || !cancelled {
-		t.Fatalf("Replace must close previous session: closed=%v cancelled=%v", closed, cancelled)
-	}
-
-	// Detach closes the second session and clears state.
-	m.Detach()
-	if !closed2 || !cancelled2 {
-		t.Fatalf("Detach must close active session: closed=%v cancelled=%v", closed2, cancelled2)
-	}
-	if _, err := m.Screenshot(); err == nil {
-		t.Fatal("Screenshot after Detach must error")
+	if err := m.Close(); err != nil || !closed || !cancelled {
+		t.Fatalf("Close: %v, closed=%v cancelled=%v", err, closed, cancelled)
 	}
 }

@@ -305,7 +305,7 @@ public sealed class ServerIntegrationHostRestTests
             var connect = await http.PostAsync(
                 "/api/connect",
                 new StringContent(
-                    """{"connector_type":"shell","display_name":"ephem","shell":"/bin/sh"}""",
+                    """{"connector_type":"ushell","display_name":"ephem","shell":"/bin/sh"}""",
                     Encoding.UTF8,
                     "application/json"));
             connect.EnsureSuccessStatusCode();
@@ -313,13 +313,13 @@ public sealed class ServerIntegrationHostRestTests
             var connectSid = cbody.GetProperty("session_id").GetString()!;
             Assert.StartsWith("connect-", connectSid);
             Assert.Equal("/app/session/" + connectSid, cbody.GetProperty("url").GetString());
-            Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", cbody.GetProperty("connector_type").GetString());
             Assert.Equal("/bin/sh", Convert.ToString(DefinitionOf(server, cbody).ConnectorConfig["shell"]));
             // Listable after connect with connector_type + connected.
             var got = await http.GetAsync("/api/sessions/" + connectSid);
             got.EnsureSuccessStatusCode();
             var gbody = await got.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("shell", gbody.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", gbody.GetProperty("connector_type").GetString());
             Assert.True(gbody.GetProperty("connected").GetBoolean());
             Assert.Equal("running", gbody.GetProperty("lifecycle_state").GetString());
 
@@ -461,7 +461,7 @@ public sealed class ServerIntegrationHostRestTests
             var create = await http.PostAsync(
                 "/api/profiles",
                 new StringContent(
-                    """{"name":"shell-demo","connector_type":"shell","host":"local","port":0}""",
+                    """{"name":"shell-demo","connector_type":"ushell","host":"local","port":0}""",
                     Encoding.UTF8,
                     "application/json"));
             create.EnsureSuccessStatusCode();
@@ -472,7 +472,7 @@ public sealed class ServerIntegrationHostRestTests
                 new StringContent("""{}""", Encoding.UTF8, "application/json"));
             connect.EnsureSuccessStatusCode();
             var cbody = await connect.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", cbody.GetProperty("connector_type").GetString());
             Assert.Equal("local", Convert.ToString(DefinitionOf(server, cbody).ConnectorConfig["host"]));
             var sid = cbody.GetProperty("session_id").GetString()!;
             Assert.StartsWith("connect-", sid);
@@ -480,7 +480,7 @@ public sealed class ServerIntegrationHostRestTests
             var got = await http.GetAsync("/api/sessions/" + sid);
             got.EnsureSuccessStatusCode();
             var st = await got.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("shell", st.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", st.GetProperty("connector_type").GetString());
             Assert.True(st.GetProperty("connected").GetBoolean());
             Assert.Equal("running", st.GetProperty("lifecycle_state").GetString());
 
@@ -568,7 +568,7 @@ public sealed class ServerIntegrationHostRestTests
             var qc = await http.PostAsync(
                 "/api/connect",
                 new StringContent(
-                    """{"connector_type":"shell","display_name":"ncfg","connector_config":{"shell":"/bin/bash","port":1,"flag":true,"off":false}}""",
+                    """{"connector_type":"ushell","display_name":"ncfg","connector_config":{"shell":"/bin/bash","port":1,"flag":true,"off":false}}""",
                     Encoding.UTF8,
                     "application/json"));
             qc.EnsureSuccessStatusCode();

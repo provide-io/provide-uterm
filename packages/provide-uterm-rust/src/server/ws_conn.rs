@@ -6,7 +6,7 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -30,12 +30,16 @@ use tokio_tungstenite::WebSocketStream;
 
 use super::auth::AuthPrincipal;
 use super::core::Admitted;
+use super::encode_message;
 use super::error::ApiError;
 use super::serve::Slot;
 use super::state::AppState;
+use super::ws_browser::{Attended, Outbox, Screens};
 use crate::controlchannel::ws_bytes_to_channel_str;
 use crate::deckmux::{self, AnonConn};
-use crate::hub::{BrowserConn, BrowserSocket, PrincipalRef, SocketError, WorkerConn, WorkerSocket};
+use crate::hub::{
+    BrowserConn, BrowserSocket, PrincipalRef, SocketError, TermHub, WorkerConn, WorkerSocket,
+};
 use crate::serverauth::Principal;
 
 type Socket = WebSocketStream<TokioIo<Upgraded>>;
@@ -442,6 +446,30 @@ impl BrowserSocket for BrowserConnection {
     }
 }
 
+/// The screen of a session, as one of its browsers may see it.
+struct SessionScreens {
+    hub: TermHub,
+    worker_id: String,
+    browser: OnceLock<Weak<dyn BrowserSocket>>,
+}
+
+#[async_trait]
+impl Screens for SessionScreens {
+    async fn last(&self) -> Result<Option<String>, String> {
+        let Some(browser) = self.browser.get().and_then(Weak::upgrade) else {
+            return Ok(None);
+        };
+        let browser = BrowserConn::from_arc(browser);
+        let screen = self.hub.get_last_snapshot(&self.worker_id, Some(&browser));
+        let screen = screen.await.map_err(|error| error.to_string())?;
+        Ok(screen.as_ref().map(encode_message))
+    }
+
+    async fn ask(&self) {
+        self.hub.request_snapshot(&self.worker_id).await;
+    }
+}
+
 struct WorkerConnection(WsSender);
 
 #[async_trait]
@@ -450,8 +478,8 @@ impl WorkerSocket for WorkerConnection {
         self.0.send_text(payload).await
     }
 
-    async fn close(&self) -> Result<(), SocketError> {
-        self.0.close(1000, "").await
+    async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
+        self.0.close(code, reason).await
     }
 }
 
@@ -470,6 +498,7 @@ impl deckmux::Principal for Principal {
 pub struct AdmittedBrowser {
     admitted: Admitted,
     anonymous: AnonConn,
+    attended: Attended,
 }
 
 impl std::fmt::Debug for AdmittedBrowser {
@@ -487,6 +516,11 @@ impl AdmittedBrowser {
         &self.admitted.conn
     }
 
+    /// Through what it is sent everything.
+    pub(super) fn outbox(&self) -> &Outbox {
+        self.attended.outbox()
+    }
+
     /// The connection's presence identity, for a caller without a name.
     #[must_use]
     pub fn anonymous(&self) -> &AnonConn {
@@ -495,17 +529,41 @@ impl AdmittedBrowser {
 }
 
 impl AppState {
-    /// Ties an open connection to its caller, ready for
+    /// Ties an open connection to its caller and to the session it is to
+    /// follow, ready for
     /// [`TermHub::register_browser`](crate::hub::TermHub::register_browser).
+    /// Send through its handle from here on, so that the order is kept.
     #[must_use]
-    pub fn admit_browser(&self, sender: WsSender, principal: &AuthPrincipal) -> AdmittedBrowser {
-        let conn = BrowserConn::new(BrowserConnection {
+    pub fn admit_browser(
+        &self,
+        worker_id: &str,
+        sender: WsSender,
+        principal: &AuthPrincipal,
+    ) -> AdmittedBrowser {
+        let under = BrowserConnection {
             sender,
             principal: PrincipalRef::Principal((&**principal).into()),
+        };
+        let screens = Arc::new(SessionScreens {
+            hub: self.hub.clone(),
+            worker_id: worker_id.to_owned(),
+            browser: OnceLock::new(),
         });
+        let idle_limit = Duration::try_from_secs_f64(self.hub.config().ws_idle_timeout_s);
+        let attended = Outbox::open(
+            &self.paces,
+            worker_id,
+            Arc::new(under),
+            Arc::<SessionScreens>::clone(&screens),
+            idle_limit.unwrap_or(Duration::MAX),
+        );
+        let socket: Arc<dyn BrowserSocket> = Arc::new(attended.outbox().clone());
+        screens.browser.get_or_init(|| Arc::downgrade(&socket));
+        let conn = BrowserConn::from_arc(socket);
         AdmittedBrowser {
             admitted: self.roles.admit(conn, Arc::clone(&principal.0)),
             anonymous: AnonConn::default(),
+            attended,
         }
     }
 }

@@ -7,13 +7,13 @@ package shell
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -74,7 +74,7 @@ func cmdCast(ctx context.Context, web http.RoundTripper, arg string) Result {
 	}
 
 	var header any
-	if err := json.Unmarshal([]byte(rawLines[0]), &header); err != nil {
+	if err := boundedjson.Unmarshal([]byte(rawLines[0]), &header); err != nil {
 		return textResult(ErrorMsg("invalid cast header: "+err.Error()) + Prompt)
 	}
 	hm, isMap := header.(map[string]any)
@@ -92,7 +92,7 @@ func cmdCast(ctx context.Context, web http.RoundTripper, arg string) Result {
 	var events []event
 	for _, raw := range rawLines[1:] {
 		var ev any
-		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+		if err := boundedjson.Unmarshal([]byte(raw), &ev); err != nil {
 			continue
 		}
 		arr, isArr := ev.([]any)

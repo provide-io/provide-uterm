@@ -39,7 +39,7 @@ impl WorkerSocket for QuietWorker {
         Ok(())
     }
 
-    async fn close(&self) -> Result<(), SocketError> {
+    async fn close(&self, _: u16, _: &str) -> Result<(), SocketError> {
         Ok(())
     }
 

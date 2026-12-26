@@ -8,8 +8,10 @@ use std::sync::LazyLock;
 use clap::Args;
 use regex::Regex;
 use tokio_util::sync::CancellationToken;
-use url::Url;
+use url::{Host, Url};
 
+#[cfg(unix)]
+use super::tunnelreg::token_file_default;
 use super::tunnelreg::TokenArgs;
 use super::watchmodel::Layout;
 use super::{CliError, Console};
@@ -60,6 +62,27 @@ pub fn resolve_watch_server(tunnel: &str, server: Option<&str>) -> Option<String
     Some(format!("{}://{}{port}", link.scheme(), link.host_str()?))
 }
 
+/// Whether `tunnel` is a link to this very machine.
+fn is_local(tunnel: &str) -> bool {
+    match Url::parse(tunnel).as_ref().map(Url::host) {
+        Ok(Some(Host::Domain(name))) => name == "localhost",
+        Ok(Some(Host::Ipv4(ip))) => ip.is_loopback(),
+        Ok(Some(Host::Ipv6(ip))) => ip.is_loopback(),
+        Ok(None) | Err(_) => false,
+    }
+}
+
+/// The token to send, if any. A link may be anybody's: the host it names gets
+/// the user's own token, which is in `default_file`, only when the user says so.
+fn token(args: &WatchArgs, default_file: &str) -> String {
+    let named = args.server.as_ref().is_some_and(|url| !url.is_empty());
+    if named || args.token.is_given() || is_local(&args.tunnel) {
+        args.token.read_or(default_file)
+    } else {
+        String::new()
+    }
+}
+
 /// The WebSocket a browser would watch the tunnel on.
 #[must_use]
 pub fn watch_ws_url(server: &str, tunnel_id: &str) -> String {
@@ -93,7 +116,8 @@ pub(super) async fn run_watch(
     shutdown: &CancellationToken,
 ) -> Result<(), CliError> {
     let (id, url) = target(&args)?;
-    super::watchterm::watch(id, &url, args.layout, &args.token.read(), shutdown).await
+    let token = token(&args, &token_file_default());
+    super::watchterm::watch(id, &url, args.layout, &token, shutdown).await
 }
 
 /// `uterm watch` draws on a Unix terminal only.
@@ -111,7 +135,10 @@ pub(super) async fn run_watch(
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_tunnel_id, resolve_watch_server, watch_ws_url};
+    use clap::Parser;
+    use tokio_tungstenite::tungstenite::http::Uri;
+
+    use super::{extract_tunnel_id, resolve_watch_server, target, token, watch_ws_url, WatchArgs};
     use crate::cli::testing::golden;
 
     #[test]
@@ -147,6 +174,58 @@ mod tests {
             let got = resolve_watch_server(tunnel, server);
             assert_eq!(got.as_deref(), want, "{tunnel}");
         }
+    }
+
+    #[derive(Parser)]
+    struct Command {
+        #[command(flatten)]
+        watch: WatchArgs,
+    }
+
+    /// The WebSocket that `argv` asks for, and the token it is sent.
+    fn asked(argv: &[&str], default_file: &str) -> (Uri, String) {
+        let command = Command::try_parse_from([&["watch"], argv].concat());
+        let args = command.unwrap_or_else(|error| panic!("{error}")).watch;
+        let (_, url) = target(&args).expect("a target");
+        (url.parse().expect("a URL"), token(&args, default_file))
+    }
+
+    /// The user's own token goes to the host of a link only if that is this
+    /// machine, or if the user says so.
+    #[test]
+    fn a_link_gets_the_token_that_it_gets_from_the_reference() {
+        let golden = golden("watch_golden.json");
+        let directory = tempfile::tempdir().expect("a directory");
+        let [default, other] = ["default", "other"].map(|name| {
+            let file = directory.path().join(name);
+            let holds = golden["files"][name].as_str().expect("a token");
+            std::fs::write(&file, format!("{holds}\n")).expect("written");
+            file.to_str().expect("text").to_owned()
+        });
+        let calls = golden["tokens"].as_array().expect("calls");
+        assert_eq!(calls.len(), 31);
+        for call in calls {
+            let argv = call["argv"].as_array().expect("arguments").iter();
+            let argv: Vec<String> = argv
+                .map(|one| one.as_str().expect("text"))
+                .map(|one| {
+                    one.replace("{default}", &default)
+                        .replace("{other}", &other)
+                })
+                .collect();
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let (url, sent) = asked(&argv, &default);
+            let host = url.host().expect("a host").trim_matches(['[', ']']);
+            assert_eq!(host, call["host"], "{}", call["name"]);
+            let wanted = call["token"].as_str().unwrap_or_default();
+            assert_eq!(sent, wanted, "{}", call["name"]);
+        }
+        // What a link is taken for is where the token goes.
+        let (url, sent) = asked(&["https://localhost\\@warp.example/s/t"], &default);
+        assert_eq!(
+            (url.host(), sent.as_str()),
+            (Some("localhost"), "from-default")
+        );
     }
 
     #[test]

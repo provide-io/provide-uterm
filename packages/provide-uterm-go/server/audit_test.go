@@ -54,12 +54,12 @@ func TestRequestsAreAudited(t *testing.T) {
 	if line := audited("DELETE", "/api/sessions/s3", ""); !strings.Contains(line, `action=session.delete`+caller+`s3 `) {
 		t.Errorf("a delete: %s", line)
 	}
-	line := audited("DELETE", "/api/sessions", `{"filter":{"colour":"red"}}`)
-	if !strings.Contains(line, "action=session.bulk_delete"+caller) || !strings.Contains(line, `detail="map[count:2 filter:map[colour:red]]"`) ||
+	line := audited("DELETE", "/api/sessions", `{"filter":{}}`)
+	if !strings.Contains(line, "action=session.bulk_delete"+caller) || !strings.Contains(line, `detail="map[count:2 filter:map[]]"`) ||
 		!strings.Contains(line, "=s1,s2 ") && !strings.Contains(line, "=s2,s1 ") {
 		t.Errorf("a bulk delete: %s", line)
 	}
-	if line := audited("DELETE", "/api/sessions", `{}`); line != "" {
+	if line := audited("DELETE", "/api/sessions", `{"filter":{}}`); line != "" {
 		t.Errorf("a delete of nothing: %s", line)
 	}
 }

@@ -29,6 +29,11 @@ use crate::serverauth::{ApiKey, ApiKeyError, ApiKeyStore, Principal, Role};
 /// The shortest life a key can be given, in seconds.
 const MIN_LIFETIME_S: u64 = 60;
 
+/// Said to an admin whose login has no tenant, who may still see and withdraw
+/// every key.
+const NO_TENANT: &str =
+    "an API key belongs to the tenant of whoever creates it, and this login has no tenant";
+
 pub(super) fn routes(group: RouteGroup) -> RouteGroup {
     group
         .route("/api/keys", get(list).post(create))
@@ -146,10 +151,9 @@ async fn create(
     }
     let keys = store(&state)?;
     let new = NewKey::read(&body)?;
-    let made = match tenant(&principal) {
-        Some(tenant) => keys.create_for_tenant(tenant, &new.name, new.scopes, new.expires_in_s),
-        None => keys.create(&new.name, new.scopes, new.expires_in_s),
-    };
+    // One without a tenant would log in nowhere.
+    let tenant = tenant(&principal).ok_or_else(|| ApiError::forbidden(NO_TENANT))?;
+    let made = keys.create_for_tenant(tenant, &new.name, new.scopes, new.expires_in_s);
     let (raw, key) = made.map_err(|error| match error {
         ApiKeyError::InvalidTenant => ApiError::unprocessable(error.to_string()),
         ApiKeyError::Random(_) => ApiError::internal("create_api_key", &error, SERVER_FAILED),

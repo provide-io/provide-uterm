@@ -47,6 +47,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -204,11 +205,11 @@ func (r *Record) encode() ([]byte, error) {
 // named after the session, so the id inside must be that name, a PAM capture
 // id whose pid and start ticks are the login beside it, and the definition a
 // capture session's, its keys read as parseSession reads them. Bytes that are not UTF-8,
-// not JSON (NaN and Infinity included), or JSON nested past the decoder's
-// depth are all "not an object". The refusals are the reference's words.
+// not JSON (NaN and Infinity included), or JSON that nests too
+// deep are all "not an object". The refusals are the reference's words.
 func ParseBytes(data []byte, sessionID, kind string) (*Record, error) {
 	var top map[string]json.RawMessage
-	if !utf8.Valid(data) || json.Unmarshal(data, &top) != nil || top == nil {
+	if !utf8.Valid(data) || boundedjson.Unmarshal(data, &top) != nil || top == nil {
 		return nil, refuse("not an object")
 	}
 	return parseTop(top, sessionID, kind)

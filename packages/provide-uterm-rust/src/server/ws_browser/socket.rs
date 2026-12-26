@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
+use super::outbox::{TOO_SLOW, TOO_SLOW_REASON};
 use crate::bridge::{
     CURRENT_PROTOCOL_VERSION, MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION,
     PREFERRED_PROTOCOL_VERSION,
@@ -18,6 +19,7 @@ use crate::bridge::{
 use crate::deckmux::AnonConn;
 use crate::frames::{make_error_frame, Frame};
 use crate::hub::{BrowserConn, BrowserRegistration, BrowserStateSnapshot, Event, HubError, Role};
+use crate::server::audit::SourceIp;
 use crate::server::state::AppState;
 use crate::server::ws_worker::{finish, housekeeping, Activity, Ending};
 use crate::server::{
@@ -42,9 +44,10 @@ pub(super) async fn term(
     State(state): State<AppState>,
     principal: AuthPrincipal,
     WorkerId(worker_id): WorkerId,
+    source: SourceIp,
     upgrade: WsUpgrade,
 ) -> Response {
-    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, sender, reader))
+    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, source, sender, reader))
 }
 
 /// An open, registered connection. Dropped without [`Browser::leave`], which
@@ -53,8 +56,8 @@ pub(super) struct Browser {
     pub(super) state: AppState,
     pub(super) worker_id: String,
     pub(super) principal: AuthPrincipal,
+    pub(super) source: SourceIp,
     admitted: AdmittedBrowser,
-    sender: WsSender,
     pub(super) role: Role,
     /// Whether it has held the session since it last gave it back. Whether it
     /// does now, only the hub knows.
@@ -89,10 +92,11 @@ async fn serve(
     state: AppState,
     worker_id: String,
     principal: AuthPrincipal,
+    source: SourceIp,
     sender: WsSender,
     mut reader: WsReader,
 ) {
-    let admitted = state.admit_browser(sender.clone(), &principal);
+    let admitted = state.admit_browser(&worker_id, sender, &principal);
     let (role, registration) = match register(&state, &worker_id, admitted.conn()).await {
         Ok(registered) => registered,
         Err(error) => {
@@ -108,8 +112,8 @@ async fn serve(
         state,
         worker_id,
         principal,
+        source,
         admitted,
-        sender,
         role,
         owned: false,
         left: false,
@@ -127,7 +131,20 @@ async fn serve(
         ending = run => ending,
         () = housekeeping(&state, &worker_id, &peer) => Some(Ending::new(1000, "")),
     };
-    finish(reader, ending, browser.leave()).await;
+    let leave = browser.leave();
+    let outbox = browser.admitted.outbox();
+    let ending = if outbox.too_slow() {
+        Some(Ending::new(TOO_SLOW, TOO_SLOW_REASON))
+    } else {
+        ending
+    };
+    let close = async {
+        if ending.is_some() {
+            outbox.last_words().await;
+        }
+        finish(reader, ending, std::future::ready(())).await;
+    };
+    tokio::join!(leave, close);
 }
 
 impl Browser {
@@ -142,7 +159,8 @@ impl Browser {
 
     /// Sends encoded text.
     async fn send(&self, payload: &str) -> Result<(), Gone> {
-        let sent = tokio::time::timeout(SEND_TIMEOUT, self.sender.send_text(payload)).await;
+        let sent =
+            tokio::time::timeout(SEND_TIMEOUT, self.conn().socket().send_text(payload)).await;
         match sent {
             Ok(Ok(())) => Ok(()),
             _ => Err(Gone),

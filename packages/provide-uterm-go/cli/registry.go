@@ -502,9 +502,12 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	if r.webhooks != nil {
 		r.webhooks.UnregisterSession(id)
 	}
-	capture := r.capture
+	capture, hub := r.capture, r.hub
 	locked = false
 	r.mu.Unlock()
+	if hub != nil {
+		hub.Registry.EndSession(id)
+	}
 	stopRemoved(ctx, id, old)
 	if capture != nil {
 		// After the stop, whose last screen this keeps.

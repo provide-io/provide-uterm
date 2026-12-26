@@ -27,6 +27,8 @@ path = "src/lib.rs"
 ignored = ["md-5"]
 
 [dependencies]
+# The signature of a gateway's pass; the backend of JWT, SSH and TLS here.
+aws-lc-rs = { version = "1", default-features = false, features = ["alloc", "aws-lc-sys"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 async-trait = "0.1"
 base64 = "0.22"
@@ -86,7 +88,7 @@ serde = { version = "1", features = ["derive"] }
 # arbitrary_precision keeps Python's int/float distinction through a decode →
 # re-encode cycle (identity-frame HMAC signatures depend on it); preserve_order
 # keeps key order where the wire format is order-sensitive.
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 # YAML worker configs. Pure Rust, no unsafe, and bounds nesting and alias
 # expansion.
 serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"] }

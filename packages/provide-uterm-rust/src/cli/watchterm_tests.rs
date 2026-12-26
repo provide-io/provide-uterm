@@ -10,6 +10,7 @@ use rustix::fs::OFlags;
 use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
 use rustix::termios::{tcgetattr, tcsetwinsize, LocalModes, Winsize};
 use serde_json::json;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio_tungstenite::accept_hdr_async;
@@ -17,7 +18,7 @@ use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
-use super::{parse_keys, read_frames, watch, watch_on, Event};
+use super::{parse_keys, read_frames, watch, watch_on, Event, WsConnectError};
 use crate::cli::watchmodel::{Key, Layout};
 use crate::cli::CliError;
 use crate::controlchannel::encode_control_frame;
@@ -61,6 +62,32 @@ async fn server(messages: Vec<Message>, stay: bool) -> (String, mpsc::Receiver<O
         }
     });
     (url, receiver)
+}
+
+/// The token is for the server it was given for.
+#[tokio::test]
+async fn nobody_is_followed_elsewhere() {
+    let elsewhere = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let there = elsewhere.local_addr().expect("address");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let url = format!("ws://{}/t", listener.local_addr().expect("address"));
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept");
+        let mut request = [0; 4096];
+        let read = stream.read(&mut request).await.expect("a request");
+        assert!(read > 0);
+        let answer = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://{there}/t\r\nContent-Length: 0\r\n\r\n"
+        );
+        let answered = stream.write_all(answer.as_bytes()).await;
+        answered.expect("answered");
+    });
+    let (sender, _events) = mpsc::channel(1);
+    let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
+    let refused = read.expect("in time").expect_err("no socket");
+    assert_eq!(refused, WsConnectError::Refused(302));
+    let nobody = tokio::time::timeout(Duration::from_millis(100), elsewhere.accept()).await;
+    assert!(nobody.is_err(), "somebody came");
 }
 
 #[tokio::test]

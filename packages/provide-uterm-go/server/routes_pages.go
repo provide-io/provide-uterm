@@ -59,21 +59,21 @@ func isSecureRequest(r *http.Request) bool {
 // default it to the request-URI directory, e.g. /app; Starlette's set_cookie
 // defaults path="/", which this matches).
 func setAuthCookie(w http.ResponseWriter, name, value string, secure bool) {
-	http.SetCookie(w, &http.Cookie{
+	cookie := http.Cookie{
 		Name:     name,
-		Value:    value,
 		Path:     "/",
 		Secure:   secure,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-	})
+	}
+	w.Header().Add("Set-Cookie", strings.Replace(cookie.String(), "=", "="+quotedCookie(value), 1))
 }
 
 // setPageCookies sets the principal + surface cookies always, and the token
 // cookie only in jwt mode for a non-anonymous principal. Port of
 // _set_page_cookies (minus the tunnel share cookie — see registerPageRoutes).
 func (s *Server) setPageCookies(w http.ResponseWriter, r *http.Request, principalName, surface string, secure bool) {
-	setAuthCookie(w, s.cfg.Auth.PrincipalCookie, principalName, secure)
+	setAuthCookie(w, s.cfg.Auth.PrincipalCookie, nameInCookie(principalName), secure)
 	setAuthCookie(w, s.cfg.Auth.SurfaceCookie, surface, secure)
 	if s.cfg.Auth.Mode == "jwt" && principalName != "anonymous" {
 		if token := bearerToken(r); token != "" {

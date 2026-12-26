@@ -12,7 +12,6 @@ use axum::response::Response;
 use serde_json::{json, Map, Value};
 
 use super::blocking;
-use super::events::policy_unavailable;
 use crate::capturestate::{CaptureRecord, CaptureStateStore, PreviousChanges};
 use crate::hub::BrowserConn;
 use crate::pycompat::loads;
@@ -136,7 +135,7 @@ pub(super) async fn read(
     // The unredacted screen is never the fallback.
     let mut texts = texts
         .await
-        .map_err(|error| policy_unavailable(&error))?
+        .map_err(|error| ApiError::policy_unavailable(&error))?
         .into_iter();
     let summary = serde_json::to_value(record.summary())
         .map_err(|error| ApiError::internal("encode_response", &error, SERVER_FAILED))?;

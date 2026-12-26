@@ -36,7 +36,7 @@ export interface SessionRegistryKV {
 
 /** A Worker environment, which may or may not have a registry bound. */
 export interface RegistryEnv {
-  SESSION_REGISTRY?: SessionRegistryKV;
+  SESSION_REGISTRY?: SessionRegistryKV | undefined;
 }
 
 /** What a session says about itself beyond its status. */
@@ -111,6 +111,10 @@ const LIST_REDACT_KEYS: ReadonlySet<string> = new Set([
   "control_invite_hash",
 ]);
 
+/** An entry without what its tunnel is opened with. */
+const redacted = (entry: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(entry).filter(([key]) => !LIST_REDACT_KEYS.has(key)));
+
 /** One session's key. */
 export function sessionKey(workerId: string): string {
   return `${SESSION_KEY_PREFIX}${workerId}`;
@@ -132,11 +136,25 @@ export async function readKvSession(
   if (!raw) {
     return undefined;
   }
+  return parseEntry(raw);
+}
+
+/** @throws SyntaxError if it is no entry. */
+function parseEntry(raw: string): Record<string, unknown> {
   const entry: unknown = JSON.parse(raw);
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
     throw new SyntaxError("no session's entry");
   }
   return entry as Record<string, unknown>;
+}
+
+/** An entry as it is stored, without what its tunnel is opened with. What is no entry has nothing of the kind. */
+export function withoutSecrets(raw: string): string {
+  try {
+    return JSON.stringify(redacted(parseEntry(raw)));
+  } catch {
+    return raw;
+  }
 }
 
 /** What is there to write over: nothing of an entry that is none, and no answer when the store fails. */
@@ -285,9 +303,8 @@ export async function listKvSessions({ SESSION_REGISTRY: kv }: RegistryEnv): Pro
     // A corrupt document costs itself, not the listing.
     const entry = await readKvSession(kv, name.slice(SESSION_KEY_PREFIX.length)).catch(() => undefined);
     if (entry !== undefined) {
-      const shown = Object.entries(entry).filter(([key]) => !LIST_REDACT_KEYS.has(key));
       // One that nobody described is an admin's only.
-      sessions.push({ owner: null, visibility: "private", ...Object.fromEntries(shown) });
+      sessions.push({ owner: null, visibility: "private", ...redacted(entry) });
     }
   }
   return sessions;

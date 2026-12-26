@@ -54,29 +54,31 @@ fn manager(state: &AppState) -> Result<&Arc<dyn WebhookManager>, ApiError> {
 }
 
 fn rejected(error: WebhookRejected) -> ApiError {
-    ApiError::unprocessable(error.0)
+    match error {
+        WebhookRejected::Invalid(message) => ApiError::unprocessable(message),
+        WebhookRejected::TooManyWatchers => ApiError::too_many_watchers(),
+        WebhookRejected::PolicyUnavailable(cause) => ApiError::policy_unavailable(&cause),
+    }
 }
 
-/// The event types wanted, each once; none for all of them. The reference
-/// takes an empty list for a webhook that is never called, and fails on
-/// entries that are not text.
+/// The event types wanted, each once; none for all of them. A list that no
+/// event can match is refused: the webhook would never be called.
 fn event_types(value: Option<&Value>) -> Result<Vec<String>, ApiError> {
     let sent = match value {
         None | Some(Value::Null) => return Ok(Vec::new()),
-        Some(Value::Array(sent)) => sent,
-        Some(_) => return Err(ApiError::unprocessable("event_types must be a list")),
+        Some(Value::Array(sent)) => sent.as_slice(),
+        Some(_) => &[],
     };
-    if sent.is_empty() {
-        return Err(ApiError::unprocessable("event_types must not be empty"));
-    }
-    let mut types = indexmap::IndexSet::new();
-    for name in sent {
-        let name = name
-            .as_str()
-            .ok_or_else(|| ApiError::unprocessable("event_types must be a list of strings"))?;
-        types.insert(name.to_owned());
-    }
-    Ok(types.into_iter().collect())
+    let name = |name: &Value| {
+        name.as_str()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    };
+    let types: Option<indexmap::IndexSet<String>> = sent.iter().map(name).collect();
+    types
+        .filter(|types| !types.is_empty())
+        .map(|types| types.into_iter().collect())
+        .ok_or_else(|| ApiError::unprocessable("event_types must be a list of event types"))
 }
 
 /// An optional text of the body.
@@ -101,7 +103,7 @@ async fn read(
     let manager = manager(state)?;
     manager.validate_url(url).await.map_err(rejected)?;
     let event_types = event_types(body.get("event_types"))?;
-    let pattern = text(body.get("pattern"), "webhook pattern must be a string")?;
+    let pattern = text(body.get("pattern"), "invalid pattern: not a string")?;
     if let Some(pattern) = &pattern {
         manager.validate_pattern(pattern).map_err(rejected)?;
     }

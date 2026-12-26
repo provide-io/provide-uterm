@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -143,10 +144,7 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 	// Left to the client, which then decodes the body it asked for: one that came
 	// back in an encoding this request named would be passed on still encoded.
 	req.Header.Del("Accept-Encoding")
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse // httpx does not follow redirects by default
-	}}
-	upstream, err := client.Do(req)
+	upstream, err := egress.NamedClient().Do(req) // a redirect is for the browser
 	if err != nil {
 		s.writeBadGateway(w, err)
 		return
@@ -220,7 +218,7 @@ func (s *inspectSession) receiveActions(ctx context.Context) {
 func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
 	var msg map[string]any
 	if isText {
-		if json.Unmarshal(data, &msg) != nil {
+		if boundedjson.Unmarshal(data, &msg) != nil {
 			return nil, false
 		}
 		switch typeOf(msg) {
@@ -237,7 +235,7 @@ func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
 	if derr != nil || frame.Channel != tunnelclient.ChannelHTTP {
 		return nil, false
 	}
-	if json.Unmarshal(frame.Payload, &msg) != nil {
+	if boundedjson.Unmarshal(frame.Payload, &msg) != nil {
 		return nil, false
 	}
 	return msg, true

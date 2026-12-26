@@ -117,13 +117,14 @@ public sealed class UshellWebGuardTests
 
     /// <summary>The setting reaches the shell of a hosted session, and not only the class above.</summary>
     [Fact]
-    public async Task A_hosted_shell_is_kept_off_the_server_itself()
+    public async Task A_hosted_ushell_is_kept_off_the_server_itself()
     {
         await using var server = await C100Server.StartAsync(new()
         {
             Configure = config =>
             {
                 config.Security.UshellBlockPrivateAddresses = true;
+                config.Sessions[^1].ConnectorType = "ushell";
                 config.Sessions[^1].InputMode = "open";
             },
         });

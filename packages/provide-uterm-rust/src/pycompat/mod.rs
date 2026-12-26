@@ -15,6 +15,8 @@ mod url;
 mod value;
 
 #[cfg(test)]
+pub(crate) mod nestingcorpus;
+#[cfg(test)]
 pub(crate) mod strategies;
 #[cfg(test)]
 mod tests;

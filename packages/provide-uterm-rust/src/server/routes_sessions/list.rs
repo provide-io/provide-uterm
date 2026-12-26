@@ -8,12 +8,11 @@ use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use crate::pycompat::{str_value, strip};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::finite_number;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, QueryParams,
-    SessionStatus,
+    SessionLifecycle, SessionStatus,
 };
 use crate::serverauth::Capability;
 
@@ -109,30 +108,49 @@ pub(super) async fn list(
 
 /// Which sessions a bulk delete takes.
 struct Doomed {
-    state: Option<String>,
+    state: Option<SessionLifecycle>,
     older_than_s: Option<f64>,
 }
 
 impl Doomed {
-    /// Reads a `filter`. An absent or empty one takes every session.
-    fn read(filter: Option<&Value>) -> Result<Self, ApiError> {
-        let empty = Map::new();
-        let filter = match filter {
-            None => &empty,
-            Some(Value::Object(filter)) => filter,
-            Some(_) => return Err(ApiError::unprocessable("filter must be an object")),
+    /// Reads the `filter` of `body`; an empty one takes every session. What is
+    /// not understood is refused: passing over it would take more than was
+    /// asked for.
+    fn read(body: &Map<String, Value>) -> Result<Self, ApiError> {
+        let refused = |why: &str| Err(ApiError::unprocessable(why));
+        let Some(Value::Object(filter)) = body.get("filter") else {
+            return refused("filter must be an object");
         };
-        let state = filter.get("state").map(str_value).unwrap_or_default();
-        let state = strip(&state);
+        if body.len() > 1 {
+            return refused("nothing but filter may be given");
+        }
+        let is_known = |key: &String| matches!(key.as_str(), "state" | "older_than_s");
+        if !filter.keys().all(is_known) {
+            return refused("sessions can only be filtered by state and older_than_s");
+        }
+        let state = filter.get("state").map(|state| {
+            let known = state.as_str().and_then(SessionLifecycle::parse);
+            known.ok_or_else(|| {
+                let mut states = SessionLifecycle::ALL.map(SessionLifecycle::as_str);
+                states.sort_unstable();
+                ApiError::unprocessable(format!("state must be one of {}", states.join(", ")))
+            })
+        });
+        let older_than_s = finite_number(filter, "older_than_s")?;
+        if older_than_s.is_none() && filter.contains_key("older_than_s") {
+            return refused("older_than_s must be a finite number");
+        }
         Ok(Self {
-            state: (!state.is_empty()).then(|| state.to_owned()),
-            older_than_s: finite_number(filter, "older_than_s")?,
+            state: state.transpose()?,
+            older_than_s,
         })
     }
 
     fn takes(&self, status: &SessionStatus, now: f64) -> bool {
-        let state = self.state.as_ref();
-        if state.is_some_and(|state| state != status.lifecycle_state.as_str()) {
+        if self
+            .state
+            .is_some_and(|state| state != status.lifecycle_state)
+        {
             return false;
         }
         self.older_than_s.is_none_or(|age| {
@@ -152,8 +170,7 @@ pub(super) async fn bulk_delete(
         return Err(ApiError::forbidden("insufficient role privileges"));
     }
     let body = body.object(BodyShape::Dict)?;
-    let filter = body.get("filter");
-    let doomed = Doomed::read(filter)?;
+    let doomed = Doomed::read(&body)?;
     let now = state.clock.wall();
     let mut ids = Vec::new();
     for item in state.registry.list().await {
@@ -179,7 +196,7 @@ pub(super) async fn bulk_delete(
     if !deleted.is_empty() {
         let detail = json!({
             "count": deleted.len(),
-            "filter": filter.cloned().unwrap_or_else(|| json!({})),
+            "filter": body.get("filter"),
         });
         Audit {
             action: "session.bulk_delete",

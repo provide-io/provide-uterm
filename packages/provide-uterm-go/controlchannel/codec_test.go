@@ -272,6 +272,21 @@ func TestControlPayloadMustBeObject(t *testing.T) {
 	}
 }
 
+// How deep a payload nests is checked before anything else about it.
+func TestDepthIsCheckedFirst(t *testing.T) {
+	for _, depth := range []int{33, 5000, 200000} {
+		for _, payload := range []string{
+			`{"type":"x","pad":` + strings.Repeat("[", depth-1) + strings.Repeat("]", depth-1) + "}",
+			strings.Repeat("[", depth), // neither closed nor an object
+		} {
+			_, err := NewDecoder(DecoderOptions{}).Feed(fmt.Sprintf("\x10\x02%08x:%s", len(payload), payload))
+			if err == nil || err.Error() != "control payload nests deeper than 32" {
+				t.Errorf("%d deep, %.10s: %v", depth, payload, err)
+			}
+		}
+	}
+}
+
 func TestDepthLimit(t *testing.T) {
 	deep := strings.Repeat(`{"a":`, 40) + "1" + strings.Repeat("}", 40)
 	frame := fmt.Sprintf("\x10\x02%08x:%s", len(deep), deep)
