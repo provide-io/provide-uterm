@@ -151,7 +151,7 @@ export default {
   ],
 
   vitest: {
-    // Without the few tests that cannot run in a thread.
+    // Every test, with what a thread lacks and some of them need.
     configFile: "vitest.mutation.config.ts",
   },
 
