@@ -6,6 +6,7 @@
 /** `uterm-ts watch`: the HTTP traffic of a tunnel, in a terminal. */
 
 import { parseArgs } from "node:util";
+import { DEFAULT_MESSAGE_BYTES, MAX_MESSAGE_BYTES, messageByteLimit } from "../client/message-limit.ts";
 import {
   bytesOf,
   connectTunnelSocket,
@@ -22,11 +23,15 @@ import { render } from "./watch-view.ts";
 
 export const WATCH_USAGE = [
   "usage: uterm-ts watch TUNNEL [--server URL] [--layout horizontal|vertical|modal]",
-  "    [--token TOKEN] [--token-file FILE]",
+  "    [--token TOKEN] [--token-file FILE] [--max-message-bytes N]",
 ].join("\n");
 
 const { "display-name": _, ...SERVER_OPTIONS } = TUNNEL_OPTIONS;
-const OPTIONS = { ...SERVER_OPTIONS, layout: { type: "string", default: LAYOUTS[0] } } as const;
+const OPTIONS = {
+  ...SERVER_OPTIONS,
+  layout: { type: "string", default: LAYOUTS[0] },
+  "max-message-bytes": { type: "string", default: String(DEFAULT_MESSAGE_BYTES) },
+} as const;
 
 /** The other screen, no cursor and no wrapping; and what was there before. */
 const ENTER = "\x1b[?1049h\x1b[?25l\x1b[?7l";
@@ -65,6 +70,7 @@ export interface WatchTarget {
   /** The WebSocket of a viewer. */
   url: string;
   layout: Layout;
+  maxMessageBytes: number;
   token: string | undefined;
 }
 
@@ -80,6 +86,13 @@ export function targetOf(argv: readonly string[], env: Surroundings["env"]): Wat
   const layout = LAYOUTS.find((one) => one === values.layout);
   if (layout === undefined) {
     throw new UsageError(`--layout must be one of ${LAYOUTS.join(", ")}, got ${JSON.stringify(values.layout)}`);
+  }
+  const size = values["max-message-bytes"];
+  let maxMessageBytes: number;
+  try {
+    maxMessageBytes = messageByteLimit({ maxMessageBytes: /^\d+$/.test(size) ? Number(size) : Number.NaN });
+  } catch {
+    throw new UsageError(`--max-message-bytes must be an integer from 1 to ${MAX_MESSAGE_BYTES}`);
   }
   const id = extractTunnelId(tunnel);
   // It becomes a part of a URL.
@@ -101,6 +114,7 @@ export function targetOf(argv: readonly string[], env: Surroundings["env"]): Wat
     id,
     url: `${server.replace(/\/+$/, "").replace(/^http(s?)/i, (_, tls: string) => `ws${tls.toLowerCase()}`)}/ws/browser/${id}/term`,
     layout,
+    maxMessageBytes,
     token: trusted ? resolveToken({ server, token, tokenFile }, shareEnvironment(env)) : undefined,
   };
 }
@@ -130,11 +144,13 @@ function painter({ output }: Console, model: WatchModel): () => void {
 }
 
 /** Follow the tunnel until it or the watching ends. */
-async function follow({ url, token }: WatchTarget, model: WatchModel, draw: () => void, stop: AbortSignal) {
+async function follow(target: WatchTarget, model: WatchModel, draw: () => void, stop: AbortSignal) {
+  const { url, token, maxMessageBytes } = target;
   const http = new HttpFrames();
   let socket: NodeTunnelSocket | undefined;
   try {
-    const opened = await connectTunnelSocket(url, token ? { Authorization: `Bearer ${token}` } : {}, stop);
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    const opened = await connectTunnelSocket(url, headers, stop, undefined, { maxMessageBytes });
     socket = opened;
     try {
       whenStopped(stop, () => void opened.close());

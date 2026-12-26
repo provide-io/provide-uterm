@@ -161,7 +161,12 @@ somebody has, is noticed before there is a tunnel.
 its ID and `--server`, or a link to it. A link may be anybody's, so unless it is
 of this machine the user's own token goes to its server only with `--server`,
 `--token` or `--token-file`. The latest 5,000 requests are kept, and at most
-64 MiB of them.
+64 MiB of them. Set `--max-message-bytes N` to limit each complete incoming
+WebSocket message to 1 through 16,777,216 bytes. The default is 1,048,576.
+The last options argument of `connectTunnelSocket` and `InlineWebSocketClient`
+accepts `{ maxMessageBytes: N }` with the same bounds. A tunnel header counts
+toward this limit. With a custom inline socket, close it after a size error
+and start a fresh client.
 
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.

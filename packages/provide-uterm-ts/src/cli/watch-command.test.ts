@@ -72,7 +72,37 @@ async function watchedServer() {
 const asked = (id: string, url: string) =>
   encodeControlFrame({ _channel: "http", type: "http_req", id, method: "GET", url });
 
+const { message_limits } = loadGolden<{ message_limits: { bytes: number; valid: boolean }[] }>(
+  "tunnelclient_golden.json",
+);
+
 describe("watching", () => {
+  it.each(message_limits)("checks --max-message-bytes $bytes before dialing", ({ bytes, valid }) => {
+    const target = () => targetOf(["https://h/s/t", "--max-message-bytes", String(bytes)], {});
+    if (valid) {
+      expect(target().maxMessageBytes).toBe(bytes);
+    } else {
+      expect(target).toThrow("--max-message-bytes");
+    }
+  });
+
+  it.each(["1.5", "1e4", "", "0x10"])("rejects %j as a message limit", (value) => {
+    expect(() => targetOf(["https://h/s/t", "--max-message-bytes", value], {})).toThrow("--max-message-bytes");
+  });
+
+  it("applies the configured limit to the viewer connection", async () => {
+    const { url, sockets } = await watchedServer();
+    const { terminal, now } = screen();
+    const { stop } = startCommand(["watch", "t1", "--server", url, "--max-message-bytes", "3"], {}, terminal);
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    const ws = sockets[0] as WebSocket;
+    const closed = once(ws, "close");
+    ws.send("éé");
+    expect((await closed)[0]).toBe(1009);
+    await vi.waitFor(() => expect(now()).toContain("Disconnected"));
+    expect(await stop()).toBe(0);
+  });
+
   it("shows what goes on in the tunnel until its viewer leaves", async () => {
     const { url, seen, sockets } = await watchedServer();
     const { terminal, input, output, modes, drawn, now } = screen();
