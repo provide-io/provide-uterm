@@ -132,7 +132,7 @@ func watchPattern(w http.ResponseWriter, r *http.Request) (pattern *string, ok b
 		return nil, true
 	}
 	if err := hub.ValidateWatchPattern(text); err != nil {
-		detailError(w, http.StatusUnprocessableEntity, "pattern is not a valid regex")
+		detailError(w, http.StatusUnprocessableEntity, "invalid pattern: "+err.Error())
 		return nil, false
 	}
 	return &text, true

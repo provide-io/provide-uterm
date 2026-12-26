@@ -74,13 +74,14 @@ func TestShellCommandsCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var corpus struct{ URLs, Fetch, Flags, Cast, Render []corpusLine }
+	var corpus struct{ URLs, Fetch, Flags, Cast, Render, Unknown []corpusLine }
 	if err := json.Unmarshal(raw, &corpus); err != nil {
 		t.Fatal(err)
 	}
 	server := newCorpusServer(t)
 	for section, rows := range map[string][]corpusLine{
 		"urls": corpus.URLs, "fetch": corpus.Fetch, "flags": corpus.Flags, "cast": corpus.Cast, "render": corpus.Render,
+		"unknown": corpus.Unknown,
 	} {
 		if len(rows) == 0 {
 			t.Errorf("no %s", section)

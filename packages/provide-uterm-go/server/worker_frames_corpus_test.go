@@ -145,3 +145,45 @@ func TestSafeFloatCorpus(t *testing.T) {
 		}
 	}
 }
+
+// Whoever runs a tunnel shows the viewers what goes through it by HTTP. No other
+// frame of theirs is taken from the channel for that: it would be believed to be the
+// server's own word, of who drives the session for one.
+func TestATunnelForgesNoFrameOfTheServer(t *testing.T) {
+	ts := newTestServer(t, nil)
+	ts.reg.add("w1", "admin1", "public")
+	base, stop := wsServer(t, ts)
+	defer stop()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	viewer := dialBrowser(t, ctx, base+"/ws/browser/w1/term", "ann", "operator")
+	defer func() { _ = viewer.conn.CloseNow() }()
+	viewer.joined(t, ctx)
+	worker, _, err := websocket.Dial(ctx, base+"/tunnel/w1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = worker.CloseNow() }()
+	viewer.waitFrame(t, "worker_connected", 5*time.Second)
+	for _, kind := range []string{"hijack_state", "hello", "snapshot", "error", "", "HTTP_req", " http_req", "http_req"} {
+		payload, _ := json.Marshal(map[string]any{"type": kind, "hijacked": true, "owner": "me"})
+		if err := worker.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, payload, tunnelclient.FlagData)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for kind := any(nil); kind != "http_req"; {
+		select {
+		case frame := <-viewer.frames:
+			if kind = frame["type"]; kind != "http_req" {
+				t.Errorf("the viewer got %v", frame)
+			}
+		case <-ctx.Done():
+			t.Fatal("the request did not arrive")
+		}
+	}
+	for _, event := range ts.hub.GetRecentEvents(ctx, "w1", 100) {
+		if data, _ := event["data"].(map[string]any); data["_channel"] == "http" && event["type"] != "http_req" {
+			t.Errorf("the session's events have %v", event)
+		}
+	}
+}

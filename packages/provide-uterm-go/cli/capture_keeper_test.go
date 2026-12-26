@@ -320,11 +320,11 @@ func TestAKeptSessionsBridgeIsWatchedByTheKeeper(t *testing.T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e := r.entries[id]
-	if observer, settles := r.observerFor(e); observer != e.keeper || !settles {
-		t.Fatalf("an unrecorded kept session is watched by %T, settles %v", observer, settles)
+	if observer, settles := r.observersFor(e); len(observer) != 1 || observer[0] != e.keeper || !settles {
+		t.Fatalf("an unrecorded kept session is watched by %v, settles %v", observer, settles)
 	}
 	r.recording = recording.NewInMemoryStore()
-	if observer, settles := r.observerFor(e); len(observer.(multiObserver)) != 2 || !settles {
+	if observer, settles := r.observersFor(e); len(observer) != 2 || !settles {
 		t.Fatalf("a recorded kept session is watched by %v, settles %v", observer, settles)
 	}
 	if e.recorder.instance != e.keeper.instance {
@@ -332,7 +332,7 @@ func TestAKeptSessionsBridgeIsWatchedByTheKeeper(t *testing.T) {
 	}
 	plain := &sessionEntry{def: serverconfig.SessionDefinition{SessionID: "provide-shell"}}
 	r.recording = nil
-	if observer, settles := r.observerFor(plain); observer != nil || settles {
+	if observer, settles := r.observersFor(plain); observer != nil || settles {
 		t.Fatalf("an unkept unrecorded session is watched by %v, settles %v", observer, settles)
 	}
 }

@@ -21,6 +21,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._json_nesting import loads
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
@@ -167,6 +168,7 @@ class _SessionRuntimeIoMixin:
         ) -> None: ...
         async def _send_text(self, ws: CFWebSocket, payload: str) -> None: ...
         async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None: ...
+        def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
 
     @contextlib.asynccontextmanager
     async def input_delivery_guard(self) -> AsyncGenerator[None]:
@@ -210,6 +212,7 @@ class _SessionRuntimeIoMixin:
                     browser_role="admin",
                     socket_id=f"worker-{generation}",
                     worker_generation=generation,
+                    is_tunnel=self._is_tunnel(ws),
                 )
             except Exception:
                 with contextlib.suppress(Exception):
@@ -352,7 +355,7 @@ class _SessionRuntimeIoMixin:
             logger.warning("request_json: body too large (%d bytes), rejecting", len(body))
             return {}
         try:
-            value = json.loads(body)
+            value = loads(body)
         except json.JSONDecodeError:
             return {}
         if not isinstance(value, dict):

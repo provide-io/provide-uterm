@@ -28,6 +28,11 @@ as a service token — and even a real service token gets admin only when the
 deployment has opted in, because a bare ``common_name`` is too weak a signal
 to auto-grant it.
 
+**An issuer can confine the admin role to one session** with the claim
+``admin_session_scope``, as on the hosted server. Such a principal is an admin
+of that session (``admin_of``) and has no admin role anywhere else. A claim that
+cannot be read was meant to confine too, so the token is refused.
+
 **A browser WebSocket cannot send headers**, so the token also comes from the
 ``CF_Authorization`` cookie. Both readers are total: anything unreadable
 yields no token rather than raising into the request path.
@@ -59,6 +64,7 @@ from provide.uterm.cloudflare.auth.jwt import (
     _find_jwk,
     _parse_jwt_parts,
     _parse_roles_claim,
+    _principal_from_claims,
     _validate_claims,
     extract_bearer_or_cookie,
     resolve_role,
@@ -307,6 +313,42 @@ RESOLVE_CASES: list[tuple[str, tuple[str, ...]]] = [
     ("all three", ("viewer", "operator", "admin")),
 ]
 
+_ADMIN = {"sub": "u1", "roles": ["admin"]}
+
+# (name, claims, config overrides) — whom a verified token is about.
+PRINCIPAL_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
+    ("an admin of everything", _ADMIN, {}),
+    ("an admin of one session", {**_ADMIN, "admin_session_scope": "s1"}, {}),
+    ("space around the session", {**_ADMIN, "admin_session_scope": " s1 "}, {}),
+    ("another role beside it", {**_ADMIN, "roles": ["admin", "operator"], "admin_session_scope": "s1"}, {}),
+    ("no admin role to confine", {"sub": "u1", "roles": ["viewer"], "admin_session_scope": "s1"}, {}),
+    ("the longest session id", {**_ADMIN, "admin_session_scope": "a" * 128}, {}),
+    ("one character more", {**_ADMIN, "admin_session_scope": "a" * 129}, {}),
+    ("an empty confinement", {**_ADMIN, "admin_session_scope": ""}, {}),
+    ("a blank confinement", {**_ADMIN, "admin_session_scope": " "}, {}),
+    ("a confinement of null", {**_ADMIN, "admin_session_scope": None}, {}),
+    ("a confinement that is a number", {**_ADMIN, "admin_session_scope": 1}, {}),
+    ("a confinement that is a list", {**_ADMIN, "admin_session_scope": ["s1"]}, {}),
+    ("a confinement that is no id", {**_ADMIN, "admin_session_scope": "a/b"}, {}),
+    ("an unreadable one without the role", {"sub": "u1", "roles": ["viewer"], "admin_session_scope": ""}, {}),
+    ("a service token", {"common_name": "ci"}, {"jwt_service_token_admin": True}),
+    (
+        "a service token of one session",
+        {"common_name": "ci", "admin_session_scope": "s1"},
+        {"jwt_service_token_admin": True},
+    ),
+    ("nobody", {"roles": ["admin"]}, {}),
+]
+
+
+def _principal(claims: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    try:
+        principal = _principal_from_claims(claims, _config(**overrides))
+    except JwtValidationError as exc:
+        return {"error": str(exc)}
+    return {"subject_id": principal.subject_id, "roles": list(principal.roles), "admin_of": principal.admin_of}
+
+
 # (name, request) — where the token comes from.
 BEARER_CASES: list[tuple[str, Any]] = [
     ("a bearer header", _Request(_Headers({"Authorization": "Bearer abc.def.ghi"}))),
@@ -416,6 +458,10 @@ def _build() -> dict[str, Any]:
         "resolve": [
             {"name": name, "roles": list(roles), "result": resolve_role(Principal(subject_id="u", roles=roles))}
             for name, roles in RESOLVE_CASES
+        ],
+        "principals": [
+            {"name": name, "claims": claims, "config": overrides, **_principal(claims, overrides)}
+            for name, claims, overrides in PRINCIPAL_CASES
         ],
         "bearer": [{"name": name, "result": extract_bearer_or_cookie(request)} for name, request in BEARER_CASES],
     }

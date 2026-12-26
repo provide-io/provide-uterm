@@ -49,17 +49,51 @@ These are layered: (1) protects the RCE path structurally, (2) is the general
 guard for all mutating routes, and (3) is belt-and-suspenders that also forces a
 preflight. None requires CORS handlers or anti-CSRF tokens to be added.
 
+## An admin of one session only
+
+An issuer can confine the admin role of a token to one session with the claim
+`admin_session_scope`, as on the hosted server. Whoever holds such a token is an
+admin of that session and has no admin role anywhere else. A token whose claim is
+not a session id is refused with a 401, because it was meant to be confined.
+
+## What a tunnel agent can say
+
+On its HTTP channel an agent sends the messages of HTTP inspection. One whose
+`type` does not begin with `http`, such as a `hijack_state`, would pass for the
+session's own word, so it goes to no browser. Neither does one that a browser
+could not read.
+
+## How deep JSON may nest
+
+The Worker counts the levels of JSON from outside before it parses it, brackets
+in strings aside: at most 32 in a control frame or a message of a tunnel, as on
+the hosted server, and at most 64 in a token, a request's body, a key set, or an
+entry of the registry. Deeper JSON gets the answer that malformed JSON gets.
+
 ## The shell of the edge is for admins
 
 A session with the connector type `ushell` runs its commands in the Durable
 Object itself, and its id begins with `ushell-`. The commands reach every
 session and the registry (`sessions kill`, `kv set`, `kv delete`) without asking
-who types them. So only the admin role, by the caller's own sign-in, makes such a
-session, connects to it, or gets anything of it: its terminal, its status, its
+who types them. So only an admin of the whole deployment, by the caller's own
+sign-in and not by the claim `admin_session_scope`, makes such a session or a
+profile of one, connects to it, or gets anything of it: its terminal, its status, its
 events, its recording. That holds whoever owns it, whatever its visibility, for
 sessions from before this rule, and for ids that the registry does not know.
 Share and control links and invitations never open one, no worker or raw socket
 connects to one, and nobody but an admin finds one in the listing.
+
+Its commands `fetch`, `render` and `cast` ask whatever address an admin names.
+Set the variable `SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES = "true"` to keep them
+to the internet, as `security.ushell_block_private_addresses` does on the hosted
+server. It is off by default, and a value that is neither yes nor no stops the
+Worker. Each request, that of a redirect too, then passes the guard of the
+webhooks: loopback, private, link-local and cloud metadata addresses are refused
+in every spelling, as are names of a single part. A Worker cannot resolve a name
+to look at its addresses; Cloudflare connects it to no private one. The metadata
+address of a cloud (`169.254.169.254`) hands out the credentials of the machine
+that asks. A Worker has no such machine, but switch the setting on wherever its
+requests can reach a network of your own.
 
 ## Operator action — sessions stored as public by mistake
 

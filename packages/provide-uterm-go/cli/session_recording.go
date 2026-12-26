@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -313,7 +314,7 @@ func (s *sessionRecorder) AttemptStarted() {
 }
 
 // AttemptEnded closes the attempt's recording, logging what ended it first
-// when something did (the reference logs runtime_error before its finally
+// when it was an error (the reference logs runtime_error before its finally
 // block stops the recording). A recording that cannot take even that is
 // detached all the same, with a warning. The recording is detached under mu
 // and stopped outside it: Stop drains the writer and closes the recording in
@@ -328,7 +329,7 @@ func (s *sessionRecorder) AttemptEnded(err error) {
 		s.mu.Unlock()
 		return
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, bridge.ErrReplaced) {
 		s.warn(s.logEvent("runtime_error", map[string]any{"error": err.Error()}))
 	}
 	s.rec, s.writer = nil, nil

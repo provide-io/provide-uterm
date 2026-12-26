@@ -86,9 +86,6 @@ type EgressBlockedError = egress.BlockedError
 // ErrSessionNotFound maps to HTTP 404 — the analogue of registry KeyError.
 var ErrSessionNotFound = errors.New("session not found")
 
-// ErrNoRuntime maps to HTTP 404 for annotate — no active runtime for a session.
-var ErrNoRuntime = errors.New("no active runtime")
-
 // SessionRegistry is the session-management surface the REST routes depend on.
 // It is intentionally an interface: the concrete SessionRegistry (connectors,
 // recording, control-plane persistence) is not part of this HTTP layer and is
@@ -128,7 +125,7 @@ type SessionRegistry interface {
 	// AnalyzeSession returns an opaque analysis object. ErrSessionNotFound → 404.
 	AnalyzeSession(ctx context.Context, sessionID string) (map[string]any, error)
 	// AnnotateSession records an operator annotation, returning (ts, seq).
-	// ErrNoRuntime → 404.
+	// A session that has not run yet can be annotated too.
 	AnnotateSession(ctx context.Context, sessionID string, ann Annotation) (float64, int, error)
 }
 

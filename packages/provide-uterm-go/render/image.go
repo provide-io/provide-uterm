@@ -164,7 +164,10 @@ func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, f
 	var hidden []*color.RGBA
 	pictures := 1
 	if format == "gif" {
-		hidden = gifHiddenColors(data)
+		var fit bool
+		if hidden, fit = gifHiddenColors(data); !fit {
+			return nil, 0, ErrTooLarge
+		}
 		pictures = len(hidden)
 	}
 	if pictures > MaxFrames || int64(about.Width)*int64(about.Height)*int64(pictures) > MaxPixels {

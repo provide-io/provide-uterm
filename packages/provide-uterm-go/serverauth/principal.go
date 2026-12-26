@@ -82,13 +82,34 @@ type Principal struct {
 	Scopes      Set
 	Claims      map[string]any
 	DisplayName *string
-	// AdminSessionScope confines an admin role to a single session id (tunnel
-	// share-operator). Nil means a global admin.
+	// AdminSessionScope confines an admin role to a single session id. Nil means a
+	// global admin.
 	AdminSessionScope *string
 	// TunnelShare marks the principal a tunnel share cookie resolves to. Tunnel
 	// shares are revoked by token rotation, so the share-viewer cutoff (for
 	// embedder-minted share JWTs) never applies to them.
 	TunnelShare bool
+	// Link is the principal of the tunnel link the caller holds besides, for the
+	// session that the request is about. It is good for the terminal: reading it
+	// and, for a control link, driving it. Everything else is judged by who the
+	// caller is, so whatever does not ask about a link does not honour one.
+	Link *Principal
+}
+
+// IsOnlyALink reports whether the caller holds a tunnel link and did not sign in.
+func (p *Principal) IsOnlyALink() bool {
+	return p != nil && p.Link != nil && p.Link.SubjectID == p.SubjectID
+}
+
+// WithLink is whoever signed in as p and holds link; an anonymous caller goes by
+// the link's name and has no role.
+func (p *Principal) WithLink(link *Principal) *Principal {
+	if p.SubjectID == "anonymous" {
+		return &Principal{SubjectID: link.SubjectID, Roles: NewSet(), Scopes: NewSet(), Claims: map[string]any{}, Link: link}
+	}
+	both := *p
+	both.Link = link
+	return &both
 }
 
 // Name returns DisplayName when set, else SubjectID (Principal.name property).

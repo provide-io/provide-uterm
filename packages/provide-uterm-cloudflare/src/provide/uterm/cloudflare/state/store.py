@@ -6,6 +6,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from provide.uterm.cloudflare._json_nesting import loads
+
 from . import _row_utils
 
 if TYPE_CHECKING:
@@ -128,7 +130,7 @@ class SqliteStateStore:
             "display_name": str(rv(r, "display_name", 0) or worker_id),
             "connector_type": str(rv(r, "connector_type", 1) or "unknown"),
             "created_at": float(rv(r, "created_at", 2) or 0),
-            "tags": json.loads(str(rv(r, "tags_json", 3) or "[]")),
+            "tags": loads(str(rv(r, "tags_json", 3) or "[]")),
             "visibility": str(rv(r, "visibility", 4) or "private"),
             "owner": rv(r, "owner", 5),
         }
@@ -144,7 +146,7 @@ class SqliteStateStore:
             return None
         raw = self._row_value(rows[0], "entry_json", 0)
         try:
-            value = json.loads(str(raw))
+            value = loads(str(raw))
         except (TypeError, json.JSONDecodeError):
             return None
         return value if isinstance(value, dict) else None
@@ -182,7 +184,7 @@ class SqliteStateStore:
             "hijack_id": self._row_value(row, "hijack_id", 1),
             "owner": self._row_value(row, "owner", 2),
             "lease_expires_at": self._row_value(row, "lease_expires_at", 3),
-            "last_snapshot": json.loads(snapshot_raw) if snapshot_raw else None,
+            "last_snapshot": loads(snapshot_raw) if snapshot_raw else None,
             "event_seq": int(self._row_value(row, "event_seq", 5) or 0),
             "input_mode": str(self._row_value(row, "input_mode", 6) or "hijack"),
             "deleted_at": self._row_value(row, "deleted_at", 7),
@@ -425,7 +427,7 @@ class SqliteStateStore:
                 "seq": int(self._row_value(row, "seq", 0) or 0),
                 "ts": float(self._row_value(row, "ts", 1) or 0.0),
                 "type": str(self._row_value(row, "event_type", 2) or ""),
-                "data": json.loads(str(self._row_value(row, "payload_json", 3) or "{}")),
+                "data": loads(str(self._row_value(row, "payload_json", 3) or "{}")),
             }
             for row in self._rows(self._run(query, *params))
         ]
@@ -480,7 +482,7 @@ class SqliteStateStore:
             {
                 "ts": float(self._row_value(row, "ts", 0) or 0.0),
                 "event": str(self._row_value(row, "event_type", 1) or ""),
-                "data": json.loads(str(self._row_value(row, "payload_json", 2) or "{}")),
+                "data": loads(str(self._row_value(row, "payload_json", 2) or "{}")),
             }
             for row in rows
         ]
@@ -534,7 +536,7 @@ class SqliteStateStore:
                 "webhook_id": str(self._row_value(row, "webhook_id", 0) or ""),
                 "session_id": str(self._row_value(row, "session_id", 1) or ""),
                 "url": str(self._row_value(row, "url", 2) or ""),
-                "event_types": json.loads(str(self._row_value(row, "event_types_json", 3) or "null")),
+                "event_types": loads(str(self._row_value(row, "event_types_json", 3) or "null")),
                 "pattern": self._row_value(row, "pattern", 4),
                 "secret": self._row_value(row, "secret", 5),
             }

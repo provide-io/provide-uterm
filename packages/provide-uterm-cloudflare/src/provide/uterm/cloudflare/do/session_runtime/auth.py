@@ -182,13 +182,12 @@ class _AuthMixin:
         """The role on this session of whoever signed in, or of nobody."""
         if principal is None:
             return "viewer"
-        jwt_role = _resolve_jwt_role(principal)
-        if jwt_role == "admin":
+        if principal.is_admin_of(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return "admin"
         owner = self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
         if owner is not None and principal.subject_id == owner:
             return "operator"
-        return jwt_role
+        return _resolve_jwt_role(principal)
 
     async def may_read_session(self, request: object, role: str) -> bool:
         """Whether somebody with this role on the session may watch it.
@@ -209,7 +208,7 @@ class _AuthMixin:
     async def may_manage_session(self, request: object) -> bool:
         """Whether the caller may say what becomes of the session and its output.
 
-        Its owner may and an admin of the deployment, by who they are. A link
+        Its owner may and an admin of it, by who they are. A link
         to the session counts for nothing here, neither for its holder nor
         against him: a control link is for the terminal.
         """
@@ -217,7 +216,14 @@ class _AuthMixin:
         if principal is None:
             return False
         owner = self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        return _resolve_jwt_role(principal) == "admin" or principal.subject_id == owner
+        return bool(principal.is_admin_of(self.worker_id) or principal.subject_id == owner)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+
+    async def may_use_a_shell(self, request: object) -> bool:
+        """Whether the caller is an admin of the whole deployment, which is what a shell reaches."""
+        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return True
+        principal = await self._who_signed_in(request)
+        return principal is not None and "admin" in principal.roles
 
     async def _who_signed_in(self, request: object) -> Any:
         """The principal of the caller's own token, or ``None``.

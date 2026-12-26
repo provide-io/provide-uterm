@@ -40,13 +40,11 @@ func TestLiveServerBringsUpAutoStartSessions(t *testing.T) {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx) }()
 
-	sessions := listLiveSessions(t, srv)
-	if len(sessions) != 1 {
-		t.Fatalf("want the one configured session, got %d", len(sessions))
-	}
-	if got := sessions[0]["lifecycle_state"]; got != "running" {
-		t.Fatalf("lifecycle_state = %#v, want \"running\" — the session is flagged auto_start", got)
-	}
+	var sessions []map[string]any
+	waitFor(t, "the one configured session, flagged auto_start, to run", func() bool {
+		sessions = listLiveSessions(t, srv)
+		return len(sessions) == 1 && sessions[0]["lifecycle_state"] == "running"
+	})
 	if got := sessions[0]["auto_start"]; got != true {
 		t.Fatalf("auto_start = %#v, want true", got)
 	}

@@ -174,11 +174,6 @@ func TestSessionAnnotate(t *testing.T) {
 	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x","severity":"nope"}`, adminHeaders()); rec.Code != http.StatusBadRequest {
 		t.Fatalf("annotate bad severity: %d", rec.Code)
 	}
-	// No runtime → 404.
-	ts.reg.annotateErr = ErrNoRuntime
-	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x"}`, adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("annotate no runtime: %d", rec.Code)
-	}
 }
 
 func TestBulkDelete(t *testing.T) {

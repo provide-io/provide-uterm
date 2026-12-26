@@ -54,8 +54,8 @@ func (b *wsBase) SendText(ctx context.Context, payload string) error {
 type workerConn struct{ wsBase }
 
 // Close closes the worker socket (hub.WorkerCloser).
-func (c *workerConn) Close(_ context.Context) error {
-	return c.conn.Close(websocket.StatusNormalClosure, "")
+func (c *workerConn) Close(_ context.Context, code int, reason string) error {
+	return c.conn.Close(websocket.StatusCode(code), reason)
 }
 
 // browserConn adapts a browser WebSocket to hub.BrowserSender + hub.BrowserCloser.

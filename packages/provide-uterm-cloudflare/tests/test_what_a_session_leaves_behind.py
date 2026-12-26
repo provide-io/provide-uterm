@@ -16,12 +16,13 @@ from typing import Any
 import pytest
 from cf_session_doubles import WORKER_BEARER, Edge, Registry, Socket, bearer, for_everybody, signed_in
 from provide.uterm.cloudflare.api._tunnel_api import handle_tunnel_revoke_tokens, handle_tunnel_rotate_tokens
+from provide.uterm.cloudflare.auth.jwt import Principal
 from provide.uterm.cloudflare.do.session_runtime import runtime as session_runtime
 
 from provide.uterm.tunnel.token_hash import hash_token
 
 AGENT, SHARE, CONTROL = "the-token-of-the-agent", "the-token-of-the-share-link", "the-token-of-the-control-link"
-ADMIN = type("Admin", (), {"roles": ("admin",), "subject_id": "an-admin"})()
+ADMIN = Principal("an-admin", ("admin",))
 
 
 @pytest.fixture

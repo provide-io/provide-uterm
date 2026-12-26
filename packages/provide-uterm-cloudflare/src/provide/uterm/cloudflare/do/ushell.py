@@ -64,8 +64,33 @@ def _recording_available(runtime: Any) -> bool:
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.state.registry import list_kv_sessions as _worker_list_kv_sessions
 
+    from provide.uterm.shell._http import Answer, Send
 
-def _load_connector(session_id: str, env: Any, storage: Any = None) -> Any:
+
+def _guarded_send(config: Any) -> Send | None:
+    """What makes the requests of a shell; ``None`` when it goes wherever it is told.
+
+    With ``SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES`` each one, that of a
+    redirect too, passes the guard of the webhooks before it is made. The
+    refusal is worded as on the hosted server.
+    """
+    if not config.security_ushell_block_private_addresses:
+        return None
+    from provide.uterm.cloudflare.do._outbound import leads_inside
+
+    from provide.uterm.shell import _http
+
+    async def send(method: str, url: str, body: str | None, max_bytes: int, timeout_s: float) -> Answer:
+        if leads_inside(url):
+            raise _http.RequestError(
+                "the address is internal or cannot be found (security.ushell_block_private_addresses)"
+            )
+        return await _http._send(method, url, body, max_bytes, timeout_s)
+
+    return send
+
+
+def _load_connector(session_id: str, env: Any, storage: Any = None, send: Send | None = None) -> Any:
     """Import and instantiate UshellConnector, wiring CF env bindings."""
     global _IMPORT_ERROR
     try:
@@ -103,7 +128,7 @@ def _load_connector(session_id: str, env: Any, storage: Any = None) -> Any:
             # KV registry unavailable: the ushell simply runs without the list_kv_sessions helper.
             pass
 
-    return UshellConnector(session_id=session_id, extra_ctx=ctx)
+    return UshellConnector(session_id=session_id, config={"send": send}, extra_ctx=ctx)
 
 
 def init_ushell(runtime: Any) -> None:
@@ -121,7 +146,7 @@ def init_ushell(runtime: Any) -> None:
     if runtime._ushell is not None:
         return
     storage = getattr(getattr(runtime, "ctx", None), "storage", None)
-    connector = _load_connector(runtime.worker_id, runtime.env, storage=storage)
+    connector = _load_connector(runtime.worker_id, runtime.env, storage=storage, send=_guarded_send(runtime.config))
     if connector is None:
         logger.error("ushell: failed to load connector for %s", runtime.worker_id)
         return

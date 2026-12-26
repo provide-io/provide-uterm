@@ -11,10 +11,11 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 )
 
 // TestArrivalsCorpus replays hub_connection_golden § arrivals: which of several
-// connections of one worker stands.
+// connections of one worker stands, and what the others are told.
 func TestArrivalsCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/hub_connection_golden.json")
 	if err != nil {
@@ -29,6 +30,7 @@ func TestArrivalsCorpus(t *testing.T) {
 			}
 			Refused []string
 			Stands  string
+			Closed  map[string][]closeFrame
 		}
 	}
 	if err := json.Unmarshal(raw, &corpus); err != nil {
@@ -53,6 +55,7 @@ func TestArrivalsCorpus(t *testing.T) {
 			_, err := h.RegisterWorkerWithTransport(bg(), "w1", ws, false, step.Arrival)
 			if errors.Is(err, ErrWorkerReplaced) {
 				refused = append(refused, step.Connection)
+				CloseReplaced(bg(), ws) // as the routes do
 			} else if err != nil {
 				t.Errorf("%s: %v", row.Name, err)
 			}
@@ -62,6 +65,20 @@ func TestArrivalsCorpus(t *testing.T) {
 		}
 		if !h.IsActiveWorker(bg(), "w1", connections[row.Stands]) {
 			t.Errorf("%s: %s does not stand", row.Name, row.Stands)
+		}
+		for name, ws := range connections {
+			closed := func() []closeFrame {
+				ws.mu.Lock()
+				defer ws.mu.Unlock()
+				return slices.Clone(ws.closes)
+			}
+			// Told in the background.
+			for i := 0; i < 1000 && len(closed()) < len(row.Closed[name]); i++ {
+				time.Sleep(time.Millisecond)
+			}
+			if !slices.Equal(closed(), row.Closed[name]) {
+				t.Errorf("%s: %s was told %v, want %v", row.Name, name, closed(), row.Closed[name])
+			}
 		}
 	}
 }
