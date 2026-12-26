@@ -17,22 +17,19 @@
 
 import { MAX_EVENT_DATA_CHARS } from "../defaults/defaults.ts";
 import { UshellConnector } from "../shell/connector.ts";
-import { CLEAR_SCREEN, PROMPT } from "../shell/output.ts";
+import { PROMPT } from "../shell/output.ts";
 import { RequestError, type Send, sendByFetch } from "../shell/web.ts";
 import { leadsInside } from "./outbound.ts";
 import { deleteKvSession, readKvSession } from "./registry.ts";
 import type { Session } from "./session.ts";
+import type { Snapshot } from "./session-state.ts";
 import { tellSession } from "./session-stub.ts";
 import { deploymentCommands } from "./shell-commands.ts";
 import { loadDecoder, reading, SHELL_PICTURES } from "./shell-media.ts";
-import { showOutput } from "./tunnel-socket.ts";
 import { type NamedValues, type WorkerEnv, wallNow } from "./workerd.ts";
 
 /** The most of the shell's output that goes into one frame, in characters: as much as an event keeps of it. */
 export const SHELL_FRAME_CHARS = MAX_EVENT_DATA_CHARS;
-
-/** How much of what a shell showed is kept for whoever arrives next, in characters. A picture has to fit in. */
-export const SHELL_SCREEN_CHARS = 262_144;
 
 /** Where one object finds another. Nobody looks at the host. */
 const SESSIONS_URL = "https://sessions.invalid/";
@@ -42,9 +39,6 @@ const PIECES = new RegExp(`[^]{1,${SHELL_FRAME_CHARS}}`, "gu");
 
 /** How many of the last events are looked at for the last output. */
 const RECENT_EVENTS = 10;
-
-/** What output begins with that goes over the whole screen. */
-const WHOLE_SCREEN = [CLEAR_SCREEN, "\x1b[H"];
 
 /** What is answered for a session that is not there. */
 const NOT_FOUND = 404;
@@ -124,14 +118,19 @@ export class SessionShell {
         await this.#hear();
         break;
       case "snapshot_req":
-        state.showing(state.snapshot ?? { ...(await this.#connector.getSnapshot()), type: "snapshot" });
-        this.#session.publish({ ...state.snapshot });
+        this.#session.publish(this.#screen());
         break;
       case "analyze_req":
         state.analysis = await this.#connector.getAnalysis();
         this.#session.publish({ type: "analysis", formatted: state.analysis, ts: wallNow() });
         break;
     }
+  }
+
+  /** Clear the screen, and the line that is typed there. */
+  async clear(): Promise<void> {
+    this.#goesOn = false;
+    this.#say(await this.#connector.clear());
   }
 
   /** Show a new prompt if part of a line was typed before this runtime, which nobody knows any more. */
@@ -153,20 +152,20 @@ export class SessionShell {
     // Whoever is there from before was greeted before.
     const wasGreeted = this.#goesOn;
     const messages = await this.#connector.pollMessages();
-    if (!wasGreeted) {
-      this.#say(messages);
-    }
+    this.#say(wasGreeted ? [] : messages);
+  }
+
+  #screen(): Snapshot {
+    return { ...this.#connector.snapshot(), type: "snapshot" };
   }
 
   #say(messages: readonly Record<string, unknown>[]): void {
     for (const { data } of messages.filter(({ type }) => type === "term")) {
-      const text = String(data);
-      if (WHOLE_SCREEN.some((start) => text.startsWith(start))) {
-        this.#session.state.showing(undefined);
-      }
-      for (const [piece] of text.matchAll(PIECES)) {
-        showOutput(this.#session, piece, SHELL_SCREEN_CHARS);
+      for (const [piece] of String(data).matchAll(PIECES)) {
+        this.#session.publish({ type: "term", data: piece, ts: wallNow() });
       }
     }
+    // Only now: who could not follow until then was sent the screen from before it.
+    this.#session.state.showing(this.#screen());
   }
 }

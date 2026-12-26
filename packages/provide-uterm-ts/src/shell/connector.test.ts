@@ -203,12 +203,12 @@ describe("an animation", () => {
 });
 
 describe("what is asked of the session", () => {
-  it("shows the line being typed until there is something to see", async () => {
+  it("shows the screen that the others have", async () => {
     const shell = await started();
     const snapshot = await shell.getSnapshot();
     expect(snapshot).toEqual({
       type: "snapshot",
-      screen: `ushell s1\r\n${PROMPT}`,
+      screen: BANNER + PROMPT,
       cursor: { x: [...PROMPT].length, y: 1 },
       cols: 80,
       rows: 24,
@@ -220,10 +220,10 @@ describe("what is asked of the session", () => {
     });
     await shell.handleInput("ab");
     const later = await shell.getSnapshot();
-    expect([later.screen, later.cursor]).toEqual(["ab", { x: [...PROMPT].length + 2, y: 1 }]);
+    expect([later.screen, later.cursor]).toEqual([`${BANNER}${PROMPT}ab`, { x: [...PROMPT].length + 2, y: 1 }]);
     expect(later.screen_hash).not.toBe(snapshot.screen_hash);
     await shell.handleInput("\x7f\x7fclear\r");
-    await vi.advanceTimersByTimeAsync(0);
+    await polled(shell);
     expect((await shell.getSnapshot()).screen).toBe(CLEAR_SCREEN + PROMPT);
   });
 
