@@ -6,19 +6,23 @@
 package serverconfig
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
 
 // SessionDefinition ports config_schema_session.SessionDefinition — the
 // config-backed definition for a named hosted terminal session.
 type SessionDefinition struct {
-	SessionID        string         `json:"session_id"`
+	SessionID        string         `json:"session_id" required:"yes"`
 	DisplayName      string         `json:"display_name"`
 	ConnectorType    string         `json:"connector_type"`
 	ConnectorConfig  map[string]any `json:"connector_config"`
@@ -110,7 +114,7 @@ func sessionFromMapping(value map[string]any, at string) (SessionDefinition, err
 	}
 	sd.DisplayName = validateDisplayName(sd.DisplayName, sd.SessionID)
 	if setsInputMode {
-		if sd.InputMode, err = validateInputMode(asString(inputMode), sd.SessionID); err != nil {
+		if sd.InputMode, err = validateInputMode(inputMode, sd.SessionID); err != nil {
 			return SessionDefinition{}, err
 		}
 	}
@@ -120,7 +124,7 @@ func sessionFromMapping(value map[string]any, at string) (SessionDefinition, err
 		}
 	}
 	if !inSet(sd.KeystrokeQueue, "display", "replay") {
-		return SessionDefinition{}, literalError("keystroke_queue", "display", "replay")
+		return SessionDefinition{}, literalError(at+".keystroke_queue", "display", "replay")
 	}
 	return sd, nil
 }
@@ -153,34 +157,25 @@ func validateSessionID(value string) (string, error) {
 		return "", fmt.Errorf("session_id is required for each [[sessions]] entry")
 	}
 	if !sessionid.IsText(sid) {
-		return "", fmt.Errorf("session_id must match ^[\\w\\-]+$, got: %q", sid)
+		return "", fmt.Errorf("session_id must match ^[\\w\\-]+$, got: %s", screen.PyStrRepr(sid))
 	}
 	if len(sid) > sessionid.MaxBytes {
-		return "", fmt.Errorf("session_id must be at most %d bytes (UTF-8), got: %q", sessionid.MaxBytes, sid)
+		return "", fmt.Errorf("session_id must be at most %d bytes (UTF-8), got: %s", sessionid.MaxBytes, screen.PyStrRepr(sid))
 	}
 	return sid, nil
 }
 
-// validateConnectorType mirrors the Python validator. Python only rejects when
-// a connector registry is populated (runtime), which is never the case for a
-// standalone config load, so unknown types pass — EXCEPT the tests exercise
-// the helper directly with an <unknown> registry. We treat the builtin set as
-// the authority: an unknown builtin-namespace type is rejected only when it is
-// not a builtin (matching the test_config test that a 'bogus' type raises).
+// validateConnectorType trims value and refuses a kind that there is none of. The
+// reference takes any until the first connector is registered; here all always are.
 func validateConnectorType(value, sessionID string) (string, error) {
-	ct := trimSpace(value)
-	if ct == "" {
-		ct = "shell"
+	ct := cmp.Or(trimSpace(value), "shell")
+	known := slices.Concat(slices.Collect(maps.Keys(ServerBuiltinConnectorTypes)), slices.Collect(maps.Keys(HostConnectorTypes)))
+	if slices.Contains(known, ct) {
+		return ct, nil
 	}
-	_, builtin := ServerBuiltinConnectorTypes[ct]
-	if _, host := HostConnectorTypes[ct]; !builtin && !host {
-		label := sessionID
-		if label == "" {
-			label = "<unknown>"
-		}
-		return "", fmt.Errorf("invalid connector_type for %q: %q", label, ct)
-	}
-	return ct, nil
+	slices.Sort(known)
+	return "", fmt.Errorf("invalid connector_type for %s: %s — must be one of ['%s']",
+		screen.PyStrRepr(cmp.Or(sessionID, "<unknown>")), screen.PyStrRepr(ct), strings.Join(known, "', '"))
 }
 
 func validateDisplayName(value, sessionID string) string {
@@ -190,25 +185,26 @@ func validateDisplayName(value, sessionID string) string {
 	return value
 }
 
-func validateInputMode(value, sessionID string) (string, error) {
-	if value != "hijack" && value != "open" {
+func validateInputMode(value any, sessionID string) (string, error) {
+	mode := screen.PyStr(value)
+	if mode != "hijack" && mode != "open" {
 		label := sessionID
 		if label == "" {
 			label = "<unknown>"
 		}
-		return "", fmt.Errorf("invalid input_mode for %s: %s", label, value)
+		return "", fmt.Errorf("invalid input_mode for %s: %s", label, mode)
 	}
-	return value, nil
+	return mode, nil
 }
 
 func validateVisibility(value any, sessionID string) (string, error) {
-	s := asString(value)
+	s, _ := value.(string)
 	if s != "public" && s != "operator" && s != "private" {
 		label := sessionID
 		if label == "" {
 			label = "<unknown>"
 		}
-		return "", fmt.Errorf("invalid visibility for %s: %q", label, s)
+		return "", fmt.Errorf("invalid visibility for %s: %s", label, screen.PyRepr(value))
 	}
 	return s, nil
 }
