@@ -79,7 +79,14 @@ type fakeWorkerWS struct {
 	sent     []string
 	failSend error
 	closed   bool
+	closes   []closeFrame
 	closeErr error
+}
+
+// closeFrame is how a socket was closed.
+type closeFrame struct {
+	Code   int
+	Reason string
 }
 
 func (w *fakeWorkerWS) SendText(_ context.Context, payload string) error {
@@ -92,10 +99,11 @@ func (w *fakeWorkerWS) SendText(_ context.Context, payload string) error {
 	return nil
 }
 
-func (w *fakeWorkerWS) Close(_ context.Context) error {
+func (w *fakeWorkerWS) Close(_ context.Context, code int, reason string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
+	w.closes = append(w.closes, closeFrame{code, reason})
 	return w.closeErr
 }
 

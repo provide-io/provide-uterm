@@ -302,10 +302,11 @@ def _characters(operation: str, argument: Any, flags: int) -> int:
     """All that a part may match that stands for one character, and maybe some more."""
     if operation == "ANY":
         return _EVERY if flags & re.DOTALL else _EVERY & ~_NEWLINE
+    parts: list[tuple[Any, Any]] = argument
     if operation != "IN":
-        argument = [("LITERAL", argument)] if operation == "LITERAL" else [("NEGATE", None), ("LITERAL", argument)]
+        parts = [("LITERAL", argument)] if operation == "LITERAL" else [("NEGATE", None), ("LITERAL", argument)]
     may = surely = 0
-    for code, item in argument:
+    for code, item in parts:
         kind = str(code)
         if kind == "CATEGORY":
             matched = _category(str(item), flags)
@@ -314,7 +315,7 @@ def _characters(operation: str, argument: Any, flags: int) -> int:
             exactly, beyond = _range(*(item if kind == "RANGE" else (item, item)))
             surely |= exactly
             may |= _in_any_case(exactly | beyond) if flags & re.IGNORECASE else exactly | beyond
-    return _EVERY & ~surely if str(argument[0][0]) == "NEGATE" else may
+    return _EVERY & ~surely if str(parts[0][0]) == "NEGATE" else may
 
 
 def _category(name: str, flags: int) -> int:

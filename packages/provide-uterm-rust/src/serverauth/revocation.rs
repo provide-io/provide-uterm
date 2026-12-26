@@ -63,12 +63,13 @@ pub struct Revoked {
 
 /// Whether `principal` is a link to watch `session_id` and nothing more.
 ///
-/// An operator link is not one, as it holds an admin grant for the session.
-/// Nor is a tunnel share, which is revoked by changing its token.
+/// An owner, an operator or an admin is not one. Nor is whoever holds a tunnel
+/// link, which is revoked by changing its token.
 #[must_use]
 pub fn is_share_viewer(principal: &Principal, session_id: &str) -> bool {
     is_share_grant(&principal.subject_id, session_id)
         && !principal.tunnel_share
+        && principal.link.is_none()
         && principal.roles.iter().all(|role| *role == Role::Viewer)
         && principal.admin_session_scope.is_none()
 }

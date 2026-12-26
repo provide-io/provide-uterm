@@ -11,6 +11,8 @@
 use std::fmt;
 
 use serde_json::{json, Map, Value};
+
+use crate::pycompat::loads_strict;
 use thiserror::Error;
 
 /// Most characters in one text argument.
@@ -372,7 +374,7 @@ fn unwrap_json_text(kind: Kind, value: Value) -> Value {
     if matches!(kind, Kind::Text) {
         return value;
     }
-    match serde_json::from_str(text) {
+    match loads_strict(text.as_bytes()) {
         Ok(inner @ (Value::Null | Value::Array(_) | Value::Object(_))) => inner,
         _ => value,
     }

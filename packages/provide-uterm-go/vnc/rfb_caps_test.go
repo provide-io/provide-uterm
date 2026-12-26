@@ -52,7 +52,7 @@ func TestFilterRFBInput_NilPolicyDropsKey(t *testing.T) {
 
 	in := newBytesReader(buf)
 	out := &countingWriter{}
-	err := filterRFBInput(out, in, nil, "s", "lease", "p", "operator")
+	err := relayed(out, nil, "operator").run(in)
 	// EOF after messages is fine; policy nil must not write key payload.
 	_ = err
 	// Handshake writes version + sec + clientinit = 12+1+1 = 14; key must not be forwarded.
@@ -73,7 +73,7 @@ func TestFilterRFBInput_OperatorWithLeaseForwardsKey(t *testing.T) {
 
 	in := newBytesReader(buf)
 	out := &countingWriter{}
-	_ = filterRFBInput(out, in, &StrictPolicyEngine{}, "s", "lease-1", "bob", "operator")
+	_ = relayed(out, &StrictPolicyEngine{}, "operator").run(in)
 	if out.n < 14+8 {
 		t.Fatalf("operator with lease should forward key; wrote %d", out.n)
 	}

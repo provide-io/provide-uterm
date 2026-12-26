@@ -92,13 +92,12 @@ func (r *shareViewerRevocations) dropLocked(sessionID string) {
 
 // IsShareViewer reports whether p is a read-only share grant for sessionID: a
 // "share:{sessionID}:..." subject holding nothing beyond the viewer role and no
-// session-scoped admin grant (port of is_share_viewer). A tunnel share
-// operator uses the same subject prefix but holds a scoped admin grant, so it
-// is not one.
+// session-scoped admin grant (port of is_share_viewer). An owner, an operator or
+// an admin is not one, and neither is whoever holds a tunnel link.
 func IsShareViewer(p *Principal, sessionID string) bool {
-	// A tunnel share viewer is revoked by rotating the tunnel's tokens; the
-	// viewer cutoff would also refuse the links a rotation hands out.
-	if p == nil || p.TunnelShare || p.AdminSessionScope != nil || !strings.HasPrefix(p.SubjectID, "share:"+sessionID+":") {
+	// A tunnel link is revoked by rotating the tunnel's tokens; the viewer
+	// cutoff would also refuse the links a rotation hands out.
+	if p == nil || p.TunnelShare || p.Link != nil || p.AdminSessionScope != nil || !strings.HasPrefix(p.SubjectID, "share:"+sessionID+":") {
 		return false
 	}
 	for role := range p.Roles {

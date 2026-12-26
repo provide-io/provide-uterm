@@ -5,7 +5,10 @@
 
 package hub
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func evt(seq int, typ string, data map[string]any) map[string]any {
 	return map[string]any{"seq": seq, "ts": 1.0, "type": typ, "data": data}
@@ -219,8 +222,10 @@ func TestEventBusWatchMaxSubscribers(t *testing.T) {
 	b := NewEventBus(EventBusOptions{MaxSubscribersPerWorker: 1})
 	_, remove := mustWatch(t, b, "w1", nil, nil)
 	defer remove()
-	_, _, err := b.Watch("w1", nil, nil)
-	mustTrue(t, err != nil, "second watch rejected at cap")
+	for _, pattern := range []*string{nil, strp("(")} {
+		_, _, err := b.Watch("w1", nil, pattern)
+		mustTrue(t, errors.Is(err, ErrTooManyWatchers), "second watch rejected at cap")
+	}
 }
 
 func TestEventBusWatchPatternTooLong(t *testing.T) {

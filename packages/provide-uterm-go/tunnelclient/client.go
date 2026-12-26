@@ -159,9 +159,8 @@ func (c *Client) SendResize(ctx context.Context, cols, rows int) error {
 	return c.SendRaw(ctx, ResizeFrame(cols, rows))
 }
 
-// RecvRaw returns the next WebSocket message's raw bytes without decoding. The
-// share bridge writes these straight to the PTY, matching share.py which does
-// not strip the frame header on the inbound path.
+// RecvRaw returns the next WebSocket message's raw bytes without decoding, for a
+// caller that passes over what is no frame, where Recv returns an error.
 func (c *Client) RecvRaw(ctx context.Context) ([]byte, error) {
 	conn, err := c.current()
 	if err != nil {

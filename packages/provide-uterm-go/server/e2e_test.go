@@ -84,6 +84,10 @@ func dialBrowserWithHeaders(t *testing.T, ctx context.Context, wsURL string, hea
 	if err != nil {
 		t.Fatalf("browser dial: %v", err)
 	}
+	return newBrowserClient(ctx, conn)
+}
+
+func newBrowserClient(ctx context.Context, conn *websocket.Conn) *browserClient {
 	conn.SetReadLimit(1 << 20)
 	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64)}
 	go bc.readLoop(ctx)

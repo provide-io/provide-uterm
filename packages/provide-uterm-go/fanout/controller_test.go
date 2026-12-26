@@ -100,34 +100,23 @@ func TestCreateGroupEnforcesMaxSize(t *testing.T) {
 	}
 }
 
+// The words are the reference's, which are those of a guarded send. A pattern is
+// refused that takes too long with an engine which tries one way after the other.
 func TestCreateGroupPatternRefusalsAreCallerFacing(t *testing.T) {
 	ctrl := newCtrl(newFakeHub(nil))
-	for _, pattern := range []string{strings.Repeat("a", maxErrorPatternLen+1), "(unterminated"} {
+	for pattern, want := range map[string]string{
+		"":                       "",
+		"ERROR:":                 "",
+		strings.Repeat("é", 200): "",
+		strings.Repeat("a", 201): "expect_regex too long",
+		"(unterminated":          "invalid expect_regex: missing ), unterminated subpattern at position 0",
+		"(a+)+$":                 "unsafe expect_regex: may take too long",
+	} {
 		_, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.ErrorPattern = pattern }), "admin")
 		var rejected *GroupRejectedError
-		if !errors.As(err, &rejected) {
-			t.Fatalf("pattern %.20q: want a GroupRejectedError, got %T %v", pattern, err, err)
+		if want == "" && err != nil || want != "" && (!errors.As(err, &rejected) || err.Error() != want) {
+			t.Errorf("pattern %.20q: %T %v, want %q", pattern, err, err, want)
 		}
-	}
-}
-
-func TestCreateGroupErrorPatternValidation(t *testing.T) {
-	ctrl := newCtrl(newFakeHub(nil))
-	// Oversized pattern.
-	_, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) {
-		g.ErrorPattern = strings.Repeat("a", maxErrorPatternLen+1)
-	}), "admin")
-	if err == nil || !strings.Contains(err.Error(), "too long") {
-		t.Fatalf("want too-long error, got %v", err)
-	}
-	// Invalid pattern.
-	_, err = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.ErrorPattern = "(unterminated" }), "admin")
-	if err == nil || !strings.Contains(err.Error(), "invalid") {
-		t.Fatalf("want invalid error, got %v", err)
-	}
-	// Valid pattern.
-	if _, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.ErrorPattern = "ERROR:" }), "admin"); err != nil {
-		t.Fatalf("valid pattern rejected: %v", err)
 	}
 }
 
@@ -680,18 +669,5 @@ func TestNewControllerDefaults(t *testing.T) {
 	r := mustSend(t, ctrl, "g1", "x", "admin", 0, 0)
 	if len(r.SendID) != 32 { // default newHexID → 32 hex chars
 		t.Fatalf("default SendID len = %d (%q), want 32", len(r.SendID), r.SendID)
-	}
-}
-
-func TestValidateErrorPatternEmpty(t *testing.T) {
-	re, err := validateErrorPattern("")
-	if re != nil || err != nil {
-		t.Fatalf("empty pattern = %v, %v", re, err)
-	}
-}
-
-func TestErrorPatternLengthIsInCharacters(t *testing.T) {
-	if _, err := validateErrorPattern(strings.Repeat("é", maxErrorPatternLen)); err != nil {
-		t.Error(err)
 	}
 }

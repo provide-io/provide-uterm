@@ -44,7 +44,7 @@ func (c *ConnectionManager) DisconnectWorker(ctx context.Context, workerID strin
 	}
 
 	if closer, ok := ws.(WorkerCloser); ok {
-		if err := closer.Close(ctx); err != nil {
+		if err := closer.Close(ctx, 1000, ""); err != nil {
 			hub.logger.Debug("disconnect_worker close error", "worker_id", workerID, "error", err)
 		}
 	}

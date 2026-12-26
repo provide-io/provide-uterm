@@ -56,18 +56,19 @@ type Observer interface {
 	AttemptEnded(err error)
 }
 
-// nopObserver is the Observer of a bridge configured without one.
-type nopObserver struct{}
+// NopObserver sees nothing. It is the Observer of a bridge configured without one, and
+// lets one that is after a few things only leave out the others.
+type NopObserver struct{}
 
-func (nopObserver) AttemptStarted()                        {}
-func (nopObserver) Connected() error                       { return nil }
-func (nopObserver) FrameSent(string, map[string]any) error { return nil }
-func (nopObserver) WireReceived(string) error              { return nil }
-func (nopObserver) ControlReceived(map[string]any) error   { return nil }
-func (nopObserver) InputReceived(string) error             { return nil }
-func (nopObserver) AttemptEnded(error)                     {}
+func (NopObserver) AttemptStarted()                        {}
+func (NopObserver) Connected() error                       { return nil }
+func (NopObserver) FrameSent(string, map[string]any) error { return nil }
+func (NopObserver) WireReceived(string) error              { return nil }
+func (NopObserver) ControlReceived(map[string]any) error   { return nil }
+func (NopObserver) InputReceived(string) error             { return nil }
+func (NopObserver) AttemptEnded(error)                     {}
 
-func (nopObserver) RecordSettledScreen(func() map[string]any) error { return nil }
+func (NopObserver) RecordSettledScreen(func() map[string]any) error { return nil }
 
 // observedFrame is the message form of a queued frame, as Observer.FrameSent
 // reports it.

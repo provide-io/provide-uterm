@@ -6,8 +6,10 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -16,9 +18,9 @@ import (
 // When no WebhookManager is configured every route returns 503 (matching the
 // Python "webhook manager not available" branch).
 func (s *Server) registerWebhookRoutes(mux *routetable.Table) {
-	mux.HandleFunc("POST /api/sessions/{session_id}/webhooks", s.authenticated(s.handleRegisterWebhook))
-	mux.HandleFunc("GET /api/sessions/{session_id}/webhooks", s.authenticated(s.handleListWebhooks))
-	mux.HandleFunc("DELETE /api/sessions/{session_id}/webhooks/{webhook_id}", s.authenticated(s.handleUnregisterWebhook))
+	mux.HandleFunc("POST /api/sessions/{session_id}/webhooks", s.shared(s.handleRegisterWebhook))
+	mux.HandleFunc("GET /api/sessions/{session_id}/webhooks", s.shared(s.handleListWebhooks))
+	mux.HandleFunc("DELETE /api/sessions/{session_id}/webhooks/{webhook_id}", s.shared(s.handleUnregisterWebhook))
 }
 
 // webhookGate returns the session of the request if the caller may change it and
@@ -51,7 +53,7 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var eventTypes []string
-	if raw, present := body["event_types"]; present {
+	if raw := body["event_types"]; raw != nil {
 		list, isList := raw.([]any)
 		if !isList {
 			detailError(w, http.StatusUnprocessableEntity, "event_types must be a list")
@@ -59,7 +61,11 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		eventTypes = stringList(list)
 	}
-	pattern := stringField(body, "pattern")
+	pattern, isText := body["pattern"].(string)
+	if !isText && body["pattern"] != nil {
+		detailError(w, http.StatusUnprocessableEntity, "invalid pattern: not a string")
+		return
+	}
 	if pattern != "" {
 		if err := s.deps.Webhooks.ValidatePattern(pattern); err != nil {
 			detailError(w, http.StatusUnprocessableEntity, err.Error())
@@ -77,6 +83,10 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, err := s.deps.Webhooks.Register(id, url, eventTypes, pattern, stringField(body, "secret"), view)
+	if errors.Is(err, hub.ErrTooManyWatchers) {
+		detailError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -105,9 +115,6 @@ func (s *Server) handleUnregisterWebhook(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	webhookID := r.PathValue("webhook_id")
-	if !requireID(w, "webhook_id", webhookID) {
-		return
-	}
 	cfg, found := s.deps.Webhooks.GetWebhook(webhookID)
 	if !found || stringField(cfg, "session_id") != id {
 		detailError(w, http.StatusNotFound, "unknown webhook: "+webhookID)

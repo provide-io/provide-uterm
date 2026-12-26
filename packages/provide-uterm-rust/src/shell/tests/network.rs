@@ -181,6 +181,8 @@ async fn an_answer_that_never_ends_is_given_up_on() {
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
+        // An answer before the question is none.
+        stream.read_exact(&mut [0]).unwrap();
         let head = b"HTTP/1.1 200 OK\r\nContent-Length: 4000\r\n\r\n";
         stream.write_all(head).unwrap();
         // Until the client hangs up.
