@@ -21,7 +21,7 @@ from cf_fencing_helpers import (
     _send,
 )
 from cf_session_doubles import Registry
-from provide.uterm.cloudflare.api._tunnel_api import _clear_tunnel_invite, consume_tunnel_invite
+from provide.uterm.cloudflare.api._tunnel_api import consume_tunnel_invite
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
 from provide.uterm.cloudflare.api.http_routes._shared import compile_expect_regex
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
@@ -330,21 +330,6 @@ async def test_resume_rejects_lease_that_expires_while_worker_pause_succeeds(
     assert resumed.sent == []
     persisted = runtime.store.load_session(runtime.worker_id)
     assert persisted is not None and persisted["hijack_id"] is None
-
-
-def test_clear_single_tunnel_invite_uses_role_prefix() -> None:
-    entry = {
-        "control_invite_hash": "control",
-        "control_invite_token": "control",
-        "control_invite_expires_at": 1,
-        "share_invite_hash": "share",
-        "share_invite_token": "share",
-        "share_invite_expires_at": 1,
-    }
-    _clear_tunnel_invite(entry, "operator")
-    assert "control_invite_hash" not in entry and entry["share_invite_hash"] == "share"
-    _clear_tunnel_invite(entry, "viewer")
-    assert entry == {}
 
 
 async def test_tunnel_invite_proxy_handles_js_and_fail_closed_responses(monkeypatch: pytest.MonkeyPatch) -> None:

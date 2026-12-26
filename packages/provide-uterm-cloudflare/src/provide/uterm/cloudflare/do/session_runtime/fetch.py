@@ -18,6 +18,7 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._invitations import unseal
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.same_secret import same_secret
 
@@ -67,7 +68,7 @@ class _FetchMixin:
         store: Any
         _deleted_at: float | None
         _tunnel_worker_token_hash: str | None
-        _tunnel_invite_lock: Any
+        _entry_lock: Any
         _credentials_at: float
         _entry_due_at: float
         _meta_stored: bool
@@ -78,6 +79,7 @@ class _FetchMixin:
         async def _ensure_entry(self) -> None: ...
         async def _read_entry(self) -> dict[str, Any] | None: ...
         def _learn_credentials(self, entry: dict[str, Any]) -> None: ...
+        def report_later(self) -> None: ...
         def _learn_what_it_is(self, entry: dict[str, Any]) -> None: ...
         def _store_what_it_is(self) -> None: ...
         def _admit(self) -> None: ...
@@ -100,7 +102,7 @@ class _FetchMixin:
         if not isinstance(invite, str) or not invite:
             return Response.json({"error": "not_found"}, status=404)
 
-        async with self._tunnel_invite_lock:
+        async with self._entry_lock:
             persisted = self.store.load_tunnel_invite_state(self.worker_id) or {}
             consumed = persisted.get("_consumed_invite_hashes", {})
             consumed_hashes = consumed if isinstance(consumed, dict) else {}
@@ -119,51 +121,31 @@ class _FetchMixin:
                 return Response.json({"error": "not_found"}, status=404)
 
             matched: tuple[str, str, str] | None = None
-            changed = False
             from provide.uterm.tunnel.token_hash import verify_token
 
-            for role, token_hash_key, invite_hash_key, invite_token_key, invite_expires_key in (
-                (
-                    "operator",
-                    "control_token_hash",
-                    "control_invite_hash",
-                    "control_invite_token",
-                    "control_invite_expires_at",
-                ),
-                ("viewer", "share_token_hash", "share_invite_hash", "share_invite_token", "share_invite_expires_at"),
-            ):
-                invite_hash = str(session.get(invite_hash_key) or "")
-                raw_token = str(session.get(invite_token_key) or "")
-                active_token_hash = str(session.get(token_hash_key) or "")
-                invite_expires = session.get(invite_expires_key)
-                if not invite_hash or not raw_token or not active_token_hash:
-                    continue
-                if consumed_hashes.get(role) == invite_hash:
+            for role, name in (("operator", "control"), ("viewer", "share")):
+                invite_hash = str(session.get(f"{name}_invite_hash") or "")
+                invite_expires = session.get(f"{name}_invite_expires_at")
+                if consumed_hashes.get(role) == invite_hash or not verify_token(invite, invite_hash):
                     continue
                 if isinstance(invite_expires, (int, float)) and now > float(invite_expires):
-                    for suffix in ("hash", "token", "expires_at"):
-                        session.pop(f"{'control' if role == 'operator' else 'share'}_invite_{suffix}", None)
-                    changed = True
                     continue
-                if verify_token(invite, invite_hash) and verify_token(raw_token, active_token_hash):
+                token = unseal(str(session.get(f"{name}_invite_token") or ""), invite)
+                if verify_token(token, str(session.get(f"{name}_token_hash") or "")):
                     page = "operator" if role == "operator" else str(session.get("share_page") or "session")
-                    matched = (page, role, raw_token)
+                    matched = (page, role, token)
                     consumed_hashes[role] = invite_hash
-                    for suffix in ("hash", "token", "expires_at"):
-                        session.pop(f"{'control' if role == 'operator' else 'share'}_invite_{suffix}", None)
-                    changed = True
                     break
 
-            if changed:
-                # SQLite is authoritative and must be updated before returning
-                # a capability. Do not write this older KV snapshot back: a
-                # concurrent revoke/rotate may have changed KV after our read.
-                self.store.save_tunnel_invite_state(
-                    self.worker_id,
-                    {**persisted, "_consumed_invite_hashes": consumed_hashes},
-                )
             if matched is None:
                 return Response.json({"error": "not_found"}, status=404)
+            # SQLite is authoritative and must be updated before returning
+            # a capability. Do not write this older KV snapshot back: a
+            # concurrent revoke/rotate may have changed KV after our read.
+            self.store.save_tunnel_invite_state(
+                self.worker_id,
+                {**persisted, "_consumed_invite_hashes": consumed_hashes},
+            )
             page, role, token = matched
             return Response.json({"page": page, "role": role, "token": token})
 
@@ -172,18 +154,22 @@ class _FetchMixin:
 
         The registry may go on for a minute to show what was there before. An
         entry from before this moment is worth nothing from now on, neither to
-        this runtime nor to one that is started later.
+        this runtime nor to one that is started later. What the runtime itself is
+        writing there arrives before the answer does, and so before what the
+        Worker writes. That may say of the session what is not so any more, which
+        the alarm puts right.
         """
         try:
             credentials_at = float(loads(str(await request.text()))["credentials_at"])
         except (KeyError, TypeError, ValueError):
             return Response.json({"error": "not_found"}, status=404)
-        async with self._tunnel_invite_lock:
+        async with self._entry_lock:
             persisted = self.store.load_tunnel_invite_state(self.worker_id) or {}
             self._credentials_at = max(self._credentials_at, credentials_at)
             self.store.save_tunnel_invite_state(self.worker_id, {**persisted, "_credentials_at": self._credentials_at})
         self._learn_credentials({})
         self._entry_due_at = 0.0
+        self.report_later()
         return Response.json({"ok": True})
 
     async def _take_login(self, request: Any) -> Response:
