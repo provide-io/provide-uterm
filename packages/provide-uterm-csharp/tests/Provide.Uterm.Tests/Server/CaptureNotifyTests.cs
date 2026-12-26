@@ -170,6 +170,16 @@ public sealed class CaptureNotifyTests
                 Assert.Equal(kind == "open", json.RootElement.TryGetProperty("mode", out _));
                 Assert.Empty(world.Deps.Registry.ListWithDefinitions());
             }
+
+            // On macOS no account switch is available. A well-formed request must also
+            // fail closed, never executing the program as the server's user.
+            if (OperatingSystem.IsMacOS())
+            {
+                var line = JsonSerializer.Serialize(new { @event = "open", username = "synthetic", pid = 75 });
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), ct);
+                Assert.StartsWith("POST /api/pam-events ", await relay.Requests.Reader.ReadAsync(ct), StringComparison.Ordinal);
+                Assert.Empty(world.Deps.Registry.ListWithDefinitions());
+            }
         }
         finally { dir.Delete(true); }
     }

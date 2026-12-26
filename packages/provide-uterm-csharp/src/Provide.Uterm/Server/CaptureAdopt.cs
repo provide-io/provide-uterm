@@ -14,6 +14,13 @@ internal sealed record PamEvent(string Event, string Username, string Tty, int P
 {
     internal const int MaxBytes = 16384;
 
+    internal static PamEvent? Read(Stream file)
+    {
+        var bytes = new byte[MaxBytes + 1];
+        var length = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        return Parse(bytes.AsSpan(0, length));
+    }
+
     internal static PamEvent? Parse(ReadOnlySpan<byte> line)
     {
         if (line.Length > MaxBytes) return null;
@@ -51,29 +58,14 @@ internal static class CaptureAdopt
         login is { Event: "open", Mode: "capture", StartTicks: > 0 } && pid > 0 && login.Pid == pid
         && login.StartTicks == ticks && login.CaptureSocket == Path.Combine(dir, $"uterm-cap-{pid}.sock");
 
-    internal static long? StartTicks(int pid)
-    {
-        if (!OperatingSystem.IsLinux() || pid <= 0) return null;
-        try
-        {
-            var stat = File.ReadAllText($"/proc/{pid}/stat");
-            // The command in parentheses can include spaces and right parentheses.
-            var end = stat.LastIndexOf(')');
-            if (end < 0) return null;
-            var fields = stat[(end + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return fields.Length > 19 && long.TryParse(fields[19], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) ? ticks : null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
-    }
+    internal static long? StartTicks(int pid) => LinuxProcessTree.Local?.StartTicks(pid);
 
     private static PamEvent? Read(string path)
     {
         using var handle = UnixFiles.OpenToRead(path).File;
         if (handle.IsInvalid || !TrustedFile(UnixFiles.Look(handle).Found)) return null;
         using var file = new FileStream(handle, FileAccess.Read);
-        var bytes = new byte[PamEvent.MaxBytes + 1];
-        var length = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-        return PamEvent.Parse(bytes.AsSpan(0, length));
+        return PamEvent.Read(file);
     }
 
     internal static IEnumerable<(int, PamEvent?)> Records(string directory)
@@ -83,6 +75,11 @@ internal static class CaptureAdopt
         if (dir.IsInvalid || !TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)) yield break;
         // Anchor every open to the directory checked above, even if its name changes.
         var pinned = $"/proc/self/fd/{dir.DangerousGetHandle()}";
+        foreach (var record in LoginFiles(pinned)) yield return record;
+    }
+
+    internal static IEnumerable<(int, PamEvent?)> LoginFiles(string pinned)
+    {
         foreach (var path in Directory.EnumerateFiles(pinned, "uterm-cap-*.login").Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(path);

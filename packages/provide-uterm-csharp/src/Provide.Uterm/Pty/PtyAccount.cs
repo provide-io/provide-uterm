@@ -89,12 +89,14 @@ internal sealed record PtyAccount(string Name, uint Uid, uint Gid, string Home, 
             "--no-new-privs", "--", command, .. arguments], environment);
     }
 
+    internal static bool TrustedHelper(UnixFiles.Found file) =>
+        file.IsRegular && file.User == 0 && (file.Permissions & 0x12) == 0;
+
     internal static PtyAccount ForProgram(IReadOnlyDictionary<string, object?> config)
     {
         if (!OperatingSystem.IsLinux() || UnixFiles.User != 0)
             throw new NotSupportedException("PTY account switching requires a Linux server running as root");
-        var helper = UnixFiles.Look(Helper).Found;
-        if (!helper.IsRegular || helper.User != 0 || (helper.Permissions & 0x12) != 0)
+        if (!TrustedHelper(UnixFiles.Look(Helper).Found))
             throw new NotSupportedException("PTY account switching requires a trusted /usr/bin/setpriv");
         return Resolve(config, Lookup) ?? throw new ArgumentException("PTY account required");
     }

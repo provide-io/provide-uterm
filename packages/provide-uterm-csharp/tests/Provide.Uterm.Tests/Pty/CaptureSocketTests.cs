@@ -234,4 +234,24 @@ public sealed class CaptureSocketTests
         connector.Apply([new(6, [], pid)]);
         Assert.Null(connector.InputPath);
     }
+
+    [Fact]
+    public async Task A_missing_directory_cannot_leave_a_listener_and_retry_works_after_creation()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Assert.Throws<ArgumentException>(() => new CaptureConnector("demo", new Dictionary<string, object?>()));
+        var dir = Directory.CreateTempSubdirectory("cap-");
+        try
+        {
+            var parent = Path.Combine(dir.FullName, "new");
+            var path = Path.Combine(parent, "output.sock");
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await Assert.ThrowsAsync<SocketException>(() => CaptureSocket.BindAsync(path, 384, limit.Token));
+            Assert.False(File.Exists(path));
+            Directory.CreateDirectory(parent);
+            using var listener = await CaptureSocket.BindAsync(path, 384, limit.Token);
+            Assert.True(File.Exists(path));
+        }
+        finally { dir.Delete(true); }
+    }
 }

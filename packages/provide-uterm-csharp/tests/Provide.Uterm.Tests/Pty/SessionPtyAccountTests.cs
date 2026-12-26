@@ -122,4 +122,17 @@ public sealed class SessionPtyAccountTests
         });
         Assert.Equal(23U, account!.Gid);
     }
+
+    [Theory]
+    [InlineData(0x81ed, 0, true)]
+    [InlineData(0x81fd, 0, false)]
+    [InlineData(0x81ef, 0, false)]
+    [InlineData(0x81ed, 22, false)]
+    [InlineData(0xa1ed, 0, false)]
+    [InlineData(0x41ed, 0, false)]
+    public void Privilege_drop_requires_a_root_owned_regular_helper(int mode, int uid, bool accepted)
+    {
+        var found = new Provide.Uterm.Platform.UnixFiles.Found(mode, (uint)uid, 100, 17);
+        Assert.Equal(accepted, PtyAccount.TrustedHelper(found));
+    }
 }
