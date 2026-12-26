@@ -17,6 +17,7 @@ from provide.uterm.server.app import create_server_app
 from provide.uterm.server.app.factory_sweeps import sweep_tunnel_tokens
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config import config_from_mapping
+from provide.uterm.server.gui_session import MemoryGraphicalSession
 from provide.uterm.server.withdrawal import Visits
 from provide.uterm.server.withdrawal_judge import AGENT
 from provide.uterm.tunnel.token_hash import hash_token
@@ -73,6 +74,19 @@ def _by(subject: str, ends_in_s: int, *, link: str | None = None, **more: Any) -
     return {"subject": subject, "role": "admin", "tenant": "acme", "ends_in_s": ends_in_s, "link": link} | more
 
 
+#: What a request that uses a lease has for a body.
+USES: dict[str, dict[str, Any]] = {
+    "heartbeat": {"lease_s": 600},
+    "send": {"keys": "x"},
+    "step": {},
+    "gui/click": {"x": 1, "y": 1},
+    "gui/type": {"text": "x"},
+    "gui/key": {"key_name": "Enter"},
+    "gui/drag": {"start_x": 1, "start_y": 1, "end_x": 2, "end_y": 2},
+}
+READS = ("snapshot?wait_ms=50", "events", "gui/screenshot")
+
+
 class _Server:
     """A server that takes a JWT, with a worker for its one session, and one lease of it."""
 
@@ -103,6 +117,7 @@ class _Server:
         with self._client, self._client.websocket_connect("/ws/worker/s1/term", headers=WORKER) as worker:
             worker.send_text(encode_control_frame(hello))
             worker.receive_text()
+            self._app.state.uterm_hub.registry.get("s1").graphical_session = MemoryGraphicalSession(9, 9)
             return {"name": name, "steps": [self._step(how, by) for how, by in steps]}
 
     def _step(self, how: str, by: dict[str, Any] | None) -> dict[str, Any]:
@@ -123,8 +138,10 @@ class _Server:
             if by["link"] is not None:
                 headers["cookie"] = f"uterm_tunnel_s1={by['link']}"
             path = "acquire" if how == "acquire" else f"{self._lease}/{how}"
-            body = {"heartbeat": {"lease_s": 600}, "acquire": {"lease_s": 600}, "send": {"keys": "x"}, "step": {}}[how]
-            answer = self._client.post(f"/worker/s1/hijack/{path}", json=body, headers=headers)
+            body = {"acquire": {"lease_s": 600}, "gui/click with no such button": {"button": "x"}} | USES
+            asks: dict[str, Any] = {"method": "GET"} if how in READS else {"method": "POST", "json": body[how]}
+            path = path.removesuffix(" with no such button")
+            answer = self._client.request(url=f"/worker/s1/hijack/{path}", headers=headers, **asks)
             step["status"] = answer.status_code
             if how == "acquire":
                 self._lease = answer.json()["hijack_id"]
@@ -154,12 +171,12 @@ def leases() -> list[dict[str, Any]]:
     return [
         _Server().run(name, ("acquire", steps[0][1]), *steps[1:])
         for name, *steps in (
-            ("a heartbeat with a newer sign-in", ("", alice), ("heartbeat", longer)),
-            ("a send with a newer sign-in", ("", alice), ("send", longer)),
-            ("a step is no use of it", ("", alice), ("step", longer)),
+            *((f"{how} with a newer sign-in", ("", alice), (how, longer)) for how in USES),
+            ("reading does not use it", ("", alice), *((how, longer) for how in READS)),
+            ("nor does what is refused", ("", alice), ("gui/click with no such button", longer)),
             ("an older sign-in does not shorten it", ("", alice), ("heartbeat", longer), ("send", alice)),
             ("the same person, who may no more", ("", alice), ("heartbeat", longer | {"role": "operator"})),
-            ("another person", ("", alice), ("heartbeat", _by("bob", 2000)), ("send", _by("bob", 2000))),
+            ("another person", ("", alice), *((how, _by("bob", 2000)) for how in USES)),
             (
                 "somebody of the same name in another tenant",
                 ("", alice),
@@ -170,6 +187,18 @@ def leases() -> list[dict[str, Any]]:
                 "what was held with a link is held without it",
                 ("", alice | {"link": "drive"}),
                 ("heartbeat", longer),
+                revoke,
+            ),
+            (
+                "it is judged by the roles of the newer sign-in",
+                ("", alice),
+                ("heartbeat", longer | {"role": "operator", "link": "drive"}),
+                revoke,
+            ),
+            (
+                "it is not judged by those of an older one",
+                ("", longer),
+                ("heartbeat", alice | {"role": "operator", "link": "drive"}),
                 revoke,
             ),
             (
