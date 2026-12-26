@@ -19,9 +19,9 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from provide.uterm.cloudflare.api.tunnel_routes import encode_for_agent
-from provide.uterm.json_nesting import loads
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket

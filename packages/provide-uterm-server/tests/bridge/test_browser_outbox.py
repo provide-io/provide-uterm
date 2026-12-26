@@ -13,6 +13,7 @@ import socket
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 import uvicorn
@@ -22,22 +23,14 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.server.bridge import browser_outbox
-from provide.uterm.server.bridge.browser_outbox import MAX_WAITING_CHARS, BrowserOutbox, SessionPace
+from provide.uterm.server.bridge.browser_outbox import FAR_BEHIND_CHARS, MAX_WAITING_CHARS, BrowserOutbox, SessionPace
 from provide.uterm.server.bridge.hub import TermHub
 
 _GENERATOR = Path(__file__).parents[3] / "provide-uterm-ts/testdata/gen_slowbrowser_golden.py"
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(5)
+
 _WORKER_TOKEN = "worker-token-of-the-outbox-tests"  # pragma: allowlist secret
-
-
-def test_the_rows_of_the_corpus() -> None:
-    spec = importlib.util.spec_from_file_location("gen_slowbrowser_golden", _GENERATOR)
-    assert spec is not None
-    assert spec.loader is not None
-    generator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(generator)
-    with asyncio.Runner(loop_factory=generator._QuickTime) as runner:
-        rows = runner.run(generator.corpus())
-    assert rows == json.loads(generator.OUT.read_text(encoding="utf-8"))
 
 
 class _Connection:
@@ -49,6 +42,7 @@ class _Connection:
         self.fails: Exception | None = None
         self.screen: str | None = "a screen"
         self.may_see = True
+        self.refuses_a_close = False
         self.asked = 0
         self.pace = SessionPace()
         scope: dict[str, Any] = {"type": "websocket", "path": "/", "headers": [], "query_string": b""}
@@ -81,6 +75,8 @@ class _Connection:
             await self.open.wait()
             if self.fails is not None:
                 raise self.fails
+        if message["type"] == "websocket.close" and self.refuses_a_close:
+            raise RuntimeError("closed already")
         self.sent.append(message)
 
     async def _last_screen(self) -> str | None:
@@ -111,7 +107,8 @@ async def test_a_close_does_not_wait_for_long(monkeypatch: pytest.MonkeyPatch) -
     browser = await connection.accepted()
     await browser.send_text("first")
     await browser.send_text("dropped")
-    await browser.close(4410, "revoked")
+    async with asyncio.timeout(2):
+        await browser.close(4410, "revoked")
     assert connection.texts == ["websocket.close"]
     connection.open.set()
     await connection.writer_done()
@@ -125,6 +122,7 @@ async def test_whoever_sends_to_a_browser_that_is_gone_is_told() -> None:
     browser = await connection.accepted()
     with pytest.raises(WebSocketDisconnect):
         await browser.send_text("at once")
+    assert connection.outbox._writer is None
 
     connection = _Connection()
     connection.fails = OSError("connection lost")
@@ -158,12 +156,18 @@ async def test_a_session_without_a_screen_is_asked_for_one() -> None:
     assert connection.asked == 1
 
 
-async def test_a_screen_that_may_not_be_shown_ends_the_connection() -> None:
+async def test_a_screen_that_may_not_be_shown_ends_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = MagicMock()
+    monkeypatch.setattr(browser_outbox, "logger", logger)
     connection = _Connection()
     connection.may_see = False
     browser = await _with_dropped_output(connection)
     assert connection.sent[0]["text"] == "first"
     assert connection.sent[1:] == [{"type": "websocket.close", "code": 1013, "reason": "reading too slowly"}]
+    logger.warning.assert_called_once_with("browser_outbox_ended error=%s", "PermissionError")
+    with pytest.raises(WebSocketDisconnect) as told:
+        await browser.send_text("later")
+    assert (told.value.code, told.value.reason) == (1013, "reading too slowly")
     # The route closes it as well when it ends.
     await browser.close()
     assert len(connection.sent) == 2
@@ -190,16 +194,73 @@ async def test_nothing_is_sent_once_the_connection_has_ended() -> None:
     await browser.send_text("first")
     await browser.send_text("second")
     await connection.outbox.stop()
+    assert asyncio.all_tasks() == {asyncio.current_task()}
     connection.open.set()
     await asyncio.sleep(0)
     assert connection.sent == []
     assert connection.pace.outboxes == set()
 
 
+async def test_a_connection_that_ends_during_a_send_leaves_nothing_behind() -> None:
+    connection = _Connection()
+    browser = await connection.accepted()
+    sender = asyncio.create_task(browser.send_text("first"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert connection.outbox._sending is not None
+    await connection.outbox.stop()
+    with pytest.raises(WebSocketDisconnect) as told:
+        await sender
+    assert (told.value.code, told.value.reason) == (1013, "reading too slowly")
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+async def test_a_close_that_cannot_go_out_is_no_error() -> None:
+    connection = _Connection()
+    connection.may_see = False
+    connection.refuses_a_close = True
+    await _with_dropped_output(connection)
+    assert connection.outbox._writer is not None
+    await connection.outbox._writer
+
+
+async def test_frames_that_come_during_a_send_go_out_after_it() -> None:
+    connection = _Connection()
+    browser = await connection.accepted()
+    first = asyncio.create_task(browser.send_text("first"))
+    await asyncio.sleep(0)
+    second = asyncio.create_task(browser.send_text("second"))
+    await asyncio.sleep(0)
+    connection.open.set()
+    await asyncio.gather(first, second)
+    await connection.writer_done()
+    await browser.send_text("third")
+    assert connection.texts == ["first", "second", "third"]
+    assert connection.outbox._writer is None
+
+
+async def test_one_that_took_something_meanwhile_is_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(browser_outbox, "_HOLD_UP_S", 0.1)
+    connection = _Connection()
+    browser = await connection.accepted()
+    line = "x" * (FAR_BEHIND_CHARS + 1)
+    await browser.send_text("first")
+    held_up = asyncio.create_task(browser.send_text(line))
+    await asyncio.sleep(0.02)
+    assert connection.outbox.far_behind
+    assert connection.outbox.reading
+    await held_up
+    assert not connection.outbox.reading
+    connection.open.set()
+    await connection.writer_done()
+    assert connection.outbox.reading
+    assert connection.pace.go_on.is_set()
+
+
 # -- On a real connection ------------------------------------------------------
 
 
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(20)
 async def test_a_browser_that_does_not_read_holds_up_nobody() -> None:
     hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "viewer", worker_token=_WORKER_TOKEN)
     app = FastAPI()
@@ -248,6 +309,18 @@ async def _slept_through(hub: TermHub, worker: Any, reader: Any, sleeper: Any) -
     # Well below the time after which the hub gives up a send.
     assert await reading < 2
     (outbox,) = [outbox for outbox in hub.browser_paces["w1"].outboxes if not outbox.reading]
-    assert outbox._waiting_chars <= MAX_WAITING_CHARS
+    assert outbox._waiting.chars <= MAX_WAITING_CHARS
     # It did not miss the end when it wakes up.
     await asyncio.wait_for(until(sleeper, "the last screen"), 20)
+
+
+@pytest.mark.timeout(60)
+def test_the_rows_of_the_corpus() -> None:
+    spec = importlib.util.spec_from_file_location("gen_slowbrowser_golden", _GENERATOR)
+    assert spec is not None
+    assert spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    with asyncio.Runner(loop_factory=generator._QuickTime) as runner:
+        rows = runner.run(generator.corpus())
+    assert rows == json.loads(generator.OUT.read_text(encoding="utf-8"))

@@ -254,6 +254,7 @@ class FakeHub:
         self.browser_control_rate_limit_per_sec = 100.0
         self.resume_store = None
         self.approval_store = InMemoryApprovalStore()
+        self._background_tasks: set[Any] = set()
         self._role = role
         self._cleanup_result = cleanup_result or _default_cleanup_result()
         self._check_still_hijacked_result = check_still_hijacked_result

@@ -680,7 +680,7 @@ async def test_fanout_send_is_in_the_audit_log(monkeypatch: pytest.MonkeyPatch) 
     _patch_hbm(monkeypatch, (), None)
     await _dispatch(hub, ws, SimpleNamespace(control={"type": "fanout_send", "group_id": "g", "data": command}))
     detail = {"group_id": "g", "send_id": "send-out", "command": "mysql --[PASSWORD_REDACTED] prod\r"}
-    assert audited == [(("fanout.send",), {"principal": "admin-1", "detail": detail})]
+    assert audited == [(("fanout.send",), {"principal": "admin-1", "tenant_id": None, "detail": detail})]
 
 
 async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(

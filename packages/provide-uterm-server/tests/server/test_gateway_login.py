@@ -101,7 +101,9 @@ def test_a_registered_key_is_known(server: Server) -> None:
         {
             "action": "gateway.refused",
             "principal": "",
+            "tenant_id": None,
             "session_id": "",
+            "session_tenant_id": None,
             "source_ip": "testclient",
             "detail": {
                 "reason": "unknown_key",
@@ -159,9 +161,10 @@ def test_a_session_opens_as_the_person(server: Server) -> None:
         # The owner of a session has it as such, through a gateway as well.
         assert hello(ws)["worker_id"] == "alices"
         users = frames(ws, "presence_sync")[-1]["users"]
-        assert [user["user_id"] for user in users] == ["alice"]
+        assert [user["user_id"] for user in users] == ["acme/alice"]
     (login,) = server.events("gateway.login")
     assert (login["principal"], login["session_id"], login["source_ip"]) == ("alice", "alices", "testclient")
+    assert (login["tenant_id"], login["session_tenant_id"]) == ("acme", "acme")
     assert login["detail"]["act"] == "open"
     assert server.client.get("/api/ssh-keys", headers=ALICE).json()[0]["last_used_at"] == NOW + 5
 

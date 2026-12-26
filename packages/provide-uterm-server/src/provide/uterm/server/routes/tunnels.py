@@ -142,7 +142,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.create",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=session_id,
+            session_tenant_id=p.tenant_id,
             source_ip=source_ip(request),
             # Connector_type only — never include the raw payload here, even
             # masked.  Audit downstreams may persist this verbatim.
@@ -265,7 +267,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "tunnel.create",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=tunnel_id,
+            session_tenant_id=p.tenant_id,
             source_ip=src_ip,
             detail={"tunnel_type": tunnel_type, "ttl_s": ttl_s},
         )
@@ -305,7 +309,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "tunnel.tokens.revoke",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=tunnel_id,
+            session_tenant_id=None if session is None else session.tenant_id,
             source_ip=source_ip(request),
         )
         return {"ok": True, "session_id": tunnel_id}
@@ -365,7 +371,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "tunnel.tokens.rotate",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=tunnel_id,
+            session_tenant_id=session.tenant_id,
             source_ip=src_ip,
         )
 

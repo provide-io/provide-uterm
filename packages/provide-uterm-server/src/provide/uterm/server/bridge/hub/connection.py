@@ -58,13 +58,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger, get_tracer
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub import connection_hijack
 from provide.uterm.server.bridge.hub.ext import (
     EVENT_RATE_LIMIT_TRIGGERED,
     EVENT_SESSION_DISCONNECTED,
     EVENT_SESSION_REGISTERED,
 )
-from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
@@ -464,10 +464,9 @@ class ConnectionManager:
         """Allow broadcasts to a browser after its startup frames have been sent.
 
         Delegated whole: releasing the socket is inseparable from delivering
-        what it missed while it was held, and the buffering half already lives
-        in ``router_broadcast`` next to the broadcast that fills it.
+        what it missed while it was held; see ``startup_backlog``.
         """
-        from provide.uterm.server.bridge.hub.router_broadcast import activate_browser_broadcasts
+        from provide.uterm.server.bridge.hub.startup_backlog import activate_browser_broadcasts
 
         await activate_browser_broadcasts(self._hub, worker_id, ws)
 

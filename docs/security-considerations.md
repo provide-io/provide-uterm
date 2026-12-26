@@ -81,17 +81,28 @@ identity webhook); a request that names one is refused with 422.
 
 - A name means somebody within a tenant: an owner is the same subject of the
   same tenant. So are the holder of a lease, whoever a connection counts for,
-  and the maker of a fan-out group and those it is granted to.
+  the people shown in a session, and the maker of a fan-out group and those it
+  is granted to. What asks or tells of somebody names the tenant beside them:
+  the audit log and the request to a policy webhook have `tenant_id`, that of
+  the person, and `session_tenant_id`, that of the session. For a fan-out, whose
+  members may be of several, the request has `session_tenant_ids` in its
+  `metadata`.
 - Whoever has a tenant reaches what is of it, and nothing else, whatever their
   role and whatever a session's visibility: `operator` means the operators of
   the tenant, and `shared` everybody of it.
 - Whoever has none reaches what has none. An **admin without a tenant**
-  administers the whole server. Give nobody the role without a tenant who is
-  the admin of one tenant.
+  administers the whole server: every session and profile, and everybody's SSH
+  keys. Give nobody the role without a tenant who is the admin of one tenant.
 - A `public` session may be watched by anybody: its state, screen and events,
   its pages and its terminal, as a viewer. Whoever is not of its tenant gets no
   recording of it, starts nothing in it, and is not among those who are present:
   neither side sees the other.
+- Whoever watches it from outside its tenant is not told of the people in it.
+  Its record says no owner. Its events come without who did it (`owner` and
+  `principal` in their `data`), wherever they are read, and those about a
+  command that waits for a decision do not come at all; nor do such frames, that
+  a command was rejected, or whose command a fan-out group sent. Words that somebody typed or wrote stay as they
+  are. A webhook is registered from within the tenant and gets everything.
 - A share or control link, and a token made for a share of one session
   (`share:{session}:...`), are good for that session in any tenant.
 - What somebody does not reach is answered like an id that there is not (404,
@@ -100,7 +111,9 @@ identity webhook); a request that names one is refused with 422.
   under an id that is taken: ids are one namespace, and that is a 409.
 - Sessions of the config file take an optional `tenant_id`, and those of PAM
   logins that of `pam.tenant_id`. Without it they belong to no tenant: people
-  with one do not reach them, unless they are public.
+  with one do not reach them, unless they are public. That holds for admins, too.
+  Where people sign in with a tenant, name it in the config's sessions, or keep
+  an admin without one.
 - A worker that no session describes is of no tenant.
 
 `packages/provide-uterm-ts/testdata/tenantaccess_golden.json` has what each

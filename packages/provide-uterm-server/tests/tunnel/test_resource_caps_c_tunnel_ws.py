@@ -11,8 +11,7 @@ be forwarded to browsers.
 
 from __future__ import annotations
 
-import time
-
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,6 +19,9 @@ from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes as _tunnel_registrar
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, encode_frame
+
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(30)
 
 
 def _decode_browser_msg(raw: str) -> dict:
@@ -49,9 +51,9 @@ class TestTunnelOversizedMessage:
         hub = TermHub(max_ws_message_bytes=1024, allow_workers_without_token=True)
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
-        client = TestClient(app)
 
         with (
+            TestClient(app) as client,
             client.websocket_connect("/tunnel/cap-test") as tunnel_ws,
             client.websocket_connect("/ws/browser/cap-test/term") as browser_ws,
         ):
@@ -88,16 +90,13 @@ class TestTunnelOversizedMessage:
         hub = TermHub(max_ws_message_bytes=65536, allow_workers_without_token=True)
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
-        client = TestClient(app)
 
         with (
+            TestClient(app) as client,
             client.websocket_connect("/tunnel/normal-size") as tunnel_ws,
             client.websocket_connect("/ws/browser/normal-size/term") as browser_ws,
         ):
             _drain_until_hello(browser_ws)
-            # Until it is told what comes from here on; the screen makes up for the rest.
-            while hub._startup_pending_browsers:
-                time.sleep(0.01)
 
             payload = b"normal output"
             frame = encode_frame(CHANNEL_DATA, payload)

@@ -279,6 +279,8 @@ class StateStore:
         return PolicyContext(
             worker_id=worker_id,
             client_id=client_id,
+            tenant_id=getattr(principal, "tenant_id", None),
+            session_tenant_id=self._hub.session_tenant(worker_id),
             role=role,
             action=action,
             metadata=metadata,

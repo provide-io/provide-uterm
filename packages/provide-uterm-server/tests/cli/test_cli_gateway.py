@@ -270,6 +270,7 @@ async def test_why_it_did_not_work(tmp_path: Path, capsys: pytest.CaptureFixture
 
 def test_a_key_that_is_not_good_any_more_says_so(capsys: pytest.CaptureFixture[str]) -> None:
     key = {"fingerprint": "SHA256:x", "name": "a", "subject_id": "alice", "role": "viewer", "expires_at": None}
+    key["tenant_id"] = None
     ssh_key_cli._show([key | {"refused": why} for why in (None, "idle_key", "expired_key", "other")])
     assert [line for line in capsys.readouterr().out.splitlines() if line.startswith(" ")] == [
         "    alice (viewer)",
@@ -277,6 +278,8 @@ def test_a_key_that_is_not_good_any_more_says_so(capsys: pytest.CaptureFixture[s
         "    alice (viewer); EXPIRED",
         "    alice (viewer); other",
     ]
+    ssh_key_cli._show([key | {"refused": None, "tenant_id": "acme"}])
+    assert capsys.readouterr().out.endswith("\n    alice of acme (viewer)\n")
 
 
 def test_ssh_key_says_which_package_is_missing(capsys: pytest.CaptureFixture[str]) -> None:

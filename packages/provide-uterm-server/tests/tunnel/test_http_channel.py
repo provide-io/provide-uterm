@@ -17,13 +17,17 @@ from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes as _tunnel_registrar
 from provide.uterm.tunnel.protocol import CHANNEL_CONTROL, CHANNEL_DATA, CHANNEL_HTTP, encode_frame
 
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(30)
+
 
 @pytest.fixture
 def client():
     hub = TermHub(allow_workers_without_token=True, resolve_browser_role=lambda _ws, _id: "operator")
     app = FastAPI()
     app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
-    return TestClient(app)
+    with TestClient(app) as entered:
+        yield entered
 
 
 class TestHttpChannelBroadcast:

@@ -96,6 +96,7 @@ class TestWsWorkerHelloMode:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -139,6 +140,7 @@ class TestWsWorkerTermEmptyData:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -175,6 +177,7 @@ class TestWsWorkerStatusMessage:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -248,7 +251,7 @@ class TestWsBrowserWasOwnerDisconnect:
                     return msg
             raise AssertionError(f"Did not receive action={action!r} within {max_msgs} messages")
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             # Read initial snapshot_req
             worker.receive_json()  # snapshot_req
 
@@ -283,7 +286,7 @@ class TestWsBrowserResumeWithoutOwner:
         """Lines 339->363: resume_without_owner=True → resume sent."""
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             worker.receive_json()  # snapshot_req
 
             # Simulate: worker_hello with input_mode=hijack (default)

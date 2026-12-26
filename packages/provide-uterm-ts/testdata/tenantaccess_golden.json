@@ -3265,6 +3265,130 @@
       }
     }
   ],
+  "events": {
+    "insiders": [
+      "alice of acme",
+      "bob of acme",
+      "vic of acme",
+      "boss of acme",
+      "root"
+    ],
+    "session_id": "acmes-public",
+    "written": [
+      {
+        "data": {
+          "hijack_id": "h1",
+          "lease_s": 60,
+          "owner": "alice"
+        },
+        "type": "hijack_acquired",
+        "watching": {
+          "hijack_id": "h1",
+          "lease_s": 60
+        }
+      },
+      {
+        "data": {
+          "hijack_id": "h1",
+          "lease_s": 60
+        },
+        "type": "hijack_heartbeat",
+        "watching": {
+          "hijack_id": "h1",
+          "lease_s": 60
+        }
+      },
+      {
+        "data": {
+          "hijack_id": "h1",
+          "owner": "alice"
+        },
+        "type": "hijack_released",
+        "watching": {
+          "hijack_id": "h1"
+        }
+      },
+      {
+        "data": {
+          "keys": "ls",
+          "owner": "dashboard_ws"
+        },
+        "type": "input_send",
+        "watching": {
+          "keys": "ls"
+        }
+      },
+      {
+        "data": {
+          "description": "",
+          "label": "here",
+          "principal": "alice",
+          "severity": "info",
+          "source": "agent"
+        },
+        "type": "annotation",
+        "watching": {
+          "description": "",
+          "label": "here",
+          "severity": "info",
+          "source": "agent"
+        }
+      },
+      {
+        "data": {
+          "command": "reboot",
+          "group_id": "g",
+          "principal": "alice",
+          "request_id": "r1"
+        },
+        "type": "terminal.fanout.hold",
+        "watching": null
+      },
+      {
+        "data": {
+          "detail": "not today",
+          "outcome": "rejected",
+          "request_id": "r1"
+        },
+        "type": "approval_resolved",
+        "watching": null
+      },
+      {
+        "data": {
+          "n": 1,
+          "nested": {
+            "owner": "stays"
+          },
+          "owner": null,
+          "principal": "alice"
+        },
+        "type": "anything",
+        "watching": {
+          "n": 1,
+          "nested": {
+            "owner": "stays"
+          }
+        }
+      },
+      {
+        "data": {},
+        "type": "anything",
+        "watching": {}
+      }
+    ]
+  },
+  "frames": {
+    "analysis": true,
+    "control_transfer": false,
+    "fanout_input": false,
+    "http_req": true,
+    "input_mode_changed": true,
+    "presence_leave": false,
+    "presence_sync": false,
+    "presence_update": false,
+    "snapshot": true,
+    "worker_connected": true
+  },
   "groups": {
     "made": [
       {
@@ -3564,7 +3688,13 @@
         "acmes-private",
         "acmes-public",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-private": "alice",
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
     },
     "alice of globex": {
       "bulk_delete": 403,
@@ -3572,7 +3702,11 @@
       "listed": [
         "acmes-public",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-public": null,
+        "nobodys-public": null
+      }
     },
     "alice of none": {
       "bulk_delete": 403,
@@ -3582,7 +3716,13 @@
         "nobodys-operator",
         "nobodys-private",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-public": null,
+        "nobodys-operator": null,
+        "nobodys-private": "alice",
+        "nobodys-public": null
+      }
     },
     "bob of acme": {
       "bulk_delete": 403,
@@ -3591,7 +3731,12 @@
         "acmes-operator",
         "acmes-public",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
     },
     "boss of acme": {
       "bulk_delete": 200,
@@ -3605,7 +3750,13 @@
         "acmes-private",
         "acmes-public",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-private": "alice",
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
     },
     "boss of globex": {
       "bulk_delete": 200,
@@ -3613,7 +3764,11 @@
       "listed": [
         "acmes-public",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-public": null,
+        "nobodys-public": null
+      }
     },
     "root": {
       "bulk_delete": 200,
@@ -3632,7 +3787,15 @@
         "nobodys-operator",
         "nobodys-private",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-operator": "alice",
+        "acmes-private": "alice",
+        "acmes-public": "alice",
+        "nobodys-operator": null,
+        "nobodys-private": "alice",
+        "nobodys-public": null
+      }
     },
     "vic of acme": {
       "bulk_delete": 403,
@@ -3640,7 +3803,11 @@
       "listed": [
         "acmes-public",
         "nobodys-public"
-      ]
+      ],
+      "owners": {
+        "acmes-public": "alice",
+        "nobodys-public": null
+      }
     }
   },
   "logins": [

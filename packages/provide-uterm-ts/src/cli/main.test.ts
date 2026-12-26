@@ -12,6 +12,7 @@ import { AUDIT_USAGE } from "./audit.ts";
 import { INSPECT_USAGE } from "./inspect-command.ts";
 import { LISTEN_USAGE } from "./listen.ts";
 import { runUterm } from "./main.ts";
+import { MANAGER } from "./manager.ts";
 import { PROXY_USAGE } from "./proxy.ts";
 import { SERVER_USAGE } from "./server.ts";
 import { SHARE_USAGE } from "./share-command.ts";
@@ -21,6 +22,7 @@ import { WATCH_USAGE } from "./watch-command.ts";
 
 const USAGES = [
   SERVER_USAGE,
+  MANAGER.usage,
   AUDIT_USAGE,
   PROXY_USAGE,
   LISTEN_USAGE,

@@ -64,6 +64,7 @@ from provide.telemetry import get_tracer
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.models import model_dump
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import (
@@ -75,6 +76,7 @@ from provide.uterm.server.routes._helpers import (
     refuse_tenant,
     registry,
     session_definition,
+    session_record,
     set_span_attrs,
     sid_not_found,
     source_ip,
@@ -104,7 +106,11 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         pairs = await registry(request).list_sessions_with_definitions()
-        results = [model_dump(status) for status, definition in pairs if await az.can_read_session(p, definition)]
+        results = [
+            session_record(model_dump(status), within=await az.reaches(p, definition))
+            for status, definition in pairs
+            if await az.can_read_session(p, definition)
+        ]
         if tag:
             results = [s for s in results if set(tag) & set(s.get("tags", []))]
         if connector_type:
@@ -142,7 +148,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         pairs = await reg.list_sessions_with_definitions()
 
         now = time.time()
-        to_delete: list[str] = []
+        to_delete: dict[str | None, list[str]] = {}
         for status, definition in pairs:
             if not await az.can_mutate_session(p, definition, "session.control.delete"):
                 continue  # Another tenant's.
@@ -153,18 +159,20 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 stopped_at = dumped.get("stopped_at")
                 if stopped_at is None or (now - float(stopped_at)) < older_than_s:
                     continue
-            to_delete.append(definition.session_id)
-        for sid in to_delete:
-            await reg.delete_session(sid)
-        if to_delete:
+            to_delete.setdefault(definition.tenant_id, []).append(definition.session_id)
+        for tenant_id, session_ids in to_delete.items():
+            for sid in session_ids:
+                await reg.delete_session(sid)
             audit_event(
                 "session.bulk_delete",
                 principal=p.subject_id,
-                session_id=",".join(to_delete),
+                tenant_id=p.tenant_id,
+                session_id=",".join(session_ids),
+                session_tenant_id=tenant_id,
                 source_ip=source_ip(request),
-                detail={"count": len(to_delete), "filter": filt},
+                detail={"count": len(session_ids), "filter": filt},
             )
-        return {"deleted": len(to_delete)}
+        return {"deleted": sum(map(len, to_delete.values()))}
 
     async def create_session(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         p = principal(request)
@@ -197,7 +205,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.create",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=str(mutable_payload.get("session_id", "")),
+            session_tenant_id=p.tenant_id,
             source_ip=source_ip(request),
         )
         return model_dump(session)
@@ -212,7 +222,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             session = await registry(request).get_session(session_id)
         except KeyError:
             raise sid_not_found(session_id) from None
-        return model_dump(session)
+        return session_record(model_dump(session), within=not only_watches(request))
 
     async def patch_session(
         request: Request,
@@ -247,7 +257,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 audit_event(
                     "session.owner_change",
                     principal=p.subject_id,
+                    tenant_id=p.tenant_id,
                     session_id=session_id,
+                    session_tenant_id=definition.tenant_id,
                     source_ip=source_ip(request),
                     detail={"from": previous_owner, "to": definition.owner},
                 )
@@ -277,7 +289,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.delete",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=session_id,
+            session_tenant_id=definition.tenant_id,
             source_ip=source_ip(request),
         )
         return {"ok": True}
@@ -389,7 +403,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.annotate",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=session_id,
+            session_tenant_id=definition.tenant_id,
             source_ip=source_ip(request),
             detail=evt["data"],
         )

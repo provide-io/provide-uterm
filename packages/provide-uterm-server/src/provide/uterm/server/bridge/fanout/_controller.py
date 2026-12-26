@@ -13,13 +13,13 @@ import uuid
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.uterm.identity import identity_in
 from provide.uterm.server._patterns import is_in_output
 from provide.uterm.server.bridge.fanout._collector import OutputCollector
 from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
 from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision, without_secrets
-from provide.uterm.server.bridge.identity import identity_in
 from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 
 if TYPE_CHECKING:
@@ -263,14 +263,20 @@ class FanOutController:
             result.failed_sessions.append(worker_id)
         return result
 
-    async def _ask_policy(self, group_id: str, data: str, principal: Principal) -> PolicyDecision:
-        """What the fan-out policy says about *principal* sending *data* to the group."""
+    async def _ask_policy(self, group: FanOutGroup, data: str, principal: Principal) -> PolicyDecision:
+        """What the fan-out policy says about *principal* sending *data* to the members of *group*.
+
+        A group is of its maker, and what it types in is of the tenant of each member.
+        """
+        group_id = group.group_id
+        tenants = {worker_id: self._hub.session_tenant(worker_id) for worker_id in group.worker_ids}
         context = PolicyContext(
             worker_id=f"group:{group_id}",
             client_id=principal.subject_id,
+            tenant_id=principal.tenant_id,
             role=self._strongest_role(principal),
             action="fanout_send",
-            metadata={"is_fanout": True, "group_id": group_id},
+            metadata={"is_fanout": True, "group_id": group_id, "session_tenant_ids": tenants},
         )
         return await self._get_fanout_policy_gate().intercept_fanout(data, context, group_id)
 
@@ -298,7 +304,7 @@ class FanOutController:
         from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_hold
         from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 
-        decision = await self._ask_policy(group_id, data, principal)
+        decision = await self._ask_policy(group, data, principal)
         if decision.action == "deny":
             return self._error_result(group_id, data, decision.reason or _BLOCKED_BY_POLICY)
 
@@ -391,7 +397,7 @@ class FanOutController:
             return self._error_result(group_id, command, "fan-out authorization failed")
         # The policy may have come to forbid it since. That it would hold the
         # command once more is what the approval is for.
-        decision = await self._ask_policy(group_id, command, principal)
+        decision = await self._ask_policy(dispatch_group, command, principal)
         if decision.action == "deny":
             return self._error_result(group_id, command, decision.reason or _BLOCKED_BY_POLICY)
 

@@ -45,7 +45,7 @@ describe("the console a browser is relayed to", () => {
 
   it.each([
     ["globex-public", "the caller has no such target"],
-    ["acme-memory", "the target is no RFB console: memory"],
+    ["acme-memory", "the target is no console on the network: memory"],
   ])("is refused with a reason for the operator: %s", async (targetId, reason) => {
     await expect(dialConsole(targets, "acme", targetId, { blockPrivate: false })).rejects.toThrow(reason);
   });

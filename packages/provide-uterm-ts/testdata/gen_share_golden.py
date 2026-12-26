@@ -381,21 +381,37 @@ def _command_cases() -> list[dict[str, Any]]:
     return [_run_command(name, args, info) for name, args, info in cases]
 
 
+class Script:
+    """What one side of a bridge has to say. Its end waits until the other has said all."""
+
+    def __init__(self, kind: str, items: list[str | None]) -> None:
+        self._kind = kind
+        self._items = list(items)
+        self.other: Script = self
+        self.spent = asyncio.Event()
+
+    async def next(self, log: list[Any], *args: Any) -> str:
+        if not self._items or self._items[0] in ("", None):
+            self.spent.set()
+            await self.other.spent.wait()
+        if not self._items:
+            await asyncio.Event().wait()
+        value = self._items.pop(0)
+        log.append([self._kind, *args, value])
+        if value is None:
+            raise OSError("it went away")
+        return value
+
+
 class BridgeSource:
     """A PTY that hands over a script of reads and records what it is given."""
 
-    def __init__(self, log: list[Any], reads: list[str | None]) -> None:
+    def __init__(self, log: list[Any], reads: Script) -> None:
         self._log = log
-        self._reads = list(reads)
+        self._reads = reads
 
     async def read(self, size: int) -> bytes:
-        if not self._reads:
-            raise EOFError("nothing left")
-        value = self._reads.pop(0)
-        self._log.append(["read", size, value])
-        if value is None:
-            raise OSError("the pty went away")
-        return value.encode()
+        return (await self._reads.next(self._log, size)).encode()
 
     async def write(self, data: bytes) -> None:
         self._log.append(["write", data.decode()])
@@ -409,23 +425,17 @@ async def _drive_bridge(
 ) -> dict[str, Any]:
     """Run the real bridge over scripted sides, recording every crossing."""
     log: list[Any] = []
-    source = BridgeSource(log, reads)
-    pending = list(receives)
+    terminal, tunnel = Script("read", reads), Script("recv", receives)
+    terminal.other, tunnel.other = tunnel, terminal
 
     async def ws_send(frame: bytes) -> None:
         log.append(["send", frame.hex()])
 
     async def ws_recv() -> bytes:
-        if not pending:
-            raise EOFError("nothing left")
-        value = pending.pop(0)
-        log.append(["recv", value])
-        if value is None:
-            raise OSError("the socket went away")
-        return bytes.fromhex(value)
+        return bytes.fromhex(await tunnel.next(log))
 
-    await cli_share._bridge_loop(source, ws_send, ws_recv, is_attach=is_attach)
-    return {"name": name, "reads": reads, "receives": receives, "is_attach": is_attach, "log": log}
+    lost = await cli_share._bridge_loop(BridgeSource(log, terminal), ws_send, ws_recv, is_attach=is_attach)
+    return {"name": name, "reads": reads, "receives": receives, "is_attach": is_attach, "lost": lost, "log": log}
 
 
 def _typed(text: str) -> str:
@@ -433,24 +443,25 @@ def _typed(text: str) -> str:
     return tunnel_protocol.encode_frame(tunnel_protocol.CHANNEL_DATA, text.encode()).hex()
 
 
+#: An empty string is the end of a side, and None a failure. Without either it stays, and has no more to say.
 BRIDGES: list[tuple[str, list[str | None], list[str | None], bool]] = [
-    ("both sides quiet", [""], [""], False),
-    ("a byte each way", ["hi", ""], [_typed("there"), ""], False),
-    ("the pty closing first", [""], [_typed("a"), _typed("b"), ""], False),
-    ("the socket closing first", ["a", "b", ""], [""], False),
-    ("the pty failing", [None], [""], False),
-    ("the socket failing", [""], [None], False),
-    ("attached, so the terminal is written to", [""], [_typed("there"), ""], True),
-    ("not attached, so the pty is written to", [""], [_typed("there"), ""], False),
-    ("text outside ASCII", ["héllo ☃", ""], [_typed("☃"), ""], False),
+    ("the pty ending", [""], [], False),
+    ("the pty ending after a byte each way", ["hi", ""], [_typed("there")], False),
+    ("the pty ending, attached", ["hi", ""], [_typed("there")], True),
+    ("the pty failing", ["a", None], [_typed("b")], False),
+    ("the socket ending", ["a", "b"], [""], False),
+    ("the socket failing", [], [_typed("a"), None], False),
+    ("attached, so the terminal is written to", [], [_typed("there"), ""], True),
+    ("not attached, so the pty is written to", [], [_typed("there"), ""], False),
+    ("text outside ASCII", ["héllo ☃"], [_typed("☃"), ""], False),
     (
         "frames that are not for the terminal",
-        [""],
+        [],
         ["00007b7d", "02006162", "03007b2274797065223a22687474705f616374696f6e227d", _typed("x"), ""],
         False,
     ),
-    ("messages without a payload, or without a header", [""], ["0100", "0101", "01", _typed("x"), ""], False),
-    ("a payload that looks like a frame", [""], [_typed("\x02\x00x"), ""], False),
+    ("messages without a payload, or without a header", [], ["0100", "0101", "01", _typed("x"), ""], False),
+    ("a payload that looks like a frame", [], [_typed("\x02\x00x"), ""], False),
 ]
 
 

@@ -202,7 +202,7 @@ class TestResumeRoleRestoration:
         app2.include_router(hub2.create_router())
         client2 = TestClient(app2)
 
-        with connect_test_ws(client2, f"/ws/worker/{WID}/term") as worker:
+        with client2, connect_test_ws(client2, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 
@@ -377,7 +377,7 @@ class TestResumeOpenModeGuard:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 
@@ -418,7 +418,7 @@ class TestResumeHijackReclaimBroadcast:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 

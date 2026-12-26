@@ -26,6 +26,7 @@ class _FakeHub(DeckMuxMixin):
 class _FakePrincipal:
     subject_id: str
     display_name: str = ""
+    tenant_id: str = "acme"
 
 
 class _FakeWS:
@@ -124,7 +125,7 @@ async def test_deckmux_handle_message_resolves_user_id_from_principal() -> None:
     # The broadcast payload should carry the principal's subject_id, proving
     # the handler resolved user_id via the subject_id branch.
     broadcast_msg = hub.broadcast.call_args[0][1]
-    assert broadcast_msg["user_id"] == "user-abc"
+    assert broadcast_msg["user_id"] == "acme/user-abc"
 
 
 @pytest.mark.asyncio
@@ -162,7 +163,7 @@ async def test_identity_jwt_user() -> None:
     assert result is not None
     user = result["users"][0]
     assert user["name"] == "Alice Smith"
-    assert user["user_id"] == "user-123"
+    assert user["user_id"] == "acme/user-123"
     assert user["initials"] == "AS"
 
 
@@ -177,7 +178,7 @@ async def test_identity_jwt_user_no_display_name() -> None:
     user = result["users"][0]
     # Falls back to subject_id as name
     assert user["name"] == "svc-456"
-    assert user["user_id"] == "svc-456"
+    assert user["user_id"] == "acme/svc-456"
 
 
 @pytest.mark.asyncio

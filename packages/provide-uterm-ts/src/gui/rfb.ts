@@ -7,11 +7,8 @@
  * Ported from the C# canonical (`Vnc/RfbClient.cs`) and the Python reference
  * (`server/rfb_session.py`), which arrived first and which this is held to.
  *
- * The port coverage here is deliberate rather than accidental: Go wires memory
- * and litevirt and refuses rfb, "a documented gap mirroring C#'s 501 for
- * litevirt" in its own words. C# and Python wire memory and rfb. This joins
- * them, which leaves litevirt as the protocol no implementation but Go speaks —
- * and that is what the shared corpus records as its unsupported case.
+ * What the bytes come over is somebody else's: a connection of its own, or the
+ * call a litevirt host has for it (`proxy-vnc.ts`).
  *
  * The shape differs from the reference in exactly one way, and it is a runtime
  * difference rather than a behavioural one: Python holds the framebuffer with a
@@ -19,8 +16,6 @@
  * is written against an async byte reader fed by socket events. What goes on
  * the wire, what is refused, and what a screenshot returns are identical.
  */
-
-import { connect as netConnect, type Socket } from "node:net";
 
 import { MAX_CUT_TEXT } from "../vnc/rfb-filter.ts";
 import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.ts";
@@ -243,14 +238,8 @@ export class RfbGraphicalSession implements GraphicalSession {
     this.settled = this.#readLoop();
   }
 
-  /** Dial `host:port`, complete the handshake, and start tracking. */
-  static async connect(
-    host: string,
-    port: number,
-    options: { dial?: (host: string, port: number) => RfbStream } = {},
-  ): Promise<RfbGraphicalSession> {
-    const dial = options.dial ?? ((h, p) => netConnect({ host: h, port: p }) as unknown as Socket as RfbStream);
-    const stream = dial(host, port);
+  /** Complete the handshake over `stream`, and start tracking. */
+  static async over(stream: RfbStream): Promise<RfbGraphicalSession> {
     const reader = new ByteReader(stream);
     try {
       const clientVersion = await negotiateVersion(reader, stream);

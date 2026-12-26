@@ -126,7 +126,8 @@ def _show(keys: list[dict[str, Any]]) -> None:
         until = f", until {_day(key['expires_at'])}" if key["expires_at"] is not None else ""
         why = {None: "", "idle_key": "; NOT GOOD until its holder signs in", "expired_key": "; EXPIRED"}
         refused = why.get(key["refused"], f"; {key['refused']}")
-        print(without_controls(f"    {key['subject_id']} ({key['role']}){until}{refused}"))
+        tenant = f" of {key['tenant_id']}" if key["tenant_id"] is not None else ""
+        print(without_controls(f"    {key['subject_id']}{tenant} ({key['role']}){until}{refused}"))
 
 
 def _day(seconds: float) -> str:
@@ -148,7 +149,9 @@ def add_ssh_key_subcommand(sub: Any) -> None:
     add_p.set_defaults(func=_cmd_add)
 
     list_p = action.add_parser("list", help="show your keys")
-    list_p.add_argument("--all", action="store_true", help="for an admin: everybody's")
+    list_p.add_argument(
+        "--all", action="store_true", help="for an admin: those of the tenant or, without one, everybody's"
+    )
     list_p.set_defaults(func=_cmd_list)
 
     remove_p = action.add_parser("remove", help="remove a key and end its connections")

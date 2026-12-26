@@ -103,12 +103,6 @@ function seededTargets(): InMemoryGraphicalTargetRegistry {
   registry.addStatic(
     makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol: "rfb", endpoint: "1.2.3.4:5900" }),
   );
-  // litevirt is the corpus's "a protocol this system does not speak" case. It
-  // used to be rfb, until the reference grew an RFB client; litevirt is Go's
-  // console protocol, which neither the reference nor this port implements.
-  registry.addStatic(
-    makeGraphicalTarget({ targetId: "gt-litevirt", tenantId: "acme", protocol: "litevirt", endpoint: "1.2.3.4:5900" }),
-  );
   registry.addStatic(
     makeGraphicalTarget({ targetId: "gt-other", tenantId: "other", protocol: "memory", width: 2, height: 2 }),
   );
@@ -256,8 +250,13 @@ async function runCase(record: Case, deps: GuiDeps) {
   }
 }
 
+/** Python has no litevirt and refuses it. It is served here: `litevirt.test.ts`. */
+const CASES = golden.cases.filter(({ body }) => (body as { target_id?: unknown })?.target_id !== "gt-litevirt");
+
 describe("the gui routes", () => {
-  it.each(golden.cases)("$name", async (record) => {
+  it("replays every row but that of litevirt", () => expect(CASES).toHaveLength(golden.cases.length - 1));
+
+  it.each(CASES)("$name", async (record) => {
     const { deps, console } = depsFor(record as unknown as Case);
     const answer = await runCase(record as unknown as Case, deps);
 
@@ -342,16 +341,13 @@ describe("the gui routes", () => {
   });
 
   it("names a protocol it cannot speak as the store spelled it, in lower case", async () => {
-    // litevirt, not rfb: this port speaks rfb now. litevirt is Go's console
-    // protocol and the one no other implementation wires, which is what makes
-    // it the stable subject for this case.
-    const stored = makeGraphicalTarget({ targetId: "gt-odd", tenantId: "acme", protocol: " LITEVIRT " });
+    const stored = makeGraphicalTarget({ targetId: "gt-odd", tenantId: "acme", protocol: " SPICE " });
     const { deps } = depsFor({} as Case);
     deps.targets = { get: () => stored };
     const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-odd" } };
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(501);
-    expect(answer.body).toEqual({ error: "graphical protocol not supported: litevirt" });
+    expect(answer.body).toEqual({ error: "graphical protocol not supported: spice" });
   });
 
   it("binds injection to whoever took the lease", async () => {
@@ -556,14 +552,14 @@ describe("attaching an rfb console", () => {
 
   it("attaches a console that answers the handshake", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = async () => scriptedStream(handshake(8, 4)) as never;
+    deps.connect = async () => scriptedStream(handshake(8, 4)) as never;
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status ?? 200).toBe(200);
   });
 
   it("answers 502 when the console is not listening", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = async () => scriptedStream(Buffer.from("HTTP/1.1 200", "ascii")) as never;
+    deps.connect = async () => scriptedStream(Buffer.from("HTTP/1.1 200", "ascii")) as never;
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(502);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
@@ -581,7 +577,7 @@ describe("attaching an rfb console", () => {
     // dial. blockPrivate stays off; metadata is refused either way.
     const { deps, request } = rfbDeps("169.254.169.254:5900");
     let dialled = false;
-    deps.dialRfb = async () => {
+    deps.connect = async () => {
       dialled = true;
       return scriptedStream(handshake(8, 4)) as never;
     };
@@ -604,7 +600,7 @@ describe("attaching an rfb console", () => {
   });
 
   it("dials for real when the deployment injects nothing", async () => {
-    // Exercises the production path: no dialRfb, so it uses node:net. Port 1
+    // Exercises the production path: no connect, so it uses node:net. Port 1
     // has no listener, so the answer is the gateway failure, not a hang.
     const { deps, request } = rfbDeps("127.0.0.1:1");
     const answer = await guiAttach(deps, request, WORKER);
@@ -613,7 +609,7 @@ describe("attaching an rfb console", () => {
 
   it("reports a thrown non-Error without assuming it has a message", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = async () => {
+    deps.connect = async () => {
       // Not everything thrown is an Error; the refusal still has to read.
       throw "upstream said no";
     };
@@ -637,7 +633,7 @@ describe("attaching an rfb console", () => {
   it("closes the console a second attach replaces, and no other", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
     const streams: ReturnType<typeof scriptedStream>[] = [];
-    deps.dialRfb = async () => {
+    deps.connect = async () => {
       // One that is not a console any more leaves the worker with what it has.
       const script = streams.length === 1 ? Buffer.from("HTTP/1.1 200", "ascii") : handshake(8, 4);
       const stream = scriptedStream(script);
@@ -656,7 +652,7 @@ describe("attaching an rfb console", () => {
 
   it("attaches though the console it replaces cannot be closed", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = async () => scriptedStream(handshake(8, 4)) as never;
+    deps.connect = async () => scriptedStream(handshake(8, 4)) as never;
     const records: { fields: Record<string, unknown>; msg?: string }[] = [];
     deps.logger = recordingLogger(records);
     const broken = Object.assign(new RecordingSession(2, 2), {

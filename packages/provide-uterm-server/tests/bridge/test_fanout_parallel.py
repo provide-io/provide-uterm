@@ -336,8 +336,13 @@ async def _answer(ctrl: FanOutController, group: FanOutGroup, reader: Principal,
 async def test_the_sender_reads_the_answers_by_the_output_policy(mode: str) -> None:
     """What a browser of the same principal would not be shown is not in the results either."""
     policy = _HidesTokens()
-    hub = TermHub(event_bus=EventBus(), output_policy_gate=policy, delegate_roles=True)
-    reader = Principal(subject_id="bob", roles=frozenset({"operator"}))
+    hub = TermHub(
+        event_bus=EventBus(),
+        output_policy_gate=policy,
+        delegate_roles=True,
+        session_tenant={"w1": "acme", "w2": None}.get,
+    )
+    reader = Principal(subject_id="bob", tenant_id="acme", roles=frozenset({"operator"}))
     group = _make_group(
         ["w1", "w2"], mode=mode, stop_on_first_error=True, error_pattern="tok-b", divergence_threshold=1
     )
@@ -351,11 +356,13 @@ async def test_the_sender_reads_the_answers_by_the_output_policy(mode: str) -> N
         {
             "worker_id": worker_id,
             "client_id": "bob",
+            "tenant_id": "acme",
+            "session_tenant_id": tenant,
             "role": "operator",
             "action": "output",
             "metadata": {"principal": {"subject_id": "bob", "roles": ["operator"]}},
         }
-        for worker_id in ("w1", "w2")
+        for worker_id, tenant in (("w1", "acme"), ("w2", None))
     ]
     shown = await _answer(FanOutController(hub), group, _ADMIN, w1="a tok-abc z", w2="a tok-xyz z")
     assert shown.results[0].output_delta == "a tok-abc z"

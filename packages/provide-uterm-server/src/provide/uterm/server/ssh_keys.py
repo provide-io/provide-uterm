@@ -161,18 +161,23 @@ class SshKeys:
             await store.add_ssh_key(record)
         return record
 
-    async def list_for(self, tenant_id: str | None, subject_id: str | None = None) -> list[SshKeyRecord]:
-        """The keys of one person, or of a whole tenant."""
+    async def list_for(self, principal: Principal, *, as_admin: bool = False) -> list[SshKeyRecord]:
+        """The person's own keys or, *as_admin*, all that they answer for: their tenant's, or everybody's."""
         async with self._store(change=False) as store:
-            return await store.list_ssh_keys(tenant_id, subject_id)
+            if not as_admin:
+                return await store.list_ssh_keys(principal.tenant_id, principal.subject_id)
+            if principal.tenant_id is None:
+                return await store.list_every_ssh_key()
+            return await store.list_ssh_keys(principal.tenant_id)
 
     async def remove(self, fingerprint: str, principal: Principal, *, as_admin: bool) -> SshKeyRecord | None:
-        """Remove a key that is *principal*'s own or, *as_admin*, of their tenant; None if there is none."""
+        """Remove a key that is *principal*'s own or, *as_admin*, one that they answer for; None if there is none."""
         async with self._store(change=True) as store:
             record = await store.get_ssh_key(fingerprint)
-            if record is None or record.tenant_id != principal.tenant_id:
+            if record is None:
                 return None
-            if not as_admin and record.subject_id != principal.subject_id:
+            own = (record.tenant_id, record.subject_id) == (principal.tenant_id, principal.subject_id)
+            if not own and not (as_admin and principal.tenant_id in (None, record.tenant_id)):
                 return None
             await store.delete_ssh_key(fingerprint)
             return record

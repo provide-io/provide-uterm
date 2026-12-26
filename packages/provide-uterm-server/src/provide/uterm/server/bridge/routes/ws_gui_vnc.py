@@ -39,7 +39,7 @@ except ImportError as _e:  # pragma: no cover
 
 from provide.telemetry import get_logger
 from provide.uterm.bridge.policy import can_inject
-from provide.uterm.server.bridge.identity import identity_of
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.routes.rest_gui import CAP_DRIVE, has_attach_capability
 from provide.uterm.vnc import DEFAULT_UPDATE_DRIVE_INTERVAL_S, run_human_relay_streams
 

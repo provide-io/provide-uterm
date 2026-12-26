@@ -104,7 +104,7 @@ async def test_a_sign_in_is_written_down_once_a_minute_and_a_new_role_at_once() 
 
     async def seen(role: str) -> tuple[str, float]:
         await keys.signed_in(_person("alice", role))
-        (record,) = await keys.list_for("acme", "alice")
+        (record,) = await keys.list_for(_person())
         return record.role, record.last_seen_at
 
     clock.now = 2000
@@ -136,7 +136,7 @@ async def test_two_requests_at_once_do_not_both_fit(monkeypatch: pytest.MonkeyPa
         *(_add(keys, _person(), f"key{number}") for number in range(10)), return_exceptions=True
     )
     assert sum(isinstance(result, TooManySshKeysError) for result in results) == 7
-    assert len(await keys.list_for("acme")) == 3
+    assert len(await keys.list_for(_person(), as_admin=True)) == 3
 
 
 async def test_what_fails_half_way_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -155,7 +155,7 @@ async def test_what_fails_half_way_changes_nothing(monkeypatch: pytest.MonkeyPat
     assert (await keys.look_up(added.fingerprint))[0] == added
     # Nor is it taken for done.
     await keys.signed_in(_person("alice", "viewer"))
-    assert (await keys.list_for("acme"))[0].role == "viewer"
+    assert (await keys.list_for(_person(), as_admin=True))[0].role == "viewer"
 
 
 async def test_only_what_opens_something_counts_as_use() -> None:

@@ -19,3 +19,6 @@ _isolation = runpy.run_path(
 )
 _isolation["isolate_dev_token"]()
 default_dev_token_untouched = pytest.fixture(autouse=True, scope="session")(_isolation["default_dev_token_untouched"])
+one_loop_per_app = runpy.run_path(
+    str(next(p for d in Path(__file__).resolve().parents if (p := d / "scripts" / "one_loop_per_app.py").is_file()))
+)["one_loop_per_app"]

@@ -20,7 +20,8 @@ from provide.uterm.gateway.server_client import ServerClient, http_client, tls_c
 from provide.uterm.gateway.ssh_server import listen
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.config import config_from_mapping
-from tests.server.gateway_helpers import WORKER_TOKEN, person, session
+
+from ..server.gateway_helpers import WORKER_TOKEN, person, session  # noqa: TID252
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator

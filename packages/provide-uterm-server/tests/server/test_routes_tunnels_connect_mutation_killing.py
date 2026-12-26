@@ -84,7 +84,7 @@ def _request(
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(tenant_id=None, subject_id=subject_id)
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id)
 
 
 def _authz(*, can_create: bool = True) -> MagicMock:
@@ -358,7 +358,9 @@ class TestQuickConnectAudit:
         calls.audit.assert_called_once_with(
             "session.create",
             principal="dana",
+            tenant_id="globex",
             session_id=_FIXED_SID,
+            session_tenant_id="globex",
             source_ip="10.0.0.9",
             detail={"connector_type": "ssh", "ephemeral": True},
         )

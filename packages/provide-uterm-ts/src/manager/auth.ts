@@ -24,6 +24,7 @@
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { pyRepr } from "../pycompat/index.ts";
 
 /** The two routes a worker may call about itself, and only by POST. */
 const SELF_REPORT_ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
@@ -202,4 +203,36 @@ export function authorizeScope(config: TokenAuthConfig, scope: AsgiScope): AuthD
     return { allow: true };
   }
   return { allow: false, kind: scope.type === "websocket" ? "websocket" : "http" };
+}
+
+/** The variable that lets a manager serve without a token where others can reach it. */
+export const ALLOW_UNAUTHENTICATED_ENV = "UTERM_MANAGER_ALLOW_UNAUTHENTICATED";
+
+/** What a manager may bind without a token. Every address, `0.0.0.0`, is not this machine alone. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1"]);
+
+/** Whether only this machine reaches `host`. */
+export function isLoopbackBind(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
+
+/** Whether `value`, that of {@link ALLOW_UNAUTHENTICATED_ENV}, says that nobody has to show a token. */
+export function isOptedOut(value: string): boolean {
+  return ["1", "true", "yes"].includes(value.trim().toLowerCase());
+}
+
+/**
+ * Refuse to serve at `host` when anybody could then start and end processes.
+ *
+ * @param variable Where the token would be.
+ * @throws {Error} When there is no `token`, others reach `host`, and nobody said that this is meant.
+ */
+export function assertMayServe(host: string, token: string, optOut: string, variable: string): void {
+  if (token.trim() === "" && !isOptedOut(optOut) && !isLoopbackBind(host)) {
+    throw new Error(
+      `Manager API token is required when binding to a non-loopback host (${pyRepr(host)}). ` +
+        `Set the ${variable} environment variable, bind to 127.0.0.1/localhost/::1, ` +
+        `or set ${ALLOW_UNAUTHENTICATED_ENV}=1 to explicitly run unauthenticated.`,
+    );
+  }
 }

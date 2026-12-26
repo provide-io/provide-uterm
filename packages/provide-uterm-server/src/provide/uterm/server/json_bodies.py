@@ -37,8 +37,7 @@ class JsonBodyNesting:
         async def receive_checked() -> Any:
             message = await receive()
             if message["type"] == "http.request":
-                last = not message.get("more_body", False)
-                message = {**message, "body": body.checked(message.get("body", b""), last=last)}
+                message = {**message, "body": body.checked(message.get("body", b""))}
             return message
 
         await self._app(scope, receive_checked, send)
@@ -47,33 +46,26 @@ class JsonBodyNesting:
 class _Body:
     """The body of one request, as it comes in."""
 
+    _begin = b""
+    _decoder: codecs.IncrementalDecoder | None = None
+    _refused = False
+
     def __init__(self) -> None:
         self._count = NestingCount(MAX_NESTING)
-        self._begin = b""
-        self._decoder: codecs.IncrementalDecoder | None = None
-        self._refused = False
 
-    def checked(self, piece: bytes, *, last: bool) -> bytes:
+    def checked(self, piece: bytes) -> bytes:
         """The next *piece* as the route gets it."""
         if self._refused:
             return b""
         if self._decoder is None:
             # As json.loads tells the encoding: by the first four bytes.
             self._begin += piece
-            if len(self._begin) < 4 and not last:
+            if len(self._begin) < 4:
                 return piece
-            encoding = json.detect_encoding(self._begin)
-            self._decoder = codecs.getincrementaldecoder(encoding)("surrogatepass")
-            text = self._decode(self._decoder, self._begin)
+            # What is no text is left to the route, which cannot decode it either.
+            self._decoder = codecs.getincrementaldecoder(json.detect_encoding(self._begin))("ignore")
+            text = self._decoder.decode(self._begin)
         else:
-            text = self._decode(self._decoder, piece)
+            text = self._decoder.decode(piece)
         self._refused = self._count.exceeded_by(text)
         return _MALFORMED if self._refused else piece
-
-    @staticmethod
-    def _decode(decoder: codecs.IncrementalDecoder, piece: bytes) -> str:
-        try:
-            return decoder.decode(piece)
-        except UnicodeDecodeError:
-            # Then the route cannot decode the body either, and parses none of it.
-            return ""
