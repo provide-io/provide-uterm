@@ -5,13 +5,13 @@
 
 use std::io::Cursor;
 
-use image::codecs::gif::GifDecoder;
 use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::{resize, FilterType};
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use image::{Rgba, RgbaImage};
 
+use super::gif::each_screen;
 use super::sgr::ColorMode;
 use crate::ansi::Rgb;
 
@@ -177,11 +177,26 @@ impl Renderer {
             }
             self.push(frame.buffer())?;
         }
-        match self.frames.len() {
+        self.finished(fps)
+    }
+
+    fn gif(mut self, data: &[u8]) -> Result<AnsiFrames, ImageError> {
+        let delay = each_screen(data, |screen| self.push(screen))?;
+        let fps = if delay > 0 {
+            100.0 / f64::from(delay)
+        } else {
+            0.0
+        };
+        self.finished(fps)
+    }
+
+    /// One frame is a still, whatever its delay.
+    fn finished(self, fps: f64) -> Result<AnsiFrames, ImageError> {
+        let fps = match self.frames.len() {
             0 => return Err(ImageError::NoFrames),
-            1 => fps = 0.0,
-            _ => {}
-        }
+            1 => 0.0,
+            _ => fps,
+        };
         Ok(AnsiFrames {
             frames: self.frames,
             fps,
@@ -236,11 +251,7 @@ pub fn image_to_ansi_frames(
         .map_err(image::ImageError::from)?;
     reader.limits(limits());
     match reader.format() {
-        Some(ImageFormat::Gif) => {
-            let mut decoder = GifDecoder::new(Cursor::new(data))?;
-            decoder.set_limits(limits())?;
-            renderer.animation(decoder)
-        }
+        Some(ImageFormat::Gif) => renderer.gif(data),
         Some(ImageFormat::Png) => {
             let decoder = PngDecoder::with_limits(Cursor::new(data), limits())?;
             if decoder.is_apng()? {
