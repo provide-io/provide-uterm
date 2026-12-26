@@ -86,6 +86,9 @@ public static class Png
             CompressionLevel = 9,
             CompressionStrategy = ZLibCompressionStrategy.RunLengthEncoding,
         };
+        // ZLibStream may emit no stream at all for a zero-byte write. Emit the
+        // level-9 RLE header, final empty fixed-Huffman block and Adler-32 of "".
+        if (raw.Length == 0) return [0x78, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01];
         using (var zs = new ZLibStream(ms, options, leaveOpen: true))
         {
             zs.Write(raw, 0, raw.Length);
