@@ -83,7 +83,7 @@ async fn one_bad_frame_ends_nothing() {
     let mut differ = Vec::new();
     for (section, channel, count) in [
         ("worker", None, 19),
-        ("tunnel_http", Some(CHANNEL_HTTP), 14),
+        ("tunnel_http", Some(CHANNEL_HTTP), 21),
         ("tunnel_control", Some(CHANNEL_CONTROL), 8),
     ] {
         let rows = corpus[section].as_array().unwrap();
