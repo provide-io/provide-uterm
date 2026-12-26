@@ -170,6 +170,16 @@ DEFAULT_BUDGET_S = 900
 GO_TEST_FLAGS = "-vet=off -count=1"
 
 
+def worker_limit(package: str, environ: dict[str, str]) -> int:
+    """Bound mutant builds and serialize packages that start real servers."""
+    if package in {"server", "cli", "egress", "withdrawal"}:
+        return 1
+    try:
+        return min(4, max(1, int(environ.get("GOMAXPROCS", "4"))))
+    except ValueError:
+        return 1
+
+
 def gremlins_env(environ: dict[str, str]) -> dict[str, str]:
     """`environ` with GO_TEST_FLAGS appended to any GOFLAGS already set."""
     goflags = f"{environ.get('GOFLAGS', '')} {GO_TEST_FLAGS}".strip()
@@ -328,6 +338,10 @@ def run_gremlins(
             "run",
             GREMLINS,
             "unleash",
+            # v0.6.0 reads the environment override as a string, fails
+            # the integer assertion and falls back to runtime.NumCPU().
+            "--workers",
+            str(worker_limit(package, dict(os.environ))),
             "--timeout-coefficient",
             str(coefficient),
             *(exclude_file_args(package, only_files) if only_files else []),

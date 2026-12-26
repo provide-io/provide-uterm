@@ -139,6 +139,32 @@ class TestDecoded:
         assert gate._decoded(b"ok\xff") == "ok�"
 
 
+class TestMutationWorkerLimit:
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [(None, 4), ("bad", 1), ("", 1), ("0", 1), ("-1", 1), ("1", 1), ("2", 2), ("4", 4), ("24", 4)],
+    )
+    def test_worker_limit(self, gate: Any, value: str | None, expected: int) -> None:
+        env = {} if value is None else {"GOMAXPROCS": value}
+        assert gate.worker_limit("frames", env) == expected
+
+    @pytest.mark.parametrize("package", ["server", "cli", "egress", "withdrawal"])
+    def test_real_connections_run_serially(self, gate: Any, package: str) -> None:
+        assert gate.worker_limit(package, {"GOMAXPROCS": "4"}) == 1
+
+    def test_limit_is_a_gremlins_flag(self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setenv("GOMAXPROCS", "2")
+        monkeypatch.setattr(gate, "MODULE_ROOT", tmp_path)
+
+        def capture(cmd: list[str], **_kwargs: Any) -> None:
+            assert cmd[cmd.index("--workers") + 1] == "2"
+            raise subprocess.TimeoutExpired(cmd="gremlins", timeout=1.0)
+
+        monkeypatch.setattr(gate.subprocess, "run", capture)
+        with pytest.raises(gate.GateTimeoutError):
+            gate.run_gremlins("frames", coefficient=100, timeout_s=1.0)
+
+
 class TestGremlinsEnv:
     def test_vet_is_switched_off(self, gate: Any) -> None:
         # A vet finding exits 1, which gremlins records as KILLED: a mutant must
