@@ -32,7 +32,7 @@ import {
   groupFields,
   LONGEST_GRANTEE,
   millisecondsField,
-  textField,
+  neededText,
   UnusableBodyError,
 } from "./request-fields.ts";
 
@@ -384,7 +384,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         return refusal(404, "group not found");
       }
       const fields = fieldsOf(request.body);
-      const data = textField(fields, "data");
+      const data = neededText(fields, "data");
       // Left unset rather than defaulted: unset means "use the group's own",
       // which is not the same as zero.
       const result = await ctrl.send(groupId, data, authorized, {
@@ -416,7 +416,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing.createdBy !== person) {
         return refusal(403, "only the group creator can grant access");
       }
-      const grantee = textField(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
+      const grantee = neededText(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
       // Somebody of the creator's own tenant: a name says nothing about another's.
       await ctrl.grantAccess(groupId, identityIn(authorized.tenant_id, grantee), person);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });

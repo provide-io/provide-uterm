@@ -100,7 +100,7 @@ describe("a group over HTTP", () => {
     const grant = await server.app.handle(
       new Request(`http://127.0.0.1${GROUPS}/${id}/grants`, {
         method: "POST",
-        headers: ADMIN,
+        headers: { ...ADMIN, "content-type": "application/json" },
         body: '{"grantee": "otto"}',
       }),
     );

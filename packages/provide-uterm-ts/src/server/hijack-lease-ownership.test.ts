@@ -54,7 +54,11 @@ function harness(owner: string, tenant: string | null = null) {
   hub.registerWorker(WORKER, { sendText: async () => undefined }, "hijack");
   const ask = async (principal: HijackPrincipal, path: string): Promise<Response> =>
     (await handleHijackRequest(
-      new Request(`http://127.0.0.1:0/worker/${WORKER}/hijack/${path}`, { method: "POST", body: "{}" }),
+      new Request(`http://127.0.0.1:0/worker/${WORKER}/hijack/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
       { hub, registry, principal, authenticated: true },
     )) as Response;
   return { hub, ask };

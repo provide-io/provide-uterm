@@ -8,19 +8,10 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
-)
-
-// dleWatch/stxWatch are the control-channel magic bytes the watch parser scans
-// for. The HTTP-inspection frames are ordinary control frames tagged
-// _channel=="http" (mirrors _watch_app._DLE/_STX).
-const (
-	dleWatch = 0x10
-	stxWatch = 0x02
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 )
 
 // exchange is one HTTP request/response pair. Port of _watch_app.Exchange.
@@ -46,8 +37,12 @@ type exchange struct {
 // httpFrameMsg carries one decoded HTTP-channel frame to the model.
 type httpFrameMsg map[string]any
 
-// connStateMsg reports a change in the upstream WebSocket connection state.
-type connStateMsg struct{ connected bool }
+// connStateMsg reports a change in the upstream WebSocket connection state, and why the
+// server has ended the connection, when it has said it.
+type connStateMsg struct {
+	connected bool
+	why       string
+}
 
 // watchModel is the bubbletea model for `uterm watch`.
 type watchModel struct {
@@ -57,6 +52,7 @@ type watchModel struct {
 	layoutMode   string // horizontal | vertical | modal
 	methodFilter string
 	connected    bool
+	endedBecause string
 	showDetail   bool
 	width        int
 	height       int
@@ -85,7 +81,7 @@ func (m watchModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKey(t)
 	case connStateMsg:
-		m.connected = t.connected
+		m.connected, m.endedBecause = t.connected, t.why
 	case httpFrameMsg:
 		m.handleFrame(t)
 	}
@@ -197,75 +193,27 @@ func (m *watchModel) handleFrame(frame map[string]any) {
 	}
 }
 
-// parseHTTPFrames extracts HTTP-channel frames from a control-channel-encoded WS
-// message. Port of _watch_app.parse_http_frames: a manual DLE/STX scan is used
-// (not the streaming decoder) because it only needs whole self-contained frames
-// tagged _channel=="http".
-func parseHTTPFrames(raw string) []map[string]any {
+// httpFrames is what the messages to a viewer say about HTTP: control frames tagged
+// _channel=="http". One message goes on where the last one ended. Port of
+// _watch_app.HttpFrames.
+type httpFrames struct{ decoder *controlchannel.Decoder }
+
+func newHTTPFrames() httpFrames {
+	return httpFrames{controlchannel.NewDecoder(controlchannel.DecoderOptions{})}
+}
+
+func (f httpFrames) read(message string) []map[string]any {
+	chunks, err := f.decoder.Feed(message)
+	if err != nil {
+		return nil // nothing of a message that makes no sense is taken. The next may.
+	}
 	var frames []map[string]any
-	pos := 0
-	for pos < len(raw) {
-		idx := strings.IndexByte(raw[pos:], dleWatch)
-		if idx == -1 {
-			break
+	for _, chunk := range chunks {
+		if control, ok := chunk.(controlchannel.ControlChunk); ok && control.Control["_channel"] == "http" {
+			frames = append(frames, control.Control)
 		}
-		idx += pos
-		if idx+1 < len(raw) && raw[idx+1] == stxWatch {
-			if f, next, ok := parseOneHTTPFrame(raw, idx); ok {
-				if f != nil {
-					frames = append(frames, f)
-				}
-				pos = next
-				continue
-			}
-		}
-		pos = idx + 1
 	}
 	return frames
-}
-
-// parseOneHTTPFrame decodes a single DLE/STX-framed payload at idx, returning
-// the frame (nil when it is not an http-channel object), the next scan
-// position, and ok=false when the header is malformed.
-func parseOneHTTPFrame(raw string, idx int) (map[string]any, int, bool) {
-	header := raw[idx+2 : min(idx+10, len(raw))]
-	if len(header) != 8 || idx+10 >= len(raw) || raw[idx+10] != ':' {
-		return nil, 0, false
-	}
-	length64, err := parseHex8(header)
-	if err != nil {
-		return nil, 0, false
-	}
-	length := int(length64)
-	start := idx + 11
-	end := min(start+length, len(raw))
-	payload := raw[start:end]
-	next := start + length
-	var obj map[string]any
-	if boundedjson.Unmarshal([]byte(payload), &obj) == nil && frameStr(obj, "_channel") == "http" {
-		return obj, next, true
-	}
-	return nil, next, true
-}
-
-func parseHex8(s string) (uint64, error) {
-	var v uint64
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		var d uint64
-		switch {
-		case c >= '0' && c <= '9':
-			d = uint64(c - '0')
-		case c >= 'a' && c <= 'f':
-			d = uint64(c-'a') + 10
-		case c >= 'A' && c <= 'F':
-			d = uint64(c-'A') + 10
-		default:
-			return 0, fmt.Errorf("invalid hex")
-		}
-		v = v<<4 | d
-	}
-	return v, nil
 }
 
 func frameStr(m map[string]any, key string) string {

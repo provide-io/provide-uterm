@@ -6,13 +6,16 @@
 package tunnelclient
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"sync"
 
 	"github.com/creack/pty"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 	"golang.org/x/term"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 )
 
 // makeRaw is term.MakeRaw, swappable in tests: on a real terminal fd the
@@ -113,7 +116,7 @@ func (s *SpawnedPty) Close() error {
 
 // TtyProxy puts the local TTY (stdin) into raw mode and proxies it. It is the Go
 // port of pty_capture.py's TtyProxy, using golang.org/x/term for raw mode and
-// size queries. Read yields local keystrokes; Write echoes remote bytes to
+// size queries. Read yields local keystrokes, and Ctrl+C ends it; Write echoes remote bytes to
 // stdout. Close restores the saved terminal state.
 type TtyProxy struct {
 	in  *os.File
@@ -122,6 +125,8 @@ type TtyProxy struct {
 	mu       sync.Mutex
 	oldState *term.State
 	active   bool
+
+	ended bool // the reader's: Ctrl+C was typed
 }
 
 // NewTtyProxy builds a proxy over os.Stdin/os.Stdout.
@@ -155,8 +160,22 @@ func (t *TtyProxy) Start() (cols, rows int, err error) {
 	return cols, rows, nil
 }
 
-// Read reads local keystrokes from stdin.
-func (t *TtyProxy) Read(p []byte) (int, error) { return t.in.Read(p) }
+// ctrlC is what the key sends in raw mode, where nobody else acts on it.
+const ctrlC = 0x03
+
+// Read reads local keystrokes from stdin, up to Ctrl+C: that ends it, and nothing after
+// it is read.
+func (t *TtyProxy) Read(p []byte) (int, error) {
+	if t.ended {
+		return 0, io.EOF
+	}
+	n, err := t.in.Read(p)
+	if typed := bytes.IndexByte(p[:n], ctrlC); typed >= 0 {
+		t.ended = true
+		return typed, io.EOF
+	}
+	return n, err
+}
 
 // Write echoes remote bytes to local stdout.
 func (t *TtyProxy) Write(p []byte) (int, error) { return t.out.Write(p) }

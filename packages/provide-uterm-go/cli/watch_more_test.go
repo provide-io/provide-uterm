@@ -221,38 +221,11 @@ func TestWatchModelInitNil(t *testing.T) {
 	}
 }
 
-// TestParseOneHTTPFrameShortHeader covers the malformed-header early return when
-// the 8-byte length header is truncated at the end of the buffer.
-func TestParseOneHTTPFrameShortHeader(t *testing.T) {
-	if _, _, ok := parseOneHTTPFrame("\x10\x02abc", 0); ok {
-		t.Error("truncated header should report not-ok")
-	}
-	// Header present but the length separator ':' is missing.
-	if _, _, ok := parseOneHTTPFrame("\x10\x0200000008X", 0); ok {
-		t.Error("missing ':' separator should report not-ok")
-	}
-}
-
 // TestRunWatchNilContext covers the nil-context guard: runWatch defaults to
 // context.Background() before validating, which then fails on a bare id.
 func TestRunWatchNilContext(t *testing.T) {
 	//nolint:staticcheck // deliberately passing a nil context to exercise the guard
 	if err := runWatch(nil, "bare-id", "", "horizontal", "", ""); err == nil {
 		t.Fatal("bare id without --server should error even with a nil context")
-	}
-}
-
-// TestParseHex8Cases covers the lower- and upper-case hex digit branches.
-func TestParseHex8Cases(t *testing.T) {
-	v, err := parseHex8("0000000f")
-	if err != nil || v != 15 {
-		t.Fatalf("lowercase hex = %d err=%v", v, err)
-	}
-	v, err = parseHex8("0000000A")
-	if err != nil || v != 10 {
-		t.Fatalf("uppercase hex = %d err=%v", v, err)
-	}
-	if _, err := parseHex8("0000000g"); err == nil {
-		t.Error("invalid digit should error")
 	}
 }

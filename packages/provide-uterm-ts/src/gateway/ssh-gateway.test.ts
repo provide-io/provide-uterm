@@ -19,8 +19,8 @@ import { loadGolden } from "../testing/golden.ts";
 import { ALICE, call, type Key, live, newKey, ROOT, Shell, scratch } from "../testing/live-gateway.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask } from "../testing/served.ts";
-import { NoAnswerError, type SocketEnd, type TerminalSocket, type Visitor } from "./server-client.ts";
-import { CANNOT_ASK, LOST, NOT_LET_IN, VISIT_TIMES } from "./ssh-visit.ts";
+import { NoAnswerError, NoSshLoginError, type SocketEnd, type TerminalSocket, type Visitor } from "./server-client.ts";
+import { CANNOT_ASK, LOST, NO_SSH_LOGIN, NOT_LET_IN, VISIT_TIMES } from "./ssh-visit.ts";
 
 vi.mock("../telemetry/index.ts", { spy: true });
 
@@ -476,14 +476,15 @@ describe("nobody else", () => {
   });
 
   it.each([
-    [new NoAnswerError(), "gateway_no_answer"],
-    [new Error("broken"), "a fault"],
-  ])("gets in while the server cannot be asked: %s", async (error) => {
+    [new NoAnswerError(), CANNOT_ASK],
+    [new NoSshLoginError(), NO_SSH_LOGIN],
+    [new Error("broken"), CANNOT_ASK],
+  ])("gets in while the server cannot be asked: %s", async (error, told) => {
     const { gateway, key, client } = await withAlice();
     vi.spyOn(client, "isKnown").mockRejectedValue(error);
     const { refused, banners } = await call(gateway.port, with_(key));
     expect(refused).toBeInstanceOf(Error);
-    expect(banners).toEqual([`${CANNOT_ASK}\r\n`]);
+    expect(banners).toEqual([`${told}\r\n`]);
   });
 });
 

@@ -233,9 +233,8 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	if !s.deps.Authz.CanUseConnector(p, stringField(body, "connector_type")) {
@@ -304,9 +303,8 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	if _, given := body["connector_config"]; given && !s.mayRunPrograms(w, principalOf(r), def.ConnectorType) {
@@ -369,9 +367,8 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		detailError(w, http.StatusForbidden, "admin privileges required for bulk delete")
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	filter, stateFilter, olderThan, err := bulkDeleteFilter(body)
