@@ -149,11 +149,48 @@ async def test_one_that_is_over_when_its_right_ends_is_not_taken_back(hub: Any, 
     assert hub.taken_back == []
 
 
-@pytest.mark.parametrize("scope", [{}, {"app": SimpleNamespace()}, {"app": SimpleNamespace(state=SimpleNamespace())}])
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {},
+        {"app": SimpleNamespace()},
+        {"app": SimpleNamespace(state=SimpleNamespace())},
+        {"app": SimpleNamespace(state=SimpleNamespace(uterm_visits=SimpleNamespace()))},
+    ],
+)
 async def test_without_a_server_around_it_nothing_is_watched(hub: Any, scope: Any) -> None:
     hub.take("h1")
     await lease_end.end_with_the_right(hub, SimpleNamespace(scope=scope), "w1", "h1")  # type: ignore[arg-type]
     assert hub.taken_back == []
+
+
+async def test_a_request_that_nobody_let_in_is_watched_as_well(hub: Any, visits: Visits) -> None:
+    hub.take("h1")
+    app = SimpleNamespace(state=SimpleNamespace(uterm_visits=visits))
+    await lease_end.end_with_the_right(hub, SimpleNamespace(scope={"app": app}), "w1", "h1")  # type: ignore[arg-type]
+    [visit] = visits.of("w1")
+    assert visit.state == {"uterm_hijack_id": "h1"}
+
+
+async def test_nothing_fails_once_it_is_taken_back(hub: Any, visits: Visits) -> None:
+    failed: list[Any] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, context: failed.append(context))
+    visits._judge.verdict = CHANGED  # type: ignore[attr-defined]
+    hub.take("h1")
+    await lease_end.end_with_the_right(hub, _request(visits), "w1", "h1")
+    await _soon(lambda: not visits.of("w1"))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert failed == []
+
+
+def test_a_lease_is_over_at_its_end(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lease_end, "time", SimpleNamespace(monotonic=lambda: 5.0))
+    lease = SimpleNamespace(hijack_id="h1", lease_expires_at=5.0)
+    hub.leases["w1"] = lease
+    assert lease_end._lease(hub, "w1", "h1") is None
+    lease.lease_expires_at = 5.001
+    assert lease_end._lease(hub, "w1", "h1") is lease
 
 
 # --- a newer sign-in ----------------------------------------------------------------------
@@ -215,3 +252,12 @@ async def test_another_lease_is_not_carried_over(hub: Any, visits: Visits) -> No
 @pytest.mark.parametrize("scope", [{}, {"app": SimpleNamespace(state=SimpleNamespace(uterm_visits=Visits(Judge())))}])
 async def test_nothing_is_carried_over_where_nobody_signs_in(scope: Any) -> None:
     lease_end.carry_over(SimpleNamespace(scope=scope), "w1", "h1")  # type: ignore[arg-type]
+
+
+async def test_a_request_without_a_name_carries_nothing_over(hub: Any, visits: Visits) -> None:
+    hub.take("h1")
+    await lease_end.end_with_the_right(hub, _request(visits, uterm_principal=FIRST), "w1", "h1")
+    [lease] = visits.of("w1")
+    lease_end.carry_over(_request(visits), "w1", "h1")
+    lease_end.carry_over(_request(None, uterm_principal=_signed_in(11.0, iss="one")), "w1", "h1")
+    assert lease.state["uterm_principal"] is FIRST

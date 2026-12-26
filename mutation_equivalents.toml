@@ -1882,3 +1882,15 @@ mutant = "provide.uterm.server.capture_record.x_read_file__mutmut_38"
 reason = """`os.fdopen(fd, "rb", closefd=False)` -> `closefd=None`. The C implementation of
 open() reads the argument as a truth value once, so None leaves the descriptor open as
 False does, and the handle even says `closefd` is False."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_lease__mutmut_10"
+reason = "`should_resume = False` -> `None`: it is a local that is only asked in `if should_resume`, and both are false there."
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_lease__mutmut_35"
+reason = "`notify_hijack_changed(worker_id, enabled=False, owner=None)` without `owner`: the hub's own default of it is None, so the call is the same."
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_with_the_right__mutmut_41"
+reason = "`ending.add(task)` -> `ending.add(None)`: the set only keeps a second reference to a task that the event loop and whatever the task waits for refer to as well; nothing reads it, and `discard` does not mind a task that is not in it."
