@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { type BodyFields, readBody } from "./body.ts";
 import { createSession, type GlobalHandler, type GlobalRequest, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
+import type { Principal } from "./jwt.ts";
 import { listKeys, type SessionRegistryKV } from "./registry.ts";
 import { wallNow } from "./workerd.ts";
 
@@ -45,9 +46,13 @@ type Profile = Record<string, unknown>;
 
 const problem = (detail: string, status: number): Response => jsonResponse({ detail }, status);
 
+/** Whether somebody may change a profile. One of a shell is there for admins only, whosoever it is. */
+const mayChange = ({ owner, connector_type }: Profile, principal: Principal): boolean =>
+  owner === principal.subjectId && mayConnectBy(connector_type, principal);
+
 /** Whether somebody may look at a profile, and connect by it. */
-const mayUse = ({ owner, visibility }: Profile, subject: string): boolean =>
-  owner === subject || visibility === "shared";
+const mayUse = (profile: Profile, principal: Principal): boolean =>
+  mayChange(profile, principal) || (profile.visibility === "shared" && mayConnectBy(profile.connector_type, principal));
 
 /** A profile, or nothing where there is none that can be read. */
 async function load(kv: SessionRegistryKV, key: string): Promise<Profile | undefined> {
@@ -87,20 +92,18 @@ const withProfile = (handler: ProfileHandler, allowed: typeof mayUse): GlobalHan
     if (profile === undefined) {
       return problem(`unknown profile: ${id}`, 404);
     }
-    if (!allowed(profile, asked.principal.subjectId)) {
+    if (!allowed(profile, asked.principal)) {
       return problem("insufficient privileges", 403);
     }
     return await handler(asked, kv, profile);
   });
-
-const isOwner = ({ owner }: Profile, subject: string): boolean => owner === subject;
 
 /** The caller's profiles, and those that others share. */
 const listProfiles: ProfilesHandler = async ({ principal }, kv) => {
   const profiles: Profile[] = [];
   for (const key of await listKeys(kv, KEY_PREFIX)) {
     const profile = await load(kv, key);
-    if (profile !== undefined && mayUse(profile, principal.subjectId)) {
+    if (profile !== undefined && mayUse(profile, principal)) {
       profiles.push(profile);
     }
   }
@@ -162,14 +165,10 @@ const deleteProfile: ProfileHandler = async ({ params }, kv) => {
  * stored.
  */
 const connectProfile: ProfileHandler = async ({ principal }, kv, profile) => {
-  const connectorType = profile.connector_type || "shell";
-  if (!mayConnectBy(connectorType, principal)) {
-    return problem("insufficient privileges", 403);
-  }
   const config = Object.entries({ host: profile.host, port: profile.port, username: profile.username });
   return await createSession(kv, principal, {
     ...(profile.name ? { display_name: profile.name } : {}),
-    connector_type: connectorType,
+    connector_type: profile.connector_type || "shell",
     connector_config: Object.fromEntries(config.filter(([, value]) => value)),
     input_mode: profile.input_mode || "open",
     tags: profile.tags ?? [],
@@ -182,7 +181,7 @@ export const PROFILE_CAPABILITIES: Readonly<Record<string, GlobalHandler>> = {
   "profiles.list": withRegistry(listProfiles),
   "profiles.create": withRegistry(createProfile),
   "profiles.get": withProfile(async (_asked, _kv, profile) => jsonResponse(profile), mayUse),
-  "profiles.update": withProfile(updateProfile, isOwner),
-  "profiles.delete": withProfile(deleteProfile, isOwner),
+  "profiles.update": withProfile(updateProfile, mayChange),
+  "profiles.delete": withProfile(deleteProfile, mayChange),
   "profiles.connect": withProfile(connectProfile, mayUse),
 };
