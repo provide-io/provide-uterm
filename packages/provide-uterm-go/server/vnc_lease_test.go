@@ -240,7 +240,8 @@ func TestAPageOfAStillConsoleIsClosed(t *testing.T) {
 					t.Fatalf("%s is left behind", what)
 				}
 			}
-			if took := time.Since(started); took > time.Second {
+			// The console has a second to close too, after which it is cut off.
+			if took := time.Since(started); took > 3*time.Second {
 				t.Errorf("it took %v", took)
 			}
 		})

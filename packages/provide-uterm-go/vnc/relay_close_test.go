@@ -7,6 +7,7 @@ package vnc
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -128,5 +129,23 @@ func TestADrawingConsoleIsNotCutOff(t *testing.T) {
 		pages.Close()
 		_ = conn.Close()
 		consoles.Stop()
+	}
+}
+
+// The page is told when its console has ended, and with it that this was no fault.
+func TestAPageIsToldThatItsConsoleEnded(t *testing.T) {
+	console := &fakeClientStream{recv: make(chan []byte)}
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ServeHumanRelay(w, r, nil, &fakeClientConn{stream: console}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+	}))
+	defer pages.Close()
+	viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(pages.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(console.recv)
+	_, _, err = viewer.Read(t.Context())
+	if ended := (websocket.CloseError{}); !errors.As(err, &ended) || ended.Code != websocket.StatusNormalClosure || ended.Reason != "eof" {
+		t.Errorf("the viewer is told %v", err)
 	}
 }

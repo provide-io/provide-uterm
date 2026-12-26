@@ -64,7 +64,7 @@ func showPictures(ctx context.Context, viewer *websocket.Conn, console grpc.Bidi
 	}
 }
 
-// relayGrace is how long a relay that is over waits for its two ends.
+// relayGrace is how long a relay that is over waits for each of its two ends.
 const relayGrace = time.Second
 
 // ServeHumanRelay proxies a WebSocket to litevirt ProxyVNC. policy is asked for each
@@ -120,21 +120,23 @@ func ServeHumanRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{
 	go func() { inputs <- input.run(&wsReader{ctx: viewing, conn: c}) }()
 
 	// Once either pump is over, so is the other.
+	why := "eof"
 	select {
 	case err = <-inputs:
 		inputs <- nil
 	case err = <-pictures:
 	case <-over:
-		// First the word of it, for that is lost with the connection.
-		told := make(chan struct{})
-		go func() {
-			defer close(told)
-			_ = c.Close(websocket.StatusNormalClosure, "session ended")
-		}()
-		select {
-		case <-told:
-		case <-time.After(relayGrace):
-		}
+		why = "session ended"
+	}
+	// First the word of it, for that is lost with the connection.
+	told := make(chan struct{})
+	go func() {
+		defer close(told)
+		_ = c.Close(websocket.StatusNormalClosure, why)
+	}()
+	select {
+	case <-told:
+	case <-time.After(relayGrace):
 	}
 	stopViewing()
 	late := time.After(relayGrace)
@@ -149,11 +151,7 @@ func ServeHumanRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{
 		}
 	case <-late: // It hangs in a write: nothing more gets through.
 	}
-	cancel()
 	if err != nil && err != io.EOF {
 		slog.Error("human relay error", "error", err)
-		_ = c.Close(websocket.StatusInternalError, "relay closed")
-	} else {
-		_ = c.Close(websocket.StatusNormalClosure, "eof")
 	}
 }

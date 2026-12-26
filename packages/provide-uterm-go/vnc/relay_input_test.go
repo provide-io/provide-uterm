@@ -126,7 +126,7 @@ func TestARelayDoesNotWaitForeverForItsConsole(t *testing.T) {
 		}
 		select {
 		case <-(<-opened).Done():
-		case <-time.After(2 * relayGrace):
+		case <-time.After(3 * relayGrace): // one for each end, and some
 			t.Errorf("%s: the relay still waits", name)
 		}
 	}
