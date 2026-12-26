@@ -197,6 +197,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     private void MapRoutes(WebApplication app)
     {
         app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/api/durability/capabilities", (Delegate)HandleDurability);
         app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })

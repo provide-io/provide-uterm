@@ -38,9 +38,6 @@ public sealed partial class UtermServer
             }, statusCode: 503);
         }
 
-        var backend = string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend)
-            ? "memory"
-            : _deps.Config.ControlPlane.Backend;
         var uptime = Math.Round((_clock.Wall() - _startTime) * 100) / 100;
         var active = _deps.Registry.ListWithDefinitions().Count;
         return Results.Json(new
@@ -52,10 +49,33 @@ public sealed partial class UtermServer
             version = _deps.Version,
             uptime_s = uptime,
             active_sessions = active,
-            control_plane_backend = backend,
+            control_plane_backend = ControlPlaneBackend,
             features = ServerFeatures,
         });
     }
+
+    private string ControlPlaneBackend =>
+        string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend) ? "memory" : _deps.Config.ControlPlane.Backend;
+
+    /// <summary>What is there after a restart, and what is not.</summary>
+    private IResult HandleDurability() => Results.Json(new
+    {
+        control_plane_backend = ControlPlaneBackend,
+        durable_state = ControlPlaneBackend == "sqlite" ? new[] { "resume_tokens" } : [],
+        process_local_state = new[]
+        {
+            "tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
+            "live_session_arbitration", "session_registry_runtime_state",
+        },
+        ha_safe = false,
+        notes = new[]
+        {
+            "SQLite mode persists only the resume-token store wired into the factory.",
+            "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+            "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+            "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+        },
+    });
 
     private const int LongestOwner = 200;
 
