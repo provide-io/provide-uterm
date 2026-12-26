@@ -174,8 +174,12 @@ const setMode: SessionHandler = async ({ session, request, caller }) => {
 const clear: SessionHandler = async (asked) => {
   requireChange(asked);
   const { session } = asked;
-  session.state.snapshot = undefined;
-  session.requestSnapshot();
+  if (session.shell !== undefined) {
+    await session.shell.clear();
+  } else {
+    session.state.snapshot = undefined;
+    session.requestSnapshot();
+  }
   return jsonResponse(statusOf(session));
 };
 

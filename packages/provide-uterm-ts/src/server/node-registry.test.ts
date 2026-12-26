@@ -77,8 +77,8 @@ describe("the registry", () => {
     expect(wire.arrived[0]?.headers).not.toHaveProperty("authorization");
   });
 
-  it("may answer what it likes", async () => {
-    wire.answer = () => ({ status: 200, body: "thanks" });
+  it.each(["thanks", "x".repeat(2 ** 21)])("may answer what it likes", async (body) => {
+    wire.answer = () => ({ status: 200, body });
     const { app, log } = announcing();
     stop = await app.start();
     await told(1);
@@ -121,6 +121,6 @@ describe("the registry", () => {
     stop = await app.start();
     await new Promise((settled) => setImmediate(settled));
     expect(resolve).not.toHaveBeenCalled();
-    expect(log.events("node_registry_heartbeat_failed")).toEqual([]);
+    expect([...log.events("node_registry_heartbeat_failed"), ...log.events("background_service_failed")]).toEqual([]);
   });
 });

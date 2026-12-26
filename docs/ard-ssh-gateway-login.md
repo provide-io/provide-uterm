@@ -99,9 +99,10 @@ A visit at the gateway:
   while.` and `Sign in and look at URL/app/ssh-keys`. If the server cannot be
   asked: `The server cannot be asked at the moment. Please try again later.`
 - A server that answers 404 at the two doors has no SSH login; a Worker at the
-  edge is one. The TypeScript gateway asks once at its start, says
-  `URL has no SSH login` and ends; if that turns out later, a visitor is told
-  `This server has no SSH login.`
+  edge is one. A gateway asks once at its start, before it listens, about its own
+  host key, says `URL has no SSH login` and ends; if that turns out later, a
+  visitor is told `This server has no SSH login.` Any other answer, or none, does
+  not keep it from beginning: the server may come up after its gateway.
 - A signature with SHA-1 (`ssh-rsa`) is refused even if the SSH library takes it.
   Whoever only offers a key has proved nothing: the key that counts is the one
   whose signature was good.
@@ -114,10 +115,11 @@ A visit at the gateway:
   it, and the first one moves what was there up instead of erasing it.
   `approval_pending`, `worker_disconnected` and `error` are shown as a line of
   their own; every other frame, `redirect` too, does nothing.
-- 1000 ends the visit, 4403 with its reason, 1008 with `The session cannot be
-  opened.`, and so does a 401. After anything else the gateway tries again every 3
-  seconds, 12 times; a connection that lasted a minute begins the count anew. What
-  is typed meanwhile is dropped, and Ctrl-C leaves.
+- 1000 ends the visit, 4403 with its reason, 1008 and a 403 with `The session
+  cannot be opened.`, and so does a 401 with `The server does not let you in with
+  this key.` After anything else the gateway tries again every 3 seconds, 12 times;
+  a connection that lasted a minute begins the count anew. What is typed meanwhile
+  is dropped, and Ctrl-C leaves.
 
 `uterm ssh-key add FILE | list | remove KEY` take `--server` (a server on this
 machine if left out), `--ca`, `--token` and `--token-file`. `add` reads the file as
@@ -312,8 +314,14 @@ no longer the person's to see (`docs/security-considerations.md`).
   connections at a time that are not logged in yet per address (an IPv6 address
   counts by its /64), and 1,000 connections in all. A connection has 10 shells at
   most.
-- The TypeScript gateway offers no key exchange that withstands a quantum
-  computer, since its SSH library has none.
+- The TypeScript and C# gateways offer no key exchange that withstands a quantum
+  computer, since their SSH libraries have none. The C# one exchanges keys over
+  P-384 and P-256 only.
+- The C# gateway speaks `aes256-gcm@openssh.com` and no other cipher. Its SSH
+  library has no strict key exchange, and with AES-GCM none is needed: the cipher
+  checks every packet together with a count of its own, which begins with the
+  first one that is encrypted. Clients without it do not get in: OpenSSH before
+  6.2, PuTTY before 0.78, Paramiko before 3.5.
 - A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
   client says when it asks for one or when its window changes. The number of
   pixels is not used.

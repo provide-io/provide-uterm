@@ -31,18 +31,18 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.auth.visitor import Visitor
     from provide.uterm.cloudflare.cf_types import CFWebSocket
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
-    from provide.uterm.cloudflare.do.ushell import init_ushell, on_browser_connected
+    from provide.uterm.cloudflare.do.ushell import open_shell, recall_shell
 else:
     try:
         from provide.uterm.cloudflare.api._hello import hello_frame
         from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
         from provide.uterm.cloudflare.cf_types import CFWebSocket
-        from provide.uterm.cloudflare.do.ushell import init_ushell, on_browser_connected
+        from provide.uterm.cloudflare.do.ushell import open_shell, recall_shell
     except Exception:  # pragma: no cover
         from api._hello import hello_frame  # type: ignore[import-not-found,no-redef]
         from api.ws_routes import handle_socket_message  # type: ignore[import-not-found,no-redef]
         from cf_types import CFWebSocket  # type: ignore[import-not-found,no-redef]  # noqa: TC002
-        from do.ushell import init_ushell, on_browser_connected  # type: ignore[import-not-found,no-redef]
+        from do.ushell import open_shell, recall_shell  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,7 @@ class _LifecycleMixin:
         _meets_people: Any
         send_hijack_state: Any
         _ushell: Any
+        catch_up_shell: Any
         lifecycle_state: str
         _socket_worker_id: Any
         _restore_worker_id_from_socket: Any
@@ -139,8 +140,8 @@ class _LifecycleMixin:
                 await self._send_text(ws, screen)
             return True
 
-        init_ushell(self)
         self._restore_browser_identity(ws)
+        starts = open_shell(self)
         if token is not None:
             self.store.create_resume_token(token, self.worker_id, browser_role, self.config.resume_ttl_s)
             self.browser_resume_tokens[self.ws_key(ws)] = token
@@ -152,11 +153,11 @@ class _LifecycleMixin:
             await self.send_hijack_state(ws)
             if self.last_snapshot is not None:
                 await self.send_ws(ws, self.last_snapshot)
-            await on_browser_connected(self)
         except Exception as exc:
-            # It left again already, or its shell does not start. The socket's
-            # close is what lets it go.
+            # It left again already. The socket's close is what lets it go.
             logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, exc)
+        if starts is not None:
+            await starts.start()
         return True
 
     async def _join_worker(self, ws: CFWebSocket, browser_role: str, visitor: Visitor, *, is_tunnel: bool) -> bool:
@@ -213,6 +214,7 @@ class _LifecycleMixin:
             elif self._worker_generation is not None and self._socket_worker_generation(ws) == self._worker_generation:
                 self.worker_ws = ws
                 self.lifecycle_state = "running"
+        recall_shell(self)
 
     async def webSocketMessage(self, ws: CFWebSocket, message: Any) -> None:  # noqa: N802
         if getattr(ws, "readyState", _OPEN) != _OPEN:
@@ -224,6 +226,7 @@ class _LifecycleMixin:
                 ws.close(1001, "session deleted")
             return
         self._record_runtime_activation()
+        await self.catch_up_shell()
         role = self._socket_role(ws)
         if role == "worker":
             if not await self.activate_worker_socket(ws):
@@ -231,10 +234,6 @@ class _LifecycleMixin:
         else:
             if role == "browser":
                 self._restore_browser_identity(ws)
-                if self._ushell is None:
-                    # The shell of the edge lives in the runtime, and went with the last one.
-                    init_ushell(self)
-                    await on_browser_connected(self)
             else:
                 self._register_socket(ws, role)
         message = _plain(message)

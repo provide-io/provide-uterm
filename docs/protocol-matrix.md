@@ -52,6 +52,11 @@ in the jobs `live-matrix` and `multi-backend-playwright`.
 `uterm-ts` has every command of `uterm`: `server`, `proxy`, `listen`, `share`,
 `tunnel`, `inspect`, `watch`, `audit`, `gateway` and `ssh-key`.
 
+Which connector types each server hosts is checked, not only said: the live matrix
+uses a session of every type on every server, and
+[`hosting.json`](../conformance/live/hosting.json) names the servers that do not
+host one, each with the reason.
+
 ## Multi-session fan-out
 
 Fan-out has a stricter security contract than ordinary group access: access to
@@ -127,7 +132,6 @@ A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
 
 | Surface | Python | Go |
 |---|---|---|
-| `WS /ws/browser/{id}/term` for somebody who is signed in and may not have the session | accepts the socket and closes it with 1008 `insufficient privileges` | answers the handshake with 403, and opens no socket |
 | `uterm gateway` against a server without an SSH login | begins to listen, and tells each visitor | says so and does not start |
 | Half of a character in what a client sends (`"\ud800"` in JSON) | becomes `?` | becomes U+FFFD |
 | `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | PNG, APNG, GIF and JPEG; the others are refused by name |
@@ -151,7 +155,7 @@ them positionally.
 | `hello.hijack_step_supported` | `true` | `true` |
 | `hello.mcp_supported` | `true` | key omitted |
 | `hello.vnc_supported` | `true` | key omitted |
-| Human VNC relay (browser RFB proxy) | `WS …/hijack/{id}/gui/vnc` (authz + RFB filter; upstream dial optional) | N/A |
+| Human VNC relay (browser RFB proxy) | `WS …/hijack/{id}/gui/vnc` (authz + RFB filter; litevirt or RFB console) | N/A |
 | WS frame `hijack_request` | served | served |
 | WS frame `hijack_release` | served | served |
 | WS frame `hijack_step` | served | served |

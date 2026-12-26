@@ -60,7 +60,7 @@ function scopesIn(body: Readonly<Record<string, unknown>>): string[] | Response 
   if (!Array.isArray(body.scopes)) {
     return refusal(422, "scopes must be a list of role scopes");
   }
-  const scopes = [...new Set(body.scopes.map((scope) => pyStrip(pyStr(scope))).filter((scope) => scope !== ""))];
+  const scopes = [...new Set(body.scopes.map((scope) => pyStr(scope)))];
   if (scopes.length === 0) {
     return refusal(422, "scopes must include at least one role scope");
   }

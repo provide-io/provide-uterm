@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from starlette.websockets import WebSocket
 
-__all__ = ["WebSocketAuthDenied", "handle_ws_auth_denied", "install_ws_denial_support"]
+__all__ = ["WebSocketAuthDenied", "handle_ws_auth_denied", "install_ws_denial_support", "refuse_handshake"]
 
 # The ASGI extension a server must advertise for a denial response to be
 # deliverable. uvicorn advertises it on every websocket implementation, and so
@@ -87,19 +87,24 @@ class _IncompleteHandshakeFilter(logging.Filter):
         return not _denial_sent.get()
 
 
-async def handle_ws_auth_denied(websocket: WebSocket, exc: WebSocketAuthDenied) -> None:
-    """Answer a refused handshake with ``exc.status_code`` instead of a 403 close."""
+async def refuse_handshake(websocket: WebSocket, status_code: int, detail: str) -> None:
+    """Answer the handshake of *websocket*, which nobody has accepted, with *status_code*."""
     if _DENIAL_EXTENSION not in websocket.scope.get("extensions", {}):
         # An ASGI server without the extension cannot carry a status, so fall
         # back to what Starlette would have done unaided: close before accept,
         # which the server reports to the client as 403.
-        await websocket.close(code=WS_1008_POLICY_VIOLATION, reason=exc.detail)
+        await websocket.close(code=WS_1008_POLICY_VIOLATION, reason=detail)
         return
 
-    headers = _BEARER_CHALLENGE if exc.status_code == HTTP_401_UNAUTHORIZED else None
-    response = JSONResponse({_DETAIL_KEY: exc.detail}, status_code=exc.status_code, headers=headers)
+    headers = _BEARER_CHALLENGE if status_code == HTTP_401_UNAUTHORIZED else None
+    response = JSONResponse({_DETAIL_KEY: detail}, status_code=status_code, headers=headers)
     await websocket.send_denial_response(response)
     _denial_sent.set(True)
+
+
+async def handle_ws_auth_denied(websocket: WebSocket, exc: WebSocketAuthDenied) -> None:
+    """Answer a refused handshake with ``exc.status_code`` instead of a 403 close."""
+    await refuse_handshake(websocket, exc.status_code, exc.detail)
 
 
 def install_ws_denial_support(app: FastAPI) -> None:

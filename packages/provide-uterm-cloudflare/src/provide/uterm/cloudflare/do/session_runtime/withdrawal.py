@@ -74,7 +74,8 @@ class _WithdrawalMixin:
         _entry_due_at: float
         _registry_unreadable: bool
         _tunnel_worker_token_hash: str | None
-        _ushell_started: bool
+        _ushell: Any
+        catch_up_shell: Any
         _all_live_sockets: Any
         _attachment_data: Any
         _leave: Any
@@ -239,6 +240,7 @@ class _WithdrawalMixin:
             return
         self._alarm_at = None
         self._keep(_ALARM_AT, None)
+        await self.catch_up_shell()
         async with self.input_delivery_guard():
             expired = await self.end_expired_lease()
         if expired:
@@ -252,7 +254,7 @@ class _WithdrawalMixin:
         lease = self.hijack.session
         if lease is not None:
             self.wake_at(time.time() + lease.lease_expires_at - time.monotonic())
-        connected = self.worker_ws is not None or self._ushell_started
+        connected = self.worker_ws is not None or self._ushell is not None
         if not await self.report_to_registry(connected=connected) or connected or by_a_token:
             self.wake_at(time.time() + KV_REFRESH_S)
 

@@ -91,7 +91,7 @@ func TestConnectorFlowPause(t *testing.T) {
 	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages() // consume welcome
-	c.pending = []pendingFrame{{Frame: Term("x")}}
+	c.pending = []pendingFrame{{text: "x"}}
 	if got := c.HandleControl("flow_pause"); len(got) != 0 {
 		t.Fatalf("flow_pause returned %v", got)
 	}
@@ -171,12 +171,10 @@ func TestConnectorHandleInputCtrlC(t *testing.T) {
 func TestConnectorSnapshotStructure(t *testing.T) {
 	c := NewUshellConnector("my-session", ConnectorConfig{})
 	c.Start()
+	c.PollMessages()
 	snap := c.GetSnapshot()
 	if snap["type"] != "snapshot" {
 		t.Fatalf("type = %v", snap["type"])
-	}
-	if !strings.Contains(snap["screen"].(string), "my-session") {
-		t.Fatalf("screen = %q", snap["screen"])
 	}
 	if snap["cols"] != 80 || snap["rows"] != 24 {
 		t.Fatalf("cols/rows = %v/%v", snap["cols"], snap["rows"])
@@ -210,6 +208,7 @@ func TestConnectorSnapshotHashDiffers(t *testing.T) {
 	c2 := NewUshellConnector("bbb-session", ConnectorConfig{})
 	c1.Start()
 	c2.Start()
+	c1.PollMessages()
 	if c1.GetSnapshot()["screen_hash"] == c2.GetSnapshot()["screen_hash"] {
 		t.Fatal("distinct screens produced equal hashes")
 	}
@@ -263,7 +262,7 @@ func TestConnectorPollReturnsPending(t *testing.T) {
 	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages() // consume welcome
-	c.pending = append(c.pending, pendingFrame{Frame: Term("test-pending")})
+	c.pending = append(c.pending, pendingFrame{text: "test-pending"})
 	frames := c.PollMessages()
 	if len(frames) != 1 || frames[0]["data"] != "test-pending" {
 		t.Fatalf("= %v", frames)

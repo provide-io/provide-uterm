@@ -333,10 +333,7 @@ public sealed partial class UtermServer
             _deps.Hub.Registry.Get(workerId)!.InputMode = tdef.InputMode;
         }
 
-        if (_deps.Registry is InMemorySessionRegistry mem)
-        {
-            mem.MarkWorker(workerId, true, false);
-        }
+        MarkWorker(workerId, isOnline: true);
 
         await _deps.Hub.Conn.BroadcastToBrowsersAsync(
             workerId,

@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     import argparse
 
 from provide.uterm.cli._opener import open_named
-from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, why_ended
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, say_refused, why_ended
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.json_nesting import loads
 from provide.uterm.server.connector_secrets import display_url
@@ -181,8 +181,13 @@ async def _run_inspect(
     if worker_token:
         headers["Authorization"] = f"Bearer {worker_token}"
 
-    async with unquoted(ws_endpoint):
-        ws = await websockets.connect(ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection)
+    try:
+        async with unquoted(ws_endpoint):
+            ws = await websockets.connect(
+                ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection
+            )
+    except websockets.InvalidStatus as exc:
+        say_refused(exc)
     # A tunnel that has ended by now is told by the receiver below, like any other.
     with suppress(websockets.ConnectionClosed):
         await ws.send(

@@ -15,8 +15,16 @@ from websockets.exceptions import ConnectionClosedError
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.gateway import ssh_visit
-from provide.uterm.gateway.server_client import NoAnswerError, NotLetInError, Person, Session, Visitor
-from provide.uterm.gateway.ssh_visit import CANNOT_ASK, LOST, NO_SESSIONS, NOT_LET_IN, NOT_OPENED, visit
+from provide.uterm.gateway.server_client import (
+    NoAnswerError,
+    NoSshLoginError,
+    NotLetInError,
+    NotOpenedError,
+    Person,
+    Session,
+    Visitor,
+)
+from provide.uterm.gateway.ssh_visit import CANNOT_ASK, LOST, NO_SESSIONS, NO_SSH_LOGIN, NOT_LET_IN, NOT_OPENED, visit
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -117,6 +125,7 @@ def _no_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     ("answer", "said"),
     [
         (NoAnswerError(), CANNOT_ASK),
+        (NoSshLoginError(), NO_SSH_LOGIN),
         (NotLetInError(), NOT_LET_IN),
         (Person("alice", "operator", ()), f"{GREETING}{NO_SESSIONS}"),
         (Person("al\x1b[31mice\u202e", "op\x07erator", ()), f"Signed in as al[31mice (operator)\r\n{NO_SESSIONS}"),
@@ -302,9 +311,10 @@ async def test_a_removed_key_ends_it_with_the_reason_and_for_good() -> None:
     assert terminal.text == f"{GREETING}\r\nThe server has ended this connection: this SSH key was removed\r\n"
 
 
-async def test_a_session_that_is_closed_to_them_is_not_tried_again() -> None:
+@pytest.mark.parametrize("closed", [NotOpenedError(), Socket(code=1008, reason="too many connections")])
+async def test_a_session_that_is_closed_to_them_is_not_tried_again(closed: Any) -> None:
     terminal = Terminal(stays=True)
-    assert await _visit(terminal, Server(Socket(code=1008, reason="insufficient privileges"))) == 1
+    assert await _visit(terminal, Server(closed)) == 1
     assert terminal.text == f"{GREETING}{NOT_OPENED}\r\n"
 
 

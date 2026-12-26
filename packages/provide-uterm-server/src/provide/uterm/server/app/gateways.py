@@ -15,8 +15,8 @@ from provide.telemetry import get_logger
 from provide.uterm.control.plane.sqlite.connection import resolve_database_path
 from provide.uterm.server.app.auth import _is_loopback_host
 from provide.uterm.server.app.open_doors import route_path
-from provide.uterm.server.app.ws_denial import WebSocketAuthDenied
 from provide.uterm.server.withdrawal import VISIT
+from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -123,14 +123,18 @@ async def admit_through_gateway(
     return True
 
 
+# What else a request can log in with.
+_OTHER_CREDENTIALS = ("cookie", "x-api-key")
+
+
 def _knock(connection: HTTPConnection, authorization: list[str]) -> Any:
     from provide.uterm.server.gateway_login import Knock, door_of
 
     scope = connection.scope
     return Knock(
         authorization=authorization,
-        other_credentials="cookie" in connection.headers or "x-api-key" in connection.headers,
-        door=door_of(scope["type"], scope.get("method", ""), route_path(scope)),
+        other_credentials=any(name in connection.headers for name in _OTHER_CREDENTIALS),
+        door=door_of(scope["type"], scope.get("method"), route_path(scope)),
         peer=connection.client.host if connection.client is not None else "",
     )
 

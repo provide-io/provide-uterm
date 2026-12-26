@@ -176,7 +176,7 @@ class TestQuickConnectAuthorization:
         req = _request(registry=reg, authz_obj=_authz())
 
         with pytest.raises(HTTPException) as exc:
-            await _handler()(req, {"connector_type": " ushell "})
+            await _handler()(req, {"connector_type": "ushell"})
 
         assert (exc.value.status_code, exc.value.detail) == (403, "insufficient privileges")
         reg.create_session.assert_not_awaited()
@@ -192,9 +192,9 @@ class TestQuickConnectPayloadDefaults:
         _result, _calls, reg = await _run_connect({})
         assert _created_payload(reg)["connector_type"] == "ssh"
 
-    async def test_connector_type_is_stripped(self) -> None:
+    async def test_connector_type_is_taken_as_it_is(self) -> None:
         _result, _calls, reg = await _run_connect({"connector_type": "  telnet  "})
-        assert _created_payload(reg)["connector_type"] == "telnet"
+        assert _created_payload(reg)["connector_type"] == "  telnet  "
 
     async def test_display_name_defaults_to_the_connector_type(self) -> None:
         _result, _calls, reg = await _run_connect({"connector_type": "telnet"})
@@ -213,9 +213,9 @@ class TestQuickConnectPayloadDefaults:
         _result, _calls, reg = await _run_connect({})
         assert _created_payload(reg)["input_mode"] == "open"
 
-    async def test_input_mode_is_taken_from_the_payload_and_stripped(self) -> None:
+    async def test_input_mode_is_taken_from_the_payload_as_it_is(self) -> None:
         _result, _calls, reg = await _run_connect({"input_mode": " hijack "})
-        assert _created_payload(reg)["input_mode"] == "hijack"
+        assert _created_payload(reg)["input_mode"] == " hijack "
 
 
 class TestQuickConnectTags:

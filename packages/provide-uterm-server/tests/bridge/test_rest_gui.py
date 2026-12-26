@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import socket
 import struct
 import time
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ import pytest
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
@@ -197,7 +199,7 @@ class TestAttach:
         """The socket error names the console's address; the caller named a target id."""
         from provide.uterm.server import rfb_session
 
-        def _refuse(_target: Any, _addresses: tuple[str, ...]) -> Any:
+        def _refuse(_target: Any, _addresses: tuple[str, ...], _deadline: float) -> Any:
             raise ConnectionRefusedError(61, "Connect call failed ('10.9.8.7', 5900)")
 
         monkeypatch.setattr(rfb_session.RfbGraphicalSession, "connect", staticmethod(_refuse))
@@ -209,6 +211,53 @@ class TestAttach:
         assert _status(resp) == 502
         assert _body(resp) == {"error": "rfb connect failed: the console did not accept a session"}
         assert "10.9.8.7" not in json.dumps(_body(resp))
+
+    @pytest.mark.parametrize(
+        ("took", "error", "said"),
+        [
+            (14.9, "ATTACH_RFB_FAILED", "gui_attach_rfb_failed"),
+            (15.0, "ATTACH_HANDSHAKE_FAILED", "gui_attach_timed_out"),
+        ],
+    )
+    async def test_a_console_has_fifteen_seconds_from_the_lookup_of_its_host(
+        self, monkeypatch: pytest.MonkeyPatch, took: float, error: str, said: str
+    ) -> None:
+        clock, logger = MagicMock(return_value=1000.0), MagicMock()
+        monkeypatch.setattr(rest_gui.time, "monotonic", clock)
+        monkeypatch.setattr(rest_gui, "logger", logger)
+
+        def _fail(_target: Any, _addresses: tuple[str, ...], deadline: float) -> Any:
+            assert deadline == 1015.0
+            clock.return_value = 1000.0 + took
+            raise TimeoutError("the console was not ready in time")
+
+        monkeypatch.setattr(RfbGraphicalSession, "connect", staticmethod(_fail))
+        req = _FakeRequest(
+            principal=_principal(), authz=_authz(), targets=_seeded_targets(), body={"target_id": "gt-rfb"}
+        )
+        resp = await _endpoint(_hub(), ATTACH)(req, WID)
+        assert (_status(resp), _body(resp)) == (502, {"error": getattr(rest_gui, error)})
+        ((text, *details), _) = logger.info.call_args
+        assert (text % tuple(details)).startswith(said)
+
+    async def test_a_console_that_is_not_ready_in_time_is_told_from_one_that_refuses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert rest_gui.ATTACH_HANDSHAKE_FAILED == "gui handshake failed: the console did not complete the handshake"
+        monkeypatch.setattr(TerminalDefaults, "CONSOLE_HANDSHAKE_S", 0.2)
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            targets = InMemoryGraphicalTargetRegistry()
+            endpoint = f"127.0.0.1:{silent.getsockname()[1]}"
+            targets.add_static(
+                GraphicalTargetDefinition(target_id="lab", tenant_id="acme", protocol="rfb", endpoint=endpoint)
+            )
+            req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+            resp = await _endpoint(_hub(), ATTACH)(req, WID)
+            assert (_status(resp), _body(resp)) == (502, {"error": rest_gui.ATTACH_HANDSHAKE_FAILED})
+            caller, _ = silent.accept()
+            with caller:
+                caller.settimeout(5)
+                assert caller.recv(16) == b""
 
     async def test_a_cloud_metadata_console_is_refused_before_the_dial(self) -> None:
         """The egress guard runs first, so a target cannot name 169.254.169.254.
@@ -234,12 +283,12 @@ class TestAttach:
     async def test_an_egress_refusal_does_not_echo_the_guard_reason(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Whatever the guard raises — its own refusal or anything else — the
         caller gets the fixed text, not the host or the exception."""
-        from provide.uterm.server import egress
+        from provide.uterm.server import vnc_upstream
 
         async def _boom(host: str, *, block_private: bool) -> None:
             raise RuntimeError(f"resolver exploded for {host} at /etc/resolv.conf")
 
-        monkeypatch.setattr(egress, "assert_connector_target_allowed", _boom)
+        monkeypatch.setattr(vnc_upstream, "assert_connector_target_allowed", _boom)
         ep = _endpoint(_hub(), ATTACH)
         req = _FakeRequest(
             principal=_principal(), authz=_authz(), targets=_seeded_targets(), body={"target_id": "gt-rfb"}
@@ -300,25 +349,14 @@ class TestAttach:
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
     async def test_a_protocol_with_no_client_is_not_implemented(self) -> None:
-        """litevirt is a registrable protocol this server has no client for.
-
-        The registry accepts memory/rfb/litevirt (SUPPORTED_PROTOCOLS), so a
-        litevirt target can exist and be attached to; only Go speaks litevirt
-        today. 501 is the honest answer — the target is valid, the server is
-        the one that falls short — and it mirrors C#'s 501 for the same
-        protocol.
-        """
-        registry = _seeded_targets()
-        registry.add_static(
-            GraphicalTargetDefinition(
-                target_id="gt-lv", tenant_id="acme", protocol="litevirt", endpoint="127.0.0.1:5900"
-            )
-        )
+        """The registry takes none, so it comes from a store that somebody else wrote."""
+        registry = MagicMock()
+        registry.get.return_value = GraphicalTargetDefinition(target_id="gt-lv", tenant_id="acme", protocol="spice")
         ep = _endpoint(_hub(), ATTACH)
         req = _FakeRequest(principal=_principal(), authz=_authz(), targets=registry, body={"target_id": "gt-lv"})
         resp = await ep(req, WID)
         assert _status(resp) == 501
-        assert _body(resp)["error"] == "graphical protocol not supported: litevirt"
+        assert _body(resp)["error"] == "graphical protocol not supported: spice"
 
     async def test_attaching_again_closes_the_session_it_replaces(self) -> None:
         """A replaced session must be closed, or its socket + reader thread leak.
@@ -357,8 +395,8 @@ class TestAttach:
         assert await _endpoint(hub, ATTACH)(req, WID) == {"ok": True, "target_id": "lab"}
         assert state.graphical_session is console
         console.close.assert_not_called()
-        ((target, addresses), _) = connect.call_args
-        assert target.target_id == "lab"
+        ((dial, addresses, _deadline), _) = connect.call_args
+        assert dial.target_id == "lab"
         assert list(addresses) == ["93.184.215.14"]
 
     async def test_a_session_deleted_while_its_console_is_dialled_gets_none(

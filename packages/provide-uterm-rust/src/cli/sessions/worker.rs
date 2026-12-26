@@ -27,6 +27,11 @@ fn repaint_note() -> Object {
     Object::from_iter([("resized".to_owned(), Value::Bool(true))])
 }
 
+/// What a watch is told of text put out.
+fn text_note(text: &str) -> Object {
+    Object::from_iter([("text".to_owned(), text.into())])
+}
+
 /// What a watch is told when a command typed decided who may type.
 fn mode_note(mode: InputMode) -> Object {
     Object::from_iter([("input_mode".to_owned(), mode.as_str().into())])
@@ -48,6 +53,7 @@ impl Session for ConnectorSession {
         self.connector
             .add_watch(Box::new(move |notice| match notice {
                 Notice::Output(data) => watch(&Object::new(), data),
+                Notice::Text(text) => watch(&text_note(text), &[]),
                 Notice::Repaint => watch(&repaint_note(), &[]),
                 Notice::Mode(mode) => watch(&mode_note(mode), &[]),
             }));

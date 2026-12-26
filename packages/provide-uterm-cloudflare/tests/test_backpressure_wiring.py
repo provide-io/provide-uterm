@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from provide.uterm.cloudflare.do.session_runtime.flow_control import PAUSE, FlowController
 from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
@@ -33,6 +34,7 @@ class _Host(_SessionRuntimeIoMixin):
         self.browser_sockets: dict[str, object] = {}
         self.browser_hijack_owner: dict[str, str] = {}
         self._ushell = None
+        self._worker_generation = None
         self._flow_watch = None
         self.last_snapshot = None
         self.ctx = SimpleNamespace(getWebSockets=list)  # [] → fall back to browser_sockets
@@ -107,44 +109,24 @@ async def test_recovery_via_ack_requests_worker_snapshot() -> None:
     assert [f["type"] for f in host.sent] == ["snapshot_req"]
 
 
-class _Ushell:
-    """Stub in-DO ushell producer recording the control actions it receives."""
-
-    def __init__(self) -> None:
-        self.controls: list[str] = []
-
-    async def handle_control(self, action: str) -> list[dict[str, object]]:
-        self.controls.append(action)
-        if action == "snapshot_request":
-            return [{"type": "snapshot", "screen": "S"}]
-        return []
-
-
-async def test_signal_worker_flow_routes_to_ushell() -> None:
-    """An in-DO ushell producer is flow-paused via handle_control, not a worker WS."""
+async def test_the_shell_of_the_object_is_told_to_wait_as_a_worker_is() -> None:
     host = _Host(worker_ws=None)
-    ush = _Ushell()
-    host._ushell = ush
+    host._ushell = AsyncMock()
     await host._signal_worker_flow(PAUSE)
-    assert ush.controls == ["flow_pause"]
-    assert host.sent == []  # no external worker WS involved
+    host._ushell.control.assert_awaited_once_with("flow_pause")
+    assert host.sent == []
 
 
-async def testrequest_snapshot_routes_to_ushell_and_broadcasts() -> None:
-    """ushell resync: snapshot_request returns frames inline → broadcast to browsers."""
+async def test_the_shell_of_the_object_paints_its_screen_again() -> None:
     host = _Host(worker_ws=None)
-    ush = _Ushell()
-    host._ushell = ush
-    viewer = object()
-    host.browser_sockets = {host.ws_key(viewer): viewer}
+    host._ushell = AsyncMock()
     await host.request_snapshot()
-    assert ush.controls == ["snapshot_request"]
-    delivered = host.delivered.get(host.ws_key(viewer), [])
-    assert any(f.get("type") == "snapshot" for f in delivered)
+    host._ushell.repaint.assert_awaited_once_with()
+    assert host.sent == []
 
 
 async def test_the_shell_of_the_object_is_asked_for_an_analysis() -> None:
     host = _Host(worker_ws=None)
-    host._ushell = _Ushell()
+    host._ushell = AsyncMock()
     assert await host.request_analysis()
-    assert host._ushell.controls == ["analyze"]
+    host._ushell.analyze.assert_awaited_once_with()

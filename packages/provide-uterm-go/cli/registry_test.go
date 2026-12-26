@@ -10,10 +10,12 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 func init() {
@@ -35,7 +37,7 @@ func newTestRegistry(t *testing.T) *SessionRegistryImpl {
 	r.connect = func(_ context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
 		switch def.ConnectorType {
 		case "boom":
-			return nil, errors.New("dial failed")
+			return nil, &transports.SettingsError{Err: errors.New("dial failed")}
 		case "none":
 			return nil, nil
 		default:
@@ -43,6 +45,28 @@ func newTestRegistry(t *testing.T) *SessionRegistryImpl {
 		}
 	}
 	return r
+}
+
+// startSession is StartSession, and its first attempt.
+func startSession(ctx context.Context, r *SessionRegistryImpl, id string) (*server.SessionStatus, error) {
+	if _, err := r.StartSession(ctx, id); err != nil {
+		return nil, err
+	}
+	return attempted(ctx, r, id)
+}
+
+// attempted is the status of a session once the attempt to bring it up is over.
+func attempted(ctx context.Context, r *SessionRegistryImpl, id string) (*server.SessionStatus, error) {
+	for {
+		r.mu.Lock()
+		e := r.entries[id]
+		pending := e != nil && e.starting != nil && e.lifecycle == server.LifecycleStarting
+		r.mu.Unlock()
+		if !pending {
+			return r.GetSession(ctx, id)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func TestRegistrySeedAndList(t *testing.T) {
@@ -87,7 +111,7 @@ func TestStartAutoStartSessions(t *testing.T) {
 
 	r.StartAutoStartSessions(ctx)
 
-	st, err = r.GetSession(ctx, "provide-shell")
+	st, err = attempted(ctx, r, "provide-shell")
 	if err != nil {
 		t.Fatalf("GetSession after boot: %v", err)
 	}
@@ -244,7 +268,7 @@ func TestRegistryLifecycleTransitions(t *testing.T) {
 	ctx := context.Background()
 
 	// Start a live (fake) connector.
-	st, err := r.StartSession(ctx, "provide-shell")
+	st, err := startSession(ctx, r, "provide-shell")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -252,7 +276,7 @@ func TestRegistryLifecycleTransitions(t *testing.T) {
 		t.Fatalf("expected running+connected, got %+v", st)
 	}
 	// Starting again while connected is a no-op returning running.
-	if st2, _ := r.StartSession(ctx, "provide-shell"); st2.LifecycleState != "running" {
+	if st2, _ := startSession(ctx, r, "provide-shell"); st2.LifecycleState != "running" {
 		t.Fatalf("restart-idempotent failed: %+v", st2)
 	}
 
@@ -266,10 +290,10 @@ func TestRegistryLifecycleTransitions(t *testing.T) {
 	}
 
 	// Restart brings it back.
-	st, err = r.RestartSession(ctx, "provide-shell")
-	if err != nil {
-		t.Fatalf("restart: %v", err)
+	if st, err = r.RestartSession(ctx, "provide-shell"); err != nil || st.LifecycleState != "starting" {
+		t.Fatalf("restart: %+v, %v", st, err)
 	}
+	st, _ = attempted(ctx, r, "provide-shell")
 	if st.LifecycleState != "running" {
 		t.Fatalf("expected running after restart, got %+v", st)
 	}
@@ -280,7 +304,7 @@ func TestRegistryStartErrorAndNoConnector(t *testing.T) {
 	ctx := context.Background()
 
 	_, _ = r.CreateSession(ctx, map[string]any{"session_id": "boom", "connector_type": "boom"})
-	st, err := r.StartSession(ctx, "boom")
+	st, err := startSession(ctx, r, "boom")
 	if err != nil {
 		t.Fatalf("start boom: %v", err)
 	}
@@ -292,7 +316,7 @@ func TestRegistryStartErrorAndNoConnector(t *testing.T) {
 	}
 
 	_, _ = r.CreateSession(ctx, map[string]any{"session_id": "none", "connector_type": "none"})
-	st, err = r.StartSession(ctx, "none")
+	st, err = startSession(ctx, r, "none")
 	if err != nil {
 		t.Fatalf("start none: %v", err)
 	}
@@ -300,7 +324,7 @@ func TestRegistryStartErrorAndNoConnector(t *testing.T) {
 		t.Fatalf("expected running+not-connected, got %+v", st)
 	}
 
-	if _, err := r.StartSession(ctx, "missing"); !errors.Is(err, server.ErrSessionNotFound) {
+	if _, err := startSession(ctx, r, "missing"); !errors.Is(err, server.ErrSessionNotFound) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
@@ -330,7 +354,7 @@ func TestRegistrySetModeAndClear(t *testing.T) {
 		t.Fatalf("setmode: %v %+v", err, st)
 	}
 	// Clear with a live session.
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if _, err := r.ClearSession(ctx, "provide-shell"); err != nil {
@@ -358,7 +382,7 @@ func TestRegistryOpaqueAndAnnotate(t *testing.T) {
 	}
 
 	// With a live connector.
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	ts, seq, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{Label: "l"})
@@ -382,7 +406,7 @@ func TestRegistryStartDeletedMidConnect(t *testing.T) {
 		_ = r.DeleteSession(ctx, def.SessionID)
 		return newFakeConnector(), nil
 	}
-	if _, err := r.StartSession(ctx, "provide-shell"); !errors.Is(err, server.ErrSessionNotFound) {
+	if _, err := startSession(ctx, r, "provide-shell"); !errors.Is(err, server.ErrSessionNotFound) {
 		t.Fatalf("want ErrSessionNotFound after mid-connect delete, got %v", err)
 	}
 }
@@ -390,7 +414,7 @@ func TestRegistryStartDeletedMidConnect(t *testing.T) {
 func TestRegistryDelete(t *testing.T) {
 	r := newTestRegistry(t)
 	ctx := context.Background()
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if err := r.DeleteSession(ctx, "provide-shell"); err != nil {

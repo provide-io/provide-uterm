@@ -24,6 +24,7 @@ import {
   type ServerFeature,
   settingsOf,
   sharedRoute,
+  unauthenticated,
 } from "./feature.ts";
 import { visitsOf } from "./open-doors.ts";
 import { mountPrefix } from "./page-html.ts";
@@ -76,7 +77,7 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
     return body;
   }
   const { connector_type = "ssh", input_mode = "open", display_name, tags, recording_enabled } = body;
-  const connectorType = text(connector_type);
+  const connectorType = pyStr(connector_type);
   if (!(await app.hub.authorization.canUseConnector(call.principal, connectorType))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
@@ -90,7 +91,7 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
     display_name: (pyTruthy(display_name) && text(display_name)) || connectorType,
     connector_type: connectorType,
     connector_config: Object.fromEntries(Object.entries(body).filter(([name]) => !SESSION_FIELDS.has(name))),
-    input_mode: text(input_mode),
+    input_mode,
     tags: Array.isArray(tags) ? tags.map(text).filter((tag) => tag !== "") : [],
     auto_start: true,
     ephemeral: true,
@@ -136,7 +137,7 @@ async function createTunnel(app: AppServices, call: RouteCall): Promise<Response
   }
   const ttlS = Math.max(MIN_TTL_S, Math.min(asked ?? defaultTtlS, defaultTtlS * MAX_TTL_FACTOR));
   const { tunnel_type = "terminal", display_name } = body;
-  const type = text(tunnel_type);
+  const type = pyStr(tunnel_type);
   const name = pyTruthy(display_name) ? text(display_name) : "tunnel";
   const tunnelId = newId("tunnel");
   return answered(async () => {
@@ -256,6 +257,9 @@ function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response
   const isShared = tunnels.typeOf(workerId) !== undefined;
   const isForAll = isShared ? hub.isWorkerToken(token) : hub.admitsWorker(token);
   const isAgent = !isForAll && isShared && tunnels.admitsAgent(workerId, token, clientAddress);
+  if (!isForAll && !isAgent) {
+    return malformedId(workerId) ?? unauthenticated();
+  }
   const arrival = workerArrival();
   const onConnected = (connected: boolean) => sessions.setTunnelConnected(workerId, connected);
   return (
@@ -270,7 +274,7 @@ function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response
       }
       // One whose token was changed meanwhile is closed by now.
       if (visit.end === undefined) {
-        await serveTunnel(hub, connection, { workerId, admitted: isForAll || isAgent, arrival, onConnected });
+        await serveTunnel(hub, connection, { workerId, arrival, onConnected });
       }
     })
   );

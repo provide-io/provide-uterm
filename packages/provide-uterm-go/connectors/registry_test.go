@@ -9,10 +9,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"reflect"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 func TestRegisteredTypes(t *testing.T) {
@@ -48,6 +51,13 @@ func sortedCopy(s []string) []string {
 func TestBuildUnknownType(t *testing.T) {
 	if _, err := Build("s", "n", "nonexistent", nil); err == nil {
 		t.Fatal("expected unsupported connector_type error")
+	}
+	// Whatever is refused here is refused for good.
+	for kind, config := range map[string]map[string]any{"nope": nil, "websocket": {}} {
+		var settings *transports.SettingsError
+		if _, err := Build("s", "S", kind, config); !errors.As(err, &settings) {
+			t.Errorf("%s: %v", kind, err)
+		}
 	}
 }
 

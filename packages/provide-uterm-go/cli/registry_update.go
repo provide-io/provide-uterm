@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -23,7 +24,7 @@ var mutableSessionFields = []string{
 
 // unknownInputMode refuses a mode that the session id cannot be put in.
 func unknownInputMode(id string, mode any) error {
-	return refused("Value error, invalid input_mode for %s: %s", id, server.PythonStr(mode))
+	return refused("Value error, invalid input_mode for %s: %s", id, screen.PyStr(mode))
 }
 
 // updatedDefinition is def with a payload's mutable fields, or the first of them
@@ -95,7 +96,7 @@ func updatedDefinition(def serverconfig.SessionDefinition, payload map[string]an
 	}
 	if visibility, given := payload["visibility"]; given {
 		if !knownVisibility(visibility) {
-			return def, refused("Value error, invalid visibility for %s: %s", def.SessionID, server.PythonRepr(visibility))
+			return def, refused("Value error, invalid visibility for %s: %s", def.SessionID, screen.PyRepr(visibility))
 		}
 		def.Visibility = visibility.(string)
 	}

@@ -91,7 +91,7 @@ class SshKeys:
         self._seen: OrderedDict[tuple[str | None, str], tuple[str, float]] = OrderedDict()
 
     @asynccontextmanager
-    async def _store(self, *, change: bool) -> AsyncGenerator[SshKeyStore]:
+    async def _store(self, *, change: bool = False) -> AsyncGenerator[SshKeyStore]:
         async with self._lock:
             tx = await self._plane.begin()
             try:
@@ -163,7 +163,7 @@ class SshKeys:
 
     async def list_for(self, principal: Principal, *, as_admin: bool = False) -> list[SshKeyRecord]:
         """The person's own keys or, *as_admin*, all that they answer for: their tenant's, or everybody's."""
-        async with self._store(change=False) as store:
+        async with self._store() as store:
             if not as_admin:
                 return await store.list_ssh_keys(principal.tenant_id, principal.subject_id)
             if principal.tenant_id is None:
@@ -193,7 +193,7 @@ class SshKeys:
             return record, refused
 
     async def look_up_all(self, fingerprints: Iterable[str]) -> dict[str, SshKeyRecord | None]:
-        async with self._store(change=False) as store:
+        async with self._store() as store:
             return {fingerprint: await store.get_ssh_key(fingerprint) for fingerprint in fingerprints}
 
     async def signed_in(self, principal: Principal) -> None:

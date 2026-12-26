@@ -672,87 +672,6 @@ mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_76"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 
 # ---------------------------------------------------------------------------
-# routes/tunnels.py — mutmut names every mutant after the enclosing factory
-# (``x_tunnel_capability_handlers__mutmut_N``) because the four handlers are
-# nested defs inside it, so the ids below span all four.
-#
-# Two families, both unkillable rather than untested.
-#
-# 1. typing.cast(type, value) is a RUNTIME NO-OP: it returns `value` unchanged
-#    and never inspects the type argument, which exists only for static
-#    checkers. Nulling or mangling that string cannot change behaviour. Same
-#    reasoning as the connection.py / connection_hijack.py cast() entries above.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_300"
-reason = "cast(None, uterm_tunnel_tokens) in create_tunnel — typing.cast is a runtime no-op; the type arg is ignored."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_305"
-reason = 'cast(<mangled type string>, uterm_tunnel_tokens) — runtime no-op; the type string (XX-wrapped or upper-cased) is ignored.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_304"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) — runtime no-op; type-string case has no effect.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_307"
-reason = "cast(None, uterm_tunnel_invites) in create_tunnel — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_312"
-reason = 'cast(<mangled type string>, uterm_tunnel_invites) — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_311"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_517"
-reason = "cast(None, uterm_tunnel_tokens) in revoke_tunnel_tokens — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_522"
-reason = 'cast(<mangled type string>, uterm_tunnel_tokens) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_521"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_529"
-reason = "cast(None, uterm_tunnel_invites) in revoke_tunnel_tokens — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_534"
-reason = 'cast(<mangled type string>, uterm_tunnel_invites) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_533"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_596"
-reason = "cast(None, uterm_tunnel_tokens) in rotate_tunnel_tokens — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_601"
-reason = 'cast(<mangled type string>, uterm_tunnel_tokens) in rotate — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_600"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) in rotate — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_603"
-reason = "cast(None, uterm_tunnel_invites) in rotate_tunnel_tokens — typing.cast runtime no-op. Sits between two mutants that are NOT equivalent (563 replaces the variable with None, 565 replaces the cast's value argument); both are killed by the invite-store assertions."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_608"
-reason = 'cast(<mangled type string>, uterm_tunnel_invites) in rotate — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_607"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in rotate — runtime no-op.'
-# NOTE: the sibling mutants that replace the cast's *value* argument
-# (``= None``, ``cast(type, None)``) are NOT listed — those change behaviour and
-# are killed by the invite-store assertions in
-# test_routes_tunnels_tokens_mutation_killing.py.
-#
-# 2. quick_connect's ``payload.get("tags", [])`` default is unreachable: the very
-#    next line guards with ``isinstance(tags_raw, list)``, so a missing "tags"
-#    key yields [] whether the default is [], None, or absent entirely. The
-#    default is defensive style, not behaviour.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_54"
-reason = 'payload.get("tags", None) — the isinstance(tags_raw, list) guard maps both None and [] to the same empty tag list.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_56"
-reason = 'payload.get("tags") with the default dropped — identical: get returns None, the isinstance guard yields [].'
-
-# ---------------------------------------------------------------------------
 # routes/sessions.py — mutmut names every mutant after the enclosing factory
 # (``x_session_capability_handlers__mutmut_N``); the 19 handlers are nested defs
 # inside it, so the ids below span several of them.
@@ -793,10 +712,10 @@ reason = 'list_sessions order default -> "DESC": same, `!= "asc"` is true either
 #    FileResponse("x.json", filename="x.json", media_type=None).media_type ==
 #    "application/json", the same value the literal supplies.
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1074"
+mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1075"
 reason = 'recording_download media_type -> None: Starlette guesses "application/json" from the .json filename, so the response header is byte-identical.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1077"
+mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1078"
 reason = "recording_download media_type argument dropped: same guess from the filename — identical response."
 
 # -------------------------------------------------------------------------

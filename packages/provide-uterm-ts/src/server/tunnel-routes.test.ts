@@ -141,6 +141,21 @@ describe("whoever has a link", () => {
     expect(known("/app/", `uterm_tunnel_undefined=${token}; uterm_tunnel_=${token}`)).toEqual({ principal: own });
   });
 
+  it("is looked for only where there is a token, or the log would tell of attempts that nobody made", () => {
+    const { logger, events } = recording();
+    const { app } = built(() => serve([{ session_id: "s1" }], {}, { logger }));
+    tunnelsOf(app).open("s1", { type: "terminal", ttlS: 60, clientAddress: undefined });
+    const own = linkHolder("x", "share");
+    const refused = () => events("tunnel_token_validation_failed");
+    for (const cookie of ["", "uterm_tunnel_s1="]) {
+      expect(withLink(app, { headers: new Headers({ cookie }) }, "/app/session/s1", own)).toEqual({ principal: own });
+    }
+    expect(tunnelsOf(app).admitsAgent("s1", "", undefined)).toBe(false);
+    expect(refused()).toEqual([]);
+    withLink(app, { headers: new Headers({ cookie: "uterm_tunnel_s1=guess" }) }, "/app/session/s1", own);
+    expect(refused()).toHaveLength(1);
+  });
+
   it("has it at the paths of the session, wherever the pages are", () => {
     expect(sharedSession("/pages/session/s1", "/pages")).toBe("s1");
     expect(sharedSession("/elsewhere/session/s1", "/pages")).toBeUndefined();
@@ -343,7 +358,7 @@ describe("a connection in one request", () => {
       "POST",
       "/api/connect",
       {
-        connector_type: " shell ",
+        connector_type: "shell",
         display_name: " box ",
         input_mode: "hijack",
         tags: [" a ", "", 1],
@@ -418,6 +433,8 @@ describe("the tokens of a tunnel", () => {
     expect(ends()).toEqual([NOW + 3600]);
     now += 301;
     tunnels.sweep();
+    // It is gone, and not only too old.
+    now = NOW;
     expect(tunnels.redeem("s1", shareInvite)).toBeUndefined();
     expect(ends()).toEqual([NOW + 3600]);
     now = NOW + 3600;

@@ -22,6 +22,7 @@ import type { PictureLimits } from "../render/picture.ts";
 import { shellCommands } from "./commands.ts";
 import { type AnimatedResult, CommandDispatcher, type ShellCommand } from "./dispatcher.ts";
 import { SHELL_COMMAND_HELP, SHELL_HELP } from "./help.ts";
+import { KeptScreen } from "./kept-screen.ts";
 import { CTRL_C, LineBuffer } from "./line-buffer.ts";
 import { BANNER, CLEAR_SCREEN, PROMPT } from "./output.ts";
 import { type Send, sendByFetch } from "./web.ts";
@@ -61,11 +62,16 @@ export class UshellConnector implements SessionConnector {
   #pending: WorkerMessage[] = [];
   /** The lines typed so far, each run after the one before it. */
   #lines: Promise<void> = Promise.resolve();
+  /** How many of them have not been answered yet. */
+  #running = 0;
   #animation: AbortController | undefined;
   /** What an animation drew, which goes with it if nobody has seen it. */
   readonly #drawn = new WeakSet<WorkerMessage>();
-  /** The last output, which is what somebody who comes later sees. */
-  #lastScreen = "";
+  /**
+   * What was handed out so far, for whoever comes late. Not what still waits:
+   * nobody has seen that, and everybody is going to.
+   */
+  readonly #shown = new KeptScreen();
 
   constructor(sessionId: string, options: UshellOptions = {}) {
     this.#sessionId = sessionId;
@@ -90,6 +96,28 @@ export class UshellConnector implements SessionConnector {
     this.#push(this.#term(BANNER + PROMPT));
   }
 
+  /**
+   * Take the place of a shell that ended without notice, with `screen` for its last.
+   *
+   * @param typed What `typed` was then. If something went on, a new prompt waits to be polled.
+   */
+  goOn(screen: string, typed: string | undefined): void {
+    this.#connected = true;
+    this.#shown.add(screen);
+    if (typed === undefined) {
+      this.#pending.push(this.#term(`\r\n${PROMPT}`));
+    } else {
+      this.#buffer.feed(typed);
+      this.#buffer.takeEcho();
+    }
+  }
+
+  /** What is typed of the next line; `undefined` while a command goes on, or some output waits. */
+  get typed(): string | undefined {
+    const idle = this.#running === 0 && this.#animation === undefined && this.#pending.length === 0;
+    return idle ? this.#buffer.currentLine() : undefined;
+  }
+
   async stop(): Promise<void> {
     this.#connected = false;
     this.#over.abort(new Error("the session ended"));
@@ -104,20 +132,27 @@ export class UshellConnector implements SessionConnector {
     if (!this.#connected || this.#flowPaused) {
       return [];
     }
-    return this.#pending.splice(0);
+    return this.#handOut(this.#pending.splice(0));
+  }
+
+  /** Give messages to whoever asked, and keep their output for whoever comes late. */
+  #handOut(messages: WorkerMessage[]): WorkerMessage[] {
+    for (const { type, data } of messages) {
+      if (type === "term") {
+        this.#shown.add(String(data));
+      }
+    }
+    return messages;
   }
 
   async handleInput(data: string): Promise<WorkerMessage[]> {
     this.#buffer.feed(data);
     const echo = this.#buffer.takeEcho();
     for (const line of this.#buffer.takeCompleted()) {
+      this.#running += 1;
       this.#lines = this.#lines.then(() => this.#run(line));
     }
-    if (echo === "") {
-      return [];
-    }
-    this.#lastScreen = echo;
-    return [this.#term(echo)];
+    return echo === "" ? [] : this.#handOut([this.#term(echo)]);
   }
 
   async #run(line: string): Promise<void> {
@@ -128,20 +163,17 @@ export class UshellConnector implements SessionConnector {
       this.#stopAnimation();
     }
     const result = await this.#dispatcher.dispatch(line);
+    // Before the answer waits: whoever is told of that may ask what is typed.
+    this.#running -= 1;
     if (Array.isArray(result)) {
       for (const text of result) {
-        this.#show(text);
+        this.#push(this.#term(text));
       }
-    } else {
+    } else if (this.#connected) {
       this.#stopAnimation();
       this.#animation = new AbortController();
       void this.#play(result, this.#animation.signal);
     }
-  }
-
-  #show(text: string): WorkerMessage {
-    this.#lastScreen = text;
-    return this.#push(this.#term(text));
   }
 
   #push(message: WorkerMessage): WorkerMessage {
@@ -153,12 +185,13 @@ export class UshellConnector implements SessionConnector {
   /** End the animation, if there is one. Whoever ends it has the prompt or the next frames to show. */
   #stopAnimation(): void {
     this.#animation?.abort();
+    this.#animation = undefined;
     this.#pending = this.#pending.filter((message) => !this.#drawn.has(message));
   }
 
   /** Play to the end, or until somebody ends it. */
   async #play({ frames, fps, loop }: AnimatedResult, stopped: AbortSignal): Promise<void> {
-    let wake: () => void = () => undefined;
+    let wake: () => void;
     stopped.addEventListener("abort", () => wake());
     const wait = () =>
       new Promise<void>((resolve) => {
@@ -172,13 +205,15 @@ export class UshellConnector implements SessionConnector {
       for (const frame of frames) {
         do {
           await wait();
-        } while (this.#pending.length >= MAX_PENDING && !stopped.aborted);
+          // While nobody can follow it stands still, and is no film of the past afterwards.
+        } while ((this.#flowPaused || this.#pending.length >= MAX_PENDING) && !stopped.aborted);
         if (stopped.aborted) {
           return;
         }
-        this.#drawn.add(this.#show(frame));
+        this.#drawn.add(this.#push(this.#term(frame)));
       }
     } while (loop);
+    this.#animation = undefined;
     this.#push(this.#term(PROMPT));
   }
 
@@ -187,16 +222,21 @@ export class UshellConnector implements SessionConnector {
     if (action === "flow_pause" || action === "flow_resume") {
       this.#flowPaused = action === "flow_pause";
     }
-    return action === "snapshot_request" ? [await this.getSnapshot()] : [];
+    return action === "snapshot_request" ? [this.snapshot()] : [];
   }
 
   async getSnapshot(): Promise<WorkerMessage> {
-    const current = this.#buffer.currentLine();
-    const screen = this.#lastScreen || `ushell ${this.#sessionId}\r\n${PROMPT}${current}`;
+    return this.snapshot();
+  }
+
+  /** The screen, without waiting for it. */
+  snapshot(): WorkerMessage {
+    const screen = this.#shown.text;
     return {
       type: "snapshot",
       screen,
-      cursor: { x: [...PROMPT, ...current].length, y: 1 },
+      // Of an empty screen a viewer takes it as it is, and the welcome comes next.
+      cursor: screen === "" ? { x: 0, y: 0 } : { x: [...PROMPT, ...this.#buffer.currentLine()].length, y: 1 },
       cols: 80,
       rows: 24,
       screen_hash: bytesToHex(sha256(utf8ToBytes(screen))).slice(0, 16),
@@ -217,7 +257,7 @@ export class UshellConnector implements SessionConnector {
 
   async clear(): Promise<WorkerMessage[]> {
     this.#buffer.clear();
-    return [this.#term(CLEAR_SCREEN + PROMPT)];
+    return this.#handOut([this.#term(CLEAR_SCREEN + PROMPT)]);
   }
 
   /** It is open whatever it is told, and says the mode it is told. */

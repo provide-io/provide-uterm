@@ -101,6 +101,40 @@ async def test_what_the_terminal_does_not_take_waits(monkeypatch: pytest.MonkeyP
     assert not conn._input
 
 
+async def test_input_that_has_to_wait_is_no_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    _writes(monkeypatch, BlockingIOError())
+    conn = _conn()
+    _connected(conn, 7)
+    conn._input += b"x"
+    conn._flow_paused = True
+    assert await conn.poll_messages() == []
+    assert conn.is_connected()
+
+
+def test_a_terminal_that_cannot_be_read_has_nothing_to_say(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(connector_module.os, "read", MagicMock(side_effect=OSError(5, "gone")))
+    conn = _conn()
+    _connected(conn, 7)
+    assert conn._read_available() == b""
+    assert not conn.is_connected()
+
+
+@pytest.mark.parametrize(("left", "took"), [([], False), ([b"last ", b"words"], True)])
+def test_a_write_that_finds_the_program_gone_says_whether_it_had_said_more(
+    monkeypatch: pytest.MonkeyPatch, left: list[bytes], took: bool
+) -> None:
+    _writes(monkeypatch, OSError(5, "gone"))
+    # One read more than there is to have is an error, not a loop without end.
+    reads = MagicMock(side_effect=[*left, OSError(5, "gone"), AssertionError("read again")])
+    monkeypatch.setattr(connector_module.os, "read", reads)
+    conn = _conn()
+    _connected(conn, 7)
+    conn._input += b"x"
+    assert conn._write_input() is took
+    assert conn._buffer == b"".join(left).decode()
+    assert not conn.is_connected()
+
+
 async def test_nothing_is_written_to_a_program_that_has_ended(monkeypatch: pytest.MonkeyPatch) -> None:
     write = _writes(monkeypatch, OSError(5, "gone"))
     conn = _conn()
@@ -140,6 +174,14 @@ def test_whether_the_child_has_ended(monkeypatch: pytest.MonkeyPatch, answer: An
     assert conn._child_has_ended() is ended
     waitpid.assert_called_once_with(41, os.WNOHANG)
     assert conn._child_pid == (None if ended else 41)
+
+
+def test_a_child_that_was_reaped_has_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its last output may take several reads, and its pid is no longer its own."""
+    waitpid = MagicMock()
+    monkeypatch.setattr(connector_module.os, "waitpid", waitpid)
+    assert _conn()._child_has_ended()
+    waitpid.assert_not_called()
 
 
 def test_the_child_takes_the_terminal_it_was_given() -> None:

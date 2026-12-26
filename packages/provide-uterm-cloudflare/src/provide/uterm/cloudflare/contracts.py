@@ -12,6 +12,8 @@ from provide.uterm.bridge.contracts import (
 )
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.do.ushell import SessionShell
+
     from provide.uterm.control_channel import (
         ControlChunk,
         ControlFrameDecoder,
@@ -272,8 +274,7 @@ class RuntimeProtocol(Protocol):
     browser_resume_tokens: dict[str, str]
     _runtime_incarnation: str
     _runtime_activation_seq: int
-    _ushell: Any  # UshellConnector | None
-    _ushell_started: bool
+    _ushell: SessionShell | None
     _registry_unreadable: bool
     env: Any  # the Worker's bindings, supplied by the Durable Object runtime
 
@@ -305,6 +306,7 @@ class RuntimeProtocol(Protocol):
     async def request_snapshot(self) -> None: ...
     async def request_analysis(self) -> bool: ...
     async def push_worker_input(self, data: str) -> bool: ...
+    async def clear_shell(self) -> bool: ...
     async def _send_worker_frame(self, payload: dict[str, object]) -> bool: ...
     async def note_browser_ack(self, ws_id: str, acked_bytes: int) -> None: ...
     async def send_ws(self, ws: CFWebSocket, frame: dict[str, object]) -> None: ...

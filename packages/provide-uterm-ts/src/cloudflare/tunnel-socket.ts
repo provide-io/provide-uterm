@@ -126,7 +126,7 @@ function finishChannel(session: Session, socket: RuntimeSocket, channel: number)
   }
 }
 
-/** The same for all that a tunnel's agent leaves behind when it goes. */
+/** The same for all that a tunnel's agent leaves behind when it goes, and no other has taken its place. */
 export function finishTunnel(session: Session, socket: RuntimeSocket): void {
   for (const channel of unfinishedOf(socket).keys()) {
     finishChannel(session, socket, channel);
@@ -188,12 +188,12 @@ function httpMessage(payload: Uint8Array): Record<string, unknown> {
   return shown;
 }
 
-/** Show what came out of a tunnel, or a shell, and keep the last of it. */
-export function showOutput(session: Session, data: string, kept = TUNNEL_SCREEN_CHARS): void {
+/** Show what came out of a tunnel, and keep the last of it. */
+function showOutput(session: Session, data: string): void {
   const ts = wallNow();
   session.publish({ type: "term", data, ts });
   const before = String(session.state.snapshot?.screen ?? "");
-  session.state.showing({ type: "snapshot", screen: (before + data).slice(-kept), ts });
+  session.state.showing({ type: "snapshot", screen: (before + data).slice(-TUNNEL_SCREEN_CHARS), ts });
 }
 
 /** How the agent of a tunnel is sent a frame, or nothing for one that it has no use for. */

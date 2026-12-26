@@ -6,11 +6,13 @@
 /** The shell that a session has in its object: what it answers, how it starts and when it ends. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KEPT_CHARS } from "../shell/kept-screen.ts";
 import { BANNER, CLEAR_SCREEN, PROMPT } from "../shell/output.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, ORIGIN, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { type DurableObjectNamespace, SHELL_DOWNLOAD_BYTES, SHELL_FRAME_CHARS, SHELL_SCREEN_CHARS } from "./index.ts";
+import { type DurableObjectNamespace, SHELL_DOWNLOAD_BYTES, SHELL_FRAME_CHARS } from "./index.ts";
+import { SqliteStateStore } from "./store.ts";
 
 const SHELL = "ushell-1";
 const PATH = `/api/sessions/${SHELL}`;
@@ -123,13 +125,22 @@ async function shell(settings: Record<string, unknown> = {}) {
   return { app, admin };
 }
 
+/** What stands on the screen of a browser on which `before` stood when it was last asked. */
+const shownTo = (socket: FakeSocket, before = ""): string =>
+  socket.take().reduce((screen, { type, screen: whole, data }) => {
+    if (type === "snapshot") {
+      return String(whole);
+    }
+    return type === "term" ? screen + data : screen;
+  }, before);
+
 const events = (app: Deployment) => app.store.listEventsSince(SHELL, 0, 1000);
 
 describe("a session that is a shell", () => {
   it("greets the first who comes, who is told of a session that runs", async () => {
     const { app, admin } = await shell();
     const frames = admin.take();
-    expect(frames.map(({ type }) => type)).toEqual(["hello", "hijack_state", "worker_connected", "term"]);
+    expect(frames.map(({ type }) => type)).toEqual(["hello", "hijack_state", "worker_connected", "term", "snapshot"]);
     expect(frames[0]).toMatchObject({ worker_online: true, input_mode: "open" });
     expect(frames[3]?.data).toBe(BANNER + PROMPT);
     expect(await app.told("GET")).toMatchObject({ connected: true, lifecycle_state: "running", input_mode: "open" });
@@ -234,6 +245,24 @@ describe("a session that is a shell", () => {
     expect(admin.take()).toEqual([]);
   });
 
+  it("is another for everybody after a restart", async () => {
+    const { app, admin } = await shell();
+    await app.run(admin, "help clear");
+    await app.told("POST", `${PATH}/restart`);
+    await app.quiet();
+    expect(shownTo(admin, "of the last one")).toBe(BANNER + PROMPT);
+    expect(shownTo(await app.admin())).toBe(BANNER + PROMPT);
+  });
+
+  it("shows nothing of another that ended before", async () => {
+    const { app, admin } = await shell();
+    await app.run(admin, "help clear");
+    await app.hangUp(admin);
+    const next = await app.admin();
+    await app.quiet();
+    expect(next.take().filter(({ type }) => type === "snapshot")).toMatchObject([{ screen: BANNER + PROMPT }]);
+  });
+
   it("is a new one after a restart, and none while nobody is there", async () => {
     const { app, admin } = await shell();
     await app.say(admin, "he");
@@ -297,24 +326,94 @@ describe("a shell whose object was asleep", () => {
     expect(said(admin)).toBe(`clear\r\n${CLEAR_SCREEN}${PROMPT}`);
   });
 
-  it("shows a new prompt when part of a line was typed", async () => {
+  it("goes on with the line that was typed, and all see the same", async () => {
     const { app, admin: before } = await shell();
-    await app.say(before, "sessions kill s");
+    await app.say(before, "help cle");
     const [admin] = app.evict() as [FakeSocket];
+    const late = await app.admin();
+    expect(late.take()).toMatchObject([{}, {}, { type: "snapshot", screen: `${BANNER}${PROMPT}help cle` }]);
     admin.take();
-    await app.say(admin, "h");
-    await app.say(admin, "elp clear\r");
+    await app.say(late, "ar\r");
     await app.quiet();
-    expect(said(admin).startsWith(`\r\n${PROMPT}help clear\r\n`)).toBe(true);
+    expect(said(admin)).toMatch(/^ar\r\nclear .* terminal screen/);
+    expect(await app.told("GET", `${PATH}/snapshot`)).not.toHaveProperty("snapshot.typed");
   });
 
-  it("shows one, too, when nobody knows any more what was shown", async () => {
+  it.each(["a key", "a viewer", "the alarm"])(
+    "shows everybody a new prompt where it was cut off: %s",
+    async (wakes) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { app, admin: before } = await shell();
+      web(() => new Response(`{"version": 2, "width": 4, "height": 1}\n[0.0, "o", "a"]\n[0.1, "o", "b"]\n`));
+      await app.run(before, "cast --fps 10 --loop http://web.example/x");
+      await vi.advanceTimersByTimeAsync(500);
+      await app.quiet();
+      before.take();
+      vi.clearAllTimers();
+      const [admin] = app.evict() as [FakeSocket];
+      if (wakes === "a key") {
+        await app.say(admin, "");
+      } else if (wakes === "the alarm") {
+        await app.ring();
+      }
+      const late = await app.admin();
+      await app.quiet();
+      expect(shownTo(late)).toBe(shownTo(admin));
+      expect(events(app).at(-1)).toMatchObject({ type: "term", data: { data: `\r\n${PROMPT}` } });
+      await app.run(admin, "help clear");
+      expect(said(late)).toContain("terminal screen");
+    },
+  );
+
+  it("begins anew when nobody knows any more what was shown", async () => {
     const { app } = await shell();
+    app.ctx.db.exec("UPDATE session_state SET last_snapshot_json = NULL");
     const [admin] = app.evict() as [FakeSocket];
-    app.ctx.db.exec("DELETE FROM session_events");
-    admin.take();
-    await app.say(admin, "x");
-    expect(said(admin)).toBe(`\r\n${PROMPT}x`);
+    await app.quiet();
+    expect(shownTo(admin, "of the last one")).toBe(`\r\n${PROMPT}`);
+    expect(shownTo(await app.admin())).toBe(`\r\n${PROMPT}`);
+  });
+
+  it("does not run a line again that was run", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { app, admin: before } = await shell();
+    let asked = 0;
+    web(() => {
+      asked += 1;
+      return new Response(`{"version": 2, "width": 4, "height": 1}\n[0.0, "o", "a"]\n`);
+    });
+    await app.say(before, "cast --loop http://web.example/x");
+    await app.say(before, "\r");
+    await app.quiet();
+    vi.clearAllTimers();
+    const [admin] = app.evict() as [FakeSocket];
+    await app.say(admin, "\r");
+    await app.quiet();
+    expect(asked).toBe(1);
+  });
+
+  it("puts its screen away with each output, but once a second while something moves", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const { app, admin } = await shell();
+    const saved = vi.spyOn(SqliteStateStore.prototype, "saveSnapshot");
+    const typed = () => saved.mock.calls.splice(0).map(([, snapshot]) => snapshot?.typed);
+    await app.say(admin, "he");
+    expect(typed()).toEqual(["he"]);
+    web(() => new Response(`{"version": 2, "width": 4, "height": 1}\n[0.0, "o", "a"]\n`));
+    await app.say(admin, CTRL_C);
+    await app.quiet();
+    typed();
+    await app.run(admin, "cast --fps 100 --loop http://web.example/x");
+    expect(typed()).toEqual([null]);
+    await vi.advanceTimersByTimeAsync(990);
+    await app.quiet();
+    expect(typed()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2000);
+    await app.quiet();
+    expect(typed()).toEqual([null, null]);
+    await app.say(admin, CTRL_C);
+    await app.quiet();
+    expect(typed()).toEqual([null, ""].slice(-1));
   });
 
   it("ends when the last one leaves who woke it", async () => {
@@ -353,9 +452,38 @@ describe("what a session asks of its shell", () => {
     admin.take();
     await app.say(admin, { type: "snapshot_req" });
     expect(admin.take()).toMatchObject([{ type: "snapshot", screen: BANNER + PROMPT }]);
-    await app.told("POST", `${PATH}/clear`);
-    expect(admin.take()).toMatchObject([{ type: "snapshot", prompt_detected: { prompt_id: "ushell_prompt" } }]);
     expect(await app.told("GET", `${PATH}/snapshot`)).toMatchObject({ prompt_id: "ushell_prompt" });
+  });
+
+  it("is to clear the screen, and the line that is typed there", async () => {
+    const { app, admin } = await shell();
+    await app.say(admin, "half");
+    admin.take();
+    expect(await app.told("POST", `${PATH}/clear`)).toMatchObject({ status: 200 });
+    expect(admin.take()).toMatchObject([{ type: "term", data: CLEAR_SCREEN + PROMPT }]);
+    expect(await app.run(admin, "help clear")).toContain("erase the terminal screen");
+    const late = await app.admin();
+    const [screen] = late.take().filter(({ type }) => type === "snapshot");
+    expect(String(screen?.screen).startsWith(`${CLEAR_SCREEN}${PROMPT}help clear\r\n`)).toBe(true);
+  });
+
+  it("is a clear of a shell that was woken, too", async () => {
+    const { app, admin: before } = await shell();
+    await app.say(before, "half");
+    const [admin] = app.evict() as [FakeSocket];
+    await app.quiet();
+    admin.take();
+    await app.told("POST", `${PATH}/clear`);
+    await app.say(admin, "x");
+    expect(said(admin)).toBe(`${CLEAR_SCREEN}${PROMPT}x`);
+  });
+
+  it("is a screen for whoever comes after it was woken, too", async () => {
+    const { app } = await shell();
+    app.evict();
+    await app.quiet();
+    const late = await app.admin();
+    expect(late.take()).toMatchObject([{}, {}, { type: "snapshot", screen: BANNER + PROMPT }]);
   });
 
   it("is what it makes of itself", async () => {
@@ -395,8 +523,8 @@ describe("what a session asks of its shell", () => {
     const output = [1, 2, 3].map((at) => JSON.stringify([at / 1000, "o", long])).join("\n");
     web(() => new Response(`{"version": 2, "width": 4, "height": 1}\n${output}\n`));
     await app.say(admin, "cast --fps 1000 http://web.example/x\r");
-    await vi.waitFor(async () => expect((await screen()).screen.endsWith(PROMPT)).toBe(true));
-    expect((await screen()).screen).toHaveLength(SHELL_SCREEN_CHARS);
+    await vi.waitFor(async () => expect((await screen()).screen.endsWith(PROMPT)).toBe(true), 10_000);
+    expect([...(await screen()).screen]).toHaveLength(KEPT_CHARS);
     const pieces = events(app)
       .map(({ data }) => String((data as { data?: string }).data ?? ""))
       .filter((data) => data.includes("é"));

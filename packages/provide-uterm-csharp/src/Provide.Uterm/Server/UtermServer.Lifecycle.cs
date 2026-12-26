@@ -145,12 +145,6 @@ public sealed partial class UtermServer
     /// So "stopped because nobody asked" and "stopped because it failed" are told
     /// apart by <c>last_error</c>, never by the state — which is why both it and
     /// <c>stopped_at</c> are written here.
-    ///
-    /// <c>error</c> stays in this port's vocabulary because it is the reference's
-    /// (<c>bridge/contracts.py: SessionLifecycle</c>), and a client reading a
-    /// reference server's state field can still be handed it. This port has no
-    /// retry loop — one start attempt, no backoff — so it has no window in which
-    /// to publish <c>error</c>, and nothing here assigns it.
     /// </summary>
     private void RecordSessionStartFailure(string sessionId, Exception error)
     {
@@ -183,6 +177,9 @@ public sealed partial class UtermServer
             await _app.DisposeAsync().ConfigureAwait(false);
             _app = null;
         }
+
+        // Nobody can start one any more, and what they still record has somewhere to go.
+        await Task.WhenAll(_hosted.Keys.ToList().Select(StopHostedAsync)).ConfigureAwait(false);
 
         // Nothing is audited any more, so this head is that of the whole log.
         await _deps.Audit.KeepHeadAsync().ConfigureAwait(false);

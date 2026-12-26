@@ -720,12 +720,12 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                     self._queue_bytes = max(0, self._queue_bytes - len(encoded))
                     await self._send_outbound_frame(ws, outbound)
                     continue
-                # If recv_task completed while we were processing poll output, handle it
-                # now before creating a new one — otherwise its result would be discarded.
+                # Only here, where nothing waits in the queue: a clear that came before
+                # what is typed now is shown before the answer to it.
                 if recv_task is not None and recv_task.done():
                     try:
                         raw = recv_task.result()
-                    except asyncio.CancelledError:  # pragma: no cover — WS teardown race
+                    except asyncio.CancelledError:
                         break
                     recv_task = None
                     raw_text = raw if isinstance(raw, str) else raw.decode("latin-1", errors="replace")
@@ -749,14 +749,6 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                         # to avoid hot-spinning when the connector has no
                         # internal wait (e.g. shell, pty, capture connectors).
                         await asyncio.sleep(0.05)
-                if recv_task in done:
-                    try:
-                        raw = recv_task.result()
-                    except asyncio.CancelledError:
-                        break
-                    recv_task = None
-                    raw_text = raw if isinstance(raw, str) else raw.decode("latin-1", errors="replace")
-                    await self._process_inbound(ws, connector, decoder, raw_text)
         finally:
             if recv_task is not None and not recv_task.done():
                 recv_task.cancel()

@@ -232,7 +232,7 @@ describe("what a webhook is sent", () => {
       { auth, server: { host, public_base_url: "https://uterm.example" } },
       { logger: log.logger },
     );
-    const worker = await joinWorker(server.hub, "s1", token);
+    const worker = await joinWorker(server.hub, "s1");
     sockets.push(worker);
     lookup = async () => "93.184.216.34";
     const target = url.replace("127.0.0.1", "hook.example");
@@ -285,9 +285,15 @@ describe("what a webhook is sent", () => {
     const auth = { ...JWT_AUTH, worker_bearer_token: WORKER_TOKEN };
     const server = serve([{ session_id: "s1", owner: "olga" }], { auth });
     const types = row.event_types === null ? {} : { event_types: row.event_types };
-    expect((await ask(server, "POST", HOOKS, { url, ...types })).status).toBe(200);
+    const register = async () => {
+      expect((await ask(server, "POST", HOOKS, { url, ...types })).status).toBe(200);
+    };
+    if (!row.steps.includes("register")) {
+      await register();
+    }
     let worker: FakeSocket | undefined;
     const steps: Record<string, () => unknown> = {
+      register,
       wait: aWhile,
       connect: async () => {
         worker = await connected(server);

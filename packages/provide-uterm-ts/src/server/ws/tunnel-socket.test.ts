@@ -64,7 +64,6 @@ async function share(hub: SessionHub, arrival = workerArrival()) {
   const agent = new FakeSocket().serve((connection) =>
     serveTunnel(hub, connection, {
       workerId: "w1",
-      admitted: true,
       arrival,
       onConnected: (now) => void told.push(now),
     }),
@@ -84,18 +83,6 @@ async function build(options: SessionHubOptions = {}) {
 }
 
 describe("a program that shares a session", () => {
-  it("is refused without the right token", async () => {
-    const hub = new SessionHub();
-    const told = vi.fn();
-    const agent = new FakeSocket().serve((connection) =>
-      serveTunnel(hub, connection, { workerId: "w1", admitted: false, arrival: 1, onConnected: told }),
-    );
-    await agent.leave();
-    expect(agent.closed).toEqual({ code: 1008, reason: "authentication required" });
-    expect(hub.registry.get("w1")).toBeUndefined();
-    expect(told).not.toHaveBeenCalled();
-  });
-
   it("comes and goes as any worker does", async () => {
     const { hub, browser, agent, told } = await build();
     expect(told).toEqual([true]);

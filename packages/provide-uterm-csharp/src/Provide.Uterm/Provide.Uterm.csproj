@@ -17,6 +17,8 @@
     <!-- Pinned above the transitive 10.0.2, which carries GHSA-jhxf-6qff-p2jg. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+    <!-- SSH.NET is a client alone; this is the server side of `uterm gateway`. -->
+    <PackageReference Include="Microsoft.DevTunnels.Ssh" Version="3.12.42" />
     <!-- Pinned above the transitive 2.1.x: those carry GHSA-2m69-gcr7-jv3q. -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />

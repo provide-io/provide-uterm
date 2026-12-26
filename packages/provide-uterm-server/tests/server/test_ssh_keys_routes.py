@@ -184,7 +184,8 @@ def test_what_a_key_needs(server: Server, payload: dict[str, Any], detail: str) 
 
 @pytest.mark.parametrize("seconds", [60, 60.0, 365 * DAY])
 def test_how_long_a_given_key_may_last(server: Server, seconds: int) -> None:
-    assert server.add_key(ROOT, **(GIVEN | {"expires_in_s": seconds})).json()["expires_at"] == NOW + seconds
+    given = server.add_key(ROOT, **(GIVEN | {"expires_in_s": seconds})).json()
+    assert (given["name"], given["expires_at"]) == ("laptop", NOW + seconds)
 
 
 def test_the_longest_subject(server: Server) -> None:

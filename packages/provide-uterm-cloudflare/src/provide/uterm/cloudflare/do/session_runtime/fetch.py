@@ -86,6 +86,7 @@ class _FetchMixin:
         def _learn_what_it_is(self, entry: dict[str, Any]) -> None: ...
         def _store_what_it_is(self) -> None: ...
         def _admit(self) -> None: ...
+        async def catch_up_shell(self) -> None: ...
         async def join(
             self,
             ws: Any,
@@ -321,6 +322,7 @@ class _FetchMixin:
                 return Response.json({"error": "authentication required"}, status=401)
             if not self.rights_of(visitor).there:
                 return self._gone(path)
+        await self.catch_up_shell()
         if upgrade_header == "websocket":
             from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
 

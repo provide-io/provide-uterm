@@ -161,13 +161,13 @@ class TestValidate:
         assert d.endpoint is None
 
     def test_rfb_normalizes_endpoint(self) -> None:
-        d = _def(protocol="RFB", endpoint="vm.local:5900")
+        d = _def(protocol="rfb", endpoint="rfb://VM.local:5900/x")
         d.validate()
         assert d.protocol == "rfb"
         assert d.endpoint == "vm.local:5900"
 
     def test_litevirt_normalizes_endpoint(self) -> None:
-        d = _def(protocol="LITEVIRT", endpoint="vm.local:9000")
+        d = _def(protocol="litevirt", endpoint="dns:///VM.local:9000")
         d.validate()
         assert d.protocol == "litevirt"
         assert d.endpoint == "vm.local:9000"

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-/** The last output of a program that has ended. */
+/** Starting a program in a terminal of its own. */
 
 import { readSync } from "node:fs";
 import type { Readable } from "node:stream";
@@ -20,13 +20,28 @@ const MOST_BYTES = 1 << 20;
 const CHUNK_BYTES = 1 << 16;
 
 /**
+ * Start a program with node-pty, and hand over all that it shows.
+ *
+ * node-pty is imported here rather than at module load: it is a native module,
+ * and a machine without it should still be able to use everything else.
+ *
+ * @throws {Error} If a terminal cannot be allocated.
+ */
+export async function spawnInTerminal(...asked: Parameters<typeof import("node-pty").spawn>): Promise<IPty> {
+  const { spawn } = await import("node-pty");
+  const terminal = spawn(...asked);
+  keepLastOutput(terminal);
+  return terminal;
+}
+
+/**
  * Have all that `terminal` still holds handed over before it is let go of.
  *
  * node-pty destroys it 200 ms after its program has ended. What this process
  * has not read by then, because it was busy or has it wait for a slow reader,
  * would be gone.
  */
-export function keepLastOutput(terminal: IPty): void {
+function keepLastOutput(terminal: IPty): void {
   const { fd, _socket: socket } = terminal as unknown as Descriptor;
   if (fd === undefined) {
     return;

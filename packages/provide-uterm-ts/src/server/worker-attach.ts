@@ -403,6 +403,11 @@ export async function attachConnector(
    * would throttle a live session's output to the slowest step because its
    * disk is full.
    *
+   * The first output comes after the first screen, which a shell has nothing
+   * to show on. So the screen is asked for once more behind that output, as
+   * the reference's hub asks a worker that has just connected: a browser that
+   * comes later is shown the welcome, and not an empty page.
+   *
    * It is over with the program or the peer behind the connector.
    *
    * Detaching stops it. A poll still in flight then is not waited for — the
@@ -410,6 +415,7 @@ export async function attachConnector(
    */
   async function poll(): Promise<void> {
     let failures = 0;
+    let isFirstOutput = true;
     while (!detached) {
       if (!connector.isConnected()) {
         // What it said last has been sent.
@@ -423,6 +429,11 @@ export async function attachConnector(
         }
         if (messages.length > 0) {
           await inbound(messages);
+        }
+        const kinds = new Set(messages.map((message) => message.type));
+        if (isFirstOutput && kinds.has("term") && !kinds.has("snapshot") && connector.isConnected()) {
+          isFirstOutput = false;
+          await inbound([await connector.getSnapshot()]);
         }
         options.keeper?.saveIfDue();
         await record(() => recording?.logSettledScreen(() => connector.getSnapshot()));

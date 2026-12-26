@@ -48,7 +48,7 @@ public sealed partial class UtermServer
             // Anonymous is refused here, before the session is even looked up —
             // the same gate Python applies to every websocket
             // (app/factory_impl.py raises WebSocketAuthDenied, answered as a 401
-            // by app/ws_denial.py) and the worker socket below applies with its
+            // by ws_denial.py) and the worker socket below applies with its
             // bearer.
             //
             // Without it this path fell through to CanReadSession, which returns
@@ -441,11 +441,8 @@ public sealed partial class UtermServer
         {
             _deps.Hub.Registry.Get(workerId)!.InputMode = wdef.InputMode;
         }
-        if (_deps.Registry is InMemorySessionRegistry mem)
-        {
-            // Online, and nothing else: a worker arriving is not a mode change.
-            mem.MarkWorker(workerId, true, false);
-        }
+        // Online, and nothing else: a worker arriving is not a mode change.
+        MarkWorker(workerId, isOnline: true);
 
         // Notify already-connected browsers (Python/Go worker_connected fan-out).
         await _deps.Hub.Conn.BroadcastToBrowsersAsync(

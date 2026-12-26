@@ -27,7 +27,7 @@ from provide.uterm.control_channel import (
     ControlFrameProtocolError,
     encode_terminal_data,
 )
-from provide.uterm.gateway.server_client import NoAnswerError, NotLetInError
+from provide.uterm.gateway.server_client import NoAnswerError, NoSshLoginError, NotLetInError, NotOpenedError
 from provide.uterm.server.gateway_login import KEY_ENDED_CLOSE_CODE
 from provide.uterm.server.ssh_key_text import without_controls
 
@@ -52,6 +52,7 @@ _ENTER = b"\r\n"
 _MAX_DIGITS = 6
 
 CANNOT_ASK = "The server cannot be asked at the moment. Please try again later."
+NO_SSH_LOGIN = "This server has no SSH login."
 NOT_LET_IN = "The server does not let you in with this key."
 NO_SESSIONS = "There is no session that you may open."
 LOST = "The connection to the server is lost. Trying again; Ctrl-C leaves."
@@ -89,11 +90,16 @@ async def visit(terminal: Terminal, server: ServerClient, visitor: Visitor, want
         return await _stay(terminal, server, visitor, session_id, typed)
     except NotLetInError:
         await _say(terminal, NOT_LET_IN)
-    except NoAnswerError:
-        await _say(terminal, CANNOT_ASK)
+    except NoAnswerError as exc:
+        await _say(terminal, why_unanswered(exc))
     except _Left:
         return 0
     return 1
+
+
+def why_unanswered(error: NoAnswerError) -> str:
+    """What a visitor is told whose question the server did not answer."""
+    return NO_SSH_LOGIN if isinstance(error, NoSshLoginError) else CANNOT_ASK
 
 
 async def _say(terminal: Terminal, text: str) -> None:
@@ -168,6 +174,9 @@ async def _stay(terminal: Terminal, server: ServerClient, visitor: Visitor, sess
         try:
             async with server.terminal(visitor, session_id) as socket:
                 code, reason = await _relay(terminal, socket, screen, keyboard)
+        except NotOpenedError:
+            # Said before the upgrade; what a full server says comes after it.
+            code, reason = 1008, ""
         except NoAnswerError:
             code, reason = None, ""
         if code == 1000:

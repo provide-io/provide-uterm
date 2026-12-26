@@ -52,9 +52,7 @@ COPY packages/provide-uterm-app/package.json packages/provide-uterm-app/package.
 COPY packages/provide-uterm-ts/package.json packages/provide-uterm-ts/package.json
 
 # Reproducible install from the committed lockfile (no re-resolution).
-# --ignore-scripts skips node-pty's node-gyp build (pulled in via
-# provide-uterm-ts); this slim image has no C toolchain and a browser bundle
-# never loads a native PTY. See Dockerfile.server for the full rationale.
+# No install script has to run. See Dockerfile.server for the rationale.
 RUN npm ci --ignore-scripts
 
 # Bring in the rest of the workspace needed to build (frontend/app/ts source +
@@ -99,15 +97,11 @@ ENV PYTHONUNBUFFERED=1
 # in-image re-resolution), including the `uv run pywrangler` CMD below.
 ENV UV_FROZEN=1
 
-# Install wrangler CLI (required by pywrangler) into a dedicated prefix so we can
-# force a patched undici via an npm override. wrangler bundles miniflare, which
-# resolves undici 6.26.0 — CVE-2026-12151 (HIGH: denial of service via unbounded
-# memory), fixed in 6.27.0; CVE-2026-15157/16728/16729 (MEDIUM), fixed in 6.28.0.
-# The override pins undici to >=6.28.1,<7 across the
-# dependency tree (Trivy's HIGH/CRITICAL gate flags the bundled 6.26.0).
-# miniflare also pins sharp to an exact 0.35.4 — GHSA-wq5f-xc86-pv6w (HIGH),
-# fixed in 0.35.5 — so a second override lifts sharp to >=0.35.5,<0.36 until a
-# wrangler release ships a miniflare that depends on it directly.
+# Install wrangler CLI (required by pywrangler) into a prefix of its own. It needs
+# no npm overrides: the undici and the sharp that it and its miniflare depend on
+# exactly (8.13.1 and 0.35.5) are past every HIGH or CRITICAL advisory. Before,
+# each was held back by miniflare and lifted here. When the image scan finds one
+# again, move wrangler first; an override across a major version breaks miniflare.
 #
 # The wrangler version is the exact one the repo's package.json pins, read from
 # that file at build time. It was `wrangler@latest`, which made each image build
@@ -125,7 +119,7 @@ ENV UV_FROZEN=1
 COPY package.json /tmp/repo-package.json
 RUN mkdir -p /opt/wrangler \
     && cd /opt/wrangler \
-    && printf '{"name":"wrangler-host","private":true,"overrides":{"undici":"^6.28.1","sharp":"^0.35.5"}}\n' > package.json \
+    && printf '{"name":"wrangler-host","private":true}\n' > package.json \
     && WRANGLER_VERSION="$(node -p 'require("/tmp/repo-package.json").devDependencies.wrangler')" \
     && npm install --no-audit --no-fund "wrangler@${WRANGLER_VERSION}" \
     && rm /tmp/repo-package.json \

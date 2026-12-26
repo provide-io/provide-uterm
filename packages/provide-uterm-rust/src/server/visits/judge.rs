@@ -135,9 +135,9 @@ impl SessionJudge {
         let principal = who.principal.as_deref().and_then(|principal| {
             let link = principal.link.clone().filter(|_| !link_gone);
             if key_gone {
-                // They hold the link still, and are nobody else.
-                return link
-                    .map(|link| Principal::with_link(Some((*link).clone()), (*link).clone()));
+                // They hold the link still, and as at the door that is all: they
+                // did not sign in, and have no role of their own.
+                return link.map(|link| Principal::with_link(None, Arc::unwrap_or_clone(link)));
             }
             if link_gone && principal.is_only_a_link() {
                 return None;

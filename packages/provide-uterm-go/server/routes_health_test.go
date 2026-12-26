@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // decode unmarshals a JSON response body into a map.
@@ -104,26 +105,19 @@ func TestSecurityPosture(t *testing.T) {
 	if rec := ts.do("GET", "/api/security-posture", "", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anon posture: %d", rec.Code)
 	}
-	// Admin → full posture (mode present).
+	// Admin → full posture.
 	rec := ts.do("GET", "/api/security-posture", "", adminHeaders())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin posture: %d", rec.Code)
 	}
-	if _, ok := decode(t, rec.Body.Bytes())["mode"]; !ok {
-		t.Fatalf("admin posture missing mode: %s", rec.Body.String())
-	}
-	// Viewer → coarse (no mode).
+	sharedcorpus.Same(t, "for an admin", decode(t, rec.Body.Bytes()), postureOf(ts.srv.cfg))
+	// Viewer → coarse.
 	rec = ts.do("GET", "/api/security-posture", "", viewerHeaders())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("viewer posture: %d", rec.Code)
 	}
 	body := decode(t, rec.Body.Bytes())
-	if _, ok := body["mode"]; ok {
-		t.Fatalf("viewer posture leaked mode: %v", body)
-	}
-	if body["environment"] == nil || body["secure"] == nil {
-		t.Fatalf("viewer posture missing coarse fields: %v", body)
-	}
+	sharedcorpus.Same(t, "for a viewer", body, map[string]any{"environment": "production", "secure": true})
 }
 
 // "capture.socket_mode" is listed when the capture sockets let the socket

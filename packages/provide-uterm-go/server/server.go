@@ -174,6 +174,9 @@ type Server struct {
 	originWildcard bool
 
 	httpSrv *http.Server
+	sockets webserver.Sockets
+	// shutdownLimit is how long Shutdown waits for what is open; a test makes it shorter.
+	shutdownLimit time.Duration
 
 	sweepWG   sync.WaitGroup
 	sweepOnce sync.Once
@@ -266,6 +269,10 @@ func New(deps Deps) (*Server, error) {
 		deps.GraphicalTargets = graphical.NewInMemoryRegistry()
 	}
 
+	posture := postureOf(deps.Config)
+	deps.Logger.Info("security_posture", "environment", posture.Environment, "bind", posture.BindHost,
+		"auth_mode", posture.AuthMode, "dev_opt_outs", posture.DevOptOuts, "secure", posture.Secure)
+
 	s := &Server{
 		deps:      deps,
 		cfg:       deps.Config,
@@ -273,6 +280,8 @@ func New(deps Deps) (*Server, error) {
 		clock:     deps.Clock,
 		logger:    deps.Logger,
 		startTime: deps.Clock.Wall(),
+
+		shutdownLimit: webserver.ShutdownLimit,
 
 		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 		configuredAt:  make(map[string]time.Time, len(deps.Config.Sessions)),
@@ -342,7 +351,7 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerWSRoutes(mux)
 	s.registerPageRoutes(mux)
 	s.registerGatewayRoutes(mux)
-	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(wholeFingerprints(routeFallback(mux.ServeMux))))))
+	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(wholeFingerprints(webserver.Routes(mux.ServeMux))))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via
@@ -430,12 +439,18 @@ func (s *Server) runOnStarted(ctx context.Context, timeout time.Duration) {
 	}
 }
 
-// Shutdown lets the open HTTP requests finish or ends them, stops sweeps, and shuts the hub
-// down. It mirrors the Python lifespan shutdown sequence (ready=false first).
+// Shutdown lets the open HTTP requests finish or ends them, ends the open sockets, stops
+// sweeps, and shuts the hub down: who calls it may close the stores afterwards. It
+// mirrors the Python lifespan shutdown sequence (ready=false first).
 func (s *Server) Shutdown() {
 	s.ready.Store(false)
+	left := make(chan bool, 1)
+	go func() { left <- s.sockets.End(s.shutdownLimit) }()
 	if s.httpSrv != nil {
-		webserver.Shutdown(s.httpSrv, webserver.ShutdownLimit)
+		webserver.Shutdown(s.httpSrv, s.shutdownLimit)
+	}
+	if !<-left {
+		s.logger.Warn("uterm_server_sockets_do_not_end")
 	}
 	s.sweepWG.Wait()
 	for _, visit := range s.visits.All() {

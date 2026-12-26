@@ -832,20 +832,8 @@
         "protocol": "RFB",
         "endpoint": "vm.example:5900"
       },
-      "protocol": "rfb",
-      "endpoint": "vm.example:5900",
-      "wire": {
-        "target_id": "vm1",
-        "tenant_id": "",
-        "display_name": "",
-        "protocol": "rfb",
-        "width": 640,
-        "height": 480,
-        "is_system": false,
-        "is_static": false,
-        "created_at": "2026-01-02T03:04:05+00:00",
-        "endpoint": "vm.example:5900"
-      }
+      "error": "INVALID",
+      "message": "unsupported protocol"
     },
     {
       "name": "a protocol with spaces",
@@ -854,20 +842,8 @@
         "protocol": "  rfb  ",
         "endpoint": "vm.example:5900"
       },
-      "protocol": "rfb",
-      "endpoint": "vm.example:5900",
-      "wire": {
-        "target_id": "vm1",
-        "tenant_id": "",
-        "display_name": "",
-        "protocol": "rfb",
-        "width": 640,
-        "height": 480,
-        "is_system": false,
-        "is_static": false,
-        "created_at": "2026-01-02T03:04:05+00:00",
-        "endpoint": "vm.example:5900"
-      }
+      "error": "INVALID",
+      "message": "unsupported protocol"
     },
     {
       "name": "a protocol nobody speaks",

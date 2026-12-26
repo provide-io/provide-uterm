@@ -9,6 +9,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use serde_json::{Map, Value};
 
 use super::{remote, Connector, ConnectorError};
+use crate::shell::Web;
 
 type Built = Result<Box<dyn Connector>, ConnectorError>;
 
@@ -19,9 +20,17 @@ pub type Factory = Arc<dyn Fn(&str, &str, &Map<String, Value>) -> Built + Send +
 static CUSTOM: RwLock<BTreeMap<String, Factory>> = RwLock::new(BTreeMap::new());
 
 #[cfg(unix)]
-const BUILTIN: [&str; 6] = ["pty", "pty_capture", "shell", "ssh", "telnet", "websocket"];
+const BUILTIN: [&str; 7] = [
+    "pty",
+    "pty_capture",
+    "shell",
+    "ssh",
+    "telnet",
+    "ushell",
+    "websocket",
+];
 #[cfg(not(unix))]
-const BUILTIN: [&str; 4] = ["shell", "ssh", "telnet", "websocket"];
+const BUILTIN: [&str; 5] = ["shell", "ssh", "telnet", "ushell", "websocket"];
 
 /// Has [`build`] make connectors of type `name` with `factory`, in place of
 /// any it knew.
@@ -33,7 +42,8 @@ pub fn register(name: impl Into<String>, factory: Factory) {
 }
 
 /// Makes a connector of type `connector_type`. Nothing is opened until it is
-/// started.
+/// started. The commands of a `ushell` go to any address: a server that keeps them
+/// to the internet makes its own.
 ///
 /// # Errors
 ///
@@ -57,6 +67,7 @@ pub fn build(
         "ssh" => Box::new(remote::ssh(session_id, config)?),
         "websocket" => Box::new(remote::websocket(session_id, config)?),
         "shell" => Box::new(super::shell::shell(session_id, display_name, config)?),
+        "ushell" => Box::new(super::ushell(session_id, display_name, Web::default())),
         #[cfg(unix)]
         "pty" => Box::new(super::pty::pty(session_id, display_name, config)?),
         #[cfg(unix)]
