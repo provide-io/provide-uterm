@@ -468,21 +468,12 @@ class WebhookManager:
 
     async def _delivery_route(self, url: str) -> EgressRoute | None:
         """How to deliver to *url*, or ``None`` when its destination is refused."""
-        allow_loopback = self._allow_loopback_destinations
-        if self._egress_proxy_url is None:
-            addresses = await _delivery_addresses(url, self._resolver, allow_loopback_destinations=allow_loopback)
-            return EgressRoute(addresses) if addresses else None
-        parsed = urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            return None
-        try:
-            return await route_via_proxy(
-                parsed.hostname,
-                self._egress_proxy_url,
-                allowed=lambda address: _address_allowed(address, allow_loopback_destinations=allow_loopback),
-            )
-        except EgressBlockedError:
-            return None
+        return await route_to_public(
+            url,
+            egress_proxy_url=self._egress_proxy_url,
+            allow_loopback_destinations=self._allow_loopback_destinations,
+            resolver=self._resolver,
+        )
 
     async def _deliver(self, cfg: WebhookConfig, event: dict[str, Any]) -> None:
         """POST *event* to *cfg.url* with retries.
@@ -627,6 +618,36 @@ def _tunnel_share_active(
     if not isinstance(expires_at, (int, float)):
         return True
     return now < float(expires_at)
+
+
+async def route_to_public(
+    url: str,
+    *,
+    egress_proxy_url: str | None,
+    allow_loopback_destinations: bool = False,
+    resolver: Resolver | None = None,
+) -> EgressRoute | None:
+    """How a request to *url* may leave, or ``None`` when its destination is refused.
+
+    That is any that is not an address on the internet, the cloud's metadata
+    service among them; loopback may be allowed.
+    """
+    if egress_proxy_url is None:
+        addresses = await _delivery_addresses(
+            url, resolver or _resolve_host, allow_loopback_destinations=allow_loopback_destinations
+        )
+        return EgressRoute(addresses) if addresses else None
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    try:
+        return await route_via_proxy(
+            parsed.hostname,
+            egress_proxy_url,
+            allowed=lambda address: _address_allowed(address, allow_loopback_destinations=allow_loopback_destinations),
+        )
+    except EgressBlockedError:
+        return None
 
 
 async def _delivery_addresses(

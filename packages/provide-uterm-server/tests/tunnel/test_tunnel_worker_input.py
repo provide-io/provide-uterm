@@ -6,13 +6,13 @@
 
 The standard worker WS (``/ws/worker/{id}/term``) expects DLE-framed JSON
 on the inbound side. Tunnel workers (``/tunnel/{id}``) speak the binary
-tunnel-frame protocol and their bridge loop (e.g. ``uterm share``) writes
-every received byte straight to PTY.
+tunnel-frame protocol in both directions, and their bridge loop (e.g.
+``uterm share``) writes what comes on the terminal's channel to the PTY.
 
 When a browser types into a tunnel-shared session, ``hub.send_worker``
-must route the input as **raw bytes** (UTF-8 of the keystroke string),
-not as a DLE-framed JSON envelope — otherwise the user's PTY sees
-``{"type":"input",...}`` text.
+must send the UTF-8 of the keystroke string on that channel, not a
+DLE-framed JSON envelope. ``test_typing_through_a_tunnel.py`` has the
+agents themselves.
 """
 
 from __future__ import annotations
@@ -139,8 +139,8 @@ async def test_viewer_browser_cannot_send_http_inspect_controls_to_tunnel_worker
 
 
 @pytest.mark.asyncio
-async def test_tunnel_worker_receives_raw_bytes_for_input() -> None:
-    """``input`` to a tunnel worker should land as raw UTF-8 bytes."""
+async def test_tunnel_worker_receives_input_on_the_data_channel() -> None:
+    """``input`` to a tunnel worker is UTF-8 in a frame of the terminal's channel."""
     hub = TermHub(resolve_browser_role=lambda _ws, _wid: "operator")
     ws = _MockWs()
     # Inject the worker state directly to bypass the full register flow.
@@ -149,7 +149,7 @@ async def test_tunnel_worker_receives_raw_bytes_for_input() -> None:
     ok = await hub.send_worker("tun-1", {"type": "input", "data": "ls -la\r"})
 
     assert ok is True
-    assert ws.bytes_sent == [b"ls -la\r"]
+    assert ws.bytes_sent == [b"\x01\x00ls -la\r"]
     assert ws.text_sent == []
 
 
@@ -176,9 +176,7 @@ async def test_regular_worker_still_receives_text_input() -> None:
 async def test_tunnel_worker_drops_non_input_messages() -> None:
     """Control frames to a tunnel worker should NOT reach the PTY.
 
-    The existing ``uterm share`` bridge loop writes every received byte
-    straight to PTY; if we sent a JSON-envelope ``snapshot_req`` the
-    user would see ``{"type":"snapshot_req",...}`` in their terminal.
+    An agent has nothing to answer a JSON-envelope ``snapshot_req`` with.
     """
     hub = TermHub(resolve_browser_role=lambda _ws, _wid: "operator")
     ws = _MockWs()

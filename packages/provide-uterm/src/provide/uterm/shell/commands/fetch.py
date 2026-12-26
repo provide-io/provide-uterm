@@ -21,7 +21,7 @@ _SHOWN_CHARS = 800
 _READ_BYTES = 4096
 
 
-async def cmd_fetch(arg: str) -> list[str]:
+async def cmd_fetch(arg: str, *, send: _http.Send | None = None) -> list[str]:
     """Issue an HTTP request and return a formatted response preview."""
     if not arg:
         return [error_msg("usage: fetch [-X METHOD] <url> [body]") + PROMPT]
@@ -43,7 +43,9 @@ async def cmd_fetch(arg: str) -> list[str]:
         return [error_msg("usage: fetch [-X METHOD] <url> [body]") + PROMPT]
 
     try:
-        answer = await _http.request(method, url, body=body, max_bytes=_READ_BYTES, timeout_s=_http.FETCH_TIMEOUT_S)
+        answer = await _http.request(
+            method, url, body=body, max_bytes=_READ_BYTES, timeout_s=_http.FETCH_TIMEOUT_S, send=send
+        )
     except Exception as exc:
         return [error_msg(str(exc)) + PROMPT]
 

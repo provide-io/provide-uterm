@@ -1,0 +1,209 @@
+# ARD: Logging in with an SSH key through the gateway
+
+> Status: **accepted**. One behaviour in every server and gateway (Python, Go,
+> C#, Rust, TypeScript), then in both Cloudflare Workers. There is no earlier
+> version to stay compatible with: what this document removes is gone.
+
+## Problem
+
+The SSH gateway checks a person's key and then opens the server's terminal
+socket without any login. The server refuses a socket without one, so nobody
+who comes through the gateway gets in. The gateway does send an `identity`
+frame, signed with a shared secret, but only after the socket is open, and no
+server reads it. The signature has no time and no nonce, so a copy could be used
+for ever. Two settings, `auth.upstream_proxy_secret` and
+`auth.require_upstream_proxy_secret`, promise a check that does not exist.
+
+## What a person sees
+
+1. They add their public key to their account once: on the page `/app/ssh-keys`,
+   or with `uterm ssh-key add ~/.ssh/id_ed25519.pub`.
+2. `ssh SESSION@gateway` opens that session. `ssh gateway`, or a user name that
+   is no session they may open, shows the sessions they may open, by number.
+   Nothing says whether a session of that name exists.
+3. The first line is `Signed in as SUBJECT (ROLE)`.
+4. An unknown key is refused by SSH itself, so that the client goes on to its
+   next key. The SSH banner then says that the key is not known here, gives its
+   fingerprint and the address of the page where it is added.
+5. Removing a key ends the connections made with it at once.
+
+## Trust
+
+- **The person** proves to the gateway that they hold the key (SSH does this).
+- **The gateway** proves to the server which gateway it is, and says which key
+  was used, from where, and for which session. It says nothing about who the
+  person is or what they may do.
+- **The server** looks the key up and decides subject, tenant and role.
+
+A gateway that is broken into can therefore pretend that a registered key was
+used. That is the limit of what it can do: it cannot invent a person or a role,
+it never gets an admin unless the operator allowed that for this one gateway,
+and it reaches only the three doors below.
+
+## Configuration
+
+Server:
+
+```toml
+[[auth.gateways]]
+id = "office"                      # [a-z0-9][a-z0-9-]{0,62}, unique
+public_key = "-----BEGIN PUBLIC KEY-----..."   # P-256
+allow_admin = false                # default
+
+[auth]
+ssh_key_max_idle_days = 30         # default; 1 to 365
+```
+
+- Without a gateway in the list the feature does not exist: its doors answer as
+  if they were not there, and no key can be registered.
+- With one, the server needs `server.public_base_url` written out, `https`
+  unless the host is loopback, and `control_plane.backend = "sqlite"` unless it
+  binds to loopback: registered keys must survive a restart. Otherwise it does
+  not start, and the message names the setting.
+- An invalid or repeated `id` or key, or a key on another curve, is an error at
+  start.
+
+Gateway, a command of its own, `uterm gateway`:
+
+```
+uterm gateway init DIR                       # makes both key pairs, prints the server's lines
+uterm gateway run --server URL --id ID --keys DIR [--bind ADDR] [--port PORT]
+```
+
+- `init` writes the gateway's private key and the SSH host key with mode 0600
+  and never overwrites a file. `run` refuses files that others can read.
+- The host key is never made up at start: a host key that changes teaches
+  people to ignore the warning.
+- `URL` is `https`, or `http` to a loopback address. The certificate is always
+  checked; a private authority is given with `--ca FILE`.
+- Only public-key login exists. No password, no keyboard-interactive, no `none`,
+  no forwarding, no agent, no exec, no subsystem, no environment besides `TERM`
+  and `COLORTERM`.
+
+`uterm listen` keeps its telnet listener for other servers. It loses its SSH
+listener with all its options.
+
+## The pass
+
+A JWT made for one request, in `Authorization: UtermGateway TOKEN`.
+
+| Part | Value |
+|---|---|
+| header `alg` | `ES256`, nothing else; the verifier never takes it from the token |
+| header `typ` | `uterm-gateway+jwt`, compared exactly |
+| `iss` | the gateway's `id`; selects the public key |
+| `aud` | the origin of `server.public_base_url`, one string |
+| `iat`, `exp` | whole seconds; `exp - iat` at most 60; `auth.clock_skew_seconds` applies, at most 15 here |
+| `jti` | 128 random bits as 32 lowercase hex digits; accepted once |
+| `act` | `key`, `sessions` or `open`: the one door it opens |
+| `fp` | the key's fingerprint, `SHA256:` and 43 characters |
+| `ip` | the person's address as the gateway sees it, for audit only |
+| `sid` | the session, with `open` only |
+
+A missing, additional or mistyped claim refuses the pass, and so does a second
+`Authorization` header, or a cookie or API key in the same request. `jti`s are
+kept until the pass has expired, skew included, in a table of 100,000 at most;
+when it is full, a pass is refused, never an entry dropped. The signature is
+checked before the `jti` is stored, so that nobody without a gateway's key can
+fill it.
+
+Every refusal gives the same answer, 401 `{"detail":"authentication required"}`,
+and says why only in the log and the audit trail.
+
+## The three doors
+
+| Door | `act` | Answer |
+|---|---|---|
+| `POST /api/gateway/key` | `key` | `{"known": true}` or `{"known": false}` |
+| `GET /api/gateway/sessions` | `sessions` | id and display name of the sessions this person may open |
+| `GET /ws/browser/{sid}/term` | `open` | the terminal socket, for the session in `sid` only |
+
+A pass is good nowhere else, whatever `auth.mode` is. At a door the person is an
+ordinary principal and every ordinary rule applies: visibility, tenant, roles,
+leases, policies, `ushell` for admins alone. `claims` carries `gateway` and
+`ssh_key` for audit and policy webhooks. A share link counts for nothing here.
+
+## Who a key stands for
+
+A registered key holds: fingerprint, public key, type, a name, subject, tenant,
+role, when it was added and by whom, when it was last used, an optional expiry.
+
+- **A person adds their own key** while signed in in the ordinary way. A share
+  link, an API key, a role confined to one session and a gateway cannot. The key
+  takes subject, tenant and role from that sign-in.
+- **The role follows the person.** Each later ordinary sign-in of the same
+  subject and tenant updates role and `last_seen` of their keys. A key whose
+  person has not signed in for `ssh_key_max_idle_days` is refused until they do,
+  and the banner says so. Without this a key would outlive the account behind it.
+- **An admin adds a key for somebody else** or for a program, with subject and
+  role, in the admin's own tenant, and with an expiry of at most 365 days in
+  place of the idle limit. The role is at most the admin's.
+- **Never more than operator** through a gateway, unless it has `allow_admin`.
+- A fingerprint is registered once per server: 409 for a second time, without
+  saying whose it is. At most 20 keys per subject, 100,000 per server.
+- Accepted: `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, their `sk-` forms, and
+  RSA from 3072 bits with SHA-2. Refused: DSA, shorter RSA, certificates, any
+  line with options, more than one line, more than 16 KiB.
+
+| Route | Who | |
+|---|---|---|
+| `GET /api/ssh-keys` | signed in | their own; an admin with `?all=true` those of the tenant |
+| `POST /api/ssh-keys` | signed in | `public_key`, `name`; an admin also `subject`, `role`, `expires_in_s` |
+| `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant | ends its connections; 404 for anybody else |
+
+## Ending a connection
+
+The server keeps the key with each socket opened through a gateway. When the key
+is removed, expires, passes the idle limit, or its role changes, it closes the
+sockets within a second with code 4403, and any lease held through them ends. The
+gateway prints the reason and does not reconnect after 4403. After other closes
+it reconnects as before, with a new pass each time.
+
+## Limits
+
+- The gateway allows 6 keys per connection, 30 seconds until login, 10
+  connections at a time that are not logged in yet per address (an IPv6 address
+  counts by its /64), and 1,000 connections in all.
+- The server allows each gateway 100 key lookups a second and answers 429 beyond
+  that. The gateway treats 429 and an unreachable server as "cannot check at the
+  moment", never as a known key.
+- What the server sends is terminal data for the gateway. Names of sessions and
+  subjects are shown without control characters.
+
+## Audit
+
+`ssh_key.add`, `ssh_key.remove`, `gateway.login`, `gateway.refused` and
+`gateway.closed`, each with gateway, fingerprint, address, and subject where one
+is known, and the reason for a refusal. A pass never appears in any log.
+
+## What goes
+
+- `auth.upstream_proxy_secret`, `auth.require_upstream_proxy_secret`.
+- The `identity` control frame with its schema, builders, parser, signature and
+  their corpora, in every language and in `docs/protocol-matrix.md`.
+- `AuthorizedKeysFileResolver`, `NullResolver`, `SSHKeyResolver`,
+  `ResolvedIdentity`, and the options `--authorized-keys`,
+  `--require-authorized-keys`, `--allow-unauthenticated-ssh`, `--ssh-port` and
+  `--server-key` of `uterm listen`.
+
+## How it is held together
+
+- Shared corpora, generated from Python: `gatewaypass` (valid passes and every
+  way to spoil one, with a fixed clock and fixed test keys), `sshkeys` (key lines
+  taken and refused, fingerprints), `gatewaylogin` (callers times doors, roles,
+  tenants, idle and expired keys, `allow_admin`), `configschema`.
+- Every gateway against every server, in the live matrix: known key, unknown
+  key, second key of two, removal during a session, a pass used twice, a pass
+  for another server.
+- Fuzz targets for the pass and for the key line. The verifier, the key store
+  and the rules for roles are on each language's mutation perimeter.
+
+## Not chosen
+
+- **A shared secret.** Whoever reads the server's configuration could then speak
+  for every gateway, and one gateway for another.
+- **The gateway names the person.** One broken gateway would be everybody.
+- **A switch that makes the check optional.** It would be off where it matters.
+- **Keys in a file at the gateway.** They would outlive the accounts, and each
+  gateway would have its own truth.
+- **Ed25519 for the pass.** Not every platform library has it; all have P-256.

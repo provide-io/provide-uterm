@@ -25,8 +25,9 @@ The command is driven with the network, the PTY and the bridge replaced by
 recorders, so what is recorded is what the real code decided.
 
 The bridge itself is driven too: both directions, until either side closes —
-and with it the frame protocol it writes, which is two bytes of header and
-then the payload.
+and with it the frame protocol, the same both ways: two bytes of header and
+then the payload. `receives` has whole messages of the server, in hex, null for a
+socket that fails and an empty one for the end.
 
 # uv-package: provide-uterm-server
 
@@ -421,22 +422,35 @@ async def _drive_bridge(
         log.append(["recv", value])
         if value is None:
             raise OSError("the socket went away")
-        return value.encode()
+        return bytes.fromhex(value)
 
     await cli_share._bridge_loop(source, ws_send, ws_recv, is_attach=is_attach)
     return {"name": name, "reads": reads, "receives": receives, "is_attach": is_attach, "log": log}
 
 
+def _typed(text: str) -> str:
+    """The frame, in hex, by which the server passes on what somebody typed."""
+    return tunnel_protocol.encode_frame(tunnel_protocol.CHANNEL_DATA, text.encode()).hex()
+
+
 BRIDGES: list[tuple[str, list[str | None], list[str | None], bool]] = [
     ("both sides quiet", [""], [""], False),
-    ("a byte each way", ["hi", ""], ["there", ""], False),
-    ("the pty closing first", [""], ["a", "b", ""], False),
+    ("a byte each way", ["hi", ""], [_typed("there"), ""], False),
+    ("the pty closing first", [""], [_typed("a"), _typed("b"), ""], False),
     ("the socket closing first", ["a", "b", ""], [""], False),
     ("the pty failing", [None], [""], False),
     ("the socket failing", [""], [None], False),
-    ("attached, so the terminal is written to", [""], ["there", ""], True),
-    ("not attached, so the pty is written to", [""], ["there", ""], False),
-    ("text outside ASCII", ["héllo ☃", ""], ["☃", ""], False),
+    ("attached, so the terminal is written to", [""], [_typed("there"), ""], True),
+    ("not attached, so the pty is written to", [""], [_typed("there"), ""], False),
+    ("text outside ASCII", ["héllo ☃", ""], [_typed("☃"), ""], False),
+    (
+        "frames that are not for the terminal",
+        [""],
+        ["00007b7d", "02006162", "03007b2274797065223a22687474705f616374696f6e227d", _typed("x"), ""],
+        False,
+    ),
+    ("messages without a payload, or without a header", [""], ["0100", "0101", "01", _typed("x"), ""], False),
+    ("a payload that looks like a frame", [""], [_typed("\x02\x00x"), ""], False),
 ]
 
 
