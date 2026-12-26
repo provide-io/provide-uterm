@@ -18,6 +18,44 @@ public sealed class CaptureSocketTests
     private const string Corpus = "ptycapture_golden.json";
 
     [Fact]
+    public async Task Shutdown_drains_all_four_live_producers_without_accepting_a_waiting_one()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = limit.Token;
+        var folder = Directory.CreateTempSubdirectory("cap-");
+        var path = Path.Combine(folder.FullName, "full.sock");
+        var capture = new CaptureSocket(path, 384);
+        List<Socket> peers = [];
+        try
+        {
+            await capture.OpenAsync(ct);
+            for (byte i = 1; i <= 5; i++)
+            {
+                var peer = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                peers.Add(peer);
+                await peer.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+                using var stream = new NetworkStream(peer, ownsSocket: false);
+                await stream.WriteAsync(new byte[] { i, 0, 0, 0, 0 }, ct);
+                if (i == 5) break;
+                await capture.WaitAsync(ct);
+                Assert.Equal(i, Assert.Single(capture.Drain()).Channel);
+            }
+
+            await capture.EndAsync().WaitAsync(ct);
+            Assert.Empty(capture.Drain());
+            foreach (var peer in peers.Take(4))
+                Assert.Equal(0, await peer.ReceiveAsync(new byte[1], SocketFlags.None, ct));
+        }
+        finally
+        {
+            foreach (var peer in peers) peer.Dispose();
+            await capture.EndAsync();
+            folder.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task Frames_have_bounded_lengths_and_truncated_frames_end_the_stream()
     {
         Assert.Equal(CaptureSocket.FrameLimit, Golden(Corpus, "max_frame_bytes").GetInt32());

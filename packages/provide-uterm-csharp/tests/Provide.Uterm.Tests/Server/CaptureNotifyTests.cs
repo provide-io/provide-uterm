@@ -16,6 +16,40 @@ namespace Provide.Uterm.Tests.Server;
 public sealed class CaptureNotifyTests
 {
     [Fact]
+    public async Task An_idle_peer_cannot_turn_a_partial_line_into_a_login_by_timing_out()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = limit.Token;
+        var folder = Directory.CreateTempSubdirectory("notify-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "pam.sock");
+            var received = new List<PamEvent>();
+            var warnings = new List<string>();
+            var notify = new PamNotify(null, login => { received.Add(login); return Task.CompletedTask; }, warnings.Add);
+            using var listener = await Provide.Uterm.Pty.CaptureSocket.BindAsync(path, 384, ct);
+            var serving = notify.ListenAsync(listener, ct);
+            try
+            {
+                using var peer = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await peer.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+                using var stream = new NetworkStream(peer, ownsSocket: false);
+                await stream.WriteAsync("""{"event":"open","username":"ada","pid":41}"""u8.ToArray(), ct);
+                Assert.Equal(0, await stream.ReadAsync(new byte[1], ct));
+            }
+            finally
+            {
+                await limit.CancelAsync();
+                await serving;
+            }
+            Assert.Empty(received);
+            Assert.Empty(warnings);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
     public async Task A_failed_capture_start_releases_the_already_bound_notification_socket()
     {
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
