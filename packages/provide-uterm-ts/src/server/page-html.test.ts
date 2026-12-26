@@ -21,13 +21,13 @@ const { page_bootstrap: ELEMENTS } = loadGolden<{ page_bootstrap: { title: strin
 const DEFAULTS = SERVER_CONFIG_DEFAULTS.ui as UiSettings;
 
 describe("a page", () => {
-  it("replays every row", () => expect([PAGES.length, ELEMENTS.length]).toEqual([76, 5]));
+  it("replays every row", () => expect([PAGES.length, ELEMENTS.length]).toEqual([90, 5]));
 
   it.each(PAGES.map((row, index) => [index, row.kind, row.title, row] as const))(
     "is the reference's: %i, %s of %j",
     (_index, kind, title, { ui, vite, vanilla, html }) => {
       const settings = coerceServerConfig({ ui: { ...DEFAULTS, ...ui } }).ui as UiSettings;
-      const sessionId = kind === "dashboard" || kind === "connect" ? undefined : "s-1";
+      const sessionId = ["dashboard", "connect", "ssh-keys"].includes(kind) ? undefined : "s-1";
       expect(renderPage({ kind, title, sessionId, shareRole: undefined }, settings, { vite, vanilla })).toBe(html);
     },
   );
