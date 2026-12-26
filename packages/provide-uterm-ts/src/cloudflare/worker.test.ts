@@ -141,7 +141,12 @@ describe("a route of the shared contract", () => {
   it("changes nothing for a page of another site", async () => {
     const edge = new Edge();
     const { token } = (await as("admin")) as { token: string };
-    const from = (site: string): Asked => ({ method: "DELETE", token, headers: { Origin: site }, body: { filter: {} } });
+    const from = (site: string): Asked => ({
+      method: "DELETE",
+      token,
+      headers: { Origin: site },
+      body: { filter: {} },
+    });
     expect(await edge.told("/api/sessions", from("https://evil.example.test"))).toEqual([
       403,
       { error: "cross_site_blocked" },

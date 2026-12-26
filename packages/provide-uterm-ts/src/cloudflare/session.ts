@@ -68,6 +68,9 @@ export const RESUME_TOKEN_BYTES = 32;
  */
 export const BROWSER_FRAMES_PER_S = 300;
 
+/** How long a browser may read nothing that is behind. The hosted server's own default for a connection that is idle. */
+export const BROWSER_IDLE_S = 14_400;
+
 /** Tells a worker not to come back: the two would go on throwing each other out. */
 const TAKEN_OVER = 4409;
 
@@ -111,6 +114,8 @@ export class Session {
       highWater: config.limits.backpressure_high_water_bytes,
       lowWater: config.limits.backpressure_low_water_bytes,
       ackGraceS: config.limits.backpressure_ack_grace_s,
+      room: config.limits.max_buffer_bytes,
+      idleS: BROWSER_IDLE_S,
     });
     this.registry = new SocketRegistry(this.flow);
     const sockets = this.state.deleted ? [] : ctx.getWebSockets();
@@ -527,14 +532,32 @@ export class Session {
       return;
     }
     for (const socket of this.browsers) {
-      // Output a browser is too slow for is left out; the screen it is sent
-      // once it has caught up stands for it.
-      if (socket === except || (frame.type === "term" && this.flow.isCongested(wsKey(socket)))) {
-        continue;
+      if (socket !== except && this.#hasRoomFor(socket, frame.type)) {
+        this.#sendBrowser(socket, message);
       }
-      this.#sendBrowser(socket, message);
     }
     this.applyFlow();
+  }
+
+  /**
+   * Whether a browser is sent a frame. One that has not read by far too much is hung up on.
+   *
+   * Output that it is too slow for is left out. The screen that it is sent once
+   * it has caught up stands for that.
+   */
+  #hasRoomFor(socket: RuntimeSocket, type: unknown): boolean {
+    const id = wsKey(socket);
+    const now = monotonicNow();
+    if (this.flow.isLost(id, now)) {
+      // It is told everything anew when it connects again.
+      tryClose(socket, 1013, "reading too slowly");
+      this.#dismiss(socket);
+      return false;
+    }
+    return !(
+      (type === "term" && this.flow.isCongested(id)) ||
+      ((type === "term" || type === "snapshot") && this.flow.misses(id, now))
+    );
   }
 
   /** Tell the worker to hold or go on, and refresh whoever has caught up. */
