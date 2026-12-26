@@ -43,7 +43,9 @@ use crate::defaults::{
     BIND_ALL, PROXY_POLL_MS, PROXY_PORT, PROXY_WS_PATH, WS_PING_INTERVAL, WS_PING_TIMEOUT,
 };
 use crate::server::terminal_page;
-use crate::transports::{ConnectOptions, ConnectionTransport, TelnetTransport, Utf8Decoder};
+use crate::transports::{
+    listen, ConnectOptions, ConnectionTransport, TelnetTransport, Utf8Decoder,
+};
 
 /// Most browsers served at once.
 const MAX_CONNECTIONS: usize = 1024;
@@ -375,8 +377,7 @@ pub(super) async fn run_proxy(
         address: address.clone(),
         source,
     };
-    let bind = args.bind.trim_matches(['[', ']']);
-    let listener = TcpListener::bind((bind, args.port)).await.map_err(failed)?;
+    let listener = listen(&args.bind, args.port).await.map_err(failed)?;
     let port = listener.local_addr().map_err(failed)?.port();
     console.line(&format!(
         "uterm proxy  telnet://{}:{}  ->  ws://{}:{port}{}",

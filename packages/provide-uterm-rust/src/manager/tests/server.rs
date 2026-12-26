@@ -72,6 +72,21 @@ async fn serves_until_stopped_and_leaves_no_worker_behind() {
 }
 
 #[tokio::test]
+async fn a_name_to_listen_on_is_its_ipv4_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ManagerConfig {
+        host: "localhost".to_owned(),
+        port: 0,
+        ..config_in(dir.path())
+    };
+    let (ready, address) = oneshot::channel();
+    let ready = move |address| ready.send(address).unwrap();
+    let served = run_until(config, options(&[]), std::future::ready(()), ready).await;
+    served.unwrap();
+    assert!(address.await.unwrap().is_ipv4());
+}
+
+#[tokio::test]
 async fn reports_an_address_it_cannot_bind() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let dir = tempfile::tempdir().unwrap();

@@ -30,6 +30,7 @@ use crate::serverconfig::{
     ControlPlaneBackend, FileProfileStore, RecordingConfig, RecordingStoreType, Secret,
     UtermServerConfig,
 };
+use crate::transports::listen;
 use crate::tunnel::MemStore;
 
 /// How long a browser that lost its connection may take up where it was, in
@@ -190,7 +191,7 @@ impl HostedServer {
             address: wanted.clone(),
             source,
         };
-        let listener = TcpListener::bind(&wanted).await.map_err(cannot_listen)?;
+        let listener = listen(host, port).await.map_err(cannot_listen)?;
         let address = listener.local_addr().map_err(cannot_listen)?;
         // Reads and writes files, and opens the database.
         let assembled = tokio::task::spawn_blocking(move || {

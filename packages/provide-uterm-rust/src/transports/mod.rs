@@ -20,6 +20,7 @@ mod chaos;
 mod close;
 mod error;
 mod known_hosts;
+mod listen;
 mod net;
 mod options;
 mod reconnect;
@@ -43,6 +44,7 @@ pub use close::{
 };
 pub use error::{BoxError, RetryPhase, TransportError};
 pub use known_hosts::KnownHosts;
+pub(crate) use listen::listen;
 pub use options::{
     BinaryEncoding, ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_ROWS, DEFAULT_TERM,

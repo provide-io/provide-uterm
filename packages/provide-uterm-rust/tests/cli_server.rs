@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use hosted_kit::{until, Home, NO_SESSIONS, ONE_SHELL, WAIT};
-use provide_uterm::cli::{run, wait_ready, Console, HostedServer};
+use provide_uterm::cli::{run, wait_ready, Console, HostedOptions, HostedServer};
 use provide_uterm::controlchannel::Chunk;
 use provide_uterm::controlplane::{bootstrap, Backend, Config, ResumeTokenRecord};
 use provide_uterm::server::{encode_message, FrameReader, SessionRegistry as _};
@@ -220,6 +220,20 @@ async fn a_server_with_nothing_to_wait_for_is_ready() {
         .expect("started");
     let ready = wait_ready(server.sessions());
     tokio::time::timeout(WAIT, ready).await.expect("ready");
+}
+
+/// Every client finds a server there that is told its name, and one that is told
+/// 127.0.0.1.
+#[tokio::test]
+async fn a_name_to_listen_on_is_its_ipv4_address() {
+    let home = Home::new();
+    let options = HostedOptions {
+        host: Some("localhost".to_owned()),
+        ..home.options()
+    };
+    let started = HostedServer::start(home.load(NO_SESSIONS), options).await;
+    let url = started.expect("started").base_url();
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
 }
 
 /// The routes are the server's; what they work with is brought here.
