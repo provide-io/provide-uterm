@@ -21,6 +21,7 @@ import pytest
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import ServerConnection, serve
 
+from provide.uterm.cli.inspect import _cmd_inspect
 from provide.uterm.cli.share import _cmd_share, _run_share
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, FLAG_EOF, encode_frame
 
@@ -113,6 +114,27 @@ def test_it_ends_with_its_tunnel_and_says_so(capsys: pytest.CaptureFixture[str])
     assert isinstance(outcome, SystemExit)
     assert outcome.code == 1
     assert capsys.readouterr().err == "error: the server has ended the tunnel\n"
+
+
+def test_it_says_why_its_tunnel_was_ended(capsys: pytest.CaptureFixture[str]) -> None:
+    with _server(lambda connection: connection.close(4410, "no longer\x1b[2J valid")) as server:
+        outcome = _share(server, "sleep", "60")
+    assert isinstance(outcome, SystemExit)
+    assert outcome.code == 1
+    assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer[2J valid\n"
+
+
+def test_the_inspector_ends_with_its_tunnel_as_well(capsys: pytest.CaptureFixture[str]) -> None:
+    """Nobody is there any more who looks at the traffic."""
+    args = argparse.Namespace(server="http://127.0.0.1", port=9, token="t", token_file=None)
+    with (
+        _server(lambda connection: connection.close(4410, "no longer valid")) as server,
+        patch("provide.uterm.cli.inspect._create_tunnel", return_value={"ws_endpoint": server.url}),
+    ):
+        outcome = _outcome_of(lambda: _cmd_inspect(args))
+    assert isinstance(outcome, SystemExit)
+    assert outcome.code == 1
+    assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer valid\n"
 
 
 def test_it_ends_with_its_tunnel_while_its_program_talks() -> None:

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import argparse
 
 from provide.uterm.cli._opener import open_named
+from provide.uterm.cli._tunnel_socket import say_ended, why_ended
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.json_nesting import loads
 from provide.uterm.server.connector_secrets import display_url
@@ -134,7 +135,7 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
     print("Press Ctrl+C to stop.\n")
 
     with suppress(KeyboardInterrupt):
-        asyncio.run(
+        lost = asyncio.run(
             _run_inspect(
                 ws_endpoint,
                 worker_token,
@@ -145,6 +146,8 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
                 intercept_timeout_action=intercept_timeout_action,
             )
         )
+        if lost is not None:
+            say_ended(lost)
 
 
 async def _run_inspect(
@@ -156,8 +159,8 @@ async def _run_inspect(
     intercept: bool = False,
     intercept_timeout: float = 30.0,
     intercept_timeout_action: str = "forward",
-) -> None:
-    """Connect to tunnel WS and start an HTTP reverse proxy with inspection."""
+) -> str | None:
+    """Connect to tunnel WS and start an HTTP reverse proxy with inspection. When the server has ended it, why."""
     import time
 
     try:
@@ -368,8 +371,8 @@ async def _run_inspect(
                         gate.cancel_all("forward")
                         gate.enabled = False
                     _broadcast_state()
-        except Exception:
-            gate.cancel_all("forward")
+        except Exception as exc:
+            log.debug("inspect_tunnel_lost error=%s", exc)
 
     def _broadcast_state() -> None:
         state = {
@@ -383,12 +386,19 @@ async def _run_inspect(
             _t = asyncio.create_task(ws.send(encode_frame(CHANNEL_HTTP, json.dumps(state).encode())))
             _t.add_done_callback(lambda _: None)
 
-    _receiver = asyncio.create_task(_ws_action_receiver())  # noqa: RUF006
-
     bind_port = listen_port or 0
     config = uvicorn.Config(_proxy_app, host="127.0.0.1", port=bind_port, log_level="warning")
     server = uvicorn.Server(config)
+
+    async def _until_the_tunnel_ends() -> None:
+        # Whoever looks at the traffic is there no more, and this is for them.
+        await _ws_action_receiver()
+        gate.cancel_all("forward")
+        server.should_exit = True
+
+    receiver = asyncio.create_task(_until_the_tunnel_ends())
     await server.serve()
+    return why_ended(ws) if receiver.done() else None
 
 
 # ---------------------------------------------------------------------------

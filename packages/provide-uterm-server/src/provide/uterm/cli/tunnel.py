@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 from provide.uterm.cli._opener import open_named
 from provide.uterm.cli._tcp_forward import TcpForward
-from provide.uterm.cli._tunnel_socket import tunnel_socket
+from provide.uterm.cli._tunnel_socket import say_ended, tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import CHANNEL_TCP, encode_control
 
@@ -112,16 +112,15 @@ def _cmd_tunnel(args: argparse.Namespace) -> None:
     print("\nConnected. Press Ctrl+C to stop.")
 
     try:
-        asyncio.run(_run_tunnel(ws_endpoint, worker_token, local_port))
+        why = asyncio.run(_run_tunnel(ws_endpoint, worker_token, local_port))
     except KeyboardInterrupt:
         # Ctrl+C is the normal way to stop.
         return
-    print("error: the server has ended the tunnel", file=sys.stderr)
-    sys.exit(1)
+    say_ended(why)
 
 
-async def _run_tunnel(ws_endpoint: str, worker_token: str, local_port: int) -> None:
-    """Connect to tunnel WS and take local TCP connections until the server ends the tunnel."""
+async def _run_tunnel(ws_endpoint: str, worker_token: str, local_port: int) -> str:
+    """Connect to tunnel WS and take local TCP connections until the server ends the tunnel; why it did."""
     async with tunnel_socket(ws_endpoint, worker_token) as tunnel:
         # Open TCP tunnel channel.
         await tunnel.send(
@@ -138,6 +137,7 @@ async def _run_tunnel(ws_endpoint: str, worker_token: str, local_port: int) -> N
         async with await asyncio.start_server(forward.serve, "127.0.0.1", local_port):
             log.info("tcp_listener_started port=%d", local_port)
             await forward.run()
+        return tunnel.why
 
 
 # ---------------------------------------------------------------------------

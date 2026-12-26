@@ -15,11 +15,13 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.coordinate import Coordinate
+from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
 from websockets.exceptions import InvalidStatus, SecurityError
 from websockets.sync.client import ClientConnection, connect
 
+from provide.uterm.cli._tunnel_socket import why_ended
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, ControlFrameProtocolError
 
 
@@ -194,6 +196,7 @@ class WatchApp(App[None]):
         self._exchanges: list[Exchange] = []
         self._method_filter: str = ""
         self._connected = False
+        self._ended_because = ""
         self._request_count = 0
 
     def compose(self) -> ComposeResult:
@@ -213,6 +216,7 @@ class WatchApp(App[None]):
 
     @work(thread=True)
     def _connect_ws(self) -> None:  # pragma: no cover — requires real WebSocket server
+        ws = None
         try:
             ws = connect(
                 self._ws_url, additional_headers=self._headers or None, create_connection=_NoRedirectConnection
@@ -230,6 +234,7 @@ class WatchApp(App[None]):
                         self.call_from_thread(self._handle_frame, frame)
         except Exception:
             self._connected = False
+            self._ended_because = "" if ws is None else why_ended(ws)
             self.call_from_thread(self._update_status)
 
     def _handle_frame(self, frame: dict[str, Any]) -> None:
@@ -285,7 +290,8 @@ class WatchApp(App[None]):
             bar = self.query_one("#status-bar", Static)
         except Exception:
             return  # Widget not mounted yet (e.g., during startup/teardown)
-        conn = "Connected" if self._connected else "Disconnected"
+        why = f": {escape(self._ended_because)}" if self._ended_because else ""
+        conn = "Connected" if self._connected else f"Disconnected{why}"
         bar.update(f" {self._tunnel_id}  {conn}  {self._request_count} requests  [l] Layout  [f] Method  [q] Quit")
 
     @on(DataTable.RowSelected)
