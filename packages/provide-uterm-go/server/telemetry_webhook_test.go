@@ -20,14 +20,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress/inmemory"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-func telemetryWebhookAt(url string, logger *slog.Logger) *TelemetryWebhook {
+func telemetryWebhookAt(url string, guard *egress.Guard, logger *slog.Logger) *TelemetryWebhook {
 	cfg, secret := serverconfig.DefaultServerConfig(), policySecret // pragma: allowlist secret
 	cfg.Governance.TelemetryWebhookURL, cfg.Governance.TelemetryWebhookSecret = &url, &secret
-	return NewTelemetryWebhook(cfg, nil, hub.NewRealClock().Wall, logger)
+	return NewTelemetryWebhook(cfg, guard, hub.NewRealClock().Wall, logger)
 }
 
 func TestNoTelemetryWebhookIsConfigured(t *testing.T) {
@@ -46,7 +48,7 @@ func TestTelemetryWebhookIsToldWhatHappened(t *testing.T) {
 	who := "alice"
 	ended, end := context.WithCancel(context.Background())
 	end()
-	webhook := telemetryWebhookAt(endpoint.URL, quietLogger())
+	webhook := telemetryWebhookAt(endpoint.URL, nil, quietLogger())
 	if err := webhook.Emit(ended, hub.TelemetryEvent{
 		EventType: "hijack.acquired", WorkerID: "w1", Principal: &who,
 		Metadata: map[string]any{"lease_s": 30}, Timestamp: 1700000000.5,
@@ -76,7 +78,7 @@ func TestTelemetryThatCannotBeSent(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	url := strings.Replace(gone.URL, "http://", "http://fleet:hunter2@", 1) + "/?key=hunter2" // pragma: allowlist secret
 	for _, metadata := range []map[string]any{nil, {"k": func() {}}} {
-		webhook := telemetryWebhookAt(url, logger)
+		webhook := telemetryWebhookAt(url, nil, logger)
 		if err := webhook.Emit(context.Background(), hub.TelemetryEvent{Metadata: metadata}); err != nil {
 			t.Error(err)
 		}
@@ -90,7 +92,7 @@ func TestTelemetryThatCannotBeSent(t *testing.T) {
 // slowEndpoint answers a request each time it is told to, and keeps the workers
 // it was told about.
 type slowEndpoint struct {
-	*httptest.Server
+	guard   *egress.Guard
 	answer  chan struct{}
 	mu      sync.Mutex
 	workers []string
@@ -99,7 +101,7 @@ type slowEndpoint struct {
 func newSlowEndpoint(t *testing.T) *slowEndpoint {
 	t.Helper()
 	e := &slowEndpoint{answer: make(chan struct{})}
-	e.Server = httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	e.guard = inmemory.Webhook(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		var event struct {
 			WorkerID string `json:"worker_id"`
 		}
@@ -112,7 +114,6 @@ func newSlowEndpoint(t *testing.T) *slowEndpoint {
 		case <-r.Context().Done():
 		}
 	}))
-	t.Cleanup(e.Close)
 	return e
 }
 
@@ -128,7 +129,7 @@ func (e *slowEndpoint) told() []string {
 func TestTelemetryHoldsNobodyUp(t *testing.T) {
 	endpoint := newSlowEndpoint(t)
 	var log bytes.Buffer
-	webhook := telemetryWebhookAt(endpoint.URL, slog.New(slog.NewTextHandler(&log, nil)))
+	webhook := telemetryWebhookAt(inmemory.URL, endpoint.guard, slog.New(slog.NewTextHandler(&log, nil)))
 	next := 0
 	emit := func(times int) {
 		for range times {
@@ -178,9 +179,9 @@ func TestTelemetryHoldsNobodyUp(t *testing.T) {
 func TestTelemetryIsDrainedForAWhile(t *testing.T) {
 	endpoint := newSlowEndpoint(t)
 	var log bytes.Buffer
-	webhook := telemetryWebhookAt(endpoint.URL, slog.New(slog.NewTextHandler(&log, nil)))
+	webhook := telemetryWebhookAt(inmemory.URL, endpoint.guard, slog.New(slog.NewTextHandler(&log, nil)))
 	webhook.Drain() // of nothing
-	webhook = telemetryWebhookAt(endpoint.URL, webhook.logger)
+	webhook = telemetryWebhookAt(inmemory.URL, endpoint.guard, webhook.logger)
 	webhook.webhook.TimeoutS = 0.05 // of the drain alone: the request has the two seconds
 	for range 3 {
 		_ = webhook.Emit(context.Background(), hub.TelemetryEvent{})
