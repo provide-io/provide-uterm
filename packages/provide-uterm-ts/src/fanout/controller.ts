@@ -14,7 +14,8 @@
  * once at the door, including again when a held command is finally released.
  */
 
-import { compileExpectRegex } from "../hub/index.ts";
+import { compileExpectRegex, MAX_EXPECT_REGEX_LEN } from "../hub/index.ts";
+import { compileBounded } from "../patterns/index.ts";
 import { pyTake } from "../pycompat/index.ts";
 import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
@@ -195,7 +196,7 @@ export class FanOutController {
     if (group.workerIds.length > this.#maxGroupSize) {
       throw new FanOutGroupRejectedError(`Group size ${group.workerIds.length} exceeds max ${this.#maxGroupSize}`);
     }
-    compileExpectRegex(group.errorPattern);
+    compileExpectRegex(group.errorPattern, { flags: 0 });
     group.createdBy = principal;
     await this.#store.save(group);
     return group.groupId;
@@ -720,7 +721,7 @@ export class FanOutController {
         results.push({ workerId, ok: !cutShort, outputDelta: output, elapsedMs, divergent: false });
 
         if (group.stopOnFirstError && group.errorPattern !== undefined) {
-          stopped = new RegExp(group.errorPattern).test(output);
+          stopped = await compileBounded(group.errorPattern, MAX_EXPECT_REGEX_LEN).isInOutput(output);
         }
       } catch {
         results.push(this.#failedRow(workerId));

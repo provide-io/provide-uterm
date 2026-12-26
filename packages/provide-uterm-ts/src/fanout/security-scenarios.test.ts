@@ -307,7 +307,7 @@ const stage: { readable: Set<string>; controller?: FanOutController } = { readab
 // read everything, and what the controller is wired to. All else is the server.
 vi.mock(import("../server/session-access.ts"), async (original) => ({
   ...(await original()),
-  mayRead: (_app, _principal, { session_id }) => stage.readable.has(session_id as string),
+  mayRead: async (_app, _principal, { session_id }) => stage.readable.has(session_id as string),
 }));
 vi.mock(import("../server/fanout-controller.ts"), async (original) => ({
   ...(await original()),

@@ -471,7 +471,7 @@ async def test_a_picture_that_is_faster_than_the_greatest_speed_is_slowed(web: W
 
 @pytest.mark.parametrize("fault", [RuntimeError("out of paper"), SystemExit(3), ZeroDivisionError()])
 async def test_a_fault_in_a_command_is_an_error_line(fault: BaseException, monkeypatch: Any) -> None:
-    async def broken(_arg: str) -> list[str]:
+    async def broken(_arg: str, **_options: Any) -> list[str]:
         raise fault
 
     monkeypatch.setattr("provide.uterm.shell.commands.dispatcher.cmd_fetch", broken)
@@ -483,7 +483,7 @@ async def test_a_fault_in_a_command_is_an_error_line(fault: BaseException, monke
 
 
 async def test_the_end_of_the_session_is_not_a_fault(monkeypatch: Any) -> None:
-    async def ended(_arg: str) -> list[str]:
+    async def ended(_arg: str, **_options: Any) -> list[str]:
         raise asyncio.CancelledError
 
     monkeypatch.setattr("provide.uterm.shell.commands.dispatcher.cmd_fetch", ended)

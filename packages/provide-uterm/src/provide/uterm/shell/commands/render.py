@@ -17,7 +17,7 @@ from provide.uterm.shell.commands.types import AnimatedResult
 _USAGE = "usage: render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>"
 
 
-async def cmd_render(arg: str) -> list[str] | AnimatedResult:
+async def cmd_render(arg: str, *, send: _http.Send | None = None) -> list[str] | AnimatedResult:
     """Fetch *arg*'s URL and convert it to ANSI frames."""
     if not arg:
         return [error_msg(_USAGE) + PROMPT]
@@ -64,7 +64,7 @@ async def cmd_render(arg: str) -> list[str] | AnimatedResult:
         return [error_msg(_USAGE) + PROMPT]
 
     try:
-        data = await _http.download(url)
+        data = await _http.download(url, send=send)
     except Exception as exc:
         return [error_msg(f"cannot fetch: {exc}") + PROMPT]
 

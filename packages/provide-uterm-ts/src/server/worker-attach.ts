@@ -33,7 +33,7 @@
  * poll that is waiting for it reads again.
  */
 
-import { WorkerLink, type WorkerLinkTarget } from "../bridge/index.ts";
+import { WORKER_REPLACED_CLOSE_CODE, WorkerLink, type WorkerLinkTarget } from "../bridge/index.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import type { InputMode, WorkerSocket } from "../hub/index.ts";
@@ -110,14 +110,20 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * What ended an attachment: the hub closed the connection, another worker took
+ * its place, or there is no program or peer behind the connector any more.
+ */
+export type Dropped = "closed" | "replaced" | "ended";
+
 /** A connector attached to the hub, and the way to take it back off. */
 export interface AttachedWorker {
   /** Detach from the hub. The connector itself is the runtime's to stop. */
   detach(): Promise<void>;
   /** Hand the hub what the connector answered to something it was asked outside the terminal. */
   deliver(messages: readonly WorkerMessage[]): Promise<void>;
-  /** Settles when the hub has ended the connection, or another worker has its place. */
-  readonly dropped: Promise<void>;
+  /** Settles when the attachment has ended by itself, with what ended it. */
+  readonly dropped: Promise<Dropped>;
 }
 
 /** Options for {@link attachConnector}. Defaults are the real clock. */
@@ -141,6 +147,8 @@ export interface AttachOptions {
    * reference's run loop stores the same text as the runtime's `_last_error`.
    */
   onError?: ((error: string) => void) | undefined;
+  /** Told that polling goes well again after it had failed. */
+  onRecovered?: (() => void) | undefined;
   /**
    * Stops an attachment that has not finished yet. Aborted, the attachment
    * stops waiting for its first screen, takes its worker back off the hub
@@ -175,8 +183,8 @@ export async function attachConnector(
   const logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   /** Set on detach. The poll loop checks it after every await. */
   let detached = false;
-  let drop!: () => void;
-  const dropped = new Promise<void>((resolve) => {
+  let drop!: (why: Dropped) => void;
+  const dropped = new Promise<Dropped>((resolve) => {
     drop = resolve;
   });
   /** The last screen the connector produced, for the link's synchronous read. */
@@ -195,8 +203,8 @@ export async function attachConnector(
    */
   async function inbound(messages: readonly WorkerMessage[]): Promise<void> {
     if (hub.registry.get(sessionId)?.workerWs !== socket) {
-      // Another worker has its place, and nothing of this one's is taken.
-      drop();
+      // It is off the hub, and nothing of its is taken.
+      drop("closed");
       return;
     }
     for (const message of messages) {
@@ -324,9 +332,9 @@ export async function attachConnector(
         }
       }
     },
-    close: () => {
+    close: (code) => {
       detached = true;
-      drop();
+      drop(code === WORKER_REPLACED_CLOSE_CODE ? "replaced" : "closed");
     },
   };
 
@@ -389,24 +397,34 @@ export async function attachConnector(
    * would throttle a live session's output to the slowest step because its
    * disk is full.
    *
+   * It is over with the program or the peer behind the connector.
+   *
    * Detaching stops it. A poll still in flight then is not waited for — the
    * reference cancels it — and what it returns afterwards is dropped.
    */
   async function poll(): Promise<void> {
     let failures = 0;
     while (!detached) {
+      if (!connector.isConnected()) {
+        // What it said last has been sent.
+        drop("ended");
+        return;
+      }
       try {
         const messages = await connector.pollMessages();
         if (detached) {
           return;
         }
-        if (messages.length === 0) {
-          failures = 0;
-          await sleep(POLL_IDLE_MS);
-          continue;
+        if (messages.length > 0) {
+          await inbound(messages);
         }
-        await inbound(messages);
-        failures = 0;
+        if (failures > 0) {
+          failures = 0;
+          options.onRecovered?.();
+        }
+        if (messages.length === 0 && connector.isConnected()) {
+          await sleep(POLL_IDLE_MS);
+        }
       } catch (error) {
         if (detached) {
           return;

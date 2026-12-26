@@ -151,6 +151,8 @@ CASES: list[tuple[str, str, dict[str, Any]]] = [
     ("SecurityConfig", "a boolean written in capitals", {"metrics_require_auth": "TRUE"}),
     ("SecurityConfig", "a boolean written as off", {"metrics_require_auth": "off"}),
     ("SecurityConfig", "a boolean given null", {"metrics_require_auth": None}),
+    ("SecurityConfig", "a ushell kept off internal addresses", {"ushell_block_private_addresses": True}),
+    ("SecurityConfig", "a ushell kept off some addresses", {"ushell_block_private_addresses": "some"}),
     ("SecurityConfig", "a field nobody defined", {"metrics_require_authh": True}),
     ("SecurityConfig", "two things wrong at once", {"mode": "relaxed", "metrics_require_auth": []}),
     ("SecurityConfig", "a literal given null", {"mode": None}),

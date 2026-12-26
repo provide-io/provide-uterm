@@ -244,6 +244,7 @@ describe("the revocation cutoff", () => {
 
 const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const AUTH = {
+  mode: "jwt",
   jwt_public_key_pem: SECRET,
   jwt_algorithms: ["HS256"],
   jwt_issuer: "provide-uterm",
@@ -384,7 +385,7 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
 
   it("audits a cutoff the cap evicts, naming the session and the principal", async () => {
     const records: Array<[Record<string, unknown>, string | undefined]> = [];
-    const logger: Logger = { ...noopLogger, info: (obj, msg) => records.push([obj, msg]) };
+    const logger: Logger = { ...noopLogger, info: (obj, msg) => msg !== "http_request" && records.push([obj, msg]) };
     const app = buildApp(() => 1_700_000_100, logger);
     const original = ShareViewerRevocations.prototype.revoke;
     ShareViewerRevocations.prototype.revoke = function (this: ShareViewerRevocations, ...args) {
@@ -401,7 +402,13 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
     } finally {
       ShareViewerRevocations.prototype.revoke = original;
     }
-    expect(records.slice(0, 1)).toEqual([
+    // Before it stands who asked, and after it what for.
+    expect(records.map(([{ action }]) => action)).toEqual([
+      "auth.success",
+      "session.viewers.cutoff_evicted",
+      "session.viewers.revoke",
+    ]);
+    expect(records.slice(1, 2)).toEqual([
       [
         {
           action: "session.viewers.cutoff_evicted",

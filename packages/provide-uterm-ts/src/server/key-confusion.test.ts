@@ -26,11 +26,12 @@ interface KindCase {
   algorithms: string[];
   signed: string;
   token: string;
+  outcome: "accepted" | "refused";
 }
 
 const { jwt_key_confusion: golden, jwt_key_kinds: kinds } = loadGolden<{
   jwt_key_confusion: { now: number; keys: Record<string, string>; cases: KeyCase[] };
-  jwt_key_kinds: { now: number; pems: Record<string, string>; cases: KindCase[]; jwks_cases: unknown[] };
+  jwt_key_kinds: { now: number; pems: Record<string, string>; cases: KindCase[] };
 }>("security_identity_golden.json");
 
 /** What `auth.jwt_algorithms` is when a config does not say. */
@@ -74,9 +75,7 @@ describe("a key and the algorithms it is configured with", () => {
     const key = golden.keys[row.key] as string;
     const verify = () =>
       principalFromJwtToken(row.token, settings(key, row.algorithms ?? DEFAULT_ALGORITHMS), () => golden.now);
-    // HS256 is all this server verifies; a token signed any other way is one
-    // it cannot check, and refuses.
-    if (row.outcome === "accepted" && row.signed.startsWith("HS256")) {
+    if (row.outcome === "accepted") {
       const principal = verify();
       expect([principal.subject_id, [...principal.roles]]).toEqual(["mallory", ["admin"]]);
     } else {
@@ -85,31 +84,28 @@ describe("a key and the algorithms it is configured with", () => {
   });
 
   it.each(golden.cases.filter((row) => row.signed === "none"))("$key, $algorithms, at startup", (row) => {
-    const key = golden.keys[row.key] as string;
-    if (row.startup === "accepted" && row.algorithms === null) {
-      expect(() => start(key, null)).not.toThrow();
-      return;
+    const begin = () => start(golden.keys[row.key] as string, row.algorithms);
+    if (row.startup === "accepted") {
+      expect(begin).not.toThrow();
+    } else {
+      expect(begin).toThrow(new ServerBootstrapError(CONFUSION));
     }
-    // A pairing the reference starts with is refused all the same, for naming
-    // what this server does not verify.
-    expect(() => start(key, row.algorithms)).toThrow(ServerBootstrapError);
-    expect(() => start(key, row.algorithms)).toThrow(
-      row.startup === "accepted" ? /^auth\.jwt_algorithms: the TypeScript server/ : CONFUSION,
-    );
   });
 });
 
 describe("a key of a curve", () => {
   it("has every row", () => {
-    expect([kinds.cases.length, kinds.jwks_cases.length]).toEqual([48, 114]);
+    expect(kinds.cases).toHaveLength(48);
   });
 
-  // No algorithm of such a key is verified here, so it makes nobody anybody,
-  // and a server told to accept one does not start.
-  it.each(kinds.cases)("$pem, $algorithms, signed $signed", ({ pem, algorithms, token }) => {
+  it.each(kinds.cases)("$pem, $algorithms, signed $signed", ({ pem, algorithms, token, outcome }) => {
     const key = kinds.pems[pem] as string;
-    expect(() => principalFromJwtToken(token, settings(key, algorithms), () => kinds.now)).toThrow(JwtError);
-    expect(() => start(key, algorithms)).toThrow(/^auth\.jwt_algorithms: the TypeScript server/);
+    const verify = () => principalFromJwtToken(token, settings(key, algorithms), () => kinds.now);
+    if (outcome === "accepted") {
+      expect(verify().subject_id).toBe("mallory");
+    } else {
+      expect(verify).toThrow(JwtError);
+    }
   });
 });
 
