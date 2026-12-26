@@ -145,7 +145,6 @@ VALID: list[tuple[str, dict[str, str]]] = [
     ("role map values are stringified", {**BASE_ENV, "JWT_ROLE_MAP": '{"a": 1, "2": "admin"}'}),
     ("a boolean read from yes", {**BASE_ENV, "TUNNEL_IP_BINDING": "yes"}),
     ("a boolean read from on", {**BASE_ENV, "TUNNEL_IP_BINDING": "ON"}),
-    ("a boolean read from anything else is false", {**BASE_ENV, "TUNNEL_IP_BINDING": "maybe"}),
     ("resume disabled", {**BASE_ENV, "RESUME_ENABLED": "no"}),
     ("an empty transport falls back", {**BASE_ENV, "TUNNEL_TOKEN_TRANSPORT": ""}),
     ("an empty queue mode falls back", {**BASE_ENV, "DECKMUX_KEYSTROKE_QUEUE": ""}),
@@ -224,6 +223,11 @@ INVALID: list[tuple[str, dict[str, str]]] = [
     *(
         (f"where a shell may go, read from {word!r}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
         for word in ("", " ", "maybe", "yess", "2")
+    ),
+    *(
+        (f"{name}, read from {word!r}", {**BASE_ENV, name: word})
+        for name in ("JWT_SERVICE_TOKEN_ADMIN", "TUNNEL_IP_BINDING", "RESUME_ENABLED")
+        for word in ("", "maybe")
     ),
     # Somebody would wonder why they are no admin, or somebody else would be one.
     *(

@@ -87,6 +87,33 @@ describe("the command that waits for an agent", () => {
     });
   });
 
+  it("is the one with its number, not the last there was", () => {
+    const agent = newAgent("a1", {
+      pending_command_seq: 1,
+      pending_command_type: "pause",
+      manager_command_history: [
+        { seq: 1, status: "queued" },
+        { seq: 2, status: "queued" },
+      ],
+    });
+    cancelCommand(agent, 5);
+    expect(agent.manager_command_history).toMatchObject([{ status: "cancelled" }, { status: "queued" }]);
+  });
+
+  it("is none that lacks its number or its type", () => {
+    const kept = [{ seq: 3, status: "acknowledged" }];
+    const unnamed = newAgent("a1", { pending_command_seq: 3, manager_command_history: kept });
+    expect(waitingCommand(unnamed, 0)).toBeUndefined();
+    queueCommand(unnamed, "pause", {}, 1);
+    expect(unnamed.manager_command_history[0]).toEqual(kept[0]);
+
+    const unnumbered = newAgent("a1", { pending_command_type: "pause" });
+    expect(waitingCommand(unnumbered, 5)).toBeUndefined();
+    expect(cancelCommand(unnumbered, 1)).toBeUndefined();
+    acknowledgeCommand(unnumbered, 0, 1);
+    expect(unnumbered.pending_command_type).toBe("pause");
+  });
+
   it("is one of the last that are remembered", () => {
     const agent = newAgent("a1");
     for (let count = 0; count < MAX_COMMAND_HISTORY + 3; count += 1) {

@@ -15,7 +15,7 @@ import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
-import { isOwnerOf, isThereFor, nameOf, reaches } from "./jwt.ts";
+import { isThereFor, nameOf, reaches, runsOwn } from "./jwt.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { Session } from "./session.ts";
 import { isLinkGood, roleOf, type SessionAuthContext, sessionOf, type Visitor, visitorOf } from "./session-auth.ts";
@@ -27,7 +27,7 @@ export interface Caller {
   role: BrowserRole;
   /** Who it is among the people of every tenant, if they signed in. */
   name: string | undefined;
-  /** Whether the session is their own. */
+  /** Whether the session is their own, and they do more than watch. */
   owner: boolean;
   /** Whether the role is that of a link to this session, and not their own. */
   guest: boolean;
@@ -68,7 +68,7 @@ export function rightsOf({ principal, link: shown }: Visitor, context: SessionAu
     guest,
     role: roleOf({ principal, link }, context),
     name: principal && nameOf(principal),
-    owner: principal !== undefined && isOwnerOf(principal, session),
+    owner: principal !== undefined && runsOwn(principal, session),
     outsider: !(guest || (principal !== undefined && reaches(principal, session))),
     there: guest || (principal !== undefined && isThereFor(principal, session)),
     admin: roleOf({ principal }, context) === "admin",
@@ -128,6 +128,13 @@ export class Refusal extends Error {
 export function requireAdmin({ role }: Caller): void {
   if (role !== "admin") {
     throw new Refusal(403, "admin role required");
+  }
+}
+
+/** Turn away whoever neither may change the session nor drives it. The holder of a control link does. */
+export function requireDriver(asked: SessionRequest): void {
+  if (asked.caller.role !== "admin") {
+    requireChange(asked);
   }
 }
 

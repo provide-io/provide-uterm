@@ -93,6 +93,10 @@ export const isThereFor = (principal: Principal, session: OfATenant & { visibili
 export const mayMake = (principal: Principal): boolean =>
   principal.adminOf !== undefined || resolveRole(principal) !== FALLBACK_ROLE;
 
+/** Whether a session is somebody's own to say what becomes of. An owner who is a viewer now only watches. */
+export const runsOwn = (principal: Principal, session: OfATenant & { owner?: unknown }): boolean =>
+  mayMake(principal) && isOwnerOf(principal, session);
+
 /**
  * The tenant that a token says somebody is of, or nothing if it is of none.
  *

@@ -36,7 +36,7 @@ import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
 import { handleTunnelMessage } from "./tunnel-socket.ts";
 import { tryClose } from "./wire.ts";
-import { lookAfterRights, wakeFor } from "./withdrawal.ts";
+import { endLapsedLease, lookAfterRights, wakeFor } from "./withdrawal.ts";
 import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
 
 /** The status of an answer that turns a request into a WebSocket. */
@@ -107,7 +107,7 @@ export class SessionRuntime {
       return await handleInternalRequest(this.#session, request, path);
     }
     // Whoever is not let in changes nothing here, and learns nothing.
-    await entry.refresh(state.workerId, state.credentialsAt);
+    await this.#session.learnEntry();
     const isAgent = kind === "worker" || kind === "raw";
     const agent = isAgent ? workerOf(request, this.#config, entry, wallNow()) : undefined;
     const refusal = isAgent ? this.#refuseAgent(agent) : await this.#admit(request);
@@ -196,14 +196,7 @@ export class SessionRuntime {
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
-    const expired = await session.exclusive(async () => {
-      const lease = state.hijack.takeExpired();
-      if (lease !== undefined) {
-        await session.endHijack(lease.hijackId, "lease_expired");
-      }
-      return lease;
-    });
-    if (expired !== undefined) {
+    if (await session.exclusive(() => endLapsedLease(session))) {
       await session.broadcastHijackState();
     }
     await lookAfterRights(session);

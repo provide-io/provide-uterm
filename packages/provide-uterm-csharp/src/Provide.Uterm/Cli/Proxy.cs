@@ -4,6 +4,7 @@
 //
 
 using System.Globalization;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -19,12 +20,51 @@ using Provide.Uterm.Transports;
 
 namespace Provide.Uterm.Cli;
 
-/// <summary>
-/// `uterm proxy` — browser WebSocket → remote telnet/SSH.
-/// Port of packages/provide-uterm-go/cli/proxy.go.
-/// </summary>
+/// <summary><c>uterm proxy</c>: browsers at a remote telnet host. Port of <c>_cmd_proxy</c>.</summary>
 public static class ProxyCommand
 {
+    internal static readonly Command Spec = new(
+        "proxy",
+        "browser WS -> remote telnet/SSH (start a WS server)",
+        "Accept browser WebSocket connections and proxy them to a remote telnet/SSH host.",
+        [
+            new("HOST", "remote BBS hostname or IP"),
+            new("PORT", "remote BBS port", Kind: ArgumentKind.Whole, Least: 1, Most: IPEndPoint.MaxPort),
+            new("--port", $"local HTTP listen port (default: {TerminalDefaults.ProxyPort})", "PORT", "-p", ArgumentKind.Whole, $"{TerminalDefaults.ProxyPort}", Least: 0, Most: IPEndPoint.MaxPort),
+            new("--bind", $"bind address (default: {TerminalDefaults.BindAll})", "ADDR", Default: TerminalDefaults.BindAll),
+            new("--path", $"WebSocket endpoint path (default: {TerminalDefaults.ProxyWsPath})", "PATH", Default: TerminalDefaults.ProxyWsPath),
+            new("--frontend-dir", "serve a page with a terminal from this built frontend directory", "DIR"),
+            new("--transport", "outbound transport protocol (default: telnet)", Default: "telnet", Choices: ["telnet", "ssh"]),
+        ],
+        RunAsync);
+
+    private static async Task<int> RunAsync(Given given, TextWriter o, TextWriter e)
+    {
+        if (given.Needed("--transport") == "ssh") throw new InvalidOperationException("--transport ssh cannot log in: this command takes no SSH credentials");
+        var path = given.Needed("--path");
+        if (!path.StartsWith('/') || path.Any(one => one is <= ' ' or > '~' or '?' or '#'))
+            throw new UsageException("argument --path: must start with / and have no query, fragment or space");
+        var options = new Options
+        {
+            Host = given.Needed("HOST"),
+            BbsPort = given.Port("PORT"),
+            Bind = given.Needed("--bind"),
+            Port = given.Port("--port"),
+            Path = path,
+            FrontendDir = given.Said("--frontend-dir"),
+        };
+        using var stop = new CancellationTokenSource();
+        _ = Root.StoppedAsync().ContinueWith(_ => stop.Cancel(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        await RunAsync(options, stop.Token, port =>
+        {
+            o.WriteLine($"uterm proxy  telnet://{options.Host}:{options.BbsPort}  ->  ws://{options.Bind}:{port}{path}");
+            if (options.FrontendDir is null) e.WriteLine("warning: no terminal page: no --frontend-dir");
+            else o.WriteLine($"  terminal   http://{options.Bind}:{port}/");
+            o.Flush();
+        }).ConfigureAwait(false);
+        return 0;
+    }
+
     public sealed class Options
     {
         public string Host { get; init; } = "127.0.0.1";
@@ -32,18 +72,6 @@ public static class ProxyCommand
         public string Bind { get; init; } = TerminalDefaults.BindAll;
         public int Port { get; init; } = TerminalDefaults.ProxyPort;
         public string Path { get; init; } = TerminalDefaults.ProxyWsPath;
-        /// <summary>telnet | ssh | websocket</summary>
-        public string Transport { get; init; } = "telnet";
-        /// <summary>Upstream WSS/WS URL when Transport is websocket.</summary>
-        public string? UpstreamWsUrl { get; init; }
-        /// <summary>SSH username (required for --transport ssh).</summary>
-        public string SshUser { get; init; } = "";
-        /// <summary>SSH password (optional if key auth is added later).</summary>
-        public string SshPassword { get; init; } = "";
-        /// <summary>OpenSSH known_hosts file paths (required unless insecure).</summary>
-        public List<string> KnownHostsFiles { get; init; } = new();
-        /// <summary>Explicit insecure opt-in; never the default.</summary>
-        public bool InsecureSkipHostKeyVerify { get; init; }
         /// <summary>Built frontend to serve a page with a terminal from; null serves none.</summary>
         public string? FrontendDir { get; init; }
     }
@@ -140,45 +168,15 @@ public static class ProxyCommand
     /// <summary>How long one whose connection is lost is still read for what it said last.</summary>
     private static readonly TimeSpan LastOutput = TimeSpan.FromSeconds(2);
 
-    /// <summary>
-    /// Builds the upstream transport for <paramref name="opts"/>. A seam so the
-    /// bridge can be driven against an in-memory transport; defaults to
-    /// <see cref="CreateTransport"/>.
-    /// </summary>
-    internal static Func<Options, (IConnectionTransport Transport, ConnectOptions Connect)> TransportFactory { get; set; } = CreateTransport;
-
-    internal static (IConnectionTransport Transport, ConnectOptions Connect) CreateTransport(Options opts)
-    {
-        var connectOpts = new ConnectOptions();
-        var transport = opts.Transport.ToLowerInvariant();
-        if (transport is "websocket" or "ws" or "wss")
-        {
-            var url = string.IsNullOrEmpty(opts.UpstreamWsUrl) ? $"wss://{opts.Host}:{opts.BbsPort}" : opts.UpstreamWsUrl;
-            connectOpts.Ws = new WsOptions { Url = url, SendBinary = false };
-            return (new WebSocketTransport(), connectOpts);
-        }
-
-        if (transport == "ssh")
-        {
-            connectOpts.Ssh = new SshOptions
-            {
-                User = opts.SshUser,
-                Password = opts.SshPassword.Length > 0 ? opts.SshPassword : null,
-                KnownHostsFiles = opts.KnownHostsFiles.ToList(),
-                InsecureSkipHostKeyVerify = opts.InsecureSkipHostKeyVerify,
-            };
-            return (new SshTransport(), connectOpts);
-        }
-
-        return (new TelnetTransport(), connectOpts);
-    }
+    /// <summary>What speaks to the remote host. A seam, so that the bridge can be driven against one in memory.</summary>
+    internal static Func<IConnectionTransport> TransportFactory { get; set; } = static () => new TelnetTransport();
 
     internal static async Task BridgeAsync(WebSocket ws, Options opts, CancellationToken ct)
     {
-        var (tr, connectOpts) = TransportFactory(opts);
+        var tr = TransportFactory();
         try
         {
-            await tr.ConnectAsync(opts.Host, opts.BbsPort, connectOpts, ct).ConfigureAwait(false);
+            await tr.ConnectAsync(opts.Host, opts.BbsPort, new ConnectOptions(), ct).ConfigureAwait(false);
         }
         catch
         {

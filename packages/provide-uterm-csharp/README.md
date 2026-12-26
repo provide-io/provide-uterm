@@ -52,12 +52,16 @@ Binaries:
 CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
 `inspect`, `watch`, `audit`, `server`, `gateway`, `ssh-key`.
 
+The command line is that of the Python reference: `uterm COMMAND --help` lists
+what each command takes.
+
 - `uterm listen WS_URL` — local telnet → remote terminal WebSocket (uwarp-compatible)
-- `uterm proxy HOST PORT` — local browser WS → remote telnet/SSH (wire parity with
+- `uterm proxy HOST PORT` — local browser WS → remote telnet (wire parity with
   Python `WsTerminalProxy`; **not** the FastAPI `mount_terminal_ui` embed helper);
-  `--frontend-dir` names a built frontend to serve the terminal page from
-- `uterm proxy --transport websocket --url wss://…` — local browser WS → remote WSS
-- `proxy --once` starts Kestrel, hits `/health`, then stops
+  `--frontend-dir` names a built frontend to serve the terminal page from. It takes
+  no SSH credentials, so `--transport ssh` is refused
+- `uterm share`, `tunnel`, `inspect` and `watch` need `--server URL`, or a link of
+  that server for `watch`. `share` and `watch` run on Linux and macOS only
 - `uterm gateway init DIR` and `uterm gateway run` let people open sessions with a
   plain `ssh`, by public key alone, and `uterm ssh-key` registers the keys, as
   [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md) says. The

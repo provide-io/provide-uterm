@@ -77,16 +77,16 @@ class FakeHub implements RouterHubCallbacks, ConnectionHubCallbacks {
   outputRules?: OutputRules;
   maxWorkers = 100;
   maxConnectionsPerPrincipal = 100;
-  /** The workers that were asked for a new screen. */
-  readonly asked: string[] = [];
+  /** For whom the workers were asked for a new screen. */
+  readonly asked: [string, Connection][] = [];
 
   isHijacked = () => false;
   isDashboardHijackActive = () => false;
   hasValidRestLease = () => false;
   removeDeadBrowsers = async () => false;
 
-  async requestSnapshot(workerId: string): Promise<void> {
-    this.asked.push(workerId);
+  async requestScreenFor(workerId: string, ws: Connection): Promise<void> {
+    this.asked.push([workerId, ws]);
   }
 }
 
@@ -269,7 +269,7 @@ describe("a browser that is being greeted", () => {
     await print("a".repeat(2 ** 20 + 1));
     await greeted();
     expect(browser.got).toEqual([{ type: "snapshot", screen: "last" }]);
-    expect(hub.asked).toEqual([WORKER]);
+    expect(hub.asked).toEqual([[WORKER, browser]]);
   });
 
   it("is refused under a name that says why", () => {

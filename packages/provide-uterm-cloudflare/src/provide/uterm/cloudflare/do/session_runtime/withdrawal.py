@@ -72,7 +72,7 @@ class _WithdrawalMixin:
         _alarm_at: float | None
         _deleted_at: float | None
         _ended_sockets: set[str]
-        _hung_up: set[asyncio.Task[None]]
+        _leaving: set[asyncio.Task[None]]
         _entry_due_at: float
         _registry_unreadable: bool
         _tunnel_worker_token_hash: str | None
@@ -152,8 +152,8 @@ class _WithdrawalMixin:
             ws.close(end.code, end.reason)
         self._ended_sockets.add(self.ws_key(ws))
         leaving = asyncio.create_task(self._part_with(ws, "stopped"))
-        self._hung_up.add(leaving)
-        leaving.add_done_callback(self._hung_up.discard)
+        self._leaving.add(leaving)
+        leaving.add_done_callback(self._leaving.discard)
 
     def _who_is_there(self) -> tuple[list[CFWebSocket], list[CFWebSocket]]:
         """The worker with whoever else came as one, and the browsers."""

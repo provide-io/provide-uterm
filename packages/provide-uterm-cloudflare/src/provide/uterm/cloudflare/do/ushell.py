@@ -48,7 +48,7 @@ _IMPORT_ERROR: str | None = None
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from provide.uterm.cloudflare.state.registry import list_kv_sessions as _worker_list_kv_sessions
 
@@ -78,8 +78,37 @@ def _guarded_send(config: Any) -> Send | None:
     return send
 
 
+async def _end_itself(runtime: Any) -> None:
+    from provide.uterm.cloudflare.api.http_routes._session import delete_session
+    from provide.uterm.cloudflare.state.registry import delete_kv_session
+
+    await delete_session(runtime)
+    await delete_kv_session(runtime.env, runtime.worker_id)
+
+
+async def _end_session(runtime: Any, session_id: str) -> bool:
+    """End a session for good, which its own object has to do. @returns whether there was one."""
+    from provide.uterm.cloudflare.api._delete_sessions import end_session
+    from provide.uterm.cloudflare.state.registry import SESSION_KEY_PREFIX, kv_text
+
+    if session_id == runtime.worker_id:
+        # Once this command is over: until then the object would wait for itself.
+        task = asyncio.create_task(_end_itself(runtime))
+        runtime._leaving.add(task)
+        task.add_done_callback(runtime._leaving.discard)
+        return True
+    kv = getattr(runtime.env, "SESSION_REGISTRY", None)
+    listed = kv is not None and await kv_text(kv, f"{SESSION_KEY_PREFIX}{session_id}") is not None
+    return await end_session(None, runtime.env, session_id, listed=listed)
+
+
 def _load_connector(
-    session_id: str, env: Any, storage: Any = None, send: Send | None = None, ready: Callable[[], None] = lambda: None
+    session_id: str,
+    env: Any,
+    storage: Any = None,
+    send: Send | None = None,
+    ready: Callable[[], None] = lambda: None,
+    end_session: Callable[[str], Awaitable[bool]] | None = None,
 ) -> Any:
     """Import and instantiate UshellConnector, wiring CF env bindings."""
     global _IMPORT_ERROR
@@ -92,7 +121,7 @@ def _load_connector(
         return None
 
     # Build context dict with CF bindings available to commands.
-    ctx: dict[str, Any] = {"env": env}
+    ctx: dict[str, Any] = {"env": env, "end_session": end_session}
     if storage is not None:
         ctx["storage"] = storage
     try:
@@ -247,6 +276,7 @@ def _make_shell(runtime: Any) -> SessionShell | None:
         storage=runtime.ctx.storage,
         send=_guarded_send(runtime.config),
         ready=lambda: runtime._ushell.hear(),
+        end_session=lambda session_id: _end_session(runtime, session_id),
     )
     if connector is None:
         logger.error("ushell: failed to load connector for %s", runtime.worker_id)

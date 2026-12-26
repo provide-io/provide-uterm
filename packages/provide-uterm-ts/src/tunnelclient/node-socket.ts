@@ -10,6 +10,7 @@ import type { ClientRequest, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
+import { keepAlive } from "../transports/keep-alive.ts";
 import { decodeFrame, type TunnelFrame } from "../tunnel/index.ts";
 import type { TunnelSocket } from "./client.ts";
 import { reasonOf } from "./register.ts";
@@ -23,9 +24,6 @@ const MAX_WAITING = 16;
 /** How long the server may take over one message, and over its goodbye. */
 const SEND_TIMEOUT_MS = 30_000;
 const CLOSE_TIMEOUT_MS = 1000;
-
-/** How often the server is asked whether it is still there: twice without an answer, and it is not. */
-export const PING_INTERVAL_MS = 20_000;
 
 /** The bytes of a message, whichever kind it is. */
 export function bytesOf(message: Uint8Array | string): Uint8Array {
@@ -115,20 +113,7 @@ export async function connectTunnelSocket(
   // Followed by a close, which is what is waited for.
   ws.on("error", () => undefined);
 
-  let answered = true;
-  ws.on("pong", () => {
-    answered = true;
-  });
-  const pings = setInterval(() => {
-    if (!answered) {
-      ws.terminate();
-      return;
-    }
-    // While nobody reads what came, its answer waits behind that.
-    answered = ws.isPaused;
-    ws.ping();
-  }, PING_INTERVAL_MS);
-  void closed.then(() => clearInterval(pings));
+  keepAlive(ws);
 
   return {
     isOpen: () => ws.readyState === WebSocket.OPEN,

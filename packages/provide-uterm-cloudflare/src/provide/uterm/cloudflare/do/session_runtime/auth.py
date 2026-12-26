@@ -239,10 +239,13 @@ class _AuthMixin:
 
         Its owner may and an admin of it, by who they are. A link
         to the session counts for nothing here, neither for its holder nor
-        against him: a control link is for the terminal.
+        against him: a control link is for the terminal. An owner who is a
+        viewer now only watches, as on the hosted server.
         """
         principal = await self._who_signed_in(request)
-        return principal is not None and access.may_manage(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if principal is None or not access.may_make_sessions(principal):
+            return False
+        return access.may_manage(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
     async def may_use_a_shell(self, request: object) -> bool:
         """Whether the caller is an admin of the whole deployment, which is what a shell reaches."""

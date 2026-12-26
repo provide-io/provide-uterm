@@ -142,10 +142,11 @@ class TestBridgeSession:
         connector = _make_connector()
         rt._connector = connector
 
-        ws = _MockWS(rt, messages=[encode_frame({"type": "snapshot_req"})])
+        ws = _MockWS(rt, messages=[encode_frame({"type": "snapshot_req", "req_id": "join:1"})])
         await rt._bridge_session(ws)
         # get_snapshot called at least once for startup + once for req
         assert connector.get_snapshot.call_count >= 2
+        assert [sent.get("req_id") for sent in ws.sent if sent["type"] == "snapshot"] == [None, "join:1"]
 
     async def test_handles_analyze_req(self) -> None:
         rt = _make_runtime()

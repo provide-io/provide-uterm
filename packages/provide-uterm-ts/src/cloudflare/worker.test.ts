@@ -214,6 +214,16 @@ describe("a route of the shared contract", () => {
     // One that was erased before has nothing to be listed for.
     expect((await edge.ask("/api/sessions/s1", { ...admin, method: "DELETE" })).status).toBe(404);
     expect(edge.kv.entries.size).toBe(0);
+    // Whoever is a viewer now only watches what is theirs.
+    edge.kv.entries.set("session:s1", JSON.stringify({ owner: "ann" }));
+    for (const [role, left] of [
+      ["viewer", 1],
+      ["operator", 0],
+    ] as const) {
+      await edge.ask("/api/sessions/s1", { method: "DELETE", token: await tokenFor("ann", [role]) });
+      expect([role, edge.kv.entries.size]).toEqual([role, left]);
+    }
+    edge.asked.splice(3);
     edge.kv.entries.set("session:s1", "{}");
     edge.answer = async () => Response.json({ ok: true });
     expect(await edge.told("/api/sessions/s1", admin)).toEqual([200, { ok: true }]);

@@ -592,19 +592,6 @@ describe("the commands about the deployment", () => {
     expect(await app.run(admin, "kv list")).toContain("kv failed: registry down");
   });
 
-  it("show an entry of the registry as the reference does", async () => {
-    const { registry } = loadGolden<{ registry: { name: string; stored: string; line: string; output: string[] }[] }>(
-      "dispatcher_golden.json",
-    );
-    expect(registry).toHaveLength(30);
-    const { app, admin } = await shell();
-    for (const { name, stored, line, output } of registry) {
-      app.kv.entries.clear();
-      app.kv.entries.set("session:s1", stored);
-      expect([name, await app.run(admin, line)]).toEqual([name, output.join("")]);
-    }
-  });
-
   it.each([
     ["kv", "usage: kv list | kv get <key> | kv set <key> <value> | kv delete <key>"],
     ["kv drop s1", "usage: kv list | kv get <key> | kv set <key> <value> | kv delete <key>"],
@@ -684,11 +671,11 @@ describe("sessions kill", () => {
       get: () => ({ fetch: async () => new Response("", { status: 503 }) }),
     };
     app.kv.entries.set("session:s2", JSON.stringify({ session_id: "s2" }));
-    expect(await app.run(admin, "sessions kill s2")).toContain("sessions failed: s2 answered 503");
+    expect(await app.run(admin, "sessions kill s2")).toBe(`\x1b[31merror:\x1b[0m s2 answered 503\r\n${PROMPT}`);
     expect(app.kv.entries.has("session:s2")).toBe(true);
     delete app.env.SESSION_RUNTIME;
-    expect(await app.run(admin, "sessions kill s2")).toContain(
-      "sessions failed: SESSION_RUNTIME DO binding not available",
+    expect(await app.run(admin, "sessions kill s2")).toBe(
+      `\x1b[31merror:\x1b[0m SESSION_RUNTIME DO binding not available\r\n${PROMPT}`,
     );
   });
 

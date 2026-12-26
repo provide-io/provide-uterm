@@ -31,6 +31,12 @@ terminal plus hijack chrome) and `<uterm-terminal>` (`TerminalElement`,
 terminal only). Register them with `registerUtermElements()`, set `config`, and
 call `connect()` / `disconnect()`.
 
+The page loads xterm.js itself: its script, its fit add-on and a `<link>` to its
+`xterm.css`, all of one version. `<uterm-terminal>` is drawn in the page and uses
+that stylesheet as it is. `<uterm-session>` has a shadow root, where it brings a
+copy of the page's link, with its `integrity` and `crossorigin`; so the link must
+be in the document before the element is. DeckMux brings its own styles.
+
 Both elements reconnect by themselves, with backoff, when their socket closes.
 They report the stream through public DOM events, so a page never needs their
 private fields:

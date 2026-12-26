@@ -41,6 +41,7 @@ func (s *silentTerminal) Read([]byte) (int, error) {
 	}
 	return 0, io.EOF
 }
+func (*silentTerminal) HangUp() bool   { return true }
 func (s *silentTerminal) Close() error { return nil }
 func (s *silentTerminal) Write(typed []byte) (int, error) {
 	s.mu.Lock()

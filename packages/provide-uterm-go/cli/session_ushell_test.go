@@ -162,6 +162,10 @@ func TestAUshellSession(t *testing.T) {
 		if sent := s.do(ask{path: "/worker/u1/hijack/" + held + "/send", body: document{"keys": "fetch " + pages.URL + "/never\r"}}); sent.status != http.StatusOK {
 			t.Fatalf("a lease: %d %s, %d %s", taken.status, taken.body, sent.status, sent.body)
 		}
+		// Clearing goes another way than what is typed, and might come before it.
+		if !s.eventually(func() bool { return strings.HasSuffix(page.text(), "/never\r\n") }) {
+			t.Fatalf("the holder of a lease types, and the page shows %q", page.text())
+		}
 		if released := s.do(ask{path: "/worker/u1/hijack/" + held + "/release", body: document{}}); released.status != http.StatusOK {
 			t.Errorf("released: %d %s", released.status, released.body)
 		}

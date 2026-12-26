@@ -28,6 +28,8 @@ from provide.uterm.server.config_schema import PamConfig
 PID = 4242
 TICKS = 777
 SESSION_ID = f"pam-alice-capture-{PID}-{TICKS}"
+#: What every scan here replaces, but for one.
+_ON_OPEN = pam_integration._on_open
 
 
 class _Scan:
@@ -387,6 +389,21 @@ async def test_a_session_that_cannot_be_opened_is_reported(scan: _Scan) -> None:
         "pam_capture_adopt_failed session_id=%s pid=%d error=%s", SESSION_ID, PID, failure
     )
     await scan.counts_one_and_goes_on()
+
+
+async def test_a_login_whose_session_was_not_made_is_not_counted_as_adopted(
+    scan: _Scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Making it says itself why it failed; here it must not say that all went well."""
+    monkeypatch.setattr(pam_integration, "_on_open", _ON_OPEN)
+    scan.registry.create_session = AsyncMock(side_effect=ValueError("too many sessions"))
+    assert await scan.run() == (0, 1)
+    done = call.info("pam_capture_adopt_scan_complete adopted=%d skipped=%d dir=%s", 0, 1, str(scan.directory))
+    assert scan.logger.mock_calls == [done]
+    await scan.counts_one_and_goes_on()
+
+    scan.registry.create_session = AsyncMock()
+    assert await scan.run() == (1, 2)
 
 
 async def test_only_writing_is_what_others_may_not_do(scan: _Scan) -> None:

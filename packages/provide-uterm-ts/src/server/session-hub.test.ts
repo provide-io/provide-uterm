@@ -68,6 +68,11 @@ function attached(options: SessionHubOptions = {}) {
   return { hub, clock, socket, workerId };
 }
 
+it("lets no worker in when nothing is said of workers", () => {
+  expect(new SessionHub().admitsWorker("")).toBe(false);
+  expect(new SessionHub().admitsWorker("anything")).toBe(false);
+});
+
 describe("sending to a worker", () => {
   it("says so when there is nobody to send to", async () => {
     const { hub } = hubWithClock();
@@ -90,6 +95,11 @@ describe("sending to a worker", () => {
     hub.registerWorker("w1", closed, "hijack");
     expect(await hub.sendWorker("w1", { type: "control" })).toBe(false);
   });
+});
+
+it("lets no worker in without a token unless it is told to", () => {
+  expect(new SessionHub({}).admitsWorker("")).toBe(false);
+  expect(new SessionHub({ allowWorkersWithoutToken: true }).admitsWorker("")).toBe(true);
 });
 
 describe("the event log", () => {

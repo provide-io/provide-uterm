@@ -11,7 +11,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { tunnelServer } from "../testing/tunnel-server.ts";
-import { bytesOf, connectTunnelSocket, frameOf, PING_INTERVAL_MS, TunnelEnded } from "./node-socket.ts";
+import { bytesOf, connectTunnelSocket, frameOf, TunnelEnded } from "./node-socket.ts";
 
 const never = new AbortController().signal;
 
@@ -66,21 +66,6 @@ describe("the WebSocket of a tunnel", () => {
     const start = performance.now();
     await socket.close();
     expect(performance.now() - start).toBeGreaterThan(900);
-  });
-
-  it("notices a server that has gone without a word", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const { socket, far } = await tunnel();
-    const pinged = once(far.ws, "ping");
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    await pinged;
-    // Its answer is under way: give it time.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    far.ws.pause();
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    expect(socket.isOpen()).toBe(true);
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    await expect(socket.recv()).rejects.toThrow(TunnelEnded);
   });
 
   it("ends with a server that makes no sense, or takes nothing", async () => {

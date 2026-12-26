@@ -23,6 +23,17 @@ export const LISTEN_USAGE = [
   "    [--allow-unauthenticated-telnet]",
 ].join("\n");
 
+const TEXT = { type: "string" } as const;
+const FLAG = { type: "boolean", default: false } as const;
+const OPTIONS = {
+  port: { ...TEXT, short: "p", default: String(GATEWAY_TELNET_PORT) },
+  bind: { ...TEXT, default: BIND_ALL },
+  "color-mode": { ...TEXT, default: "passthrough" },
+  "text-encoding": { ...TEXT, default: "latin-1" },
+  "no-iac-negotiate": FLAG,
+  "allow-unauthenticated-telnet": FLAG,
+} as const;
+
 /** The encodings of an upstream, under each of the names Python has for them. */
 const ENCODINGS: ReadonlyMap<string, TextEncoding> = new Map([
   ...["latin-1", "latin1", "l1", "iso-8859-1", "iso8859-1"].map((name) => [name, "latin-1"] as const),
@@ -41,21 +52,8 @@ function terminalUrl(text: string): string {
 
 /** What `argv` asks for. */
 function optionsOf(argv: readonly string[]) {
-  const text = { type: "string" } as const;
-  const flag = { type: "boolean", default: false } as const;
   const { values, positionals } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      allowPositionals: true,
-      options: {
-        port: { ...text, short: "p", default: String(GATEWAY_TELNET_PORT) },
-        bind: { ...text, default: BIND_ALL },
-        "color-mode": { ...text, default: "passthrough" },
-        "text-encoding": { ...text, default: "latin-1" },
-        "no-iac-negotiate": flag,
-        "allow-unauthenticated-telnet": flag,
-      },
-    }),
+    parseArgs({ args: [...argv], allowPositionals: true, options: OPTIONS }),
   );
   const [url, ...more] = positionals;
   if (url === undefined || more.length > 0) {
@@ -99,4 +97,4 @@ async function runListen(argv: readonly string[], { print, until }: Surroundings
   return 0;
 }
 
-export const LISTEN: Command = { usage: LISTEN_USAGE, run: runListen };
+export const LISTEN: Command = { usage: LISTEN_USAGE, options: OPTIONS, run: runListen };

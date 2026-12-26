@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
@@ -31,6 +32,9 @@ var makeRaw = term.MakeRaw
 type PTYSource interface {
 	Read(p []byte) (int, error)
 	Write(p []byte) (int, error)
+	// HangUp asks a program to end, and says whether there is one. What it shows until then
+	// can still be read, and Close follows in any case.
+	HangUp() bool
 	Close() error
 }
 
@@ -67,6 +71,13 @@ func (s *SpawnedPty) Read(p []byte) (int, error) { return s.master.Read(p) }
 
 // Write writes to the PTY master (delivered to the child's stdin).
 func (s *SpawnedPty) Write(p []byte) (int, error) { return s.master.Write(p) }
+
+// HangUp tells the program that its terminal goes away, as closing a window does.
+func (s *SpawnedPty) HangUp() bool {
+	// One that has ended by itself is still there to be reaped.
+	_ = s.cmd.Process.Signal(syscall.SIGHUP)
+	return true
+}
 
 // Closed reports whether Close has run.
 func (s *SpawnedPty) Closed() bool {
@@ -179,6 +190,9 @@ func (t *TtyProxy) Read(p []byte) (int, error) {
 
 // Write echoes remote bytes to local stdout.
 func (t *TtyProxy) Write(p []byte) (int, error) { return t.out.Write(p) }
+
+// HangUp has nobody to ask: it is somebody here who types.
+func (t *TtyProxy) HangUp() bool { return false }
 
 // TermSize returns the local TTY (cols, rows), falling back to (80, 24).
 func (t *TtyProxy) TermSize() (cols, rows int) {

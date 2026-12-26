@@ -117,7 +117,8 @@ func (d driven) check(t *testing.T, c *transportConnector, said func() string) {
 	}
 }
 
-// endingTransport is a fakeTransport whose peer hangs up after what it said.
+// endingTransport is a fakeTransport whose peer hangs up after what it said, as reading
+// nothing means of SSH. Of telnet it means that nothing has come yet.
 type endingTransport struct{ *fakeTransport }
 
 func (e endingTransport) Receive(ctx context.Context, most int, timeout time.Duration) ([]byte, error) {
@@ -150,7 +151,11 @@ func TestTelnetAndSSHSessionsCorpus(t *testing.T) {
 			c := built.(*transportConnector)
 			wire := newFakeTransport()
 			c.build = func() *termsession.TransportSession {
-				return termsession.New(endingTransport{wire}, func(context.Context) error { return nil },
+				var transport transports.ConnectionTransport = wire
+				if kind == "ssh" {
+					transport = endingTransport{wire}
+				}
+				return termsession.New(transport, func(context.Context) error { return nil },
 					termsession.Options{SendEncoding: encoding})
 			}
 			said := listen(c)

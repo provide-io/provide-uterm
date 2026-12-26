@@ -19,7 +19,6 @@ import {
   registerUtermElements,
 } from "provide-uterm-frontend";
 import { DeckMux } from "provide-uterm-frontend/deckmux";
-import "provide-uterm-frontend/deckmux.css";
 import { createRoot } from "react-dom/client";
 
 const bootstrap: AppBootstrap = {

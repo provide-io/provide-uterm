@@ -22,6 +22,7 @@ import contextlib
 import json
 import re
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -33,7 +34,7 @@ from harness import drivers
 from harness.drivers import DriverError, DriverSpec
 from harness.expectations import Expectation, check_all
 from harness.matrix import ERROR, FAIL, PASS, UNSUPPORTED, Cell
-from harness.otherside import ANSWER, GOODBYE, GREETING, LAST_WORDS, LOGGED_IN, OTHER_SIDES, QUESTION
+from harness.otherside import ANSWER, GOODBYE, GREETING, LAST_WORDS, LETTERS, LOGGED_IN, OTHER_SIDES, QUESTION
 from harness.scenario import schema
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
@@ -56,6 +57,8 @@ QUIET_S: Final = 1.0
 _ID_PREFIX: Final = "hosting_"
 _LOOKS_AGAIN_S: Final = 0.05
 _KEPT_OF_THE_SCREEN: Final = 300
+#: What a recording is asked for at once, which is the most there is.
+_ENTRIES: Final = 500
 _ESCAPES: Final = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 #: The frame that tells a browser that there is nothing behind the session.
 _GONE: Final = "worker_disconnected"
@@ -78,10 +81,23 @@ class Hosting:
     refuses: str | None = None
     #: What the contract calls it, where that is not the type.
     name: str | None = None
+    #: The bytes that the other side is sent for the letters that a browser types, in hexadecimal.
+    hears: str = LETTERS.encode().hex()
+    #: What is shown of the letters that the other side writes in UTF-8.
+    shows: str = LETTERS
+    #: How a session without an other side repeats what was typed, with a group for it.
+    repeats: str | None = None
 
     @property
     def id(self) -> str:
         return _ID_PREFIX + (self.name or self.connector_type)
+
+    @property
+    def letters(self) -> dict[str, str]:
+        """Where the letters are in what a session shows."""
+        if self.repeats is not None:
+            return {"whole": self.repeats}
+        return {part: f"{part}<([^<>]*)>" for part in ("heard", "whole", "split")}
 
     @property
     def expectations(self) -> tuple[Expectation, ...]:
@@ -105,6 +121,17 @@ class Hosting:
             ("answered", "seen", True, "what is typed reaches the other side, and its answer the browser"),
             ("late", "seen", True, "whoever comes later and asks for the screen sees what the others see"),
         ]
+        as_it_is = {"heard": self.hears, "whole": self.shows, "split": self.shows}
+        steps += [
+            (place, part, as_it_is[part], why)
+            for place, why in (
+                ("letters", "the browser is shown each letter as it was printed, also one that came in two pieces"),
+                ("letters_late", "so is whoever comes later, on the screen"),
+                ("letters_recorded", "and the recording has them so"),
+            )
+            for part in self.letters
+        ]
+        steps.append(("letters_recorded", "typed", True, "with what was typed"))
         if self.ends is not None:
             steps += [
                 ("ended", "seen", True, "the last words are shown before the session is over"),
@@ -143,6 +170,7 @@ def load_contract(path: Path = CONTRACT) -> tuple[Hosting, ...]:
             not_hosted=entry.get("not_hosted", {}),
             refuses=entry.get("refuses"),
             name=name,
+            **{key: entry[key] for key in ("hears", "shows", "repeats") if key in entry},
         )
         for name, entry in raw.items()
     )
@@ -238,6 +266,17 @@ class _Browser:
         found = re.compile(wanted)
         return await _soon(lambda: any(found.search(_plain(text)) for text in (self.output, *self.screens)))
 
+    async def reads(self, parts: Mapping[str, str], *, on_screen: bool = False) -> dict[str, str | None]:
+        """What is shown for each of *parts*, once all are there.
+
+        A session that has no output, as one of a program has none, shows screens only.
+        """
+        return await _all_of(parts, lambda: self._screen if on_screen else _plain(self.output) or self._screen)
+
+    @property
+    def _screen(self) -> str:
+        return _plain(self.screens[-1]) if self.screens else ""
+
     async def is_told(self, kind: str) -> bool:
         return await _soon(lambda: kind in self.kinds)
 
@@ -254,6 +293,17 @@ class _Browser:
 
 def _plain(text: str) -> str:
     return _ESCAPES.sub("", text)
+
+
+def _parts(parts: Mapping[str, str], text: str) -> dict[str, str | None]:
+    found = {part: re.findall(wanted, text) for part, wanted in parts.items()}
+    return {part: some[-1] if some else None for part, some in found.items()}
+
+
+async def _all_of(parts: Mapping[str, str], text: Callable[[], str]) -> dict[str, str | None]:
+    """The last of each of *parts* in *text*, which grows: when all are in it, or patience is over."""
+    await _soon(lambda: None not in _parts(parts, text()).values())
+    return _parts(parts, text())
 
 
 async def _soon(holds: Callable[[], bool]) -> bool:
@@ -274,6 +324,8 @@ class _Session:
         self._headers = headers
         self._id = f"live-{hosting.connector_type.replace('_', '-')}"
         self._path = f"/api/sessions/{self._id}"
+        # The recording of an earlier session of this name may still be there.
+        self._began = time.time()
         self.steps: Steps = {}
 
     async def create(self, connector_config: Mapping[str, Any]) -> bool:
@@ -286,6 +338,7 @@ class _Session:
                 "connector_config": connector_config,
                 "input_mode": "open",
                 "auto_start": True,
+                "recording_enabled": True,
             },
         )
         self.steps["created"] = {"status": made.status_code, **_standing(made)}
@@ -315,16 +368,37 @@ class _Session:
         await browser.socket.send(f"{QUESTION}\r")
         if not await self._shows("answered", browser, self._hosting.answers_with):
             return
+        await browser.socket.send(f"{LETTERS}\r")
+        parts = self._hosting.letters
+        self.steps["letters"] = await browser.reads(parts)
         async with self.opened() as late:
             # As every page does when it opens.
             await late.socket.send(encode_control_frame({"type": "snapshot_req"}))
             await self._shows("late", late, self._hosting.answers_with)
+            self.steps["letters_late"] = await late.reads(parts, on_screen=True)
+        self.steps["letters_recorded"] = await self._recorded(parts)
         if self._hosting.ends is not None:
             await browser.socket.send(f"{GOODBYE}\r")
             if await self._shows("ended", browser, re.escape(LAST_WORDS)):
                 browser.forget()
                 self.steps["ended"] |= await self._after_the_end(self._hosting.ends)
                 self.steps["again"] = await self._comes_back(browser)
+
+    async def _recorded(self, parts: Mapping[str, str]) -> dict[str, Any]:
+        """What this session's recording has of *parts*, and whether it has what was typed."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + PATIENCE_S
+        while True:
+            entries = await self._http.get(f"{self._path}/recording/entries", params={"limit": _ENTRIES})
+            screens, typed = "", ""
+            for entry in entries.json() if entries.is_success else []:
+                if entry["ts"] >= self._began:
+                    screens += _plain(str(entry["data"].get("screen", ""))) + "\n"
+                    typed += str(entry["data"].get("keys", ""))
+            found = {**_parts(parts, screens), "typed": LETTERS in typed}
+            if all(found.values()) or loop.time() > deadline:
+                return found
+            await asyncio.sleep(_LOOKS_AGAIN_S)
 
     async def _shows(self, step: str, browser: _Browser, wanted: str) -> bool:
         seen = await browser.sees(wanted)

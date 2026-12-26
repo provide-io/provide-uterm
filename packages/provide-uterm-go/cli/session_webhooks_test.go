@@ -228,6 +228,8 @@ func TestWebhookLivesCorpus(t *testing.T) {
 				case step == "kick":
 					_, failed = s.hub.DisconnectWorker(ctx, "s1")
 				case step == "delete":
+					// What is not sent yet is dropped with its session.
+					holds(patience, func() bool { return len(hook.screens()) >= len(row.Delivered) })
 					if answer := s.do(ask{method: http.MethodDelete, path: sessionsPath + "/s1"}); answer.status != http.StatusOK {
 						failed = errors.New(answer.body)
 					}

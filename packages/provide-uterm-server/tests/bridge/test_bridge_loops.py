@@ -148,6 +148,13 @@ class TestRecvLoop:
         assert ws.sent == []
         payload = bridge._send_q.get_nowait()
         assert payload["type"] == "snapshot"
+        assert "req_id" not in payload
+
+    async def test_a_snapshot_names_the_question_that_it_answers(self) -> None:
+        bridge = TermBridge(MockBot(MockSession()), "bot1", "http://localhost:8000")
+        bridge._running = True
+        await bridge._recv_loop(MockWS([_ec({"type": "snapshot_req", "req_id": "join:1"})]))
+        assert bridge._send_q.get_nowait()["req_id"] == "join:1"
 
     async def test_recv_loop_control_pause(self) -> None:
         bot = MockBot()

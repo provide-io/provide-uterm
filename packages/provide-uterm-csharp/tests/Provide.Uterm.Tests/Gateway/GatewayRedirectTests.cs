@@ -52,7 +52,7 @@ public sealed class GatewayRedirectTests
         second.EnqueueClose();
         var local = new ScriptedDuplexStream();
 
-        var urls = await RunAsync(() => GatewayDrive.RunAsync(local, Start), first, second);
+        var urls = await RunAsync(() => GatewayDrive.RunAsync(local, Start, GatewaySessionTests.Once), first, second);
 
         Assert.Equal(new[] { Start, "ws://scripted/ws/room?b=2" }, urls);
         Assert.Equal("\r\n[Session resumed]\r\nhere\r\n", Encoding.Latin1.GetString(local.Written));
@@ -76,7 +76,7 @@ public sealed class GatewayRedirectTests
         var ws = new ScriptedWebSocket();
         ws.EnqueueText(Frame("redirect", "path", path));
         ws.EnqueueClose();
-        Assert.Equal(new[] { Start }, await RunAsync(() => GatewayDrive.RunAsync(new ScriptedDuplexStream(), Start), ws));
+        Assert.Equal(new[] { Start }, await RunAsync(() => GatewayDrive.RunAsync(new ScriptedDuplexStream(), Start, GatewaySessionTests.Once), ws));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class GatewayRedirectTests
             ws.EnqueueText(Frame("redirect", "path", "/again"));
         }
 
-        var urls = await RunAsync(() => GatewayDrive.RunAsync(new ScriptedDuplexStream(), Start), sockets);
+        var urls = await RunAsync(() => GatewayDrive.RunAsync(new ScriptedDuplexStream(), Start, GatewaySessionTests.Once), sockets);
         Assert.Equal(6, urls.Count);
     }
 }

@@ -34,6 +34,12 @@ def _encode_runtime_frame(msg: dict[str, Any]) -> str:
     return encode_control_frame(msg)
 
 
+def answer_to(question: dict[str, Any], screen: dict[str, Any]) -> dict[str, Any]:
+    """*screen* as the answer to *question*: with its id, if it has one."""
+    req_id = question.get("req_id")
+    return screen if req_id is None else {**screen, "req_id": req_id}
+
+
 _PASSWORD = re.compile(r"(?i)password|passphrase")
 
 

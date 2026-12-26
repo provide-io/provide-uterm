@@ -62,7 +62,7 @@ export async function serveBrowser(
       const screen = await hub.getLastSnapshot(workerId, peer);
       return screen === undefined ? undefined : encodeControlFrame(screen);
     },
-    askForScreen: () => hub.presence.requestSnapshot(workerId),
+    askForScreen: () => hub.presence.requestScreenFor(workerId, peer),
     logger: hub.logger,
   });
   const peer = new BrowserPeer(outbox, visitor, clientAddress, onlyWatches);
@@ -110,11 +110,11 @@ async function visit(session: BrowserSession, connection: BrowserConnection, rol
     for (const hook of hub.browserJoinHooks) {
       await hook(session, role);
     }
-    if (joined.initialSnapshot === undefined) {
-      await hub.presence.requestSnapshot(workerId);
-    } else {
+    if (joined.initialSnapshot !== undefined) {
       await peer.tell(joined.initialSnapshot);
     }
+    // That one may be old, and there may be none.
+    await hub.presence.requestScreenFor(workerId, peer);
     try {
       await hub.connections.activateBrowserBroadcasts(workerId, peer);
     } catch (error) {

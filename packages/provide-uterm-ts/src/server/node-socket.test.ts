@@ -5,13 +5,13 @@
 
 /** WebSockets on Node, over real ones. */
 
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { connect } from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
 import type { ServerApp } from "./app.ts";
 import { type RunningServer, serveApp } from "./node-http.ts";
-import { MAX_UNSENT_BYTES, NodeSocket, PING_INTERVAL_MS } from "./node-socket.ts";
+import { MAX_UNSENT_BYTES, NodeSocket } from "./node-socket.ts";
 import { MAX_WS_MESSAGE_BYTES, type SocketConnection, type SocketHandler } from "./ws/connection.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -218,53 +218,14 @@ describe("a conversation", () => {
   });
 });
 
-describe("a peer that says nothing", () => {
-  /** A socket of `ws` as far as {@link NodeSocket} uses one. */
-  function silent() {
-    const listeners = new Map<string, () => void>();
-    return {
-      isPaused: false,
-      on: (name: string, listener: () => void) => void listeners.set(name, listener),
-      ping: vi.fn((sent: () => void) => sent()),
-      pause: vi.fn(),
-      resume: vi.fn(),
-      terminate: vi.fn(),
-      close: vi.fn(),
-      tell: (name: string) => listeners.get(name)?.(),
-    };
-  }
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("is asked, and given up when it does not answer", () => {
-    vi.useFakeTimers();
-    const ws = silent();
-    new NodeSocket(ws as unknown as WebSocket);
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    ws.tell("pong");
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    expect(ws.ping).toHaveBeenCalledTimes(2);
-    expect(ws.terminate).not.toHaveBeenCalled();
-    ws.isPaused = true;
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    expect(ws.terminate).not.toHaveBeenCalled();
-    ws.isPaused = false;
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    expect(ws.terminate).toHaveBeenCalledTimes(1);
-    ws.tell("error");
-    ws.tell("close");
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("is not waited for when it does not answer a close", () => {
-    vi.useFakeTimers();
-    const ws = silent();
-    new NodeSocket(ws as unknown as WebSocket).close(1000);
-    vi.advanceTimersByTime(5000);
-    expect(ws.terminate).toHaveBeenCalledTimes(1);
-  });
+it("does not wait for a peer that does not answer a close", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const ws = Object.assign(new EventEmitter(), { resume: vi.fn(), close: vi.fn(), terminate: vi.fn() });
+  new NodeSocket(ws as unknown as WebSocket).close(1000);
+  vi.advanceTimersByTime(5000);
+  expect(ws.terminate).toHaveBeenCalledTimes(1);
+  ws.emit("close");
 });
 
 describe("stopping", () => {

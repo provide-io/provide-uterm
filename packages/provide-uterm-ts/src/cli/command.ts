@@ -6,6 +6,7 @@
 /** What every command of `uterm-ts` is, and what it runs in. */
 
 import type { ReadStream, WriteStream } from "node:tty";
+import type { ParseArgsConfig } from "node:util";
 
 /** The terminal a command was started on, if it was. */
 export interface Console {
@@ -31,7 +32,10 @@ export class UsageError extends Error {}
 
 /** One command. */
 export interface Command {
+  /** All it takes: its positionals, its options, which of them are needed, and the words they take. */
   usage: string;
+  /** What `run` reads its options by. */
+  options: NonNullable<ParseArgsConfig["options"]>;
   /**
    * Do it.
    *
@@ -39,6 +43,21 @@ export interface Command {
    * @throws {UsageError} When nobody can make sense of `argv`.
    */
   run(argv: readonly string[], surroundings: Surroundings): Promise<number>;
+}
+
+/** Commands under one name, of which a word chooses one. */
+export interface Group {
+  actions: ReadonlyMap<string, Command>;
+}
+
+/** The usage of a command, or of every one in a group. */
+export function usageOf(one: Command | Group): string {
+  return "actions" in one
+    ? [...one.actions.values()]
+        .map(({ usage }) => usage)
+        .join("\n")
+        .replaceAll("\nusage:", "\n      ")
+    : one.usage;
 }
 
 /** What `parse` makes of a command line, whose own errors are the caller's mistakes. */

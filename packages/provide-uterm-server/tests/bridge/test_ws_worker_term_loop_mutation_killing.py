@@ -340,8 +340,10 @@ def _builder_fake(*, result: dict[str, Any] | None = None, raises: BaseException
 
 
 def _dispatch_fake(calls: list[Any], *, raises: BaseException | None = None) -> Any:
-    async def _fake(hub: Any, worker_id: str, mtype: str, frame: dict[str, Any], expected_worker: Any = None) -> None:
-        calls.append((hub, worker_id, mtype, frame, expected_worker))
+    async def _fake(
+        hub: Any, worker_id: str, mtype: str, frame: dict[str, Any], expected_worker: Any = None, req_id: Any = None
+    ) -> None:
+        calls.append((hub, worker_id, mtype, frame, expected_worker, req_id))
         if raises is not None:
             raise raises
 
@@ -542,12 +544,12 @@ async def test_dispatch_is_called_with_the_real_websocket_not_a_dropped_none(
     monkeypatch.setattr(websockets_impl, "_build_worker_frame", _builder_fake(result=built_frame))
     calls: list[Any] = []
     monkeypatch.setattr(websockets_impl, "_dispatch_worker_frame", _dispatch_fake(calls))
-    _install_decoder(monkeypatch, {"batch": [ControlChunk({"type": "status"})]})
+    _install_decoder(monkeypatch, {"batch": [ControlChunk({"type": "status", "req_id": "r1"})]})
     ws = _FakeWorkerWebSocket(["batch"])
 
     await _run(hub, ws)
 
-    assert calls == [(hub, WID, "status", built_frame, ws)]
+    assert calls == [(hub, WID, "status", built_frame, ws, "r1")]
 
 
 async def test_dispatch_failure_propagates_and_is_logged_by_the_outer_handler(

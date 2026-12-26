@@ -8,6 +8,8 @@ package webserver
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -130,5 +132,35 @@ func TestSocketsOfWhoeverIsSilent(t *testing.T) {
 	started := time.Now()
 	if !sockets.End(time.Minute) || time.Since(started) > 4*time.Second {
 		t.Errorf("waited for %v", time.Since(started))
+	}
+}
+
+// Whoever hangs up without a goodbye leaves nothing open: the socket is closed here, too.
+func TestASocketIsClosedOnceNothingHandlesIt(t *testing.T) {
+	var sockets Sockets
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, handled, err := sockets.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer handled()
+		_, _, _ = conn.Read(r.Context())
+	}))
+	defer server.Close()
+	line, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = line.Close() }()
+	_, _ = line.Write([]byte("GET / HTTP/1.1\r\nHost: here\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))
+	if _, err := line.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	_ = line.(*net.TCPConn).CloseWrite()
+	_ = line.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.Copy(io.Discard, line); err != nil {
+		t.Errorf("it is open: %v", err)
 	}
 }

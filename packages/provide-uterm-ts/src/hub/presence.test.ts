@@ -198,6 +198,18 @@ describe("PresenceManager worker pokes", () => {
     expect(Object.keys(hub.sent[0] ?? {}).sort()).toStrictEqual(golden.control_frames.keys[0]);
   });
 
+  it("asks for the screen for somebody by its own clock, once in a while", async () => {
+    const { hub, presence } = build();
+    const state = new WorkerTermState();
+    state.workerWs = { sendText: async () => undefined };
+    state.browsers.set(ASKER, "viewer");
+    hub.registry.put("w1", state);
+    await presence.requestScreenFor("w1", ASKER);
+    await presence.requestScreenFor("w1", ASKER);
+    expect(hub.sent).toEqual([expect.objectContaining({ type: "snapshot_req", ts: NOW })]);
+    expect(hub.sent[0]?.req_id).toMatch(/^join:.{36}$/);
+  });
+
   it("sends an analysis request", async () => {
     const { hub, presence } = build();
     await presence.requestAnalysis("w1");

@@ -169,15 +169,17 @@ func cannotStart(err error) error {
 // side ends, or ctx does. It returns the error that ended the tunnel, if that is what
 // it was, and otherwise tells the far end that it is over. Both ways are framed: of what
 // the server sends, only the payload of a frame on ChannelData is for the terminal. A
-// message for another channel, or one too short for a header, is passed over. It does not
-// wait for the other side: a program that says nothing holds the read until the caller
-// closes the source, and nothing ends the read of an attached terminal.
+// message for another channel, or one too short for a header, is passed over. When ctx ends,
+// the program is asked to end too, and what it says until then is sent. It waits for nobody
+// longer than lastWordTimeout: a program may say nothing, or take nothing, and so may the
+// server. Closing the source ends the program and what is left here.
 func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelclient.PTYSource) error {
 	// To give up a read or a write in the middle would end the connection without a word.
 	// The caller closes it.
 	uncut := context.WithoutCancel(ctx)
 	programEnded := make(chan struct{})
 	tunnelEnded := make(chan error, 1)
+	typed := make(chan []byte)
 
 	// PTY → WS
 	go func() {
@@ -196,14 +198,13 @@ func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelcli
 
 	// WS → PTY
 	go func() {
-		for {
-			data, rerr := client.RecvRaw(uncut)
-			if rerr != nil {
-				tunnelEnded <- rerr
-				return
-			}
-			frame, derr := tunnelclient.DecodeFrame(data)
-			if derr != nil || frame.Channel != tunnelclient.ChannelData || len(frame.Payload) == 0 {
+		defer close(typed)
+		tunnelEnded <- client.RecvInto(uncut, typed)
+	}()
+	go func() {
+		for message := range typed {
+			frame, err := tunnelclient.DecodeFrame(message)
+			if err != nil || frame.Channel != tunnelclient.ChannelData || len(frame.Payload) == 0 {
 				continue
 			}
 			// A program that has ended takes nothing more, but its last output may still
@@ -220,9 +221,16 @@ func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelcli
 	}
 	last, cancel := context.WithTimeout(uncut, lastWordTimeout)
 	defer cancel()
+	if ctx.Err() != nil && src.HangUp() {
+		select {
+		case <-programEnded:
+		case <-last.Done():
+		}
+	}
 	_ = client.SendEOF(last, tunnelclient.ChannelData)
 	return nil
 }
 
-// lastWordTimeout is how long it may take to tell the far end that a share is over.
+// lastWordTimeout is how long a program that is stopped has for its last output, and how
+// long it may take to tell the far end that a share is over.
 const lastWordTimeout = time.Second

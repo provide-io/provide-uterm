@@ -9,6 +9,8 @@ All string constants use ``\\r\\n`` line endings (terminal protocol).
 
 from __future__ import annotations
 
+import re
+
 # ---------------------------------------------------------------------------
 # ANSI escape constants
 # ---------------------------------------------------------------------------
@@ -40,6 +42,14 @@ BANNER = (
 # ---------------------------------------------------------------------------
 # Formatted message helpers (return strings, caller wraps in term())
 # ---------------------------------------------------------------------------
+
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def plain(text: str) -> str:
+    """What somebody else wrote, without what a terminal would obey."""
+    return _CONTROL.sub("\ufffd", text)
 
 
 def error_msg(text: str) -> str:

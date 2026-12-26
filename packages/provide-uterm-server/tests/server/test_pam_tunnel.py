@@ -14,6 +14,7 @@ import pytest
 
 from provide.uterm.server import pam_tunnel
 from provide.uterm.server.bridge.hub import InMemoryResumeStore, TermHub
+from provide.uterm.server.bridge.hub.screen_for_one import show_those_who_wait
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.pam_tunnel import PamTunnelBridge
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, CHANNEL_HTTP, FLAG_EOF, TunnelFrame
@@ -90,6 +91,7 @@ async def test_it_opens_a_terminal_and_asks_for_what_is_on_the_screen(hub: TermH
     assert browser.state.uterm_principal.subject_id == "pam-relay:s1"
     worker: Any = hub.registry._workers["s1"].worker_ws
     assert "snapshot_req" in worker.send_text.await_args.args[0]
+    assert '"join:' in worker.send_text.await_args.args[0]  # nobody else is shown the answer
     await bridge.stop()
 
 
@@ -122,7 +124,8 @@ async def test_a_session_that_tells_its_output_is_drawn_once(hub: TermHub) -> No
 async def test_after_output_was_dropped_the_screen_is_drawn_anew(hub: TermHub, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("provide.uterm.server.bridge.browser_outbox.MAX_WAITING_CHARS", 8)
     bridge, tunnel = await _started(hub)
-    await _screen(hub, "")
+    worker: Any = hub.registry._workers["s1"].worker_ws
+    await show_those_who_wait(hub, "s1", {"type": "snapshot", "screen": ""}, worker)
     taken, sent = asyncio.Event(), tunnel.send_data
 
     async def slowly(data: bytes) -> None:
@@ -132,11 +135,10 @@ async def test_after_output_was_dropped_the_screen_is_drawn_anew(hub: TermHub, m
     monkeypatch.setattr(tunnel, "send_data", slowly)
     for text in ("first ", "second ", "third"):
         await hub.broadcast("s1", {"type": "term", "data": text})
-    worker: Any = hub.registry._workers["s1"].worker_ws
     worker.send_text.reset_mock()
     taken.set()
     await _eventually(lambda: worker.send_text.await_count)
-    await _screen(hub, "all of it")
+    await show_those_who_wait(hub, "s1", {"type": "snapshot", "screen": "all of it"}, worker)
     await _eventually(lambda: "all of it" in tunnel.shown)
     assert tunnel.shown == f"{CLEAR}first {CLEAR}all of it"
     await bridge.stop()

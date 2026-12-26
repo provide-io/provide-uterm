@@ -22,6 +22,9 @@ import { type Command, parsed, portOf, type Surroundings } from "./command.ts";
 /** How to run it. */
 export const SERVER_USAGE = "usage: uterm-ts server [--config FILE] [--host HOST] [--port PORT] [--frontend-dir DIR]";
 
+const TEXT = { type: "string" } as const;
+const OPTIONS = { config: TEXT, host: TEXT, port: TEXT, "frontend-dir": TEXT } as const;
+
 /** The variable that lets every WebSocket in as an admin's. Only `1` does. */
 export const TEST_MODE_ENV = "UTERM_TEST_MODE";
 
@@ -32,9 +35,7 @@ export const TEST_MODE_WARNING =
 
 /** What `argv` asks for: the configuration it names, where to listen in place of what that says, and the frontend. */
 function optionsOf(argv: readonly string[]): BootstrapOptions {
-  const text = { type: "string" } as const;
-  const options = { config: text, host: text, port: text, "frontend-dir": text } as const;
-  const { values } = parsed(() => parseArgs({ args: [...argv], options }));
+  const { values } = parsed(() => parseArgs({ args: [...argv], options: OPTIONS }));
   const { config, host, port, "frontend-dir": frontendDir } = values;
   if (frontendDir !== undefined) {
     requireFrontend(frontendDir);
@@ -82,4 +83,4 @@ async function runServer(argv: readonly string[], { env, say, until }: Surroundi
   return code;
 }
 
-export const SERVER: Command = { usage: SERVER_USAGE, run: runServer };
+export const SERVER: Command = { usage: SERVER_USAGE, options: OPTIONS, run: runServer };

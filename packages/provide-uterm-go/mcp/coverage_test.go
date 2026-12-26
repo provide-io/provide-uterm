@@ -6,7 +6,6 @@
 package mcp
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -44,40 +43,6 @@ func TestToolBadIDRejections(t *testing.T) {
 			t.Errorf("%s: no RPC should fire on a bad id", tc.tool)
 		}
 	}
-}
-
-func TestOptInt(t *testing.T) {
-	build := func(v any) map[string]any { return map[string]any{"k": v} }
-
-	cases := []struct {
-		in   any
-		want *int
-	}{
-		{42, ptrInt(42)},
-		{int64(9), ptrInt(9)},
-		{float64(3.9), ptrInt(3)},
-		{json.Number("11"), ptrInt(11)},
-		{"5", ptrInt(5)},
-		{"notnum", nil},
-		{true, nil},
-	}
-	for _, tc := range cases {
-		req := reqWith(build(tc.in))
-		got := optInt(req, "k")
-		if !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("optInt(%#v) = %v, want %v", tc.in, deref2(got), deref2(tc.want))
-		}
-	}
-	if optInt(reqWith(map[string]any{}), "absent") != nil {
-		t.Errorf("absent key -> nil")
-	}
-}
-
-func deref2(p *int) any {
-	if p == nil {
-		return nil
-	}
-	return *p
 }
 
 func TestOptStringAndDeref(t *testing.T) {

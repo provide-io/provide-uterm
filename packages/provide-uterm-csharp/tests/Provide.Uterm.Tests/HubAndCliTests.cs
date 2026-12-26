@@ -11,22 +11,6 @@ namespace Provide.Uterm.Tests;
 
 public class HubAndCliTests
 {
-    [Fact]
-    public void Cli_Root_Lists_All_Commands()
-    {
-        Assert.Equal(
-            new[] { "proxy", "listen", "gateway", "ssh-key", "share", "tunnel", "inspect", "watch", "audit", "server" },
-            Root.Subcommands);
-
-        using var sw = new StringWriter();
-        var code = Root.Execute(new[] { "--help" }, sw, sw);
-        Assert.Equal(0, code);
-        var help = sw.ToString();
-        foreach (var cmd in Root.Subcommands)
-        {
-            Assert.Contains(cmd, help, StringComparison.Ordinal);
-        }
-    }
 
     [Fact]
     public async Task Hub_Lease_Acquire_Heartbeat_Release()
