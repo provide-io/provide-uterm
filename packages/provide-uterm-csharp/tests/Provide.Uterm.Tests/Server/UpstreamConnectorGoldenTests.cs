@@ -24,6 +24,7 @@ public sealed class UpstreamConnectorGoldenTests
 {
     private const string Telnet = "telnetconnector_golden.json";
     private const string Ssh = "sshconnector_golden.json";
+    private const string Ws = "wsconnector_golden.json";
 
     /// <summary>The other side, from a list. With nothing left it is silent, or gone when it is to be.</summary>
     private sealed class ScriptedWire(IEnumerable<UpstreamData?> chunks, IPAddress? peer, bool isGone = false) : IUpstreamWire
@@ -67,6 +68,7 @@ public sealed class UpstreamConnectorGoldenTests
         return corpus switch
         {
             Ssh => new SshSessionConnector("sess-1", "Demo Session", settings, _ => { }, wire),
+            Ws => new WebSocketSessionConnector("sess-1", "Demo Session", settings, _ => { }, wire),
             _ => new TelnetSessionConnector("sess-1", "Demo Session", settings, _ => { }, wire),
         };
     }
@@ -88,6 +90,7 @@ public sealed class UpstreamConnectorGoldenTests
     {
         var whole = config.ValueKind == JsonValueKind.Object ? JsonNode.Parse(config.GetRawText())!.AsObject() : [];
         if (corpus == Ssh) whole["known_hosts"] = "/etc/ssh/known_hosts";
+        if (corpus == Ws) whole["url"] = Golden(corpus, "url").GetString();
         return Connector(corpus, JsonSerializer.SerializeToElement(whole), wire);
     }
 
@@ -100,6 +103,16 @@ public sealed class UpstreamConnectorGoldenTests
         .Where(one => one.ValueKind != JsonValueKind.String || one.GetString() != "")
         .Select(one => one.ValueKind == JsonValueKind.String ? one.GetString()! : Text(one, "data")!)
         .Select(said => said.Length == 0 ? null : new UpstreamData(Encoding.Latin1.GetBytes(said)))];
+
+    /// <summary>The same of a WebSocket, whose messages say of themselves whether they are text.</summary>
+    private static List<UpstreamData?> Messages(JsonElement written) => [.. written.EnumerateArray().Select(one =>
+        one.ValueKind == JsonValueKind.String ? new UpstreamData(Encoding.UTF8.GetBytes(one.GetString()!), IsText: true)
+        : one.TryGetProperty("closed", out _) ? null
+        : one.GetProperty("binary").GetBoolean() ? new UpstreamData(Encoding.Latin1.GetBytes(Text(one, "data")!))
+        : new UpstreamData(Encoding.UTF8.GetBytes(Text(one, "data")!), IsText: true))];
+
+    private static List<UpstreamData?> Said(string corpus, JsonElement row, string key) =>
+        corpus == Ws ? Messages(row.GetProperty(key == "chunks" ? "frames" : key)) : Chunks(row.GetProperty(key));
 
     private static string Fingerprint(SshKeyAuth key)
     {
@@ -153,6 +166,7 @@ public sealed class UpstreamConnectorGoldenTests
     [Theory]
     [InlineData(Telnet, 14)]
     [InlineData(Ssh, 40)]
+    [InlineData(Ws, 21)]
     public async Task Settings_are_read_as_the_reference_reads_them(string corpus, int count)
     {
         foreach (var row in Rows(corpus, "config_cases", count))
@@ -175,12 +189,13 @@ public sealed class UpstreamConnectorGoldenTests
     [Theory]
     [InlineData(Telnet, 20, "list\r\n", "naïve\r\n")]
     [InlineData(Ssh, 23, "ls -la\r\n", "echo naïve\r\n")]
+    [InlineData(Ws, 23, "list\r\n", "naïve\r\n")]
     public async Task A_session_goes_as_the_references_does(string corpus, int count, string typed, string unusual)
     {
         foreach (var row in Rows(corpus, "drive_cases", count))
         {
             var name = Text(row, "name")!;
-            var chunks = Chunks(row.GetProperty("chunks"));
+            var chunks = Said(corpus, row, "chunks");
             var wire = new ScriptedWire(chunks, Public);
             var connector = Ready(corpus, wire, row.GetProperty("config"));
             Assert.Empty(await connector.OpenAsync(CancellationToken.None));
@@ -201,7 +216,7 @@ public sealed class UpstreamConnectorGoldenTests
             Same(name, row.GetProperty("snapshot"), connector.GetSnapshot());
             Assert.Equal((name, Text(row, "analysis")), (name, connector.GetAnalysis()));
             Assert.Equal((name, row.GetProperty("connected").GetBoolean()), (name, connector.IsConnected()));
-            Assert.Equal(row.GetProperty("sent").EnumerateArray().Select(one => one.GetString()), wire.Sent.Select(Encoding.Latin1.GetString));
+            Assert.Equal(row.GetProperty("sent").EnumerateArray().Select(one => one.GetString()), wire.Sent.Select((corpus == Ws ? Encoding.UTF8 : Encoding.Latin1).GetString));
             await connector.EndAsync();
             Assert.Equal((name, 1, false), (name, wire.Disconnects, connector.IsConnected()));
         }
@@ -211,12 +226,13 @@ public sealed class UpstreamConnectorGoldenTests
     [Theory]
     [InlineData(Telnet)]
     [InlineData(Ssh)]
+    [InlineData(Ws)]
     public async Task A_write_that_finds_it_gone_shows_its_last_words(string corpus)
     {
         foreach (var row in Rows(corpus, "failed_writes", 3))
         {
             var name = Text(row, "name")!;
-            var connector = Ready(corpus, new ScriptedWire(Chunks(row.GetProperty("left")), Public, isGone: true));
+            var connector = Ready(corpus, new ScriptedWire(Said(corpus, row, "left"), Public, isGone: true));
             await connector.OpenAsync(CancellationToken.None);
 
             Same(name, row.GetProperty("messages"), await connector.AnswerInputAsync("x", CancellationToken.None));
@@ -259,6 +275,7 @@ public sealed class UpstreamConnectorGoldenTests
     [Theory]
     [InlineData(Telnet)]
     [InlineData(Ssh)]
+    [InlineData(Ws)]
     public void It_refuses_a_mode_that_it_does_not_have(string corpus)
     {
         var connector = Ready(corpus, new ScriptedWire([], null));
@@ -270,6 +287,10 @@ public sealed class UpstreamConnectorGoldenTests
     [InlineData(Telnet, "169.254.169.254", false, true)]
     [InlineData(Ssh, "169.254.169.254", false, true)]
     [InlineData(Ssh, "10.0.0.5", true, true)]
+    [InlineData(Ws, "169.254.169.254", false, true)]
+    [InlineData(Ws, null, false, false)]
+    [InlineData(Ws, "10.0.0.5", false, false)]
+    [InlineData(Ws, "10.0.0.5", true, true)]
     [InlineData(Telnet, null, false, false)]
     [InlineData(Telnet, "10.0.0.5", false, false)]
     [InlineData(Telnet, "10.0.0.5", true, true)]

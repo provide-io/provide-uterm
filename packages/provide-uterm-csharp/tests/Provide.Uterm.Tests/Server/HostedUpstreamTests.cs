@@ -224,4 +224,119 @@ public sealed class HostedUpstreamTests
         var ended = await UntilAsync(http, id, status => State(status) == "stopped");
         Assert.Equal($"{keys.Name}: line 1: not a host key", ended.GetProperty("last_error").GetString());
     }
+
+    [Fact]
+    public async Task A_websocket_session_shows_the_other_side_and_types_to_it()
+    {
+        await using var far = await LoopbackWsServer.StartAsync(async (socket, _) =>
+        {
+            Task Say(string text, WebSocketMessageType type = WebSocketMessageType.Text) => socket.SendAsync(Encoding.Latin1.GetBytes(text), type, true, default);
+            await Say("\u00c9\u00cd\u00bb welcome to the feed\r\n", WebSocketMessageType.Binary);
+            var heard = new byte[1024];
+            while (await socket.ReceiveAsync(heard, default) is { MessageType: WebSocketMessageType.Text } typed)
+            {
+                var text = Encoding.UTF8.GetString(heard, 0, typed.Count);
+                await Say(text.ToUpperInvariant());
+                if (text.Contains("bye")) break;
+            }
+
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, default);
+        });
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var id = await CreateAsync(http, "websocket", new { url = far.Url + "?token=x" });
+        await UntilAsync(http, id, status => State(status) == "running" && status.GetProperty("connected").GetBoolean());
+
+        var browser = await server.BrowserAsync(server.AdminToken, id);
+        await UntilShownAsync(browser, "╔═╗ welcome to the feed");
+        await browser.SendAsync("hello out there\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
+        await UntilShownAsync(browser, "HELLO OUT THERE");
+        await browser.SendAsync("bye\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
+        await UntilShownAsync(browser, "WebSocket connection closed.");
+        var ended = await UntilAsync(http, id, status => State(status) == "stopped");
+        Assert.Equal("the session's program or peer ended", ended.GetProperty("last_error").GetString());
+    }
+
+    /// <summary>One that will not have the session is not asked again; one that is only not ready is.</summary>
+    [Theory]
+    [InlineData(403, "server rejected WebSocket connection: HTTP 403", "stopped")]
+    [InlineData(503, "server rejected WebSocket connection: HTTP 503", "error")]
+    [InlineData(302, "WebSocket upgrade redirect refused: HTTP 302", "error")]
+    public async Task A_websocket_session_says_why_the_other_side_refused_it(int status, string why, string state)
+    {
+        using var far = new HttpListener();
+        var port = FreePort();
+        far.Prefixes.Add($"http://127.0.0.1:{port}/");
+        far.Start();
+        var asked = 0;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var call = await far.GetContextAsync();
+                asked++;
+                call.Response.StatusCode = status;
+                call.Response.Headers["Location"] = "ws://elsewhere.example/";
+                call.Response.Close();
+            }
+        });
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var id = await CreateAsync(http, "websocket", new { url = $"ws://127.0.0.1:{port}/feed" });
+        var failed = await UntilAsync(http, id, now => State(now) == state && now.GetProperty("last_error").ValueKind == JsonValueKind.String);
+        Assert.Equal($"Failed to connect to ws://127.0.0.1:{port}/feed: {why}", failed.GetProperty("last_error").GetString());
+        if (state == "error") await UntilAsync(http, id, _ => asked > 1);
+        else Assert.Equal(1, asked);
+    }
+
+    private static int FreePort()
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    /// <summary>Where no session may go is said when it is made or changed, and nothing is made.</summary>
+    [Theory]
+    [InlineData("telnet", """{"host": "10.0.0.7"}""", "connector target '10.0.0.7' resolves to a blocked internal address")]
+    [InlineData("ssh", """{"host": "169.254.169.254"}""", "connector target '169.254.169.254' resolves to a blocked metadata address")]
+    [InlineData("ssh", """{"client_key_path": "/k"}""", "ssh connector_config.client_key_path is not supported")]
+    [InlineData("websocket", """{"url": "ws://user:word@[::1]:9/a?b"}""", "connector target '::1' resolves to a blocked internal address")] // pragma: allowlist secret
+    [InlineData("websocket", "{}", "websocket connector requires connector_config.url")]
+    [InlineData("websocket", """{"url": null}""", "websocket connector requires connector_config.url")]
+    [InlineData("websocket", """{"url": "ws://[::1/"}""", "websocket connector_config.url is not a valid URL")]
+    [InlineData("websocket", """{"url": "ws://[10.0.0.7]/"}""", "websocket connector_config.url is not a valid URL")]
+    [InlineData("websocket", """{"url": "http://outside.example"}""", "websocket connector_config.url scheme must be ws or wss")]
+    [InlineData("websocket", """{"url": 7}""", "websocket connector_config.url scheme must be ws or wss")]
+    [InlineData("websocket", """{"url": "ws:///path"}""", "websocket connector_config.url must include a host")]
+    public async Task A_session_that_may_not_go_there_is_not_made(string type, string config, string why)
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = settings => settings.Security.BlockPrivateConnectorTargets = true });
+        using var http = server.Http(server.AdminToken);
+        Assert.Equal((422, why), await AskedAsync("POST", "/api/sessions", $$"""{"session_id": "far", "connector_type": "{{type}}", "connector_config": {{config}}}"""));
+        Assert.Equal(404, (await SecurityCorpus.SendAsync(http, "GET", "/api/sessions/far")).Status);
+
+        // What was made for an address that is allowed is changed to this one just as little.
+        var allowed = type == "websocket" ? """{"url": "WSS://8.8.8.8/"}""" : """{"host": "8.8.8.8"}""";
+        var (made, _) = await SecurityCorpus.SendAsync(http, "POST", "/api/sessions", $$"""{"session_id": "far", "connector_type": "{{type}}", "connector_config": {{allowed}}}""");
+        Assert.Equal(200, made);
+        Assert.Equal((422, why), await AskedAsync("PATCH", "/api/sessions/far", $$"""{"connector_config": {{config}}, "display_name": "Other"}"""));
+        Assert.Equal("far", (await SecurityCorpus.SendAsync(http, "GET", "/api/sessions/far")).Body.GetProperty("display_name").GetString());
+        Assert.Equal(200, (await SecurityCorpus.SendAsync(http, "PATCH", "/api/sessions/far", """{"display_name": "Other"}""")).Status);
+
+        async Task<(int, string?)> AskedAsync(string method, string path, string body)
+        {
+            var (code, answer) = await SecurityCorpus.SendAsync(http, method, path, body);
+            return (code, SecurityCorpus.Detail(answer));
+        }
+    }
+
+    [Fact]
+    public async Task A_quick_connection_goes_nowhere_that_a_session_may_not()
+    {
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var (code, answer) = await SecurityCorpus.SendAsync(http, "POST", "/api/connect", """{"connector_type": "telnet", "host": "169.254.169.254"}""");
+        Assert.Equal((422, "connector target '169.254.169.254' resolves to a blocked metadata address"), (code, SecurityCorpus.Detail(answer)));
+    }
 }

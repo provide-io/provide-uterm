@@ -114,7 +114,7 @@ public sealed class ServerIntegrationHostRestTests
             var create = await http.PostAsync(
                 "/api/profiles",
                 new StringContent(
-                    """{"name":"bbs","connector_type":"telnet","host":"bbs.example","port":23}""",
+                    """{"name":"bbs","connector_type":"telnet","host":"127.0.0.1","port":23}""",
                     Encoding.UTF8,
                     "application/json"));
             create.EnsureSuccessStatusCode();
@@ -549,7 +549,7 @@ public sealed class ServerIntegrationHostRestTests
             var tagged = await http.PostAsync(
                 "/api/profiles",
                 new StringContent(
-                    """{"name":"t","connector_type":"ssh","host":"h","port":22,"tags":["a","b"],"username":"u"}""",
+                    """{"name":"t","connector_type":"ssh","host":"192.0.2.1","port":22,"tags":["a","b"],"username":"u"}""",
                     Encoding.UTF8,
                     "application/json"));
             tagged.EnsureSuccessStatusCode();
@@ -559,7 +559,7 @@ public sealed class ServerIntegrationHostRestTests
                 new StringContent("""{"password":"secret"}""", Encoding.UTF8, "application/json"));
             tconn.EnsureSuccessStatusCode();
             var tbody = await tconn.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("h", Convert.ToString(DefinitionOf(server, tbody).ConnectorConfig["host"]));
+            Assert.Equal("192.0.2.1", Convert.ToString(DefinitionOf(server, tbody).ConnectorConfig["host"]));
             Assert.Equal("secret", Convert.ToString(DefinitionOf(server, tbody).ConnectorConfig["password"]));
 
             var filteredWatch = await http.GetAsync(
@@ -582,7 +582,7 @@ public sealed class ServerIntegrationHostRestTests
             var ssh = await http.PostAsync(
                 "/api/connect",
                 new StringContent(
-                    """{"connector_type":"ssh","display_name":"s","host":"example.com","port":22}""",
+                    """{"connector_type":"ssh","display_name":"s","host":"192.0.2.1","port":22}""",
                     Encoding.UTF8,
                     "application/json"));
             ssh.EnsureSuccessStatusCode();
