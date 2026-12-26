@@ -71,13 +71,14 @@ export interface CaptureSocketSettings {
   notify_socket: string | null;
 }
 
-/**
- * Whether a capture socket lies in the directory they are confined to: the
- * configured one, or that of the notify socket. Without either it may be anywhere.
- */
+/** The directory that capture sockets are confined to: the configured one, or that of the notify socket. */
+export function captureDirectory({ capture_socket_dir: own, notify_socket: notify }: CaptureSocketSettings) {
+  return own || (notify ? dirname(notify) : undefined);
+}
+
+/** Whether a capture socket lies where they are confined to. Without such a directory it may be anywhere. */
 export function isCaptureSocketAllowed(socketPath: string, settings: CaptureSocketSettings, logger: Logger): boolean {
-  const { capture_socket_dir: own, notify_socket: notify } = settings;
-  const directory = own || (notify ? dirname(notify) : undefined);
+  const directory = captureDirectory(settings);
   if (directory === undefined) {
     return true;
   }

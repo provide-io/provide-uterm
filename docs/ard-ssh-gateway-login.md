@@ -290,6 +290,8 @@ it reconnects as before, with a new pass each time.
   connections at a time that are not logged in yet per address (an IPv6 address
   counts by its /64), and 1,000 connections in all. A connection has 10 shells at
   most.
+- The TypeScript gateway offers no key exchange that withstands a quantum
+  computer, since its SSH library has none.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the
   moment", never as a known key.

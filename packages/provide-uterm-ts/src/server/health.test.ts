@@ -42,12 +42,18 @@ it("says what the server does as it is configured", () => {
   const features = (kept: object = {}, pam: object = {}) =>
     serverFeatures({
       session_persistence: { persist_capture: false, previous_keep_days: 0, ...kept },
-      pam: { capture_socket_mode: 0o600, ...pam },
+      pam: { capture_socket_mode: 0o600, mode: "notify", capture_owner: "pam_user", ...pam },
     }).slice(1);
   expect(features()).toEqual([]);
   expect(features({ persist_capture: true })).toEqual(["sessions.capture.persist"]);
   expect(features({ previous_keep_days: 1 })).toEqual(["sessions.previous", "sessions.previous.owner"]);
   expect(features({}, { capture_socket_mode: 0o660 })).toEqual(["capture.socket_mode"]);
+  expect(features({}, { mode: "capture" })).toEqual(["sessions.capture.owner.pam_user", "sessions.capture.adopt"]);
+  expect(features({}, { mode: "capture", capture_owner: "hook" })).toEqual([
+    "sessions.capture.owner.hook",
+    "sessions.capture.adopt",
+  ]);
+  expect(features({}, { mode: "capture", capture_owner: "none" })).toEqual(["sessions.capture.adopt"]);
 });
 
 describe("the rich health report", () => {

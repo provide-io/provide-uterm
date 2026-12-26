@@ -22,6 +22,8 @@ import { LEASES } from "./lease-routes.ts";
 import { NODE_REGISTRY } from "./node-registry.ts";
 import { OPERATIONS } from "./operations.ts";
 import { PAGES_AND_FILES } from "./page-routes.ts";
+import { PAM_LOGINS } from "./pam/index.ts";
+import { PAM_EVENTS_OF_OTHERS } from "./pam-event-routes.ts";
 import { PRESENCE } from "./presence.ts";
 import { PREVIOUS_SESSIONS } from "./previous-session-routes.ts";
 import { PROFILES } from "./profile-routes.ts";
@@ -66,6 +68,9 @@ export const FEATURES: readonly ServerFeature[] = [
   SESSION_WEBHOOKS,
   CAPTURE_STATE,
   PREVIOUS_SESSIONS,
+  // After those of before are back: one that is there is not taken up again.
+  PAM_LOGINS,
+  PAM_EVENTS_OF_OTHERS,
   SESSION_SWEEPS,
   PROFILES,
   GRAPHICAL_TARGETS,

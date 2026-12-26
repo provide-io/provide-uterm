@@ -38,7 +38,6 @@ const warned = (reason: string): SettingSupport => ({ handling: "warned", reason
 // Reasons that several settings share.
 const PROXY_HEADER = "the header a trusted proxy names it in, with auth.mode='header'";
 const PROXY_COOKIE = "the cookie that names it where no proxy did, with auth.mode='header'";
-const NO_PAM = "it serves no PAM integration";
 const RESPONSE_HEADER = "the header of that name on every response";
 
 /** Every setting, by the name an operator writes it under. */
@@ -152,19 +151,19 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "session_persistence.previous_scrollback_lines": applied("how much of what scrolled off is kept with it"),
   "session_persistence.state_dir": applied("where both are kept"),
 
-  "pam.notify_socket": refused("it listens for no logins, so none would be captured"),
-  "pam.mode": warned(NO_PAM),
-  "pam.auto_session": warned(NO_PAM),
-  "pam.auto_session_command": warned(NO_PAM),
-  "pam.relay_url": warned(NO_PAM),
-  "pam.relay_token": warned(NO_PAM),
-  "pam.capture_socket_dir": warned(NO_PAM),
-  "pam.capture_owner": warned(NO_PAM),
-  "pam.capture_owner_hook_url": warned(NO_PAM),
-  "pam.capture_owner_hook_secret": warned(NO_PAM),
-  "pam.tenant_id": warned(NO_PAM),
-  "pam.capture_owner_hook_timeout_s": warned(NO_PAM),
-  "pam.require_peer_uids": warned(NO_PAM),
+  "pam.notify_socket": applied("where this machine's logins are told of"),
+  "pam.mode": applied("whether a session is the login's own terminal or a shell beside it"),
+  "pam.auto_session": applied("whether a login gets a shell beside it, which only the server's own account can"),
+  "pam.auto_session_command": applied("what that shell is"),
+  "pam.relay_url": applied("the server that logins are passed on to"),
+  "pam.relay_token": applied("what that server knows this one by"),
+  "pam.capture_socket_dir": applied("where the sockets of captured logins may be"),
+  "pam.capture_owner": applied("whose the session of a captured login is"),
+  "pam.capture_owner_hook_url": applied("the service that is asked for the owner"),
+  "pam.capture_owner_hook_secret": applied("what that is signed with"),
+  "pam.tenant_id": applied("the tenant that the sessions of logins belong to"),
+  "pam.capture_owner_hook_timeout_s": applied("how long that service may take"),
+  "pam.require_peer_uids": refused("the runtime does not say which user is at the other end of a socket"),
   "pam.capture_socket_mode": applied("who may connect to the sockets that captured logins write to"),
 
   "governance.policy_webhook_url": applied("who is asked before the holder of a lease types"),

@@ -83,6 +83,7 @@ const GUARDED = [
   "POST /api/fanout/groups/{group_id}/send",
   "POST /api/graphical-targets",
   "POST /api/keys",
+  "POST /api/pam-events",
   "POST /api/profiles",
   "POST /api/profiles/{profile_id}/connect",
   "POST /api/sessions",
