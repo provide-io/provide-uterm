@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Provide.Uterm.Defaults;
 
 namespace Provide.Uterm.Server;
 
@@ -49,6 +50,7 @@ public sealed partial class UtermServer
         }
 
         builder.Services.AddSingleton(this);
+        builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(TerminalDefaults.ShutdownLimitS));
         var app = builder.Build();
         app.UseMiddleware<TelemetryMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>(_deps.Config.Security);
