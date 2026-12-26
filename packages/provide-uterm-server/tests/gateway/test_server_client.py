@@ -29,6 +29,7 @@ from httpx2 import Timeout
 from provide.uterm.gateway import server_client
 from provide.uterm.gateway.server_client import (
     NoAnswerError,
+    NoSshLoginError,
     NotLetInError,
     Person,
     ServerClient,
@@ -195,6 +196,31 @@ async def test_an_answer_that_never_stops_coming_is_not_waited_for(monkeypatch: 
             await client.is_known(VISITOR)
 
 
+async def test_a_terminal_that_does_not_open_is_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server_client, "ANSWER_TIMEOUT_S", 0.3)
+    async with asyncio.timeout(5), _client(b"HTTP/1.1 101 ...") as (client, _asked):
+        with pytest.raises(NoAnswerError):
+            await client._dial(VISITOR, "s")
+
+
+async def test_what_is_said_with_a_question_goes_along() -> None:
+    async with _server(_answer(body={})) as (address, asked), http_client(tls_context(None)) as http:
+        assert await server_client.ask(http, "POST", f"http://{address}/", "x", json={"name": "laptop"}) == (200, {})
+    assert "\r\nContent-Length: 17\r\n" in asked[0]
+
+
+async def test_the_questions_are_these_two(monkeypatch: pytest.MonkeyPatch) -> None:
+    ask = mock.AsyncMock(return_value=(200, {"known": True} | PERSON))
+    monkeypatch.setattr(server_client, "ask", ask)
+    client = ServerClient("http://localhost/x", "office", KEY)
+    await client.is_known(VISITOR)
+    await client.person(VISITOR)
+    assert [call.args[1:3] for call in ask.await_args_list] == [
+        ("POST", "http://localhost/x/api/gateway/key"),
+        ("GET", "http://localhost/x/api/gateway/sessions"),
+    ]
+
+
 async def test_the_log_says_why_there_was_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     said = mock.Mock()
     monkeypatch.setattr(server_client, "logger", said)
@@ -215,6 +241,30 @@ async def test_the_log_says_why_there_was_no_answer(monkeypatch: pytest.MonkeyPa
         mock.call("gateway_terminal_refused status=%d", 418),
         mock.call("gateway_no_terminal error=%s", "InvalidMessage"),
     ]
+
+
+@pytest.mark.parametrize("body", [b"not found", {"detail": "Not Found"}, {"known": True} | PERSON, []])
+async def test_a_server_without_the_doors_has_no_ssh_login(body: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = mock.Mock()
+    monkeypatch.setattr(server_client, "logger", said)
+    async with _client(_answer(404, body)) as (client, _asked):
+        with pytest.raises(NoSshLoginError):
+            await client.is_known(VISITOR)
+        with pytest.raises(NoSshLoginError):
+            await client.person(VISITOR)
+        # A session that is gone says nothing about the login.
+        with pytest.raises(NoAnswerError) as gone:
+            await client._dial(VISITOR, "s")
+    assert not isinstance(gone.value, NoSshLoginError)
+    no_login = mock.call("gateway_no_ssh_login")
+    assert said.warning.call_args_list == [no_login, no_login, mock.call("gateway_terminal_refused status=%d", 404)]
+
+
+async def test_what_is_too_long_is_no_answer_whatever_its_status() -> None:
+    async with _client(_answer(404, b" " * (server_client.MAX_ANSWER_BYTES + 1))) as (client, _asked):
+        with pytest.raises(NoAnswerError) as raised:
+            await client.is_known(VISITOR)
+    assert not isinstance(raised.value, NoSshLoginError)
 
 
 async def test_the_key_is_not_known() -> None:
