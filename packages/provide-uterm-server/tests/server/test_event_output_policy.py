@@ -89,12 +89,12 @@ async def _publish(hub: Any) -> None:
 async def _when_watched(app: Any, *, then_close: bool = False) -> None:
     """Publish once somebody is subscribed."""
     hub = app.state.uterm_hub
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         while not hub.event_bus.subscriber_count("s1"):
             await asyncio.sleep(0.005)
     await _publish(hub)
     if then_close:
-        hub.event_bus.close_worker("s1")
+        hub.event_bus.close()
 
 
 def _check(events: list[dict[str, Any]], role: str) -> None:

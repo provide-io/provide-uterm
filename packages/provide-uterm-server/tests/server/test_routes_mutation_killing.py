@@ -1194,7 +1194,7 @@ class TestWebhookRoutes:
         with pytest.raises(HTTPException) as exc:
             await register(req, "s1", {"url": "https://example.com/hook", "event_types": "snapshot"})
         assert exc.value.status_code == 422
-        assert exc.value.detail == "event_types must be a list"
+        assert exc.value.detail == "event_types must be a list of event types"
 
     async def test_register_invalid_pattern_422(self) -> None:
         register = _endpoint(self._router(), self._REG, "POST")
