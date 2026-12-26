@@ -351,6 +351,7 @@ public sealed partial class UtermServer
             },
             CancellationToken.None).ConfigureAwait(false);
 
+        var output = new TunnelText();
         try
         {
             while (ws.State == WebSocketState.Open)
@@ -385,9 +386,7 @@ public sealed partial class UtermServer
                 if (message.Payload.Length < 2) continue;
 
                 var frame = TunnelCodec.DecodeFrame(message.Payload);
-
-                if (frame.IsEof) continue;
-                if (!await ProcessTunnelFrameAsync(workerId, conn, frame, ctx.RequestAborted)
+                if (!await ProcessTunnelFrameAsync(workerId, conn, frame, output, ctx.RequestAborted)
                         .ConfigureAwait(false))
                 {
                     break;
@@ -396,8 +395,15 @@ public sealed partial class UtermServer
         }
         finally
         {
-            await _deps.Hub.Conn.ReconcileWorkerDisconnectAsync(workerId, conn)
-                .ConfigureAwait(false);
+            try
+            {
+                await ShowTunnelOutputAsync(workerId, conn, output.EndAll(), CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                await _deps.Hub.Conn.ReconcileWorkerDisconnectAsync(workerId, conn)
+                    .ConfigureAwait(false);
+            }
 
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, WebSocketCloseStatus.NormalClosure, "bye")
@@ -410,12 +416,18 @@ public sealed partial class UtermServer
         string workerId,
         IWorkerWs worker,
         TunnelFrame frame,
+        TunnelText output,
         CancellationToken cancellationToken = default)
     {
         if (frame.IsControl)
         {
             return await HandleTunnelControlAsync(workerId, worker, frame.Payload, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        if (frame.IsEof)
+        {
+            return await ShowTunnelOutputAsync(workerId, worker, output.End(frame.Channel), cancellationToken).ConfigureAwait(false);
         }
 
         if (frame.Channel == TunnelProtocol.ChannelHttp)
@@ -444,30 +456,29 @@ public sealed partial class UtermServer
             return true;
         }
 
-        if (frame.Channel >= TunnelProtocol.ChannelData && frame.Payload.Length > 0)
+        return await ShowTunnelOutputAsync(workerId, worker, output.More(frame.Channel, frame.Payload), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Show what a tunnel's program printed; false if a newer connection stands in the agent's place.</summary>
+    private async Task<bool> ShowTunnelOutputAsync(string workerId, IWorkerWs worker, string text, CancellationToken cancellationToken)
+    {
+        if (text.Length == 0) return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+        if (!_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "term", new Dictionary<string, object?> { ["data"] = text }))
         {
-            var text = Encoding.UTF8.GetString(frame.Payload);
-            if (!_deps.Hub.Conn.TryAppendWorkerEvent(
-                    workerId,
-                    worker,
-                    "term",
-                    new Dictionary<string, object?> { ["data"] = text }))
-            {
-                return false;
-            }
-            await _deps.Hub.Conn.BroadcastToBrowsersAsync(
-                workerId,
-                new Dictionary<string, object?>
-                {
-                    ["type"] = "term",
-                    ["data"] = text,
-                    ["ts"] = _clock.Wall(),
-                },
-                cancellationToken).ConfigureAwait(false);
-            return true;
+            return false;
         }
 
-        return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+        await _deps.Hub.Conn.BroadcastToBrowsersAsync(
+            workerId,
+            new Dictionary<string, object?>
+            {
+                ["type"] = "term",
+                ["data"] = text,
+                ["ts"] = _clock.Wall(),
+            },
+            cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
