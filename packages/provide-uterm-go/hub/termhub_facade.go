@@ -309,3 +309,6 @@ func (h *TermHub) spawnWorkerEmpty(_ context.Context, workerID string) {
 	go func() { res <- h.onWorkerEmpty(cctx, workerID) }()
 	h.tasks.Add(cancel, res)
 }
+
+// SessionTenant is the tenant that the session is of, or nil.
+func (h *TermHub) SessionTenant(workerID string) *string { return h.State.SessionTenant(workerID) }

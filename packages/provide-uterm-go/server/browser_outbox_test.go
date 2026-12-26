@@ -109,7 +109,7 @@ func TestWhatWaitsHasAMomentBeforeAClose(t *testing.T) {
 			if got, _, _ := browser.told(); reads && len(got) != 3 || !reads && len(got) != 0 {
 				t.Errorf("reads %v: got %v", reads, got)
 			}
-			if err := outbox.send("4|"); !errors.Is(err, errTooSlow) {
+			if err := outbox.send("4|"); !errors.Is(err, hub.ErrTooSlow) {
 				t.Errorf("after the last words: %v", err)
 			}
 		})
@@ -153,7 +153,7 @@ func TestABrowserThatCannotBeSentAnythingIsLeft(t *testing.T) {
 			outbox := newBrowserOutbox(peer, newSessionPace(), outboxIdleLimit)
 			defer outbox.stop()
 			for range 2 {
-				if err := outbox.send(strings.Repeat(".", maxWaitingChars+1)); err != nil {
+				if err := outbox.send(strings.Repeat(".", hub.MaxWaitingChars+1)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -205,7 +205,7 @@ func TestTheOutboxOfASocket(t *testing.T) {
 		if screen, err := bc.outbox.peer.lastScreen(r.Context()); err != nil || screen != "" {
 			t.Errorf("a screen of nothing: %q, %v", screen, err)
 		}
-		bc.outbox.peer.close(closeTooSlow, closeTooSlowReason)
+		bc.outbox.peer.close(hub.CloseTooSlow, hub.CloseTooSlowReason)
 	}))
 	defer httpSrv.Close()
 	client, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(httpSrv.URL, "http"), nil)
@@ -215,7 +215,7 @@ func TestTheOutboxOfASocket(t *testing.T) {
 	defer client.CloseNow() //nolint:errcheck // test cleanup
 	_, _, err = client.Read(t.Context())
 	var closed websocket.CloseError
-	if !errors.As(err, &closed) || closed.Code != closeTooSlow || closed.Reason != closeTooSlowReason {
+	if !errors.As(err, &closed) || closed.Code != hub.CloseTooSlow || closed.Reason != hub.CloseTooSlowReason {
 		t.Errorf("closed with %v", err)
 	}
 }

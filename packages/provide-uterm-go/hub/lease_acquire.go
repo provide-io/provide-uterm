@@ -21,7 +21,7 @@ import (
 // the lease is finalised under the lock; a deferred rollback clears a stuck
 // reservation on failure/cancellation.
 //
-// acquiredBy is the authenticated subject the lease belongs to (nil when nobody
+// acquiredBy is whom the lease belongs to, as [identity.In] has them (nil when nobody
 // signed in). It is part of the lease from the moment it exists, so there is no
 // point at which another caller who has learned hijackID could release it.
 //

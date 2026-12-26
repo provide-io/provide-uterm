@@ -32,6 +32,7 @@ type SessionStatus struct {
 	RecordingEnabled   bool                  `json:"recording_enabled"`
 	RecordingAvailable bool                  `json:"recording_available"`
 	Owner              *string               `json:"owner"`
+	TenantID           *string               `json:"tenant_id"`
 	Visibility         string                `json:"visibility"`
 	StoppedAt          *float64              `json:"stopped_at"`
 	LastError          *string               `json:"last_error"`

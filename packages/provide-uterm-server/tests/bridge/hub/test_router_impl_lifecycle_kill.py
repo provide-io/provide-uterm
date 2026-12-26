@@ -255,3 +255,14 @@ async def test_a_stale_snapshot_sequence_is_refused() -> None:
     )
 
     browser.send_text.assert_not_awaited()
+
+
+async def test_a_message_for_the_worker_is_sent_from_its_source_to_the_expected_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hub, worker = await _hub()
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(router_impl, "_send_worker_impl", send)
+    message, source = {"type": "input", "data": "x"}, object()
+    assert await hub.router.send_worker(_WORKER, message, source=source, expected_worker=worker)
+    send.assert_awaited_once_with(hub.router, _WORKER, message, source=source, expected_worker=worker)

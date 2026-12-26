@@ -39,6 +39,7 @@ func attachErrorServer(t *testing.T, targets ...*graphical.Definition) (*testSer
 		deps.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	})
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	return ts, &logs
 }
 

@@ -41,7 +41,8 @@ func signRecord(t *testing.T, fields map[string]any) (string, string) {
 func baseFields(seq int, prev string) map[string]any {
 	return map[string]any{
 		"seq": num(intToStr(seq)), "ts": num("1720000000.5"), "mono_ns": num("123456789"),
-		"action": "session.create", "principal": "user:alice", "session_id": "s1",
+		"action": "session.create", "principal": "user:alice", "tenant_id": "acme",
+		"session_id": "s1", "session_tenant_id": nil,
 		"source_ip": "10.0.0.1", "detail": map[string]any{"k": "v"}, "prev_hash": prev,
 	}
 }

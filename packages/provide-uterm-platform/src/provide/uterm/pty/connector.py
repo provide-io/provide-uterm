@@ -489,7 +489,7 @@ class PTYConnector:
             "screen_hash": hashlib.md5(screen.encode()).hexdigest(),  # noqa: S324  # nosec B324  # non-crypto change-detection hash
             "cursor_at_end": True,
             "has_trailing_space": False,
-            "prompt_detected": False,
+            "prompt_detected": None,
             "ts": time.time(),
         }
 

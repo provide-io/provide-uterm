@@ -216,11 +216,12 @@ class TestRegisterWebhookUrl:
 
 
 class TestRegisterWebhookFilters:
-    async def test_event_types_must_be_a_list(self) -> None:
+    @pytest.mark.parametrize("event_types", ["send", [], [""], [1], ["send", None], {"send": 1}])
+    async def test_event_types_must_be_a_list(self, event_types: Any) -> None:
         mgr = _manager()
 
         with pytest.raises(HTTPException) as exc:
-            await _register({"url": "u", "event_types": "send"}, manager=mgr)
+            await _register({"url": "u", "event_types": event_types}, manager=mgr)
 
         assert exc.value.status_code == 422
         assert exc.value.detail == "event_types must be a list of event types"

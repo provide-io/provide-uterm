@@ -62,7 +62,7 @@ impl Inner {
     /// which is all there is of a session behind a tunnel.
     pub(super) async fn last_snapshot(&self, entry: &Entry) -> RegistryResult<Option<Object>> {
         let now = self.parts.clock.wall();
-        let running = entry.connector().filter(|c| c.session().is_some());
+        let running = entry.connector().filter(|c| c.has_screen());
         if let Some(screen) = running.and_then(|connector| screen_of(&*connector)) {
             return Ok(Some(stamped(live_frame(screen, now), now, "fresh")));
         }

@@ -49,7 +49,10 @@ type fakeWS struct{ AnonConn }
 type fakePrincipal struct {
 	subjectID   string
 	displayName string
+	tenant      *string
 }
+
+func (p fakePrincipal) TenantID() *string { return p.tenant }
 
 func (p fakePrincipal) SubjectID() string   { return p.subjectID }
 func (p fakePrincipal) DisplayName() string { return p.displayName }
@@ -134,21 +137,21 @@ func TestConnectPrincipalVariants(t *testing.T) {
 	d, _ := newService()
 
 	// Full principal → display name used, subject as user_id, initials.
-	r, _ := d.OnBrowserConnect("w1", &fakeWS{}, "admin", fakePrincipal{"user-123", "Alice Smith"})
+	r, _ := d.OnBrowserConnect("w1", &fakeWS{}, "admin", fakePrincipal{subjectID: "user-123", displayName: "Alice Smith"})
 	u := firstUser(t, r)
-	if u["name"] != "Alice Smith" || u["user_id"] != "user-123" || u["initials"] != "AS" {
+	if u["name"] != "Alice Smith" || u["user_id"] != "/user-123" || u["initials"] != "AS" {
 		t.Errorf("full principal: %v", u)
 	}
 
 	// Subject-only principal (no DisplayName) → name = subject.
 	r, _ = d.OnBrowserConnect("w2", &fakeWS{}, "operator", subjectOnlyPrincipal{"svc-456"})
 	u = firstUser(t, r)
-	if u["name"] != "svc-456" || u["user_id"] != "svc-456" {
+	if u["name"] != "svc-456" || u["user_id"] != "/svc-456" {
 		t.Errorf("subject-only: %v", u)
 	}
 
 	// Empty display name → falls back to subject.
-	r, _ = d.OnBrowserConnect("w3", &fakeWS{}, "operator", fakePrincipal{"sre:carol", ""})
+	r, _ = d.OnBrowserConnect("w3", &fakeWS{}, "operator", fakePrincipal{subjectID: "sre:carol", displayName: ""})
 	if firstUser(t, r)["name"] != "sre:carol" {
 		t.Error("empty display name fallback")
 	}
@@ -192,7 +195,7 @@ func TestConnectViaIdentityPrincipal(t *testing.T) {
 	})
 	r, _ := d.OnBrowserConnect("w1", &fakeWS{}, "admin", principal)
 	u := firstUser(t, r)
-	if u["user_id"] != "sre:alice" || u["name"] != "Alice Smith" || u["initials"] != "AS" || u["role"] != "admin" {
+	if u["user_id"] != "/sre:alice" || u["name"] != "Alice Smith" || u["initials"] != "AS" || u["role"] != "admin" {
 		t.Errorf("identity principal: %v", u)
 	}
 }
@@ -231,7 +234,7 @@ func TestDisconnectAuthenticated(t *testing.T) {
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	_ = d.OnBrowserDisconnect("w1", ws)
-	if h.last().msg["user_id"] != "alice" {
+	if h.last().msg["user_id"] != "/alice" {
 		t.Error("subject-keyed leave")
 	}
 }

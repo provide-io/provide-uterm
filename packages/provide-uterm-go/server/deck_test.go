@@ -88,7 +88,7 @@ func TestDeckControlRequestTransfer(t *testing.T) {
 
 	bc.send(t, ctx, map[string]any{"type": "control_request"})
 	xfer := bc.waitFrame(t, "control_transfer", 5*time.Second)
-	if xfer["to_user_id"] != "admin1" || xfer["reason"] != "handover" {
+	if xfer["to_user_id"] != "/admin1" || xfer["reason"] != "handover" {
 		t.Fatalf("control_transfer frame: %v", xfer)
 	}
 }

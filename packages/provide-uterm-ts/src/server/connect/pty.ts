@@ -94,12 +94,11 @@ export class HostedPty extends PtyConnector implements SessionConnector {
   }
 
   /**
-   * The screen, as a hub takes it. The library's says `false` where there is no
-   * prompt and names the cursor's place otherwise, as the reference's does, and
-   * a hub refuses that.
+   * The screen, as a hub takes it. The library names the cursor's place
+   * otherwise, as the reference does.
    */
   protected override snapshot(): ConnectorMessage {
-    return { ...super.snapshot(), cursor: { x: 0, y: 0 }, prompt_detected: null };
+    return { ...super.snapshot(), cursor: { x: 0, y: 0 } };
   }
 
   /** End the program: asked first, and then not asked. */

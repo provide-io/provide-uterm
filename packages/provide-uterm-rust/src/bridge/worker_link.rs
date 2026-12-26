@@ -420,9 +420,22 @@ impl Inner {
     /// The frames that open every connection. They are sent before the queue,
     /// which after an outage can be full of older output.
     pub(super) fn greeting(&self) -> Vec<Outbound> {
+        let hello = self.hello(self.input_mode.as_str());
+        let resume = self
+            .resume_token()
+            .map(|token| frame([("type", "resume".into()), ("token", token.into())]));
+        [Some(hello), resume]
+            .into_iter()
+            .flatten()
+            .map(Outbound::Control)
+            .collect()
+    }
+
+    /// The frame that announces this worker and who may type.
+    fn hello(&self, input_mode: &str) -> Object {
         let mut hello = frame([
             ("type", "worker_hello".into()),
-            ("input_mode", self.input_mode.as_str().into()),
+            ("input_mode", input_mode.into()),
             ("ts", now_ts().into()),
             (
                 "protocol",
@@ -436,14 +449,7 @@ impl Inner {
         if !self.capabilities.is_empty() {
             hello.insert("capabilities".to_owned(), self.capabilities.clone().into());
         }
-        let resume = self
-            .resume_token()
-            .map(|token| frame([("type", "resume".into()), ("token", token.into())]));
-        [Some(hello), resume]
-            .into_iter()
-            .flatten()
-            .map(Outbound::Control)
-            .collect()
+        hello
     }
 
     /// Queues a frame, unless the queue is full.
@@ -482,6 +488,8 @@ impl Inner {
                 // Not a screen, only a note that the size changed. The hub
                 // learns sizes from snapshots.
                 self.changes.send_modify(|n| *n = n.wrapping_add(1));
+            } else if let Some(mode) = state.get("input_mode").and_then(Value::as_str) {
+                self.offer(Outbound::Control(self.hello(mode)));
             } else {
                 *lock(&self.latest_snapshot) = Some(state.clone());
             }

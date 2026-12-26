@@ -71,8 +71,8 @@ def _profile(**overrides: Any) -> ConnectionProfile:
     return ConnectionProfile(**fields)
 
 
-def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
+def _principal(subject_id: str = "alice", tenant_id: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(tenant_id=tenant_id, subject_id=subject_id, roles=set())
 
 
 def _authz(
@@ -247,6 +247,11 @@ class TestCreateProfile:
 
         assert created.owner == "alice"
 
+    async def test_the_tenant_is_that_of_the_authenticated_principal(self) -> None:
+        created = await _create({}, principal=_principal("alice", "acme"))
+
+        assert created.tenant_id == "acme"
+
     async def test_the_id_is_the_prefix_and_twelve_hex_characters(self) -> None:
         created = await _create({})
 
@@ -355,6 +360,7 @@ class TestUpdateProfile:
             await _handler("profiles.update")(req, _PID, {"name": "x"})
 
         assert exc.value.status_code == 403
+        assert exc.value.detail == "insufficient privileges"
         store.update_profile.assert_not_awaited()
 
     @pytest.mark.parametrize(
@@ -367,7 +373,7 @@ class TestUpdateProfile:
 
         await _handler("profiles.update")(req, _PID, {field: "v"})
 
-        assert store.update_profile.await_args.args[1] == {field: "v"}
+        store.update_profile.assert_awaited_once_with(_PID, {field: "v"})
 
     @pytest.mark.parametrize("field", ["owner", "profile_id", "created_at", "updated_at", "anything"])
     async def test_every_other_field_is_dropped(self, field: str) -> None:
@@ -390,6 +396,7 @@ class TestUpdateProfile:
             await _handler("profiles.update")(req, _PID, {"name": "x"})
 
         assert exc.value.status_code == 422
+        assert exc.value.detail == str(caught.value)
 
     async def test_a_profile_that_vanishes_mid_update_is_a_404(self) -> None:
         store = _store(profile=_profile())
@@ -435,6 +442,7 @@ class TestDeleteProfile:
             await _handler("profiles.delete")(req, _PID)
 
         assert exc.value.status_code == 403
+        assert exc.value.detail == "insufficient privileges"
         store.delete_profile.assert_not_awaited()
 
     async def test_the_named_profile_is_deleted_and_acknowledged(self) -> None:
@@ -524,7 +532,7 @@ class TestConnectFromProfile:
         assert "password" not in _session_payload(reg)["connector_config"]
 
     async def test_the_session_inherits_the_profile_and_is_owned_by_the_caller(self) -> None:
-        _result, reg = await _connect({}, principal=_principal("bob"))
+        _result, reg = await _connect({}, principal=_principal("bob", "acme"))
         payload = _session_payload(reg)
 
         assert payload["session_id"] == _FIXED_SID
@@ -536,6 +544,7 @@ class TestConnectFromProfile:
         assert payload["ephemeral"] is True
         assert payload["visibility"] == "private"
         assert payload["owner"] == "bob"
+        assert payload["tenant_id"] == "acme"
 
     async def test_the_tag_list_is_copied_not_shared_with_the_profile(self) -> None:
         profile = _profile(tags=["prod"])
@@ -600,6 +609,25 @@ class TestArgumentForwarding:
             await _handler(capability)(req, _PID, *extra)
 
         store.get_profile.assert_awaited_once_with(_PID)
+
+    @pytest.mark.parametrize(("capability", "extra"), [("profiles.update", ({},)), ("profiles.delete", ())])
+    async def test_a_change_is_checked_for_this_principal_and_profile(
+        self, capability: str, extra: tuple[Any, ...]
+    ) -> None:
+        profile, principal, az = _profile(), _principal("bob"), _authz()
+        await _handler(capability)(
+            _request(store=_store(profile=profile), authz_obj=az, principal=principal), _PID, *extra
+        )
+
+        az.can_mutate_profile.assert_awaited_once_with(principal, profile)
+
+    @pytest.mark.parametrize("capability", ["profiles.get", "profiles.list"])
+    async def test_a_profile_is_shown_to_whom_it_belongs(self, capability: str) -> None:
+        profile, principal, az = _profile(), _principal("bob"), _authz()
+        req = _request(store=_store(profile=profile, listed=[profile]), authz_obj=az, principal=principal)
+        await _handler(capability)(req, *([_PID] if capability == "profiles.get" else []))
+
+        az.belongs.assert_awaited_once_with(principal, profile)
 
     async def test_connect_checks_readability_for_this_principal_and_profile(self) -> None:
         profile = _profile()

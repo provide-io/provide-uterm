@@ -133,6 +133,9 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		name := server.PythonStr(owner)
 		def.Owner = &name
 	}
+	if tenant, given := payload["tenant_id"].(string); given {
+		def.TenantID = &tenant
+	}
 	// Per-session override of recording.enabled_by_default; absent means
 	// "use the default", as the reference's recording_enabled: bool | None.
 	if chosen, given := payload["recording_enabled"]; given && chosen != nil {

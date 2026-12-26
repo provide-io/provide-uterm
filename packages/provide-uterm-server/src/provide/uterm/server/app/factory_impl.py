@@ -326,6 +326,8 @@ def create_server_app(
 
     _require_hub_route_authz = build_require_hub_route_authz(registry_getter=lambda: registry)
 
+    configured_at = {session.session_id: session.created_at for session in config.sessions}
+
     async def _on_resume(_token: str, session: ResumeSession) -> bool:
         """Reject resume if the backing session no longer exists or has been recreated."""
         if registry is None:  # pragma: no cover — always initialized before first WS connection
@@ -333,6 +335,10 @@ def create_server_app(
         session_def = await registry.get_definition(session.worker_id)
         if session_def is None:
             return False
+        # One of the configuration is the same as before a restart, though it was
+        # created anew with this server.
+        if session_def.created_at == configured_at.get(session.worker_id):
+            return True
         # Guard against delete-and-recreate: if the session was created after
         # this token was issued, it is a different session and the token is stale.
         return not (session.wall_created_at > 0 and session_def.created_at.timestamp() > session.wall_created_at)

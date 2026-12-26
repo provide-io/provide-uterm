@@ -6,11 +6,12 @@
 //! `hijack`; in `open` mode everybody types and there is no lease to take.
 //!
 //! ```text
-//! UTERM_TOKEN=... cargo run --example client -- http://127.0.0.1:8780 demo 'uname -a'
+//! UTERM_TOKEN=... cargo run --example client -- http://127.0.0.1:8780 demo /status turns=
 //! ```
 //!
 //! `uterm server` prints its address and says where its token is; so does the
-//! `embed_server` example. Without a command it lists the sessions.
+//! `embed_server` example. The last argument is what the answer has in it, and
+//! without a command it lists the sessions.
 
 #![allow(clippy::print_stdout)] // what it prints is what it is for
 
@@ -86,7 +87,7 @@ async fn type_and_wait(
 #[allow(dead_code)] // the tests call `run`
 async fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: client BASE_URL [SESSION COMMAND]";
+    let usage = "usage: client BASE_URL [SESSION COMMAND EXPECTED]";
     let mut client = HijackClient::builder(args.next().ok_or(usage)?);
     if let Ok(token) = std::env::var("UTERM_TOKEN") {
         client = client.bearer_token(&token);
@@ -97,8 +98,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         println!("{}", Value::from(sessions(&client).await?));
         return Ok(());
     };
-    // What is typed is echoed; the marker is not on that line as printed.
-    let command = format!("{command}; echo do''ne");
-    println!("{}", run(&client, &session, &command, "done").await?);
+    let expected = args.next().ok_or(usage)?;
+    println!("{}", run(&client, &session, &command, &expected).await?);
     Ok(())
 }

@@ -206,7 +206,7 @@ func (h *TermHub) settleRESTInput(
 		return held, err
 	}
 	request := h.newApprovalRequest(pc.WorkerID, verdict.Command, verdict.Decision)
-	request.SubmitterID = pc.ClientID
+	request.SubmitterID, request.SubmitterTenantID = pc.ClientID, pc.TenantID
 	request.RESTHijackID = hijackID
 	held.RequestID, held.ExpiresAt = request.ID, request.ExpiresAt
 	held.Reason = h.withWaitingLease(pc.WorkerID, hijackID, func(lease *HijackSession) string {

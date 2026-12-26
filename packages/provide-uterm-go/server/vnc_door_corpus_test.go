@@ -97,13 +97,7 @@ func TestVncDoorCorpus(t *testing.T) {
 		Attach        int
 	}
 	decodeCorpus(t, "vncdoor", "cases", &rows)
-	replayed := 0
 	for i, row := range rows {
-		// Sessions and leases that belong to a tenant are a port of their own.
-		if row.LeaseTenant != "acme" || row.SessionTenant == nil || *row.SessionTenant != "acme" {
-			continue
-		}
-		replayed++
 		ts := attachTestServer(t, memoryTarget("gt-mem", "acme"), litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
 		if string(row.Policy) != "null" {
 			answers := policyAnswers{}
@@ -114,6 +108,7 @@ func TestVncDoorCorpus(t *testing.T) {
 		delete(ts.reg.defs, "s1")
 		if row.Session {
 			ts.reg.add("s1", "alice", "private")
+			ts.reg.inTenant("s1", row.SessionTenant)
 		}
 		ts.srv.deps.TunnelStore.PutToken("s1", tunnel.TokenRecord{
 			ControlTokenHash: tunnel.HashToken("control"), ShareTokenHash: tunnel.HashToken("share"), ExpiresAt: farFuture,
@@ -121,8 +116,12 @@ func TestVncDoorCorpus(t *testing.T) {
 		if row.Lease != "none" {
 			now := ts.srv.clock.Monotonic()
 			ends := map[string]float64{"live": now + 600, "expired": now - 60}[row.Lease]
+			var holder *string
+			if row.LeaseOf != nil {
+				holder = new(row.LeaseTenant + "/" + *row.LeaseOf)
+			}
 			ts.hub.Registry.Get("s1").HijackSession = &hub.HijackSession{
-				HijackID: doorLease, Owner: "page", AcquiredBy: row.LeaseOf, AcquiredAt: now - 120, LeaseExpiresAt: ends, LastHeartbeat: now - 60,
+				HijackID: doorLease, Owner: "page", AcquiredBy: holder, AcquiredAt: now - 120, LeaseExpiresAt: ends, LastHeartbeat: now - 60,
 			}
 		}
 		headers := map[string]string{}
@@ -147,7 +146,7 @@ func TestVncDoorCorpus(t *testing.T) {
 			t.Errorf("row %d: attach is %d %s, want %d", i, rec.Code, rec.Body, row.Attach)
 		}
 	}
-	if replayed == 0 {
+	if len(rows) == 0 {
 		t.Fatal("no rows")
 	}
 }

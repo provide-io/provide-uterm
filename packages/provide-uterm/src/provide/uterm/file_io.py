@@ -79,6 +79,33 @@ def secure_open_append(path: Path | str, *, mode: int = 0o600, dir_mode: int = 0
     return os.fdopen(fd, "a", encoding="utf-8")
 
 
+def write_private(path: Path, text: str) -> None:
+    """Make *text* the content of *path*, which nobody but its owner may read.
+
+    Others are kept out before the first byte is written, of a file that was
+    there already as well.
+    """
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "wb") as file:
+        try_fchmod(file.fileno(), 0o600)
+        file.truncate()
+        file.write(text.encode())
+
+
+def keep_to_owner(path: Path) -> None:
+    """Take the file at *path*, if there is one, from everybody but its owner.
+
+    One of another user stays as it is, and the log says so.
+    """
+    try:
+        found = path.stat()
+        if stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) & 0o077:
+            path.chmod(0o600)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        logger.warning("others_may_use_private_file", path=str(path), error=str(exc))
+
+
 def load_ans(path: Path | str, encoding: str = "latin-1") -> str:
     """Load a .ans file (BBS ANSI art).
 

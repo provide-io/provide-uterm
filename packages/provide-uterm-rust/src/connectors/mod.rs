@@ -6,18 +6,18 @@
 //!
 //! [`build`] makes a [`Connector`] of a named type from its
 //! `connector_config`: `telnet`, `ssh` and `websocket` dial a remote host,
-//! `shell` runs a local program in a PTY, and `pty_capture` watches a shell
-//! somebody else runs. Each drives a
-//! [`TransportSession`].
+//! `shell` is a demonstration that lives in memory, and `pty_capture` watches
+//! a shell somebody else runs. None of them starts a program. All but the
+//! demonstration drive a [`TransportSession`].
 //!
 //! [`register`] adds a type of your own. A [`TransportConnector`] around a
 //! [`ConnectionTransport`](crate::transports::ConnectionTransport) does all of
 //! [`Connector`] but the connection itself; `examples/custom_connector.rs` is
 //! a complete one.
 //!
-//! As in Go, and unlike the reference: `shell` is a real terminal rather than
-//! an in-memory chat, and the hub overlay the reference draws around a remote
-//! session's screen is not drawn, though `hub_overlay` is accepted.
+//! As in Go, and unlike the reference: the hub overlay the reference draws
+//! around a remote session's screen is not drawn, though `hub_overlay` is
+//! accepted.
 //!
 //! A configuration is checked in full before anything is opened, and a value
 //! of the wrong type is an error, not an absence. A remote peer's address is
@@ -28,6 +28,7 @@ mod config;
 pub mod peer;
 mod registry;
 mod remote;
+mod shell;
 mod wsurl;
 
 #[cfg(unix)]
@@ -36,8 +37,6 @@ mod capture;
 mod capturetransport;
 #[cfg(unix)]
 mod ptytransport;
-#[cfg(unix)]
-mod shell;
 
 #[cfg(test)]
 mod tests;
@@ -49,9 +48,10 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::emulator::InvalidSize;
+use crate::pty::InputMode;
 use crate::pycompat::str_repr;
 use crate::session::Snapshot;
-use crate::termsession::TransportSession;
+use crate::termsession::{TransportSession, WatchEvent};
 use crate::transports::TransportError;
 
 pub use base::{Label, SessionFactory, TransportConnector};
@@ -132,6 +132,21 @@ pub struct OutputEvent {
     pub ts: f64,
 }
 
+/// What a connector tells whoever watches it.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum Notice<'a> {
+    /// Bytes off the wire, before the emulator has seen them.
+    Output(&'a [u8]),
+    /// The screen is another one, and no output says so.
+    Repaint,
+    /// Somebody typed a command that says who may type from now on.
+    Mode(InputMode),
+}
+
+/// Called with each [`Notice`]. It must not block.
+pub type NoticeWatch = Box<dyn Fn(Notice<'_>) + Send + Sync>;
+
 /// A session's upstream, as its runtime drives it. Go's `Connector`,
 /// Python's `SessionConnector`.
 #[async_trait]
@@ -194,8 +209,30 @@ pub trait Connector: Send + Sync {
     /// The last [`MAX_EVENTS`] chunks of output, oldest first.
     fn events(&self) -> Vec<OutputEvent>;
 
-    /// The live session, from a successful start until a stop.
-    fn session(&self) -> Option<Arc<TransportSession>>;
+    /// The live session, from a successful start until a stop. `None` for a
+    /// connector that has no upstream.
+    fn session(&self) -> Option<Arc<TransportSession>> {
+        None
+    }
+
+    /// Whether there is a screen to show: from a successful start until a
+    /// stop, also when the upstream has ended.
+    fn has_screen(&self) -> bool {
+        self.session().is_some()
+    }
+
+    /// Has `watch` called with whatever the connector shows from now on, until
+    /// it is stopped. Does nothing without a screen.
+    fn add_watch(&self, watch: NoticeWatch) {
+        if let Some(session) = self.session() {
+            session.add_watch(Box::new(move |event| {
+                watch(match event {
+                    WatchEvent::Output(data) => Notice::Output(data),
+                    WatchEvent::Resized { .. } => Notice::Repaint,
+                });
+            }));
+        }
+    }
 
     /// What a connector that observes somebody else's shell also offers.
     fn capture_state(&self) -> Option<&dyn CaptureState> {

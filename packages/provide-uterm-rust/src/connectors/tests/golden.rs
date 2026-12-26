@@ -65,17 +65,15 @@ fn names_nobody_defined_are_refused_alike() {
         refusal("carrier-pigeon", &json!({})),
         corpus["registry"]["unknown_type"]
     );
-    if cfg!(unix) {
-        let config = &corpus["config"];
-        assert_eq!(
-            refusal("shell", &json!({"zeta": 1, "alpha": 2})),
-            config["several_unknown_keys"]
-        );
-        assert_eq!(
-            refusal("shell", &json!({"host": "h"})),
-            config["unknown_key"]
-        );
-    }
+    let config = &corpus["config"];
+    assert_eq!(
+        refusal("shell", &json!({"zeta": 1, "alpha": 2})),
+        config["several_unknown_keys"]
+    );
+    assert_eq!(
+        refusal("shell", &json!({"host": "h"})),
+        config["unknown_key"]
+    );
 }
 
 #[test]

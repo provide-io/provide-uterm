@@ -94,7 +94,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A bool as the reference prints it.
-fn py_bool(value: bool) -> &'static str {
+pub(super) fn py_bool(value: bool) -> &'static str {
     if value {
         "True"
     } else {

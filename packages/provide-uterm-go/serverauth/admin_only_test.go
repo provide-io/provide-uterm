@@ -90,6 +90,8 @@ func TestWhoSetsUpWhatReachesTheMachine(t *testing.T) {
 	admin := func() *Principal { return &Principal{SubjectID: "carol", Roles: NewSet("admin"), Scopes: NewSet("*")} }
 	confined := admin()
 	confined.AdminSessionScope = &one
+	ofATenant := admin()
+	ofATenant.TenantID = &one
 	for name, row := range map[string]struct {
 		who *Principal
 		may bool
@@ -97,6 +99,7 @@ func TestWhoSetsUpWhatReachesTheMachine(t *testing.T) {
 		"an admin":                {admin(), true},
 		"an admin with a link":    {admin().WithLink(controlLink("one")), true},
 		"an admin of one session": {confined, false},
+		"an admin of a tenant":    {ofATenant, false},
 		"an operator":             {&Principal{SubjectID: "alice", Roles: NewSet("operator"), Scopes: NewSet("*")}, false},
 		"nobody but for a link":   {AnonymousPrincipal().WithLink(controlLink("one")), false},
 		"nobody":                  {AnonymousPrincipal(), false},

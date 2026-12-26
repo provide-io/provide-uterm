@@ -6,9 +6,11 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
@@ -33,14 +35,20 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 	pending := s.deps.Hub.Approvals.PendingApprovals()
 	out := make([]map[string]any, 0, len(pending))
 	for _, req := range pending {
+		if !s.isForAdmin(r.Context(), principalOf(r), req) {
+			continue
+		}
 		out = append(out, map[string]any{
-			"id":           req.ID,
-			"worker_id":    req.WorkerID,
-			"submitter_id": req.SubmitterID,
-			"command":      req.Command,
-			"status":       string(req.Status),
-			"created_at":   req.CreatedAt,
-			"expires_at":   req.ExpiresAt,
+			"id":                  req.ID,
+			"worker_id":           req.WorkerID,
+			"group_id":            req.GroupID,
+			"is_fanout":           req.IsFanout,
+			"submitter_id":        req.SubmitterID,
+			"submitter_tenant_id": nullable(req.SubmitterTenantID),
+			"command":             req.Command,
+			"status":              string(req.Status),
+			"created_at":          req.CreatedAt,
+			"expires_at":          req.ExpiresAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -56,6 +64,26 @@ func (s *Server) requireApprovalAdmin(w http.ResponseWriter, r *http.Request) bo
 	return true
 }
 
+// isForAdmin reports whether an admin is one for what the request is to be typed into:
+// every session of it that is there is of their tenant. Of none there is no tenant to
+// tell, so that is for an admin of no tenant. Port of is_for_admin.
+func (s *Server) isForAdmin(ctx context.Context, p *serverauth.Principal, req *hub.ApprovalRequest) bool {
+	sessions := req.WorkerIDs
+	if !req.IsFanout {
+		sessions = []string{req.WorkerID}
+	}
+	there := false
+	for _, id := range sessions {
+		if def, ok := s.deps.Registry.GetDefinition(ctx, id); ok {
+			there = true
+			if !s.deps.Authz.Belongs(p, def) {
+				return false
+			}
+		}
+	}
+	return there || p.TenantID == nil
+}
+
 // decidableApproval loads the request r names for its caller to decide, or
 // writes the refusal and returns ok=false. The approval gate is a two-person
 // control, so nobody decides a command they submitted, either way; decision is
@@ -66,11 +94,12 @@ func (s *Server) decidableApproval(w http.ResponseWriter, r *http.Request, decis
 	}
 	requestID = r.PathValue("request_id")
 	req := s.deps.Hub.Approvals.Get(requestID)
-	if req == nil {
+	if req == nil || !s.isForAdmin(r.Context(), principalOf(r), req) {
 		detailError(w, http.StatusNotFound, "Approval request not found")
 		return "", false
 	}
-	if req.SubmitterID == principalOf(r).SubjectID {
+	// Somebody of the same name in another tenant is somebody else.
+	if identity.In(req.SubmitterTenantID, req.SubmitterID) == identityOf(principalOf(r)) {
 		detailError(w, http.StatusForbidden, "Cannot "+decision+" your own command")
 		return "", false
 	}
@@ -152,13 +181,17 @@ func (s *Server) fanoutDecided(w http.ResponseWriter, r *http.Request, requestID
 	return true
 }
 
-// mayDecide reports whether [Server.requireApprovalAdmin] would let the principal
-// of ws decide.
-func (s *Server) mayDecide(ws hub.BrowserConn) bool {
+// mayDecide reports whether the request is for the principal of ws to decide, as
+// [Server.requireApprovalAdmin] and isForAdmin would let them.
+func (s *Server) mayDecide(ws hub.BrowserConn, req *hub.ApprovalRequest) bool {
 	browser, ok := ws.(interface {
 		serverPrincipal() *serverauth.Principal
 	})
-	return ok && browser.serverPrincipal() != nil && s.deps.Authz.IsAdmin(browser.serverPrincipal())
+	if !ok || browser.serverPrincipal() == nil {
+		return false
+	}
+	p := browser.serverPrincipal()
+	return s.deps.Authz.IsAdmin(p) && s.isForAdmin(context.Background(), p, req)
 }
 
 // resolverPrincipal adapts the request principal to a hub.Principal for the
@@ -168,5 +201,5 @@ func resolverPrincipal(r *http.Request) *hub.Principal {
 	if p == nil {
 		return nil
 	}
-	return &hub.Principal{SubjectID: p.SubjectID}
+	return &hub.Principal{SubjectID: p.SubjectID, TenantID: p.TenantID}
 }

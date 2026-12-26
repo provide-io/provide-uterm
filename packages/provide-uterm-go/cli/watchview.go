@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
+
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
