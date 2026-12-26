@@ -107,7 +107,9 @@ TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused. Only an admin of the whole server, who is
 of no tenant, says what a `pty` or `pty_capture` session runs; others may watch it,
-type into it and share it as they may any session.
+type into it and share it as they may any session. Whoever may type into a `pty`
+session runs what they like on the server's machine, as the server's own user: give
+it only to people who may do that.
 
 On macOS, `node-pty` starts every program through its `spawn-helper`, which npm
 unpacks without the permission to run it, and by default npm does not run the
