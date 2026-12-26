@@ -95,6 +95,14 @@ STREAMS: list[tuple[str, bytes]] = [
         "an escaped IAC inside a subnegotiation",
         bytes([IAC, SB, TTYPE, IS]) + b"a" + bytes([IAC, IAC]) + b"b" + bytes([IAC, SE]),
     ),
+    (
+        "escaped IAC immediately before a split terminator",
+        bytes([IAC, SB, TTYPE, IS]) + b"xterm" + bytes([IAC, IAC, IAC, SE]) + b"typed",
+    ),
+    (
+        "an escaped IAC followed by a payload SE in an environment value",
+        bytes([IAC, SB, NEW_ENVIRON, IS, VAR]) + b"X" + bytes([VALUE, IAC, IAC, SE, IAC, SE]) + b"after",
+    ),
     ("a terminal type sent twice", _ttype_is("xterm") + _ttype_is("vt100")),
     ("an empty subnegotiation", bytes([IAC, SB, TTYPE, IAC, SE])),
 ]
