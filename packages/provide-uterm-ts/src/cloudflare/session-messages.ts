@@ -16,11 +16,11 @@
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, negotiateProtocolVersion } from "../bridge/contracts.ts";
 import { makeHeartbeatAckFrame } from "../frames/builders.ts";
 import type { HijackSession } from "../hub/index.ts";
-import type { BrowserRole } from "./attachment.ts";
+import { attachmentFields, type BrowserRole } from "./attachment.ts";
 import { type FrameProtocolError, parseStream, type SessionFrame } from "./frame-stream.ts";
-import { RESUME_TOKEN_BYTES, type Session } from "./session.ts";
+import { isResumeTokenOf, resumeTokenFor } from "./resume-token.ts";
+import type { Session } from "./session.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
-import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
 import { BROWSER_OWNER, isOpen, tryClose } from "./wire.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
@@ -334,8 +334,8 @@ function lesserRole(first: string, second: BrowserRole): BrowserRole {
 /**
  * Let a browser go on where an earlier connection of its own left off.
  *
- * The token is good once, and only for this session. It gives back no more than
- * the browser may do now, and the hijack only if nobody took it in between. A
+ * The token is good once, only for this session, and only for whom it was given
+ * to. It gives back no more than the browser may do now, and the hijack only if nobody took it in between. A
  * token that is not good is not answered: the browser goes on as it arrived.
  */
 async function resume(session: Session, socket: RuntimeSocket, token: string): Promise<void> {
@@ -349,6 +349,10 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
       return undefined;
     }
     store.revokeResumeToken(token);
+    const { visitor } = attachmentFields(socket);
+    if (!isResumeTokenOf(token, visitor)) {
+      return undefined;
+    }
     const role = lesserRole(record.role, session.roleOf(socket));
     const owner = `${BROWSER_OWNER}${token}`;
     const wasDriver = record.was_hijack_owner || session.state.hijack.session?.owner === owner;
@@ -359,7 +363,7 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
     }
 
     const id = wsKey(socket);
-    const fresh = randomId(RESUME_TOKEN_BYTES);
+    const fresh = resumeTokenFor(visitor);
     store.createResumeToken(fresh, workerId, role, session.config.resume_ttl_s);
     session.registry.resumeTokens.set(id, fresh);
     if (lease !== undefined) {

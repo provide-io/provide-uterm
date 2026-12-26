@@ -44,7 +44,7 @@ describe("a browser that arrives", () => {
       presence_enabled: false,
       ts: START,
     });
-    expect(hello?.resume_token).toMatch(/^[\w-]{43}$/);
+    expect(hello?.resume_token).toMatch(/^[\w-]{43}\.[\w-]{43}$/);
     expect(app.ctx.db.prepare("SELECT token, role FROM resume_tokens").all()).toEqual([
       { token: hello?.resume_token, role: "operator" },
     ]);

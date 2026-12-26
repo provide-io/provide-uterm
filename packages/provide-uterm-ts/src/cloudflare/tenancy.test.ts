@@ -459,7 +459,7 @@ describe("what happens in a session for everybody", () => {
     expect(insider.take()).toEqual([]);
 
     // Coming back gives nobody a part in the session that they did not have.
-    const { resume_token: token } = await join("alice of none").then((socket) => must(socket.take()[0], "a hello"));
+    const { resume_token: token } = await join("alice of globex").then((socket) => must(socket.take()[0], "a hello"));
     await app.say(outsider, { type: "resume", token });
     expect(outsider.take()).toMatchObject([{ type: "hello", presence_enabled: false, resumed: true }, {}]);
 
