@@ -574,7 +574,7 @@ class ConnectionManager:
         was_owner = hub.is_dashboard_hijack_active(st) and st.hijack_owner is ws
         rest_still_active = False
         resume_without_owner = False
-        st.browsers.pop(ws, None)
+        st.remove_browser(ws)
         # Decrement per-principal browser count if this ws was counted.
         person = hub._ws_principal.pop(ws, None)
         if person is not None:

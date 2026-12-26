@@ -402,6 +402,7 @@ def create_server_app(
         session_tenant=_session_tenant,
         on_metric=_inc_metric,
         worker_token=config.auth.worker_bearer_token,
+        join_screen_timeout=config.join_screen_timeout,
         worker_frame_on_invalid=config.worker_frame_on_invalid,
         resume_store=resume_store,
         on_resume=_on_resume,

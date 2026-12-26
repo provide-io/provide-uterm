@@ -622,6 +622,7 @@ class TermHub:
         rest_send_rate_limit_per_sec: float = 20,
         worker_token: str | None = None,
         allow_workers_without_token: bool = False,
+        join_screen_timeout: Literal["keep", "retry", "warn"] = "keep",
         worker_frame_on_invalid: Literal["drop", "reject"] = "drop",
         event_deque_maxlen: int = 2000,
         resume_store: ResumeTokenStore | None = None,
@@ -655,6 +656,7 @@ class TermHub:
         # Without a token no worker is admitted, unless the caller asks for that.
         self.allow_workers_without_token = allow_workers_without_token
         # Finding #5d: malformed-worker-frame policy — ``"drop"`` vs ``"reject"`` (WS close 1003); see websockets_impl.py.
+        self.join_screen_timeout = join_screen_timeout
         self.worker_frame_on_invalid: Literal["drop", "reject"] = worker_frame_on_invalid
         self.lease = HijackLeaseManager(
             registry=self.registry,
