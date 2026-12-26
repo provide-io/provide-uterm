@@ -58,7 +58,7 @@ public sealed class SharedStreams
     public async Task Filter_gates_every_rfb_input_kind()
     {
         var data = CorpusRows.Load("rfbfilter_golden.json");
-        Assert.Equal(data.N("max_cut_text"), RfbInputFilter.MaxCutText);
+        Assert.Equal(RfbInputFilter.MaxCutText, data.N("max_cut_text"));
         foreach (var row in data.Rows("streams"))
         foreach (var mode in new[] { "allowed", "refused", "no_checker" })
         {
