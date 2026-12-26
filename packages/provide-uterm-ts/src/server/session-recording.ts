@@ -391,7 +391,7 @@ export class SessionRecording {
         this.#failures.warn(said, "hosted_session_settled_screen_failed");
         return;
       }
-      if (!screens.isKept(String(message.screen ?? ""))) {
+      if (!screens.isKept(message.screen as string)) {
         // Its output was looked through as it came. To do so again once an
         // interval would annotate anew whatever stays on the screen.
         await this.#logSnapshot(message, false);

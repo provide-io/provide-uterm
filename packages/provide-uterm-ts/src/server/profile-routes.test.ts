@@ -5,7 +5,7 @@
 
 /** Saved connection targets: whose they are, what may change, and what a session opened from one is. */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -219,8 +219,9 @@ describe("a file that holds no profiles", () => {
   });
 
   it("is not taken for one that is not there", async () => {
-    const server = build({ profiles: { directory: `${directory}\0` } });
-    await expect(ask(server, "GET", PROFILES)).rejects.toThrow();
+    const server = build();
+    mkdirSync(file(), { recursive: true });
+    await expect(ask(server, "GET", PROFILES)).rejects.toThrow("EISDIR");
   });
 });
 
