@@ -19,15 +19,16 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { registerConnector, type SessionConnector } from "../connectors/index.ts";
-import { encodeTerminalData } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
-import { deepMerge, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
 import { must } from "../testing/golden.ts";
 import { governanceAnswer, governanceProbes } from "../testing/governance-setting-probes.ts";
 import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
+import { pageProbes } from "../testing/page-setting-probes.ts";
+import { over, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
 import { tunnelProbes } from "../testing/tunnel-setting-probes.ts";
@@ -52,11 +53,7 @@ const BASE = "http://127.0.0.1:0";
 const OTHER = "another-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const JWT = { auth: JWT_AUTH };
 const HIJACKED = { sessions: [{ session_id: "one", input_mode: "hijack" }] };
-const RECORDED = { recording: { enabled_by_default: true, store_type: "memory", flush_batch_size: 1 } };
 const REFUSED = "refused";
-
-/** What a server is given, over what every one here is. */
-const over = (...documents: Document[]): Document => documents.reduce((whole, one) => deepMerge(whole, one), {});
 
 /** What every token here says unless it says otherwise. */
 function usual() {
@@ -79,28 +76,6 @@ const header =
   (name: string): Question =>
   async (server) =>
     (await server.app.handle(new Request(`${BASE}/healthz`))).headers.get(name);
-
-/** What a session is reported as, once it had its chance to start. */
-const reported =
-  (field: string, sessionId = "one"): Question =>
-  async (server) => {
-    await server.runtimes.startAutoStart();
-    return (server.registry.status(sessionId) as unknown as Document | undefined)?.[field];
-  };
-
-/** What a running session's recording holds, `typed` having been typed into it `waitMs` ago. */
-const recorded =
-  (of: (events: string[], text: string) => unknown, typed = "ls\r", waitMs = 0): Question =>
-  async ({ hub, runtimes }) => {
-    await runtimes.startAutoStart();
-    await hub.registry.get("one")?.workerWs?.sendText(encodeTerminalData(typed));
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
-    const entries = await runtimes.recordingStore.getEntries("one");
-    return of(
-      entries.map(({ event }) => String(event)),
-      JSON.stringify(entries),
-    );
-  };
 
 /** Make one more session. */
 const create = (server: Parameters<Question>[0]) =>
@@ -159,12 +134,6 @@ const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): s
 const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
   authorization: `Bearer ${tokenFor(server, sub, roles)}`,
 });
-
-/** What `part` finds in the page at `path`, with the cookies it sets. */
-const page = (path: string, part: RegExp) => async (server: BootstrappedServer) => {
-  const answer = await server.app.handle(new Request(`${BASE}${path}`, { headers: bearer(server) }));
-  return part.exec([...answer.headers.getSetCookie(), await answer.text()].join("\n"))?.[1];
-};
 
 /** Connect to the session as a worker or a browser, and stay until the test is over. */
 async function connect(server: BootstrappedServer, as: "worker" | "browser", headers: Record<string, string>) {
@@ -227,12 +196,11 @@ const headerProbe = (key: string, name: string, usual: string | RegExp): Probe =
   ask: header(name),
   answers: [typeof usual === "string" ? usual : expect.stringMatching(usual), "changed"],
 });
-/** One session with this beside its name. */
-const session = (fields: Document): Document => ({ sessions: [{ session_id: "one", ...fields }] });
-
 /** Built once the listeners are up: some rows name one. */
 const PROBES: Readonly<Record<string, () => Probe>> = {
   ...tunnelProbes,
+  ...pageProbes(JWT, bearer),
+  ...recordingProbes(directories),
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,
@@ -332,60 +300,6 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [false, true],
   }),
 
-  "recording.enabled_by_default": () => ({
-    given: over(session({}), { recording: { store_type: "memory" } }),
-    set: { recording: { enabled_by_default: true } },
-    ask: reported("recording_enabled"),
-    answers: [false, true],
-  }),
-  "recording.directory": () => ({
-    given: over(session({}), { recording: { enabled_by_default: true, directory: directories[0] } }),
-    set: { recording: { directory: directories[1] } },
-    ask: async ({ runtimes }) => {
-      await runtimes.startAutoStart();
-      await runtimes.stopAll();
-      return readdirSync(directories[1]);
-    },
-    answers: [[], ["one.jsonl"]],
-  }),
-  "recording.store_type": () => ({
-    set: { recording: { store_type: "memory" } },
-    ask: ({ runtimes }) => runtimes.recordingStore.constructor.name,
-    answers: ["LocalFileRecordingStore", "InMemoryRecordingStore"],
-  }),
-  "recording.max_bytes": () => ({
-    given: over(session({}), RECORDED),
-    set: { recording: { max_bytes: 1 } },
-    ask: recorded((events) => events.includes("send")),
-    answers: [true, false],
-  }),
-  "recording.control_channel_mode": () => ({
-    given: over(session({}), RECORDED),
-    set: { recording: { control_channel_mode: "wire" } },
-    ask: recorded((events) =>
-      events.some((event) => !["log_start", "runtime_started", "read", "send"].includes(event)),
-    ),
-    answers: [false, true],
-  }),
-  "recording.redact_sensitive": () => ({
-    given: over(session({}), RECORDED),
-    set: { recording: { redact_sensitive: false } },
-    ask: recorded((_events, text) => text.includes("hunter2"), "password=hunter2\r"),
-    answers: [false, true],
-  }),
-  "recording.flush_batch_size": () => ({
-    given: over(session({}), RECORDED, { recording: { flush_batch_size: 100 } }),
-    set: { recording: { flush_batch_size: 1 } },
-    ask: recorded((events) => events.includes("send")),
-    answers: [false, true],
-  }),
-  "recording.flush_interval_s": () => ({
-    given: over(session({}), RECORDED, { recording: { flush_batch_size: 100 } }),
-    set: { recording: { flush_interval_s: 0.02 } },
-    ask: recorded((events) => events.includes("send"), "ls\r", 200),
-    answers: [false, true],
-  }),
-
   "security.mode": () => ({
     set: { security: { mode: "dev" } },
     ask: header("x-frame-options"),
@@ -443,67 +357,6 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: async (server) =>
       (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["ghost"] }, bearer(server))).status,
     answers: [400, 200],
-  }),
-
-  "server.title": () => ({
-    given: JWT,
-    set: { server: { title: "Elsewhere" } },
-    ask: page("/app/", /<title>(.*?)</),
-    answers: ["provide-uterm-server", "Elsewhere"],
-  }),
-  "auth.principal_cookie": () => ({
-    given: JWT,
-    set: { auth: { principal_cookie: "who" } },
-    ask: page("/app/", /(\w+)=alice/),
-    answers: ["uterm_principal", "who"],
-  }),
-  "auth.surface_cookie": () => ({
-    given: JWT,
-    set: { auth: { surface_cookie: "side" } },
-    ask: page("/app/", /(\w+)=operator;/),
-    answers: ["uterm_surface", "side"],
-  }),
-  "ui.app_path": () => ({
-    given: JWT,
-    set: { ui: { app_path: "/elsewhere" } },
-    ask: page("/elsewhere/", /"app_path": "(.*?)"/),
-    answers: [undefined, "/elsewhere"],
-  }),
-  "ui.assets_path": () => ({
-    given: JWT,
-    set: { ui: { assets_path: "/elsewhere" } },
-    ask: page("/app/", /"assets_path": "(.*?)"/),
-    answers: ["/_terminal", "/elsewhere"],
-  }),
-  "ui.xterm_cdn": () => ({
-    given: JWT,
-    set: { ui: { xterm_cdn: "/x" } },
-    ask: page("/app/", /src='([^']*)\/lib\/xterm.js'/),
-    answers: [expect.stringContaining("@xterm/xterm@"), "/x"],
-  }),
-  "ui.fitaddon_cdn": () => ({
-    given: JWT,
-    set: { ui: { fitaddon_cdn: "/x" } },
-    ask: page("/app/", /src='([^']*)\/lib\/addon-fit.js'/),
-    answers: [expect.stringContaining("@xterm/addon-fit@"), "/x"],
-  }),
-  "ui.fonts_cdn": () => ({
-    given: JWT,
-    set: { ui: { fonts_cdn: "/x" } },
-    ask: page("/app/", /<link href='([^']*)' rel/),
-    answers: [expect.stringContaining("family="), "/x"],
-  }),
-  "ui.xterm_cdn_integrity": () => ({
-    given: JWT,
-    set: { ui: { xterm_cdn_integrity: "sha384-x" } },
-    ask: page("/app/", /xterm.js' integrity='(.*?)'/),
-    answers: [undefined, "sha384-x"],
-  }),
-  "ui.fitaddon_cdn_integrity": () => ({
-    given: JWT,
-    set: { ui: { fitaddon_cdn_integrity: "sha384-x" } },
-    ask: page("/app/", /addon-fit.js' integrity='(.*?)'/),
-    answers: [undefined, "sha384-x"],
   }),
 
   graphical_targets: () => ({
