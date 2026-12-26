@@ -12,6 +12,33 @@ namespace Provide.Uterm.Tests.Pty;
 public sealed class SessionPtyTests
 {
     [Fact]
+    public async Task The_hangup_handler_can_finish_before_the_terminal_closes()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory.FullName, "spec", "pty_shutdown.json")))
+            directory = directory.Parent ?? throw new FileNotFoundException("Missing PTY shutdown corpus");
+        using var corpus = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "spec", "pty_shutdown.json")));
+        var row = corpus.RootElement;
+        var file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var term = NativeUnixPty.Spawn("/bin/sh", ["-c", Text(row, "script")!, file], 80, 24, new Dictionary<string, string>());
+            var ready = Text(row, "ready")!;
+            var buffer = new byte[ready.Length];
+            await term.ReadExactlyAsync(buffer, limit.Token);
+            Assert.Equal(ready, System.Text.Encoding.ASCII.GetString(buffer));
+            await term.EndAsync().WaitAsync(limit.Token);
+            Assert.Equal(Text(row, "saved"), await File.ReadAllTextAsync(file, limit.Token));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public async Task Thirty_programs_leave_no_open_terminals_or_descriptors()
     {
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
