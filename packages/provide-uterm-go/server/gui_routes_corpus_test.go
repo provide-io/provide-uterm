@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // playedConsole keeps what is done to it, as the corpus writes it down.
@@ -31,6 +32,16 @@ func (c *playedConsole) InjectKey(sym uint32, down bool) error {
 }
 
 func (c *playedConsole) Close() error { return nil }
+
+// attachesNothing is a policy that lets nobody attach a console, and else decides as the
+// roles say. The gate of the route turns a viewer away before anybody asks.
+type attachesNothing struct {
+	serverauth.LocalAuthorizationProvider
+}
+
+func (attachesNothing) HasCapability(p *serverauth.Principal, capability string) bool {
+	return capability != "graphical.session.attach" && serverauth.LocalAuthorizationProvider{}.HasCapability(p, capability)
+}
 
 // TestGUIRoutesCorpus replays guiroutes_golden § cases: what each route of a console
 // answers, and what it does to the console.
@@ -64,9 +75,8 @@ func TestGUIRoutesCorpus(t *testing.T) {
 			_ = json.Unmarshal(row.Tenant, &tenant)
 		}
 		ts.reg.inTenant("gui-worker", &tenant)
-		role := "admin" // The gate of the route turns whoever may not take the lease away before.
 		if row.Allow != nil && !*row.Allow {
-			role = "viewer"
+			ts.srv.deps.Authz = serverauth.NewAuthorizationServiceWith(attachesNothing{})
 		}
 		lease := "00000000-0000-0000-0000-000000000000"
 		if row.HasLease == nil || *row.HasLease {
@@ -89,11 +99,8 @@ func TestGUIRoutesCorpus(t *testing.T) {
 			method = "GET"
 		}
 		path := strings.NewReplacer("{worker_id}", "gui-worker", "{hijack_id}", lease).Replace(row.Path)
-		rec := ts.do(method, path, body, tenantHeaders(role, tenant))
+		rec := ts.do(method, path, body, tenantHeaders("admin", tenant))
 		got := decode(t, rec.Body.Bytes())
-		if role == "viewer" {
-			row.Response = map[string]any{"detail": "insufficient privileges"}
-		}
 		if at, ok := got["lease_expires_at"].(float64); ok && at > 0 {
 			got["lease_expires_at"] = "<a time>"
 		}

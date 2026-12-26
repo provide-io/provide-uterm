@@ -6,6 +6,7 @@
 package server
 
 import (
+	"cmp"
 	"math"
 	"net/http"
 
@@ -88,6 +89,7 @@ func (s *Server) registerHealthRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)
 	mux.HandleFunc("GET /api/security-posture", s.authenticated(s.handleSecurityPosture))
+	mux.HandleFunc("GET /api/durability/capabilities", s.authenticated(s.handleDurability))
 }
 
 // handleHealth is the rich health endpoint. It is 503 until the server is ready,
@@ -98,10 +100,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"status": "starting", "ok": false, "ready": false, "service": "uterm-server",
 		})
 		return
-	}
-	backend := s.cfg.ControlPlane.Backend
-	if backend == "" {
-		backend = "memory"
 	}
 	uptime := 0.0
 	if s.startTime > 0 {
@@ -116,7 +114,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version":               s.deps.Version,
 		"uptime_s":              uptime,
 		"active_sessions":       active,
-		"control_plane_backend": backend,
+		"control_plane_backend": s.controlPlaneBackend(),
 		"features":              s.features(),
 	})
 }
@@ -158,4 +156,43 @@ func (s *Server) postureCallerPrivileged(p *serverauth.Principal) bool {
 		return false
 	}
 	return s.deps.Authz.IsAdmin(p) || s.deps.Authz.HasRole(p, "operator")
+}
+
+func (s *Server) controlPlaneBackend() string {
+	return cmp.Or(s.cfg.ControlPlane.Backend, "memory")
+}
+
+// handleDurability says what of this server's state is there after a restart. Port of
+// _build_durability_capabilities.
+func (s *Server) handleDurability(w http.ResponseWriter, _ *http.Request) {
+	durable := []string{}
+	lost := []string{
+		"tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
+		"live_session_arbitration", "session_registry_runtime_state",
+	}
+	kept := "SQLite mode persists only the resume-token store wired into the factory."
+	stored := s.controlPlaneBackend() == "sqlite"
+	if stored {
+		durable = append(durable, "resume_tokens")
+	}
+	if len(s.cfg.Auth.Gateways) > 0 { // else there are no registered SSH keys, kept or not
+		kept = "SQLite mode persists only the resume-token store and the registered SSH keys."
+		if stored {
+			durable = append(durable, "ssh_keys")
+		} else {
+			lost = append(lost, "ssh_keys")
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"control_plane_backend": s.controlPlaneBackend(),
+		"durable_state":         durable,
+		"process_local_state":   lost,
+		"ha_safe":               false,
+		"notes": []string{
+			kept,
+			"Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+			"Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+			"Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+		},
+	})
 }
