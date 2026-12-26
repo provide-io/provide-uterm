@@ -9,7 +9,7 @@ mod server_support;
 
 use provide_uterm::serverconfig::UtermServerConfig;
 use serde_json::{json, Value};
-use server_support::{config, token, Reply, TestServer};
+use server_support::{config, golden, token, Reply, TestServer};
 
 /// The reference's routes of this group, with the methods of each path.
 ///
@@ -271,7 +271,7 @@ async fn a_key_is_shown_once_and_stops_working_when_withdrawn() {
 #[tokio::test]
 async fn what_a_new_key_needs() {
     let server = TestServer::start(with_keys()).await;
-    let admin = &server.tokens.admin;
+    let admin = &token("root", "admin", json!({"tenant_id": "acme"}));
     for (body, detail) in [
         (json!({}), "name is required"),
         (json!({"name": " "}), "name is required"),
@@ -312,7 +312,6 @@ async fn what_a_new_key_needs() {
     assert_eq!(reply.json()["detail"][0]["type"], "dict_type");
     let lasting = create(&server, admin, key("lasting")).await;
     assert_eq!(lasting.json()["expires_at"], Value::Null);
-    assert_eq!(lasting.json()["tenant_id"], "");
     server.stop().await;
 }
 
@@ -323,8 +322,7 @@ async fn an_admin_of_a_tenant_has_only_its_keys() {
     let admin_of = |tenant: &str| token(tenant, "admin", json!({"tenant_id": tenant}));
     let (acme, beta) = (admin_of("acme"), admin_of("beta"));
     let mine = create(&server, &acme, key("a")).await.json();
-    create(&server, &beta, key("b")).await;
-    create(&server, &server.tokens.admin, key("system")).await;
+    let theirs = create(&server, &beta, key("b")).await.json();
 
     let names = |reply: Reply| -> Vec<String> {
         let keys = reply.json();
@@ -338,7 +336,40 @@ async fn an_admin_of_a_tenant_has_only_its_keys() {
     assert_eq!(server.send("DELETE", &path, &acme, None).await.status, 200);
     assert!(names(server.get("/api/keys", &acme).await).is_empty());
     let all = server.get("/api/keys", &server.tokens.admin).await;
-    assert_eq!(names(all), ["a", "b", "system"]);
+    assert_eq!(names(all), ["a", "b"]);
+    // One without a tenant makes none, and still withdraws every key.
+    let path = format!("/api/keys/{}", theirs["key_id"].as_str().unwrap());
+    let gone = server.send("DELETE", &path, &server.tokens.admin, None);
+    assert_eq!(gone.await.status, 200);
+    server.stop().await;
+}
+
+/// A key without a tenant would log in nowhere.
+#[tokio::test]
+async fn a_key_belongs_to_its_makers_tenant() {
+    let server = TestServer::start(with_keys()).await;
+    let golden = golden("serverlogins");
+    let rows = golden["api_key"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    for row in rows {
+        let claims = match &row["tenant"] {
+            Value::Null => json!({}),
+            tenant => json!({"tenant_id": tenant}),
+        };
+        let admin = token("alice", "admin", claims);
+        let reply = create(&server, &admin, row["body"].clone()).await;
+        assert_eq!(reply.status, row["status"], "{row}: {}", reply.body);
+        let told = reply.json();
+        for field in ["detail", "tenant_id"] {
+            let said = told.get(field).unwrap_or(&Value::Null);
+            assert_eq!(said, &row[field], "{row}");
+        }
+        if let Some(key) = told["key"].as_str() {
+            let headers = [("X-API-Key", key)];
+            let used = server.raw("GET", "/api/sessions", &headers, "").await;
+            assert_eq!(used.status, row["logs_in"], "{row}");
+        }
+    }
     server.stop().await;
 }
 

@@ -85,12 +85,11 @@ async fn act(server: &TestServer) -> String {
     call("POST", format!("{sessions}/a1/viewers/revoke"), json!({})).await;
     let group = json!({"name": "g", "worker_ids": ["a1"]});
     call("POST", "/api/fanout/groups".to_owned(), group).await;
-    let key = call(
-        "POST",
-        "/api/keys".to_owned(),
-        json!({"name": "ci", "scopes": ["viewer"]}),
-    )
-    .await;
+    // A key belongs to its maker's tenant.
+    let member = token("admin1", "admin", json!({"tenant_id": "acme"}));
+    let new = json!({"name": "ci", "scopes": ["viewer"]});
+    let key = server.send("POST", "/api/keys", &member, Some(&new)).await;
+    let key = key.json();
     let (secret, id) = (
         key["key"].as_str().unwrap(),
         key["key_id"].as_str().unwrap(),
