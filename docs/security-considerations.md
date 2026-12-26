@@ -86,7 +86,9 @@ identity webhook); a request that names one is refused with 422.
   the audit log and the request to a policy webhook have `tenant_id`, that of
   the person, and `session_tenant_id`, that of the session. For a fan-out, whose
   members may be of several, the request has `session_tenant_ids` in its
-  `metadata`.
+  `metadata`. A command that waits for approval names both of who typed it,
+  `submitter_id` and `submitter_tenant_id`: nobody decides their own command,
+  and their namesake in another tenant is somebody else.
 - Whoever has a tenant reaches what is of it, and nothing else, whatever their
   role and whatever a session's visibility: `operator` means the operators of
   the tenant, and `shared` everybody of it.

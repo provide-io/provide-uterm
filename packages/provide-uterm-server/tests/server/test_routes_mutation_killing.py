@@ -2531,6 +2531,7 @@ class TestApprovalsRoutes:
         req_id: str = "req-1",
         worker_id: str = "w-1",
         submitter_id: str = "sub-1",
+        submitter_tenant_id: str | None = None,
         command: str = "rm -rf /",
         status: str = "pending",
         created_at: float = 100.0,
@@ -2544,6 +2545,7 @@ class TestApprovalsRoutes:
             id=req_id,
             worker_id=worker_id,
             submitter_id=submitter_id,
+            submitter_tenant_id=submitter_tenant_id,
             command=command,
             status=ApprovalStatus(status),
             created_at=created_at,
@@ -2599,6 +2601,7 @@ class TestApprovalsRoutes:
             req_id="r-99",
             worker_id="w-7",
             submitter_id="alice",
+            submitter_tenant_id="acme",
             command="cat /etc/passwd",
             status="pending",
             created_at=10.5,
@@ -2616,6 +2619,7 @@ class TestApprovalsRoutes:
                 "group_id": "grp-1",
                 "is_fanout": True,
                 "submitter_id": "alice",
+                "submitter_tenant_id": "acme",
                 "command": "cat /etc/passwd",
                 "status": "pending",
                 "created_at": 10.5,
@@ -2817,6 +2821,27 @@ class TestApprovalsRoutes:
         assert exc.value.detail == "Cannot reject your own command"
         store.claim_request.assert_not_called()
         hub.resolve_approval.assert_not_awaited()
+
+    @pytest.mark.parametrize("path", [_APPROVE, _REJECT])
+    @pytest.mark.parametrize(("tenant", "decides"), [("acme", False), ("globex", True), (None, True)])
+    async def test_the_submitter_is_their_name_in_their_tenant(
+        self, path: str, tenant: str | None, decides: bool
+    ) -> None:
+        row = self._approval(req_id="r-6", submitter_id="alice", submitter_tenant_id="acme")
+        store = MagicMock(get=MagicMock(return_value=row), claim_request=MagicMock(return_value=row))
+        hub = MagicMock(approval_store=store, resolve_approval=AsyncMock(return_value=(True, None)))
+        req = _request(
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz(), "uterm_registry": _registry_of_one()},
+            state={"uterm_principal": SimpleNamespace(tenant_id=tenant, subject_id="alice")},
+        )
+        decision = _endpoint(self._router(), path, "POST")("r-6", req)
+        if decides:
+            assert (await decision)["status"] in {"approved", "rejected"}
+            return
+        with pytest.raises(HTTPException) as exc:
+            await decision
+        assert exc.value.status_code == 403
+        store.claim_request.assert_not_called()
 
     async def test_reject_ok_with_reason_resolves_and_returns_status(self) -> None:
         from provide.uterm.server.bridge.hub.approvals import ApprovalStatus
