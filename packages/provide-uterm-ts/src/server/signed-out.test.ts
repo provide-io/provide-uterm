@@ -6,19 +6,20 @@
 /** What is open ends with the sign-in that opened it, and whoever comes back with a new one goes on. */
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { encodeJwt } from "../serverauth/index.ts";
+import { anonymousPrincipal, encodeJwt, type ServerPrincipal } from "../serverauth/index.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask, converse, serve } from "../testing/served.ts";
 import { built, follow } from "../testing/sharing.ts";
 import { type FakeSocket, joinWorker, settled } from "../testing/socket-harness.ts";
-import { WITHDRAWN } from "../testing/withdrawn.ts";
+import { type SignIn, WITHDRAWN } from "../testing/withdrawn.ts";
 import type { RouteCall } from "./feature.ts";
-import { carryOver } from "./lease-end.ts";
+import { carryOver, outlasts } from "./lease-end.ts";
 import { visitsOf } from "./open-doors.ts";
 import { tunnelsOf } from "./tunnels.ts";
+import type { Visit } from "./withdrawal.ts";
 
-const { ends } = WITHDRAWN;
+const { ends, leases, newer_sign_ins: NEWER } = WITHDRAWN;
 const { event: LAST_WORD, ...SIGNED_OUT } = ends["signed out"];
 const START = 1_700_000_000;
 const SKEW_S = 15;
@@ -151,6 +152,36 @@ describe("a lease taken over HTTP", () => {
     expect(log.events("withdrawal_ended")).toEqual([{ session_id: "s1", door: "lease", code: 4401 }]);
   });
 
+  it.each([
+    ["GET", "screenshot", false],
+    ["POST", "click", true],
+    ["POST", "type", true],
+    ["POST", "key", true],
+    ["POST", "drag", true],
+  ])("is used by the console's requests that do something: %s %s", async (method, verb, isUse) => {
+    const { server, signIn, wait, lease, isHeld } = await world();
+    const hijackId = await lease(signIn("ann"));
+    await wait(50);
+    const body = method === "GET" ? undefined : { x: 1, y: 1, text: "a", key_name: "Enter", start_x: 2, end_x: 3 };
+    // There is no console, and whoever asks has the lease all the same.
+    expect((await ask(server, method, `/worker/s1/hijack/${hijackId}/gui/${verb}`, body, signIn("ann"))).status).toBe(
+      404,
+    );
+    await wait(GOOD_S - 50);
+    expect(isHeld(hijackId)).toBe(isUse);
+  });
+
+  it("is judged at once by what it was carried over with", async () => {
+    const { server, signIn, lease, isHeld } = await world();
+    const hijackId = await lease(signIn("ann"));
+    vi.spyOn(server.hub.authorization, "canDriveSession").mockResolvedValueOnce(true).mockResolvedValue(false);
+    vi.spyOn(server.hub.authorization, "listening").mockReturnValue(server.hub.authorization);
+    await vi.advanceTimersByTimeAsync(1000);
+    await ask(server, "POST", `/worker/s1/hijack/${hijackId}/heartbeat`, { lease_s: 60 }, signIn("ann"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isHeld(hijackId)).toBe(false);
+  });
+
   const USES: [string, string, unknown][] = [
     ["a heartbeat", "heartbeat", { lease_s: 3600 }],
     ["a send", "send", { keys: "x" }],
@@ -194,19 +225,21 @@ describe("a lease taken over HTTP", () => {
     expect(isHeld(hijackId)).toBe(false);
   });
 
-  it("is carried over by nobody whom another issuer or tenant calls the same", async () => {
+  it("is carried over by no use of another one, nor of one with its id elsewhere", async () => {
     const { app, signIn, lease } = await world();
     const hijackId = await lease(signIn("ann"));
-    const visit = visitsOf(app).of("s1")[0] as unknown as { visitor: { principal: { claims: object } } };
-    const { principal } = visit.visitor;
-    const newer = { ...principal, signed_in_until: 2 * START };
-    const by = (more: object) => ({ principal: { ...newer, ...more } }) as unknown as RouteCall;
-    carryOver(app, by({ claims: { iss: "another" } }), hijackId);
-    carryOver(app, by({ tenant_id: "acme" }), hijackId);
-    carryOver(app, by({}), "another lease");
-    expect(visit.visitor.principal).toBe(principal);
-    carryOver(app, by({}), hijackId);
-    expect(visit.visitor.principal).toMatchObject({ signed_in_until: 2 * START });
+    const { visitor } = visitsOf(app).of("s1")[0] as Visit;
+    const { principal } = visitor;
+    const uses = (worker_id: string, hijack_id: string) =>
+      carryOver(app, {
+        params: { worker_id, hijack_id },
+        principal: { ...principal, signed_in_until: 2 * START },
+      } as unknown as RouteCall);
+    uses("s1", "another");
+    uses("s2", hijackId);
+    expect(visitsOf(app).of("s1")[0]?.visitor).toBe(visitor);
+    uses("s1", hijackId);
+    expect(visitsOf(app).of("s1")[0]?.visitor.principal.signed_in_until).toBe(2 * START);
   });
 
   it("of somebody whose sign-in has no end stays as it was", async () => {
@@ -219,5 +252,62 @@ describe("a lease taken over HTTP", () => {
     expect(visit.visitor.principal).toBe(endless);
     await wait(2 * GOOD_S);
     expect(isHeld(hijackId)).toBe(true);
+  });
+});
+
+describe("a newer sign-in", () => {
+  const as = ({ issuer, tenant, subject, good_until: until }: SignIn): ServerPrincipal => ({
+    ...anonymousPrincipal(),
+    subject_id: subject,
+    tenant_id: tenant,
+    claims: issuer === null ? {} : { iss: issuer },
+    ...(until !== null && { signed_in_until: until }),
+  });
+
+  it.each(NEWER)("is one of the same person that ends later: $newer, $carries", ({ before, newer, carries }) => {
+    expect(outlasts(as(newer), as(before))).toBe(carries);
+  });
+
+  it.each(leases)("may carry a lease over: $name", async ({ steps }) => {
+    const session = { session_id: "s1", connector_type: "shell", input_mode: "hijack" };
+    const theirs = { ...session, visibility: "operator", owner: "alice", tenant_id: "acme" };
+    const auth = { ...JWT_AUTH, clock_skew_seconds: 0 };
+    const { server, app } = built(() => serve([theirs], { auth }, { now: () => START }));
+    onTestFinished(() => visitsOf(app).closeAll());
+    const worker = await joinWorker(server.hub, "s1", JWT_AUTH.worker_bearer_token);
+    onTestFinished(() => worker.leave());
+    const { controlInvite } = tunnelsOf(app).open("s1", { type: "terminal", ttlS: 5000, clientAddress: undefined });
+    const { cookie } = (await follow(server, `/s/s1?invite=${controlInvite}`)).held;
+    const bodies: Record<string, object> = {
+      acquire: { lease_s: 600 },
+      heartbeat: { lease_s: 600 },
+      send: { keys: "x" },
+    };
+    let lease: Visit | undefined;
+    let hijackId = "";
+    for (const { how, by, status, lasts_s: lasts } of steps) {
+      if (by === null) {
+        tunnelsOf(app).end("s1");
+      } else {
+        const issued = { iss: "provide-uterm", aud: "provide-uterm-server", iat: START, exp: START + by.ends_in_s };
+        const claims = { ...issued, sub: by.subject, roles: [by.role], tenant_id: by.tenant };
+        const headers: Record<string, string> = { authorization: `Bearer ${encodeJwt(claims, JWT_SECRET)}` };
+        if (by.link !== null && cookie !== undefined) {
+          headers.cookie = cookie;
+        }
+        const path = how === "acquire" ? how : `${hijackId}/${how}`;
+        const answer = await ask(server, "POST", `/worker/s1/hijack/${path}`, bodies[how] ?? {}, headers);
+        expect(answer.status, how).toBe(status);
+        if (how === "acquire") {
+          hijackId = answer.body.hijack_id;
+          [lease] = visitsOf(app).of("s1");
+        }
+      }
+      await settled();
+      const until = lease?.end === undefined ? lease?.visitor.principal.signed_in_until : undefined;
+      // A step is a use like any other: the corpus is to say so as well.
+      const wanted = how === "step" ? by?.ends_in_s : lasts;
+      expect(until === undefined ? null : until - START, how).toBe(wanted);
+    }
   });
 });

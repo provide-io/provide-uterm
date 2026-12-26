@@ -150,7 +150,9 @@ export const OPEN_DOORS: ServerFeature = {
     const changed = (sessionId: string) => visits.sessionChanged(sessionId);
     app.sessions.onCreated.push((sessionId) => visits.sessionCreated(sessionId));
     app.sessions.onChanged.push(changed);
-    tunnelsOf(app).onChanged.push(changed);
+    const tunnels = tunnelsOf(app);
+    tunnels.onChanged.push(changed);
+    tunnels.hasAgent = (sessionId) => visits.of(sessionId).some(({ door }) => door === "agent");
   },
   services: [
     (app) => async () => {
