@@ -6,7 +6,7 @@
 /** Where the commands of a hosted `ushell` may go, line by line, against the reference over real sockets. */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { BANNER, CLEAR_SCREEN, PROMPT } from "../shell/index.ts";
+import { PROMPT } from "../shell/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { converse, serve } from "../testing/served.ts";
@@ -90,9 +90,7 @@ describe("security.ushell_block_private_addresses", () => {
 
     await browser.type(`${line}\r`);
     await vi.waitFor(() => expect(outputOf(browser)).toMatch(new RegExp(`${PROMPT.replaceAll("[", "\\[")}$`)));
-    // The reference's row about a recording ends with the welcome, before the first frame.
-    const said = output === BANNER + PROMPT ? `${CLEAR_SCREEN}hi${PROMPT}` : output;
-    expect(outputOf(browser)).toBe(`${line}\r\n${said}`);
+    expect(outputOf(browser)).toBe(`${line}\r\n${output}`);
     const address = proxy === null ? "address" : "proxy";
     expect(wire.dialled.map((made, i) => ({ [address]: made.address, url: urls[i] }))).toEqual(dialled ?? []);
     expect(asked.length > 0).toBe(dialled === null);

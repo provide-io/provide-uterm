@@ -12,8 +12,11 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
+from provide.uterm.cloudflare.api._as_shown import as_shown
+from provide.uterm.cloudflare.api._body import NAMES_A_TENANT
 from provide.uterm.cloudflare.api._numbers import int_or
 from provide.uterm.cloudflare.api._redaction_rules import redact
+from provide.uterm.cloudflare.auth.access import session_record
 from provide.uterm.cloudflare.state.registry import is_described
 
 from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
@@ -55,13 +58,14 @@ SESSION_ROUTE_REGISTRY = RouteRegistry(tuple(route for route in API_ROUTES if ro
 
 async def _get_session(
     runtime: RuntimeProtocol,
-    _request: object,
+    request: object,
     _path: str,
     _url: str,
     _route: RouteDef,
     _params: Mapping[str, str],
 ) -> object:
-    return json_response(_session_status_item(runtime))
+    within = await runtime.is_of_the_tenant(request)
+    return json_response(session_record(_session_status_item(runtime), within=within))
 
 
 async def _snapshot(
@@ -82,7 +86,7 @@ async def _snapshot(
 
 
 async def _events(
-    runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
+    runtime: RuntimeProtocol, request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     qs = parse_qs(urlparse(url).query)
     after_seq = int_or(0, qs.get("after_seq", ["0"])[0])
@@ -97,19 +101,19 @@ async def _events(
             "latest_seq": latest_seq,
             "min_event_seq": min_event_seq,
             "has_more": len(rows) >= limit,
-            "events": rows,
+            "events": list(await as_shown(runtime, request, rows)),
         }
     )
 
 
 async def _events_watch(
-    runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
+    runtime: RuntimeProtocol, request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     """The newest events that are wanted, at once: an object that waited for more would be kept awake."""
     qs = parse_qs(urlparse(url).query)
     max_events = int_or(50, qs.get("max_events", ["50"])[0], min_val=1, max_val=200)
     event_types = {item for item in qs.get("event_types", [""])[0].split(",") if item}
-    events = runtime.store.newest_events(runtime.worker_id)
+    events = await as_shown(runtime, request, runtime.store.newest_events(runtime.worker_id))
     if event_types:
         events = (event for event in events if event["type"] in event_types)
     pattern = qs.get("pattern", [None])[0]
@@ -181,12 +185,33 @@ async def _delete(
 
 async def delete_session(runtime: RuntimeProtocol) -> None:
     """Erase the session, and end it for everybody."""
-    async with runtime.input_delivery_guard():
+
+    def erase() -> None:
         deleted_at = time.time()
-        # First: a session that cannot be erased would be back after a while.
         runtime.store.erase(runtime.worker_id, deleted_at)
         runtime.lifecycle_state = "deleted"
         runtime._deleted_at = deleted_at  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+
+    await _end(runtime, erase)
+
+
+async def make_room(runtime: RuntimeProtocol) -> None:
+    """End the session that had this id before, and forget it: the next one is of another tenant."""
+
+    def forget() -> None:
+        runtime.store.forget()
+        runtime.lifecycle_state = "stopped"
+        runtime.input_mode = "hijack"
+        runtime.last_snapshot = None
+        runtime.last_analysis = None
+
+    await _end(runtime, forget)
+
+
+async def _end(runtime: RuntimeProtocol, forget: Callable[[], None]) -> None:
+    async with runtime.input_delivery_guard():
+        # First: a session that cannot be erased would be back after a while.
+        forget()
         sockets = [
             runtime.worker_ws,
             *getattr(runtime, "browser_sockets", {}).values(),
@@ -211,6 +236,9 @@ async def delete_session(runtime: RuntimeProtocol) -> None:
         with contextlib.suppress(Exception):
             await ushell.stop()
     runtime._ushell_started = False
+    # What is on its way to the registry arrives before the Worker deletes or replaces the entry.
+    async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        pass
 
 
 async def _restart(
@@ -271,6 +299,8 @@ async def _update(
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
+    if "tenant_id" in payload:
+        return json_response({"error": NAMES_A_TENANT}, status=422)
     supported = frozenset({"display_name", "tags", "visibility"})
     unsupported = sorted(set(payload) - supported)
     if not payload or unsupported:

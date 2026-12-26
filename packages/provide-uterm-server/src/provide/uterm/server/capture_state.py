@@ -109,13 +109,13 @@ PRUNE_INTERVAL_S = 3600.0
 _SECONDS_PER_DAY = 86400
 
 
-def _owner_key(record: CaptureRecord) -> tuple[str | None, str | None]:
-    """Whose previous sessions *record* counts among: its owner, else the PAM user its id names.
+def _owner_key(record: CaptureRecord) -> tuple[str | None, str | None, str | None]:
+    """Whose previous sessions *record* counts among: its owner, else the PAM user its id names, in its tenant.
 
     In two places, so an owner never shares a bucket with a PAM user of the same name.
     """
-    owner = record.definition.owner
-    return (owner, None) if owner is not None else (None, pam_user(record.session_id))
+    owner, tenant = record.definition.owner, record.definition.tenant_id
+    return (tenant, owner, None) if owner is not None else (tenant, None, pam_user(record.session_id))
 
 
 def _encode(data: dict[str, Any]) -> bytes:
@@ -349,7 +349,7 @@ class CaptureStateStore:
         for owner in {_owner_key(record) for record in self._previous.values()}:
             self._prune_owner(owner)
 
-    def _prune_owner(self, owner: tuple[str | None, str | None]) -> None:
+    def _prune_owner(self, owner: tuple[str | None, str | None, str | None]) -> None:
         mine = sorted((record for record in self._previous.values() if _owner_key(record) == owner), key=_newest_first)
         for record in mine[PREVIOUS_PER_OWNER:]:
             self._drop_previous(record.session_id)

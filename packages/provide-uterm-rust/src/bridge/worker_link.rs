@@ -9,22 +9,26 @@ use std::fmt;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use percent_encoding::{utf8_percent_encode, CONTROLS};
 use provide_telemetry::{get_logger, Logger};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::http::Uri;
 
 use super::coerce::{safe_int, snapshot_frame};
 use super::config::invalid;
+use super::link::Stop;
 use super::observer::Unobserved;
 use super::{
     lock, BoxError, BridgeConfig, BridgeError, InputMode, MessageHandler, Observer, Session,
     TermEncoding, Worker, MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION,
 };
-use crate::client::{is_safe_segment, timeout_in_range, wsconn, WsConnectError};
+use crate::client::{timeout_in_range, wsconn, WsConnectError};
 use crate::defaults;
+use crate::serverconfig::MAX_SESSION_ID_BYTES;
 
 const LOGGER: &str = "uterm.bridge.worker_link";
 
@@ -33,7 +37,7 @@ const MIN_WS_MESSAGE_BYTES: usize = 1024;
 const MAX_WS_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
 const MIN_EVENT_DATA_CHARS: usize = 256;
 const MAX_EVENT_DATA_CHARS: usize = 1024 * 1024;
-const MAX_WORKER_ID_BYTES: usize = 128;
+const MAX_WORKER_ID_BYTES: usize = MAX_SESSION_ID_BYTES;
 /// Longest resume token kept from the hub.
 const MAX_RESUME_TOKEN_BYTES: usize = 4096;
 /// Frames waiting for the socket. Terminal output past this is dropped.
@@ -131,7 +135,7 @@ pub(super) struct Inner {
 
 struct Running {
     /// Set to stop; dropping it stops as well.
-    stop: watch::Sender<bool>,
+    stop: watch::Sender<Stop>,
     task: JoinHandle<()>,
 }
 
@@ -169,11 +173,11 @@ impl TermBridge {
         backoff: Vec<Duration>,
     ) -> Result<Self, BridgeError> {
         let worker_id = config.worker_id;
-        if !is_safe_segment(&worker_id) || worker_id.len() > MAX_WORKER_ID_BYTES {
+        if !is_worker_id(&worker_id) {
             return Err(invalid(
                 "worker_id",
                 format!(
-                    "must be 1 to {MAX_WORKER_ID_BYTES} ASCII letters, digits, '.', '_' or '-'"
+                    "must be 1 to {MAX_WORKER_ID_BYTES} bytes of letters, digits, '.', '_' or '-'"
                 ),
             ));
         }
@@ -290,7 +294,7 @@ impl TermBridge {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| BridgeError::NoRuntime)?;
         let mut running = self.running.lock().await;
         if running.as_ref().is_none_or(|r| r.task.is_finished()) {
-            let (stop, stopping) = watch::channel(false);
+            let (stop, stopping) = watch::channel(Stop::No);
             *running = Some(Running {
                 stop,
                 task: runtime.spawn(super::link::run(self.inner.clone(), stopping)),
@@ -303,22 +307,56 @@ impl TermBridge {
     pub async fn stop(&self) {
         let running = self.running.lock().await.take();
         if let Some(Running { stop, task }) = running {
-            stop.send_replace(true);
-            if let Err(error) = task.await {
-                self.inner.warn(
-                    "term_bridge_task_failed",
-                    [("error", error.to_string().into())],
-                );
-            }
+            stop.send_replace(Stop::Now);
+            self.joined(task.await);
+        }
+    }
+
+    /// As [`TermBridge::stop`], but sends what is still queued and the screen
+    /// as it is first, for at most `within`.
+    pub async fn finish(&self, within: Duration) {
+        let running = self.running.lock().await.take();
+        if let Some(Running { stop, mut task }) = running {
+            let sent = async {
+                self.inner.send_snapshot().await;
+                stop.send_replace(Stop::Finish);
+                (&mut task).await
+            };
+            let ended = if let Ok(ended) = timeout(within, sent).await {
+                ended
+            } else {
+                stop.send_replace(Stop::Now);
+                task.await
+            };
+            self.joined(ended);
+        }
+    }
+
+    fn joined(&self, ended: Result<(), JoinError>) {
+        if let Err(error) = ended {
+            self.inner.warn(
+                "term_bridge_task_failed",
+                [("error", error.to_string().into())],
+            );
         }
     }
 
     /// Whether the background task runs. It ends by itself when the hub
-    /// refuses the worker for good (401, 403 or 404).
+    /// refuses the worker for good (401, 403 or 404), or says that a later
+    /// one took its place.
     pub async fn is_running(&self) -> bool {
         let running = self.running.lock().await;
         running.as_ref().is_some_and(|r| !r.task.is_finished())
     }
+}
+
+/// Whether `id` may be a worker's: what may name a session, and `.`.
+fn is_worker_id(id: &str) -> bool {
+    !matches!(id, "" | "." | "..")
+        && id.len() <= MAX_WORKER_ID_BYTES
+        && id
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 fn is_usable_token(token: &str) -> bool {
@@ -330,7 +368,8 @@ fn parse_manager_url(manager_url: &str, worker_id: &str) -> Result<Uri, BridgeEr
         // The path would become part of the query.
         return Err(invalid("manager_url", "must not have a query"));
     }
-    let url = to_ws_url(manager_url, &format!("/ws/worker/{worker_id}/term"));
+    let id = utf8_percent_encode(worker_id, CONTROLS);
+    let url = to_ws_url(manager_url, &format!("/ws/worker/{id}/term"));
     wsconn::parse_ws_url(&url).map_err(|error| {
         let reason = match error {
             WsConnectError::InvalidUrl("scheme must be ws or wss") => {

@@ -3,12 +3,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, fsyncSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import { AuditChain, GENESIS_HASH, type LogFile, openLog, resumeAuditLog, verifyAuditLog } from "./index.ts";
+
+vi.mock("node:fs", async (original) => {
+  const files = await original<typeof import("node:fs")>();
+  return { ...files, fsyncSync: vi.fn(files.fsyncSync) };
+});
 
 const { written: ROWS } = loadGolden<{
   written: {
@@ -17,6 +22,8 @@ const { written: ROWS } = loadGolden<{
     mono_ns: number;
     action: string;
     principal_json: string;
+    tenant_id: string | null;
+    session_tenant_id: string | null;
     detail_json: string;
     line: string;
   }[];
@@ -40,7 +47,7 @@ const details = () =>
 
 describe("a record", () => {
   it("has every row", () => {
-    expect(ROWS).toHaveLength(7);
+    expect(ROWS).toHaveLength(10);
   });
 
   it.each(ROWS)("is written as the reference writes it: $name", (row) => {
@@ -48,6 +55,8 @@ describe("a record", () => {
     chain.append({
       action: row.action,
       principal: JSON.parse(row.principal_json) as string,
+      tenantId: row.tenant_id,
+      sessionTenantId: row.session_tenant_id,
       detail: JSON.parse(row.detail_json) as Record<string, unknown>,
     });
     expect(log().toString()).toBe(row.line);
@@ -65,11 +74,14 @@ describe("a record", () => {
     expect(line).toMatchObject({ principal: "ada", session_id: "s1", source_ip: "10.0.0.1" });
     expect(Math.abs((line.ts as number) - Date.now() / 1000)).toBeLessThan(60);
     expect(line.mono_ns).toBeGreaterThan(0);
+    const other = JSON.parse(log().toString().split("\n")[1] as string) as Record<string, unknown>;
+    const nobody = { principal: "", tenant_id: null, session_id: "", session_tenant_id: null, source_ip: "" };
+    expect(other).toMatchObject(nobody);
   });
 
   it.each([
     ["a number that is none", { a: Number.NaN }, "it has no JSON form"],
-    ["two names that would be one", { "\ud800": 1, "\udfff": 2 }, '{"\\ud800":1,"\\udfff":2}'],
+    ["two names that would be one", { "\udfff": 1, "\ud800": 2 }, '{"\\udfff":1,"\\ud800":2}'],
     ["a long text", { a: "x".repeat(600) }, undefined],
   ])("does not break the log: %s", (_name, detail, text) => {
     const chain = new AuditChain(path);
@@ -116,6 +128,19 @@ describe("a record of any length", () => {
 });
 
 describe("the file", () => {
+  it("is closed when it is no longer needed", () => {
+    const file = openLog(path);
+    expect(file.size()).toBe(0);
+    file.close();
+    expect(() => file.size()).toThrow("EBADF");
+  });
+
+  it("is on the disk when a record was written", () => {
+    vi.mocked(fsyncSync).mockClear();
+    new AuditChain(path).append({ action: "a" });
+    expect(fsyncSync).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+  });
+
   it("is its owner's alone, also when it was not", () => {
     new AuditChain(path).append({ action: "a" });
     expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -214,6 +239,17 @@ describe("a disk that is full, or gone", () => {
     chain.append({ action: "third" });
     expect(disk.data.subarray(0, 1).toString()).toBe("{");
     expect(disk.failing.get("cut")).toBe(0);
+  });
+
+  it("is not cut where there is nothing to cut", () => {
+    const { disk, chain, whole } = start();
+    disk.failing.set("sync", 1).set("cut", 1);
+    expect(() => chain.append({ action: "second" })).toThrow();
+    disk.data = Buffer.from(whole);
+    disk.failing.set("cut", 1);
+    chain.append({ action: "third" });
+    expect(disk.failing.get("cut")).toBe(1);
+    expect(verified(disk)).toMatchObject({ ok: true, count: 2 });
   });
 });
 

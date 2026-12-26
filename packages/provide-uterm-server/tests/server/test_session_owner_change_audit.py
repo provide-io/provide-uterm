@@ -43,7 +43,9 @@ def _change(before: str | None, after: str | None) -> Any:
     return mock.call(
         "session.owner_change",
         principal="root",
+        tenant_id=None,
         session_id="s1",
+        session_tenant_id=None,
         source_ip="192.0.2.7",
         detail={"from": before, "to": after},
     )

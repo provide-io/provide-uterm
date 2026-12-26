@@ -48,8 +48,6 @@ export const SECTION_FIELD_SPECS = {
     header_mode_acknowledged: "bool",
     require_jwt_in_production: "bool",
     trusted_proxy_ips: "str[]",
-    upstream_proxy_secret: "str?", // pragma: allowlist secret
-    require_upstream_proxy_secret: "bool", // pragma: allowlist secret
     identity_provider: ["local", "webhook"],
     delegate_roles: "bool",
     webhook_idp_url: "str?",
@@ -60,6 +58,13 @@ export const SECTION_FIELD_SPECS = {
     webhook_idp_forward_headers: "str[]",
     webhook_idp_forward_cookies: "str[]",
     allow_adhoc_browser_observers: "bool",
+    gateways: "model:GatewayConfig[]",
+    ssh_key_max_idle_days: "int",
+  },
+  GatewayConfig: {
+    id: "str!",
+    public_key: "str!",
+    allow_admin: "bool",
   },
   AuditConfig: {
     chain_enabled: "bool",
@@ -122,6 +127,7 @@ export const SECTION_FIELD_SPECS = {
   ConnectionProfile: {
     profile_id: "str!",
     owner: "str!",
+    tenant_id: "str?",
     name: "str!",
     connector_type: ["ssh", "telnet", "websocket", "ushell", "shell"],
     host: "str?",
@@ -155,6 +161,7 @@ export const SECTION_FIELD_SPECS = {
     relay_token: "str?", // pragma: allowlist secret
     capture_socket_dir: "str?",
     capture_owner: ["pam_user", "hook", "none"],
+    tenant_id: "str?",
     capture_owner_hook_url: "str?",
     capture_owner_hook_secret: "str?", // pragma: allowlist secret
     capture_owner_hook_timeout_s: "float",
@@ -214,6 +221,7 @@ export const SECTION_FIELD_SPECS = {
     recording_enabled: "bool?",
     created_at: "datetime",
     owner: "str?",
+    tenant_id: "str?",
     visibility: ["public", "operator", "private"],
     ephemeral: "bool",
     presence: "bool",

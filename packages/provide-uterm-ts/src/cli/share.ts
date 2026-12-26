@@ -182,12 +182,20 @@ function isHangUp(error: unknown): boolean {
   return error.name === "EOFError" || typeof (error as { code?: unknown }).code === "string";
 }
 
+/** What `asked` comes to; nothing when its side has hung up. */
+async function unlessHungUp<T>(asked: Promise<T>): Promise<T | undefined> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (!isHangUp(error)) {
+      throw error;
+    }
+    return undefined;
+  }
+}
+
 /**
- * Carry bytes both ways until either side closes.
- *
- * Both directions run at once and the bridge ends when both have finished, so
- * a terminal that stops producing does not strand input still arriving from
- * the far end.
+ * Carry bytes both ways until one side ends. True when that was the socket.
  *
  * What arrives is a frame for one channel of several. Only the terminal's own
  * is typed into it: the header and what the other channels carry would be
@@ -198,49 +206,45 @@ export async function bridgeLoop(
   wsSend: (frame: Uint8Array) => Promise<void>,
   wsRecv: () => Promise<Uint8Array>,
   options: { isAttach?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   const isAttach = options.isAttach === true;
+  let over = false;
 
-  const terminalToSocket = async (): Promise<void> => {
-    try {
-      for (;;) {
-        const data = await source.read(READ_SIZE);
-        if (data.length === 0) {
-          return;
-        }
-        await wsSend(encodeFrame(CHANNEL_DATA, data));
+  const terminalToSocket = async (): Promise<boolean> => {
+    for (;;) {
+      const data = await unlessHungUp(source.read(READ_SIZE));
+      if (data === undefined || data.length === 0) {
+        return false;
       }
-    } catch (error) {
-      if (!isHangUp(error)) {
-        throw error;
+      if ((await unlessHungUp(wsSend(encodeFrame(CHANNEL_DATA, data)).then(() => true))) === undefined) {
+        return true;
       }
     }
   };
 
-  const socketToTerminal = async (): Promise<void> => {
-    try {
-      for (;;) {
-        const message = await wsRecv();
-        if (message.length === 0) {
-          return;
-        }
-        if (message.length < 2) {
-          continue;
-        }
-        const { channel, payload: data } = decodeFrame(message);
-        if (channel !== CHANNEL_DATA || data.length === 0) {
-          continue;
-        }
-        // Attached, the caller's own terminal is the destination; otherwise it
-        // is the pty this command spawned.
-        await (isAttach ? source.writeLocal(data) : source.write(data));
+  const socketToTerminal = async (): Promise<boolean> => {
+    for (;;) {
+      const message = await unlessHungUp(wsRecv());
+      if (message === undefined || message.length === 0) {
+        return true;
       }
-    } catch (error) {
-      if (!isHangUp(error)) {
-        throw error;
+      if (over || message.length < 2) {
+        continue;
       }
+      const { channel, payload: data } = decodeFrame(message);
+      if (channel !== CHANNEL_DATA || data.length === 0) {
+        continue;
+      }
+      // A program that has ended takes nothing more, but its last output may
+      // still be on its way out: the reading of that says when it is over.
+      // Attached, the caller's own terminal is written to.
+      await unlessHungUp(isAttach ? source.writeLocal(data) : source.write(data));
     }
   };
 
-  await Promise.all([terminalToSocket(), socketToTerminal()]);
+  try {
+    return await Promise.race([terminalToSocket(), socketToTerminal()]);
+  } finally {
+    over = true;
+  }
 }

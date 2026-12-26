@@ -19,9 +19,11 @@
  */
 
 // The module and not the barrel, which reaches back into this one.
+import { canonicalTenantId, TENANT_PATTERN } from "../auth/tenancy.ts";
 import { egressProxyUrlComplaint } from "../egress/proxy-url.ts";
-import { pyRepr as pyStrRepr } from "../pycompat/index.ts";
+import { pyStrip, pyRepr as pyStrRepr } from "../pycompat/index.ts";
 import { MIN_RATE_PER_SEC } from "../ratelimit/index.ts";
+import { validateGatewayConfig } from "./gateways.ts";
 import { SECTION_FIELD_SPECS, TOP_LEVEL_FIELD_SPEC } from "./schema-fields.ts";
 import {
   captureSocketModeComplaint,
@@ -124,7 +126,7 @@ const TOP_LEVEL: ReadonlyMap<string, FieldSpec> = new Map(
 );
 
 /** What each refusal says. The reference's wording, which operators read. */
-const MESSAGES: Readonly<Record<string, string>> = {
+export const MESSAGES: Readonly<Record<string, string>> = {
   extra_forbidden: "Extra inputs are not permitted",
   missing: "Field required",
   string_type: "Input should be a valid string",
@@ -155,7 +157,8 @@ function isTable(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function coerceBool(value: unknown): Coerced {
+/** Read a `bool` field as the reference's model does. */
+export function coerceBool(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value };
   }
@@ -190,7 +193,8 @@ export function coerceInt(value: unknown): Coerced {
   return { error: "int_type" };
 }
 
-function coerceFloat(value: unknown): Coerced {
+/** Read a `float` field as the reference's model does. */
+export function coerceFloat(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value: value ? 1 : 0 };
   }
@@ -264,12 +268,18 @@ type FieldRule = (value: unknown, accepted: Readonly<Record<string, unknown>>) =
 /** A rule that rewrites a field rather than refusing it. */
 type FieldTransform = (value: unknown, accepted: Readonly<Record<string, unknown>>) => unknown;
 
+/** The tenant that a setting names, null when it names none. One that cannot be is kept for the complaint. */
+const tenantFrom: FieldTransform = (value) =>
+  value === null || pyStrip(value as string) === "" ? null : (canonicalTenantId(value as string) ?? value);
+
 const FIELD_TRANSFORMS: Readonly<Record<string, Record<string, FieldTransform>>> = {
   UiConfig: {
     app_path: (value) => cleanPath(value as string, "/app"),
     assets_path: (value) => cleanPath(value as string, "/_terminal"),
   },
+  PamConfig: { tenant_id: tenantFrom },
   SessionDefinition: {
+    tenant_id: tenantFrom,
     // Stripped once, here, so everything downstream — the display name, the
     // complaints that name the entry, the identifier a route is built from —
     // sees the same string.
@@ -287,6 +297,11 @@ const FIELD_TRANSFORMS: Readonly<Record<string, Record<string, FieldTransform>>>
 function notBelow(value: unknown, floor: number, message: string): string | undefined {
   return (value as number) < floor ? message : undefined;
 }
+
+const tenantComplaint: FieldRule = (value) =>
+  value === null || canonicalTenantId(value as string) === value
+    ? undefined
+    : `tenant_id must match ${TENANT_PATTERN.source}, got: ${pyRepr(value)}`;
 
 const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
   RecordingConfig: {
@@ -317,7 +332,9 @@ const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
     previous_scrollback_lines: (value) => scrollbackLinesComplaint(value as number),
     state_dir: (value) => stateDirComplaint(value as string | null),
   },
+  PamConfig: { tenant_id: tenantComplaint },
   SessionDefinition: {
+    tenant_id: tenantComplaint,
     connector_type: (value, accepted) => connectorTypeComplaint(value as string, accepted),
   },
 };
@@ -515,11 +532,13 @@ function connectorTypeComplaint(value: string, accepted: Readonly<Record<string,
 /**
  * What a section does to a document before any of it is checked.
  *
- * Only session definitions have one, and it is the one place in this schema
- * where a name nobody defined is *kept* rather than refused.
+ * A session definition is the one place in this schema where a name nobody
+ * defined is *kept* rather than refused.
  */
 const SECTION_PRE: Readonly<Record<string, (input: Record<string, unknown>) => Record<string, unknown>>> = {
   SessionDefinition: foldConnectorConfig,
+  // The defaults are merged under a section, and a gateway stands in a list.
+  GatewayConfig: (input) => ({ allow_admin: false, ...input }),
 };
 
 /**
@@ -570,6 +589,7 @@ function foldConnectorConfig(input: Record<string, unknown>): Record<string, unk
  */
 const SECTION_RULES: Readonly<Record<string, (input: Record<string, unknown>) => void>> = {
   AuthConfig: validateAuthConfig,
+  GatewayConfig: validateGatewayConfig,
   AuditConfig: validateAuditConfig,
   RecordingConfig: validateRecordingConfig,
   ControlPlaneConfig: validateControlPlaneConfig,
@@ -629,7 +649,11 @@ function checkFields(
       const items: unknown[] = [];
       for (const [index, item] of (coerced.value as unknown[]).entries()) {
         if (itemSpec.kind === "model") {
-          errors.push(...sectionErrors(itemSpec, item, [field, index]));
+          const complaints = sectionErrors(itemSpec, item, [field, index]);
+          errors.push(...complaints);
+          if (complaints.length === 0) {
+            items.push(coerceSection(itemSpec.name, item as Record<string, unknown>));
+          }
           continue;
         }
         const element = coerceValue(itemSpec, item);
@@ -720,9 +744,6 @@ export function coerceServerConfig(document: Record<string, unknown>): Record<st
     const spec = TOP_LEVEL.get(field) as FieldSpec;
     if (spec.kind === "model") {
       values[field] = coerceSection(spec.name, value as Record<string, unknown>);
-    } else if (spec.kind === "list") {
-      const { name } = spec.item as ModelSpec;
-      values[field] = (value as Record<string, unknown>[]).map((item) => coerceSection(name, item));
     }
   }
   return values;

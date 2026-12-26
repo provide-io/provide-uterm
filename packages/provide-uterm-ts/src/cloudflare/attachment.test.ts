@@ -11,6 +11,7 @@ import {
   type BrowserRole,
   browserRole,
   encodeAttachment,
+  isTunnel,
   type SocketKind,
   socketKind,
   socketWorkerId,
@@ -27,7 +28,8 @@ interface AttachGolden {
   types: Array<{ name: string; attachment: Described; result: string }>;
   roles: Array<{ name: string; attachment: Described; mode: string; result: string }>;
   worker_ids: Array<{ name: string; attachment: Described; result: string }>;
-  written: Array<{ name: string; fields: Record<string, string>; result: string }>;
+  written: Array<{ name: string; fields: Record<string, string> & { is_tunnel?: true }; result: string }>;
+  tunnels: Array<{ name: string; attachment: Described; result: boolean }>;
   identities: Array<{ name: string; attachment: Described; result: Record<string, string> }>;
   default_worker_id: string;
   unreadable_type: string;
@@ -196,6 +198,7 @@ describe("writing an attachment", () => {
         resumeToken: fields.resume_token,
         workerGeneration: fields.worker_generation,
         hijackId: fields.hijack_id,
+        ...(fields.is_tunnel && { tunnel: true }),
       }),
     ).toBe(result);
   });
@@ -207,6 +210,12 @@ describe("writing an attachment", () => {
     expect(socketKind(socket(attachment))).toBe("browser");
     expect(browserRole(socket(attachment), { mode: "jwt" })).toBe("operator");
     expect(socketWorkerId(socket(attachment), "fallback")).toBe("w1");
+  });
+});
+
+describe("whether a worker is a tunnel's agent", () => {
+  it.each(golden.tunnels)("$name", ({ attachment, result }) => {
+    expect(isTunnel(socket(rebuild(attachment)))).toBe(result);
   });
 });
 

@@ -61,11 +61,9 @@ public sealed partial class UtermServer
 
     private ApiKeyStore? _lazyApiKeys;
 
-    private static bool CanReadProfile(AuthorizationService authz, Principal p, ConnectionProfile profile) =>
-        authz.IsAdmin(p) || profile.Owner == p.SubjectId;
-
-    private static bool CanMutateProfile(AuthorizationService authz, Principal p, ConnectionProfile profile) =>
-        authz.IsAdmin(p) || profile.Owner == p.SubjectId;
+    /// <summary>Whether <paramref name="p"/> may see, change and use a profile.</summary>
+    private static bool CanUseProfile(AuthorizationService authz, Principal p, ConnectionProfile profile) =>
+        authz.CanUseConnector(p, profile.ConnectorType) && (authz.IsAdmin(p) || profile.Owner == p.SubjectId);
 
     // ---- profiles ----------------------------------------------------------
 
@@ -75,19 +73,19 @@ public sealed partial class UtermServer
         var store = EnsureProfiles();
         var list = _deps.Authz.IsAdmin(p)
             ? store.ListProfiles(null)
-            : store.ListProfiles(p.SubjectId);
+            : store.ListProfiles(p.SubjectId).Where(own => _deps.Authz.CanUseConnector(p, own.ConnectorType));
         return Results.Json(list.Select(ProfileDto), JsonOpts);
     }
 
     private async Task<IResult> HandleCreateProfile(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Authz.CanCreateSession(p))
+        var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, Str(body, "connector_type")))
         {
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
         int? port = null;
         if (body.TryGetValue("port", out var portEl) && !IsFalsy(portEl))
         {
@@ -136,7 +134,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         var profile = EnsureProfiles().GetProfile(profileId);
         if (profile is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanReadProfile(_deps.Authz, p, profile)) return DetailError(403, "insufficient privileges");
+        if (!CanUseProfile(_deps.Authz, p, profile)) return DetailError(403, "insufficient privileges");
         return Results.Json(ProfileDto(profile), JsonOpts);
     }
 
@@ -146,7 +144,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         var existing = EnsureProfiles().GetProfile(profileId);
         if (existing is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
+        if (!CanUseProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
         var body = await ReadJson(ctx).ConfigureAwait(false);
         var (port, badPort) = WholeNumber(body, "port");
         if (body.TryGetValue("port", out var given) && given.ValueKind == JsonValueKind.Number && given.GetDouble() % 1 != 0)
@@ -187,7 +185,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         var existing = EnsureProfiles().GetProfile(profileId);
         if (existing is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
+        if (!CanUseProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
         EnsureProfiles().DeleteProfile(profileId);
         return Results.Json(new { ok = true }, JsonOpts);
     }
@@ -198,7 +196,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         var profile = EnsureProfiles().GetProfile(profileId);
         if (profile is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanReadProfile(_deps.Authz, p, profile) || !_deps.Authz.CanCreateSession(p))
+        if (!CanUseProfile(_deps.Authz, p, profile) || !_deps.Authz.CanCreateSession(p))
         {
             return DetailError(403, "insufficient privileges");
         }
@@ -323,8 +321,13 @@ public sealed partial class UtermServer
         if (badExpiry is not null) return badExpiry;
         if (expires < 60) return DetailError(422, "expires_in_s must be >= 60");
 
-        var tenant = p.TenantId ?? "";
-        var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, tenant);
+        // The tenant is the caller's, never the body's. A key without one would log in nowhere.
+        if (string.IsNullOrEmpty(p.TenantId))
+        {
+            return DetailError(403, "an API key belongs to the tenant of whoever creates it, and this login has no tenant");
+        }
+
+        var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, p.TenantId);
         Audit(ctx, "api_key.create", p, detail: new() { ["key_id"] = rec.KeyId, ["name"] = rec.Name, ["tenant_id"] = rec.TenantId });
         return Results.Json(new
         {
@@ -469,7 +472,6 @@ public sealed partial class UtermServer
         {
             posture["mode"] = _deps.Config.Security.Mode;
             posture["auth_mode"] = _deps.Config.Auth.Mode;
-            posture["metrics_require_auth"] = _deps.Config.Security.MetricsRequireAuth;
             posture["block_private_connector_targets"] = _deps.Config.Security.BlockPrivateConnectorTargets;
         }
 
@@ -483,14 +485,9 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "insufficient privileges");
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
-        var filter = new Dictionary<string, JsonElement>();
-        if (body.TryGetValue("filter", out var filterEl))
-        {
-            if (filterEl.ValueKind != JsonValueKind.Object) return DetailError(422, "filter must be an object");
-            filter = Fields(filterEl);
-        }
-
-        var state = NullIfEmpty(Str(filter, "state").Trim());
+        var (filter, refusal) = BulkDeleteFilter(body);
+        if (refusal is not null) return refusal;
+        var state = filter.TryGetValue("state", out var named) ? named.GetString() : null;
         var (olderThanS, badAge) = FiniteNumber(filter, "older_than_s");
         if (badAge is not null) return badAge;
         var now = _clock.Wall();
@@ -696,12 +693,12 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleQuickConnect(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Authz.CanCreateSession(p))
+        var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, Str(body, "connector_type")))
         {
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
         var connectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
             ? "ssh"
             : Str(body, "connector_type").Trim();

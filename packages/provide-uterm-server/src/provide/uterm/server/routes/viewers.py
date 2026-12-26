@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from provide.uterm.api_routes import HttpMethod
+from provide.uterm.identity import identity_of
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.authorization import (
     SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
@@ -40,12 +41,7 @@ from provide.uterm.server.routes._helpers import (
     session_definition,
     source_ip,
 )
-from provide.uterm.server.viewer_revocation import (
-    VIEWER_REVOKED_CLOSE_CODE,
-    VIEWER_REVOKED_REASON,
-    close_revoked_viewers,
-    share_viewer_streams,
-)
+from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON
 
 VIEWERS_REVOKE_PATH = "/sessions/{session_id}/viewers/revoke"
 
@@ -82,12 +78,10 @@ async def _requested_subject(request: Request, session_id: str) -> str | None:
     # Decoded as strict UTF-8 first: ``json.loads`` given bytes would also take
     # UTF-16 and a byte-order mark, which the other ports refuse. UTF-8 is the
     # default codec; naming it would only give mutmut a case mutant that
-    # decodes the same. A deeply nested body can exhaust json's recursion (on
-    # Python 3.11 past 1000 levels, well inside the cap), which is as malformed
-    # as any other.
+    # decodes the same.
     try:
         body = json.loads(raw.decode())
-    except (ValueError, RecursionError):
+    except ValueError:
         raise _invalid_body() from None
     if body is None:
         return None
@@ -120,8 +114,9 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
     are; the session's other viewers keep watching, and the answer echoes the
     ``subject`` it applied.
 
-    ``closed`` counts both: browser sockets closed with 4410 and event streams
-    ended with a ``viewer_access_revoked`` event.
+    ``closed`` counts whatever they had open: browser sockets closed with 4410,
+    event streams ended with a ``viewer_access_revoked`` event, and requests that
+    were waiting and are refused.
 
     Allowed to whoever may change the session (``session.control.update``): its
     owner, a session-scoped admin, a global admin. Tokens issued after the
@@ -155,15 +150,16 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
             ) from None
     # The close predicate is the same either way: the subject cutoff just
     # recorded refuses that subject's sockets and nobody else's.
-    closed = await close_revoked_viewers(request.app.state.uterm_hub, az, session_id)
-    closed += share_viewer_streams(request.app).revoke(az, session_id)
+    closed = len(request.app.state.uterm_visits.viewers_revoked(session_id))
     detail: dict[str, Any] = {"closed": closed, "revoked_at": revoked_at}
     if subject is not None:
         detail["subject"] = subject
     audit_event(
         "session.viewers.revoke",
         principal=p.subject_id,
+        tenant_id=p.tenant_id,
         session_id=session_id,
+        session_tenant_id=definition.tenant_id,
         detail=detail,
         source_ip=source_ip(request),
     )
@@ -171,8 +167,8 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
         "session_id": session_id,
         "revoked_at": revoked_at,
         "closed": closed,
-        "close_code": VIEWER_REVOKED_CLOSE_CODE,
-        "close_reason": VIEWER_REVOKED_REASON,
+        "close_code": LINK_ENDED_CLOSE_CODE,
+        "close_reason": LINK_ENDED_REASON,
     }
     # The subject that was applied, so a caller can see its body was honoured.
     # Absent for a whole-session revoke, whose answer keeps its original shape.
@@ -187,7 +183,8 @@ async def _revoke_session(request: Request, session_id: str) -> float:
     az = authz(request)
     # The embedder's service token is a global admin and revokes for everyone,
     # so only other callers are held to a per-principal share of the table.
-    revoker = None if await az.is_admin(p) else p.subject_id
+    # An admin of a tenant is one of them: the table is the whole server's.
+    revoker = None if p.tenant_id is None and await az.is_admin(p) else identity_of(p)
     evicted: list[str] = []
     try:
         revoked_at = az.revoke_share_viewers(session_id, revoker=revoker, on_evict=evicted.append)
@@ -199,7 +196,9 @@ async def _revoke_session(request: Request, session_id: str) -> float:
         audit_event(
             "session.viewers.cutoff_evicted",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=gone,
+            session_tenant_id=registry(request).tenant_of(gone),
             detail={"revoked_session_id": session_id},
             source_ip=source_ip(request),
         )

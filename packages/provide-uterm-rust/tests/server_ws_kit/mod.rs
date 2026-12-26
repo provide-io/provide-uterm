@@ -206,9 +206,14 @@ impl Peer {
 
     /// Skips to the next frame of `kind`.
     pub async fn until(&mut self, kind: &str) -> Object {
+        self.until_any(&[kind]).await
+    }
+
+    /// Skips to the next frame of one of `kinds`.
+    pub async fn until_any(&mut self, kinds: &[&str]) -> Object {
         loop {
             let frame = self.next().await;
-            if frame["type"] == kind {
+            if kinds.iter().any(|kind| frame["type"] == *kind) {
                 return frame;
             }
         }

@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Hub;
 using Provide.Uterm.Policy;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.Vnc;
@@ -54,10 +55,49 @@ public sealed partial class UtermServer
         }
     }
 
+    /// <summary>How long a console may take to end its side of the connection.</summary>
+    internal TimeSpan ConsoleEndTimeout { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// End the connection to a console in order. Closed while there is still picture to read,
+    /// it is reset, and a reset takes with it what was written last: the releases of the keys
+    /// and buttons that were held down.
+    /// </summary>
+    private async Task EndConsoleAsync(TcpClient console)
+    {
+        using (console)
+        {
+            using var limit = new CancellationTokenSource(ConsoleEndTimeout);
+            try
+            {
+                console.Client.Shutdown(SocketShutdown.Send);
+                var rest = new byte[64 * 1024];
+                while (await console.Client.ReceiveAsync(rest, limit.Token).ConfigureAwait(false) > 0)
+                {
+                    // Nobody looks at it any more.
+                }
+            }
+            catch (Exception error) when (error is SocketException or OperationCanceledException)
+            {
+                // It is gone already, or goes on drawing for ever.
+            }
+        }
+    }
+
     private void MapHumanVncRoutes(WebApplication app)
     {
         app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc);
     }
+
+    /// <summary>
+    /// Whether one more key, click or paste goes through: the role is right and the lease is
+    /// still held. Whoever's lease has ended goes on watching.
+    /// </summary>
+    private bool MayInject(string workerId, string leaseId, string principalId, string role) =>
+        _deps.Hub.GetRestSession(workerId, leaseId) is not null && HumanVncPolicy.CanInject(workerId, leaseId, role) is null;
+
+    /// <summary>A console that cannot be had just now, by the code that a socket is closed with (RFC 6455's "try again later").</summary>
+    private const WebSocketCloseStatus UpstreamUnavailable = (WebSocketCloseStatus)1013;
 
     private async Task HandleHumanVnc(HttpContext ctx, string workerId, string hijackId)
     {
@@ -67,63 +107,67 @@ public sealed partial class UtermServer
             return;
         }
 
+        using var life = _deps.Hub.Registry.WatchSession(workerId);
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!AuthorizeHub(p, workerId, "session.control.hijack", out err))
+        if (!ctx.WebSockets.IsWebSocketRequest)
         {
-            await err!.ExecuteAsync(ctx).ConfigureAwait(false);
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
 
-        var hs = _deps.Hub.GetRestSession(workerId, hijackId);
-        if (hs is null)
+        // Accepted first, so that whoever is refused is told why: a page cannot read the
+        // answer to a handshake.
+        using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        var role = RoleOf(p);
+        if (ConsoleRefusal(p, role, workerId, hijackId, out var lease) is { } refusal)
         {
-            await BridgeError(404, "Invalid or expired hijack session.").ExecuteAsync(ctx).ConfigureAwait(false);
-            return;
-        }
-
-        // Principal-bound: if lease is owned by someone else, refuse before upgrade.
-        var role = ResolvePrincipalRole(p, workerId);
-        if (role is null || (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId))
-        {
-            await BridgeError(403, "hijack lease not owned by caller").ExecuteAsync(ctx).ConfigureAwait(false);
+            GuiLog.Info("gui_vnc_denied", new Dictionary<string, object?>
+            {
+                ["worker_id"] = workerId,
+                ["hijack_id"] = hijackId,
+                ["reason"] = refusal,
+            });
+            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.PolicyViolation, refusal)
+                .ConfigureAwait(false);
             return;
         }
 
         // Fail-closed inject: only pass hijackId as lease when this principal owns it.
-        var leaseId = hs.AcquiredBy is not null && hs.AcquiredBy == p.SubjectId
-            ? hijackId
-            : string.Empty;
+        var leaseId = lease!.AcquiredBy is null ? string.Empty : hijackId;
 
         Stream? upstream = null;
         IAsyncDisposable? upstreamLife = null;
         TcpClient? tcp = null;
         try
         {
-            if (HumanVncUpstreamFactory is not null)
+            try
             {
-                (upstream, upstreamLife) = await HumanVncUpstreamFactory(ctx.RequestAborted)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                var dialed = await DialRfbUpstreamAsync(ctx, p).ConfigureAwait(false);
-                if (dialed is null)
+                if (HumanVncUpstreamFactory is not null)
                 {
-                    return; // HTTP error already written
+                    (upstream, upstreamLife) = await HumanVncUpstreamFactory(ctx.RequestAborted).ConfigureAwait(false);
                 }
-
-                (tcp, upstream) = dialed.Value;
+                else
+                {
+                    tcp = await DialRfbUpstreamAsync(ctx, p).ConfigureAwait(false);
+                    upstream = tcp.GetStream();
+                }
             }
-
-            if (!ctx.WebSockets.IsWebSocketRequest)
+            catch (Exception unavailable)
             {
-                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                // The caller named a target id, not a host: what is wrong with it is logged.
+                GuiLog.Info("gui_vnc_upstream_unavailable", new Dictionary<string, object?>
+                {
+                    ["worker_id"] = workerId,
+                    ["target"] = ctx.Request.Query["target_id"].ToString(),
+                    ["error"] = unavailable.Message,
+                });
+                await WebSocketCloseHandler.CloseAndTerminateAsync(ws, UpstreamUnavailable, "upstream unavailable")
+                    .ConfigureAwait(false);
                 return;
             }
 
-            using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
             await RunHumanVncRelayAsync(
-                    ws, upstream!, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted)
+                    ws, upstream, MayInject, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted, life.Ended)
                 .ConfigureAwait(false);
         }
         finally
@@ -135,8 +179,7 @@ public sealed partial class UtermServer
             }
             else if (tcp is not null)
             {
-                // TcpClient.Dispose also closes the NetworkStream, and never throws.
-                tcp.Dispose();
+                await EndConsoleAsync(tcp).ConfigureAwait(false);
             }
             else
             {
@@ -147,115 +190,63 @@ public sealed partial class UtermServer
     }
 
     /// <summary>
-    /// Dial RFB TCP for query <c>target_id</c>. Returns null after writing an HTTP error.
+    /// Why the caller does not get the screen of a console, or null. He needs a role and the
+    /// lease, and all that attaching to a console by request asks for (HandleGuiAttach): a
+    /// lease does not stand for the rights, for it outlives the one that it was taken by.
     /// </summary>
-    private async Task<(TcpClient Tcp, Stream Stream)?> DialRfbUpstreamAsync(HttpContext ctx, Principal p)
+    private string? ConsoleRefusal(Principal p, string role, string workerId, string hijackId, out HijackSession? lease)
     {
-        var targetId = ctx.Request.Query["target_id"].ToString();
-        if (string.IsNullOrWhiteSpace(targetId))
-        {
-            await DetailError(422, "target_id is required for vnc relay").ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
+        // A policy service may take its time, so the lease is looked up after it has answered.
+        var mayAttach = _deps.Authz.HasCapability(p, "graphical.session.attach")
+            && _deps.Registry.TryGetDefinition(workerId, out var def)
+            && _deps.Authz.CanDriveSession(p, def, "session.control.hijack");
+        lease = _deps.Hub.GetRestSession(workerId, hijackId);
+        return role == "viewer" ? "insufficient privileges"
+            : lease is null ? "invalid or expired hijack session"
+            : lease.AcquiredBy is not null && lease.AcquiredBy != p.SubjectId ? "hijack lease not owned by caller"
+            : mayAttach ? null
+            : "insufficient privileges";
+    }
 
+    /// <summary>The highest role of whoever signed in, whichever session it is for.</summary>
+    private static string RoleOf(Principal p) =>
+        p.Roles.Has("admin") ? "admin" : p.Roles.Has("operator") ? "operator" : "viewer";
+
+    /// <summary>Dial RFB TCP for query <c>target_id</c>, or throw with what is wrong with it.</summary>
+    private async Task<TcpClient> DialRfbUpstreamAsync(HttpContext ctx, Principal p)
+    {
         if (!GraphicalTargetScope.TryForTenant(p.TenantId ?? string.Empty, out var scope))
         {
-            await DetailError(403, "graphical target access denied").ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
+            throw new InvalidOperationException("graphical target access denied");
         }
 
-        var target = await _deps.GraphicalTargets.GetAsync(scope, targetId);
-        if (target is null)
-        {
-            await DetailError(404, "target not found").ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
-
+        var target = await _deps.GraphicalTargets.GetAsync(scope, ctx.Request.Query["target_id"].ToString())
+            ?? throw new InvalidOperationException("target not found");
         var protocol = target.Protocol.Trim().ToLowerInvariant();
-        if (protocol == GraphicalTargetConstants.ProtocolMemory)
-        {
-            await DetailError(501, "graphical protocol not supported for vnc relay: memory")
-                .ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
-
-        if (protocol == GraphicalTargetConstants.ProtocolLitevirt)
-        {
-            await DetailError(501, "graphical protocol not supported: litevirt")
-                .ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
-
         if (protocol != GraphicalTargetConstants.ProtocolRfb)
         {
-            await DetailError(501, "graphical protocol not supported: " + protocol)
-                .ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
+            throw new InvalidOperationException("graphical protocol not supported for vnc relay: " + protocol);
         }
 
-        string rfbHost;
-        int rfbPort;
-        try
-        {
-            (rfbHost, rfbPort) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
-        }
-        catch (Exception ex)
-        {
-            await DetailError(422, ex.Message).ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
-
-        IPAddress[] addresses;
-        try
-        {
-            var blockPrivate = _deps.Config.Security.BlockPrivateConnectorTargets;
-            addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, ctx.RequestAborted)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // Same fixed text as gui attach: the caller named a target id, not a
-            // host, so the guard's reason is logged rather than returned.
-            GuiLog.Info("gui_vnc_egress_blocked", new Dictionary<string, object?>
-            {
-                ["target"] = target.TargetId,
-                ["host"] = rfbHost,
-                ["reason"] = ex.Message,
-            });
-            await DetailError(403, AttachEgressRefused).ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
-
-        try
-        {
-            var tcp = await RfbDialer(addresses, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
-            return (tcp, tcp.GetStream());
-        }
-        catch (Exception ex)
-        {
-            GuiLog.Info("gui_vnc_rfb_failed", new Dictionary<string, object?>
-            {
-                ["target"] = target.TargetId,
-                ["error"] = ex.Message,
-            });
-            await DetailError(502, AttachRfbFailed).ExecuteAsync(ctx).ConfigureAwait(false);
-            return null;
-        }
+        var (host, port) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
+        var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
+            host, _deps.Config.Security.BlockPrivateConnectorTargets, ctx.RequestAborted).ConfigureAwait(false);
+        return await RfbDialer(addresses, port, ctx.RequestAborted).ConfigureAwait(false);
     }
 
     internal static async Task RunHumanVncRelayAsync(
         WebSocket ws,
         Stream upstream,
+        RfbInputFilter.CanInject? canInject,
         string sessionId,
         string leaseId,
         string principalId,
         string principalRole,
-        CancellationToken requestAborted)
+        CancellationToken requestAborted,
+        CancellationToken sessionEnded = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         var token = linked.Token;
-        RfbInputFilter.CanInject canInject =
-            static (sid, lid, _, role) => HumanVncPolicy.CanInject(sid, lid, role) is null;
 
         using var clientSrc = new WsBinaryReadStream(ws, token);
         using var clientDst = new WsBinaryWriteStream(ws, token);
@@ -270,8 +261,11 @@ public sealed partial class UtermServer
                     // close frame instead of being aborted out from under it.
                     onFirstCompletion: () => ws.State is WebSocketState.Open
                         ? ws.CloseOutputAsync(
-                            WebSocketCloseStatus.NormalClosure, "relay closed", CancellationToken.None)
-                        : Task.CompletedTask)
+                            WebSocketCloseStatus.NormalClosure,
+                            sessionEnded.IsCancellationRequested ? "session ended" : "relay closed",
+                            CancellationToken.None)
+                        : Task.CompletedTask,
+                    ended: sessionEnded)
                 .ConfigureAwait(false);
         }
         catch (Exception)

@@ -25,8 +25,9 @@ mod profiles;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
+use serde_json::{Map, Value};
 
-pub(super) use self::events::{policy_unavailable, watch_filter};
+pub(super) use self::events::watch_filter;
 use super::error::{json_of, ApiError, SERVER_FAILED};
 use super::models::SessionStatus;
 use super::registry::RegistryResult;
@@ -75,6 +76,16 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
         )
         .route("/api/metrics", get(metrics::json))
         .route("/api/metrics/prometheus", get(metrics::prometheus))
+}
+
+/// Whose something is, the server says, by who makes it.
+pub(super) fn refuse_tenant(payload: &Map<String, Value>) -> Result<(), ApiError> {
+    if payload.contains_key("tenant_id") {
+        return Err(ApiError::unprocessable(
+            "tenant_id is server-assigned and cannot be supplied",
+        ));
+    }
+    Ok(())
 }
 
 /// The answer to a call that leaves a session with a status.

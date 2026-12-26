@@ -41,6 +41,10 @@ class Principal:
     # it and, for a control link, driving it. Everything else is judged by who
     # the caller is, so whatever does not ask about a link does not honour one.
     link: Principal | None = None
+    # The SSH gateway this person came through, by its configured id. What such
+    # a request carries is the gateway's pass, which was judged when it came and
+    # is nothing to ask an identity provider about.
+    gateway: str | None = None
 
     @property
     def name(self) -> str:
@@ -50,6 +54,19 @@ class Principal:
     def is_only_a_link(self) -> bool:
         """Whether the caller holds a tunnel link and did not sign in."""
         return self.link is not None and self.link.subject_id == self.subject_id
+
+    def names_session(self, session_id: str) -> bool:
+        """Whether this is a grant for that one session: a share or control link, or an admin of it alone."""
+        return self.admin_session_scope == session_id or self.subject_id.startswith(f"share:{session_id}:")
+
+
+def only_watches(ws: Any) -> bool:
+    """Whether the browser is there to watch a public session of a tenant that its person is not of.
+
+    Set when its role is resolved. It gets the terminal, and neither meets the
+    people in the session nor hears what they are about to do.
+    """
+    return getattr(getattr(ws, "state", None), "uterm_only_watches", False) is True
 
 
 @runtime_checkable

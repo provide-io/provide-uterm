@@ -98,6 +98,7 @@ impl WebhookAuthorizationProvider {
         let question = json!({
             "principal": {
                 "subject_id": principal.subject_id,
+                "tenant_id": principal.tenant_id,
                 "roles": role_names(principal),
                 "scopes": principal.scopes,
                 "claims": principal.claims,
@@ -138,7 +139,11 @@ fn role_names(principal: &Principal) -> Vec<&'static str> {
 impl AuthorizationProvider for WebhookAuthorizationProvider {
     /// The capabilities the engine lists; names not known here are dropped.
     async fn capabilities_for(&self, principal: &Principal) -> BTreeSet<Capability> {
-        let question = json!({"subject_id": principal.subject_id, "action": "capabilities"});
+        let question = json!({
+            "subject_id": principal.subject_id,
+            "tenant_id": principal.tenant_id,
+            "action": "capabilities",
+        });
         match self.answer(&question).await.get("capabilities") {
             Some(Value::Array(names)) => {
                 let names = names.iter().filter_map(Value::as_str);
@@ -203,6 +208,7 @@ impl AuthorizationProvider for WebhookAuthorizationProvider {
         let question = json!({
             "principal": {
                 "subject_id": principal.subject_id,
+                "tenant_id": principal.tenant_id,
                 "roles": role_names(principal),
             },
             "session_id": session.session_id,

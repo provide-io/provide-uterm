@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ssl
+from ipaddress import ip_address
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
@@ -32,6 +33,16 @@ if TYPE_CHECKING:
     from provide.uterm.colors import ColorMode
 
 logger = get_logger(__name__)
+
+
+def _is_loopback_bind_host(host: str) -> bool:
+    normalized = str(host or "").strip().strip("[]").lower()
+    if normalized == "localhost":
+        return True
+    try:
+        return ip_address(normalized).is_loopback
+    except ValueError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -104,8 +115,8 @@ class TelnetWsGateway:
         self._text_encoding = text_encoding
         self._token_file = token_file
         # Telnet is plaintext + unauthenticated by nature; binding it to a
-        # non-loopback address requires this explicit opt-in (mirrors the SSH
-        # gateway), so it is not silently exposed to the network.
+        # non-loopback address requires this explicit opt-in, so it is not
+        # silently exposed to the network.
         self._allow_unauthenticated = allow_unauthenticated
         self._iac_negotiate = iac_negotiate
         self._iac_negotiate_timeout = iac_negotiate_timeout
@@ -138,8 +149,6 @@ class TelnetWsGateway:
             An :class:`asyncio.AbstractServer` — call
             ``await server.serve_forever()`` to block until shutdown.
         """
-        from provide.uterm.gateway._ssh_gateway import _is_loopback_bind_host
-
         if not self._allow_unauthenticated and not _is_loopback_bind_host(host):
             raise RuntimeError(
                 "refusing to start an unauthenticated telnet gateway on a non-loopback bind address; "

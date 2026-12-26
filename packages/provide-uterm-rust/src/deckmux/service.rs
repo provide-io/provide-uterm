@@ -35,8 +35,11 @@ pub trait Conn {
 
 /// An authenticated identity.
 pub trait Principal {
-    /// Stable subject id.
+    /// Stable subject id. It means somebody within a tenant alone.
     fn subject_id(&self) -> &str;
+
+    /// Who this is among the people of every tenant.
+    fn person(&self) -> String;
 
     /// Display name, when known.
     fn display_name(&self) -> Option<&str> {
@@ -88,13 +91,20 @@ fn update_message(mut dict: Message) -> Message {
 }
 
 fn resolve_user_id(ws: &dyn Conn, principal: Option<&dyn Principal>) -> String {
-    principal.map_or_else(|| ws.deckmux_anon_id(), |p| p.subject_id().to_owned())
+    principal.map_or_else(|| ws.deckmux_anon_id(), Principal::person)
 }
 
 /// Owns the per-worker presence stores and transfer managers and routes the
 /// browser-facing operations.
+///
+/// Somebody is present for as long as one of their connections is open, however
+/// still they sit and however many tabs they have. A session's state goes with
+/// the last connection.
 pub struct DeckMuxPresence {
     hub: Arc<dyn Broadcaster>,
+    /// Per worker, whose each open connection is, by the connection's own id.
+    /// Held while somebody joins or leaves, and taken before the other locks.
+    connections: Mutex<HashMap<String, HashMap<String, String>>>,
     presence_stores: Mutex<HashMap<String, Arc<PresenceStore>>>,
     transfer_managers: Mutex<HashMap<String, Arc<TransferManager>>>,
 }
@@ -105,6 +115,7 @@ impl DeckMuxPresence {
     pub fn new(hub: Arc<dyn Broadcaster>) -> Self {
         Self {
             hub,
+            connections: Mutex::default(),
             presence_stores: Mutex::default(),
             transfer_managers: Mutex::default(),
         }
@@ -155,22 +166,27 @@ impl DeckMuxPresence {
         role: &str,
         principal: Option<&dyn Principal>,
     ) -> Result<Message, DeckMuxError> {
-        let store = self.get_presence_store(worker_id);
         let user_id = resolve_user_id(ws, principal);
         let name = match principal {
             Some(p) => p
                 .display_name()
                 .filter(|n| !n.is_empty())
-                .unwrap_or(&user_id)
+                .unwrap_or_else(|| p.subject_id())
                 .to_owned(),
             None => generate_name(&user_id),
         };
-        let color = generate_color(&user_id, &store.taken_colors());
-        let initials = generate_initials(&name);
-
-        // Prune stale reconnect debris.
-        store.prune_idle(30.0);
-        store.add(&user_id, &name, &color, role, &initials);
+        let mut connections = lock(&self.connections);
+        let store = self.get_presence_store(worker_id);
+        connections
+            .entry(worker_id.to_owned())
+            .or_default()
+            .insert(ws.deckmux_anon_id(), user_id.clone());
+        // Another tab of theirs: what they hold and where they look stays.
+        if !store.set_role(&user_id, role) {
+            let color = generate_color(&user_id, &store.taken_colors());
+            store.add(&user_id, &name, &color, role, &generate_initials(&name));
+        }
+        drop(connections);
 
         let config = object([
             ("auto_transfer_idle_s", 30.into()),
@@ -183,8 +199,8 @@ impl DeckMuxPresence {
         Ok(result)
     }
 
-    /// Remove a disconnecting browser, broadcasting `presence_leave` if it
-    /// was present.
+    /// Forget the connection of a disconnecting browser, broadcasting
+    /// `presence_leave` if it was the last one of its user.
     ///
     /// # Errors
     /// The hub's [`DeckMuxError::Broadcast`].
@@ -192,15 +208,27 @@ impl DeckMuxPresence {
         &self,
         worker_id: &str,
         ws: &dyn Conn,
-        principal: Option<&dyn Principal>,
     ) -> Result<(), DeckMuxError> {
-        let store = self.get_presence_store(worker_id);
-        let user_id = resolve_user_id(ws, principal);
-        if store.remove(&user_id).is_some() {
-            self.hub
-                .broadcast(worker_id, &make_presence_leave(&user_id))?;
+        let mut connections = lock(&self.connections);
+        let Some(open) = connections.get_mut(worker_id) else {
+            return Ok(());
+        };
+        let Some(user_id) = open.remove(&ws.deckmux_anon_id()) else {
+            return Ok(());
+        };
+        if open.values().any(|other| *other == user_id) {
+            return Ok(());
         }
-        Ok(())
+        if open.is_empty() {
+            connections.remove(worker_id);
+            lock(&self.presence_stores).remove(worker_id);
+            lock(&self.transfer_managers).remove(worker_id);
+        } else {
+            self.get_presence_store(worker_id).remove(&user_id);
+        }
+        drop(connections);
+        self.hub
+            .broadcast(worker_id, &make_presence_leave(&user_id))
     }
 
     /// Route a `DeckMux` message from a browser; unknown types are ignored.
@@ -298,12 +326,6 @@ impl DeckMuxPresence {
             // Another user owns: ignore.
             Some(_) => Ok(()),
         }
-    }
-
-    /// Drop all state for a worker.
-    pub fn cleanup(&self, worker_id: &str) {
-        lock(&self.presence_stores).remove(worker_id);
-        lock(&self.transfer_managers).remove(worker_id);
     }
 
     /// Whether a worker has `(a presence store, a transfer manager)`.

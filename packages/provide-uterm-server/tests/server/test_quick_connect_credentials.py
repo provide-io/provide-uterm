@@ -49,7 +49,8 @@ def test_the_connector_receives_the_real_password(
         session_id = response.json()["session_id"]
         status = client.get(f"/api/sessions/{session_id}", headers=ADMIN).text
         definition = client.portal.call(app.state.uterm_registry.get_definition, session_id)  # type: ignore[union-attr]
-    assert [config["password"] for config in built[:1]] == [PASSWORD]
+    # The default configuration starts a session of its own, whose connector may come first.
+    assert [config["password"] for config in built if "host" in config][:1] == [PASSWORD]
     assert PASSWORD not in response.text + status + repr(definition) + str(definition) + caplog.text
 
 

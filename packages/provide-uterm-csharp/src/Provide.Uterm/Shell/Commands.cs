@@ -14,17 +14,6 @@ internal static class Commands
 {
     public const string KvPrefix = "session:";
 
-    public static ShellResult CmdPy(string source)
-    {
-        if (source.Length == 0)
-        {
-            return ShellResult.OfText(ShellOutput.ErrorMsg("usage: py <expr>") + ShellOutput.Prompt);
-        }
-
-        return ShellResult.OfText(
-            ShellOutput.ErrorMsg("py: unavailable in the Go build (Python sandbox not ported)") + ShellOutput.Prompt);
-    }
-
     public static async Task<ShellResult> CmdSessionsAsync(ShellContext? c, CancellationToken ct)
     {
         if (c?.ListKvSessions is null)

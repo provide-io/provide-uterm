@@ -223,7 +223,7 @@ public sealed class DeckMuxWireGoldenTests
             Assert.Empty(hub.Sent);
         }
 
-        Assert.Equal(1, service.GetStore("w").Count);
+        Assert.Equal(1, service.GetStore("w")!.Count);
     }
 
     // Compared as text, because what matters is how each number is written.

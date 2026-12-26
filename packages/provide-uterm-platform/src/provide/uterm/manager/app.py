@@ -12,9 +12,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from provide.telemetry import get_logger
+from provide.uterm.server.body_limit import RequestBodyLimit
+from provide.uterm.server.json_bodies import JsonBodyNesting
 
-from provide.uterm.manager.auth import setup_auth
+from provide.uterm.manager.auth import admits_anybody_here, setup_auth
 from provide.uterm.manager.core import AgentManager
+from provide.uterm.manager.foreign_pages import ForeignPageGate
 from provide.uterm.manager.process import AgentProcessManager
 from provide.uterm.manager.routes import router as swarm_router
 
@@ -106,6 +109,17 @@ def create_manager_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["*"],
+    )
+
+    # How long a body is, and how deep it nests, is checked before a route parses it.
+    app.add_middleware(JsonBodyNesting)
+    app.add_middleware(RequestBodyLimit)
+
+    # Before all else, whose page a request comes from.
+    app.add_middleware(
+        ForeignPageGate,
+        allowed_origins=origins,
+        only_this_machine=admits_anybody_here(config.auth_token_env_var),
     )
 
     # Wire state

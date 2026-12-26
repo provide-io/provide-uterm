@@ -29,17 +29,22 @@ function install({ hub, testMode, clock }: AppServices): void {
   );
   /** Who a browser is to the others. On a test server everybody is the same admin, so there each is somebody else. */
   const shownAs = ({ principal }: BrowserPeer): DeckMuxPrincipal | undefined =>
-    testMode === true ? undefined : { subjectId: principal.subject_id };
+    testMode === true ? undefined : { tenantId: principal.tenant_id, subjectId: principal.subject_id };
 
   hub.offers.presence_enabled = true;
   hub.browserJoinHooks.push(async ({ workerId, peer }, role) => {
+    if (peer.onlyWatches) {
+      return;
+    }
     await peer.tell(await presence.onBrowserConnect(workerId, peer, role, shownAs(peer)));
   });
   hub.browserMessageHooks.push(async ({ workerId, peer }, message) => {
     if (!PRESENCE_MESSAGES.has(message.type)) {
       return false;
     }
-    await presence.handleMessage(workerId, peer, message, shownAs(peer));
+    if (!peer.onlyWatches) {
+      await presence.handleMessage(workerId, peer, message, shownAs(peer));
+    }
     return true;
   });
   hub.browserLeaveHooks.push(({ workerId, peer }) => presence.onBrowserDisconnect(workerId, peer));

@@ -12,16 +12,18 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::{json, Value};
 
+use super::departure::see_through;
 use super::frames::{build, WorkerFrame};
 use super::keepalive::{finish, housekeeping, Activity, Ending};
 use crate::bridge::{
     negotiate_from_hello, ProtocolMismatchError, MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION,
+    WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON,
 };
 use crate::controlchannel::Chunk;
 use crate::frames::{
     make_term_frame, make_worker_connected_frame, make_worker_disconnected_frame, Frame,
 };
-use crate::hub::{parse_input_mode, Event, TermHub, WorkerConn, WorkerFrameOnInvalid};
+use crate::hub::{parse_input_mode, Arrival, Event, TermHub, WorkerConn, WorkerFrameOnInvalid};
 use crate::server::state::AppState;
 use crate::server::{
     encode_message, log_info, log_warn, worker_conn, FrameReader, WorkerId, WsReader, WsSender,
@@ -39,9 +41,10 @@ pub(super) async fn term(
     let request = AuthRequest::from_headers(&headers, None);
     let token = extract_bearer_token(&request).unwrap_or_default();
     let allowed = state.hub.admits_worker(token);
+    let arrival = Arrival::now();
     upgrade.accept(move |sender, reader| async move {
         if allowed {
-            serve(&state, worker_id, sender, reader).await;
+            serve(&state, worker_id, arrival, sender, reader).await;
         } else {
             // Said on the open socket: a refused handshake shows no reason.
             state.metrics.inc("auth_failures_ws_total", 1);
@@ -66,7 +69,7 @@ fn message(frame: &dyn Frame) -> Event {
 }
 
 /// A registered worker. Dropped without [`Registered::leave`], which only a
-/// panic can cause, it leaves on a task of its own.
+/// panic can cause, it leaves all the same.
 pub(super) struct Registered {
     pub(super) hub: TermHub,
     pub(super) worker_id: String,
@@ -75,17 +78,19 @@ pub(super) struct Registered {
 }
 
 impl Registered {
+    /// Takes the worker off the hub, and has the browsers told. The future
+    /// waits for that, for a while.
     fn leave(&mut self) -> impl Future<Output = ()> + Send + 'static {
         self.left = true;
-        leave(self.hub.clone(), self.worker_id.clone(), self.conn.clone())
+        let leave = leave(self.hub.clone(), self.worker_id.clone(), self.conn.clone());
+        see_through(&self.hub, leave)
     }
 }
 
 impl Drop for Registered {
     fn drop(&mut self) {
         if !self.left && tokio::runtime::Handle::try_current().is_ok() {
-            let leave = self.leave();
-            self.hub.spawn_background(leave);
+            drop(self.leave());
         }
     }
 }
@@ -98,9 +103,11 @@ async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
             hub.metric("ws_disconnect_worker_total", 1);
             log_info(&format!("term_worker_disconnected worker_id={worker_id}"));
             let gone = make_worker_disconnected_frame(worker_id, Some(hub.clock().wall()));
-            broadcast(&hub, worker_id, &message(&gone)).await;
             if was_hijacked {
                 hub.notify_hijack_changed(worker_id, false, None);
+            }
+            broadcast(&hub, worker_id, &message(&gone)).await;
+            if was_hijacked {
                 hub.broadcast_hijack_state(worker_id).await;
             }
         }
@@ -113,10 +120,17 @@ async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
     hub.prune_if_idle(worker_id);
 }
 
-async fn serve(state: &AppState, worker_id: String, sender: WsSender, mut reader: WsReader) {
+async fn serve(
+    state: &AppState,
+    worker_id: String,
+    arrival: Arrival,
+    sender: WsSender,
+    mut reader: WsReader,
+) {
     let hub = &state.hub;
     let conn = worker_conn(sender.clone());
-    let was_hijacked = match hub.register_worker(&worker_id, &conn, false).await {
+    let registered = hub.register_arrived(&worker_id, &conn, false, arrival);
+    let was_hijacked = match registered.await {
         Ok(was_hijacked) => was_hijacked,
         Err(error) => {
             log_warn(&format!(
@@ -179,7 +193,11 @@ impl Connection<'_> {
         while let Some(received) = reader.next().await {
             peer.touch();
             if !hub.is_active_worker(self.worker_id, self.conn) {
-                return Some(Ending::new(1000, ""));
+                return Some(if hub.is_replaced(self.worker_id, self.conn) {
+                    Ending::new(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
+                } else {
+                    Ending::new(1000, "")
+                });
             }
             let chunks = match frames.read(&received.into_channel_text()) {
                 Ok(chunks) => chunks,

@@ -19,7 +19,7 @@ public sealed class ServerConfigFieldValueTests
     public void A_setting_takes_what_the_reference_takes()
     {
         var wrong = new List<string>();
-        foreach (var row in Rows("configloader_golden.json", "field_values", 302))
+        foreach (var row in Rows("configloader_golden.json", "field_values", 321))
         {
             var (section, field) = (Text(row, "section")!, Text(row, "field")!);
             var (accepted, becomes) = Read(section, field, row.GetProperty("value"));

@@ -41,12 +41,15 @@ WHO: dict[str, tuple[str, Principal | None]] = {
     "nobody": ("admin", None),
 }
 OTHERS = [who for who in WHO if who != "admin"]
+#: No session is described: they are for an admin of the whole server. Whose
+#: they are otherwise is in ``tests/server/test_tenant_sessions.py``.
+NO_SESSIONS = SimpleNamespace(get_definition=AsyncMock(return_value=None))
 
 
 def _browser(who: str) -> AsyncMock:
     ws = AsyncMock()
     ws.state = SimpleNamespace(uterm_principal=WHO[who][1])
-    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService()))
+    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService(), uterm_registry=NO_SESSIONS))
     return ws
 
 
@@ -80,7 +83,7 @@ class _Held:
             can_read_session=AsyncMock(return_value=True),
         )
         self.hub.fan_out_controller = controller
-        group = FanOutGroup(group_id="g1", name="g", worker_ids=MEMBERS, created_by="alice", created_at=0.0)
+        group = FanOutGroup(group_id="g1", name="g", worker_ids=MEMBERS, created_by="/alice", created_at=0.0)
         await controller.create_group(group, principal=ALICE)
         held = await controller.send("g1", COMMAND, principal=ALICE, quiesce_ms=1, max_response_ms=50)
         assert held.approval_id is not None
@@ -162,7 +165,7 @@ async def test_the_other_sessions_are_named_only_to_the_one_who_decided() -> Non
 def _waiting(request_id: str, worker_id: str, **fields: Any) -> ApprovalRequest:
     now = time.time()
     return ApprovalRequest(
-        request_id, worker_id, "bob", f"{request_id}\n", ApprovalStatus.PENDING, now, now + 60, **fields
+        request_id, worker_id, "bob", None, f"{request_id}\n", ApprovalStatus.PENDING, now, now + 60, **fields
     )
 
 
@@ -187,6 +190,7 @@ def test_an_admin_who_connects_later_is_shown_what_waits(who: str) -> None:
     assert hub.approval_store.claim("done", ApprovalStatus.REJECTED, expected_revision=done.revision)
     app = FastAPI()
     app.state.uterm_authz = AuthorizationService()
+    app.state.uterm_registry = NO_SESSIONS
     app.include_router(hub.create_router())
     with TestClient(app) as client, client.websocket_connect("/ws/browser/w1/term") as ws:
         decoder = ControlFrameDecoder()

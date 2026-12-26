@@ -74,6 +74,54 @@
     },
     {
       "closed": null,
+      "name": "a mode that opens the terminal",
+      "payload": "{\"type\":\"open\",\"input_mode\":\"open\"}",
+      "viewer": [
+        {
+          "hijacked": false,
+          "input_mode": "open",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ]
+    },
+    {
+      "closed": null,
+      "name": "a mode that is the one it was",
+      "payload": "{\"type\":\"open\",\"input_mode\":\"hijack\"}",
+      "viewer": [
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ]
+    },
+    {
+      "closed": null,
+      "name": "no mode, which opens it too",
+      "payload": "{\"type\":\"open\"}",
+      "viewer": [
+        {
+          "hijacked": false,
+          "input_mode": "open",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ]
+    },
+    {
+      "closed": null,
+      "name": "a mode that is none",
+      "payload": "{\"type\":\"open\",\"input_mode\":\"closed\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
       "name": "a mode that is a list",
       "payload": "{\"type\":\"open\",\"input_mode\":[\"open\"]}",
       "viewer": []
@@ -89,6 +137,434 @@
       "name": "no object",
       "payload": "[1]",
       "viewer": []
+    }
+  ],
+  "tunnel_data": [
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61c3a9e282acf09f9880"
+        }
+      ],
+      "name": "whole characters",
+      "shown": "aé€😀"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61c3"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "a962"
+        }
+      ],
+      "name": "a character of two bytes, split after 1",
+      "shown": "aéb"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61e2"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "82ac62"
+        }
+      ],
+      "name": "a character of three bytes, split after 1",
+      "shown": "a€b"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61e282"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "ac62"
+        }
+      ],
+      "name": "a character of three bytes, split after 2",
+      "shown": "a€b"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61f0"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "9f988062"
+        }
+      ],
+      "name": "a character of four bytes, split after 1",
+      "shown": "a😀b"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61f09f"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "988062"
+        }
+      ],
+      "name": "a character of four bytes, split after 2",
+      "shown": "a😀b"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61f09f98"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "8062"
+        }
+      ],
+      "name": "a character of four bytes, split after 3",
+      "shown": "a😀b"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e2"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "82"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "ac"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "f0"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "9f"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "98"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "80"
+        }
+      ],
+      "name": "one byte a frame",
+      "shown": "€😀"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61ff62"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "80"
+        }
+      ],
+      "name": "a byte that begins nothing",
+      "shown": "a�b�"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61e282"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "62"
+        }
+      ],
+      "name": "a character that goes on with another letter",
+      "shown": "a�b"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e282"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e282ac"
+        }
+      ],
+      "name": "a character that begins anew",
+      "shown": "�€"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "eda0"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "80"
+        }
+      ],
+      "name": "half a surrogate pair",
+      "shown": "���"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "c0"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "af"
+        }
+      ],
+      "name": "an overlong form",
+      "shown": "��"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "f490"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "8080"
+        }
+      ],
+      "name": "beyond the last character",
+      "shown": "����"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e2"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": ""
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "82ac"
+        }
+      ],
+      "name": "an empty frame in between",
+      "shown": "€"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e282"
+        },
+        {
+          "channel": 2,
+          "flags": 0,
+          "hex": "c3"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "ac"
+        },
+        {
+          "channel": 2,
+          "flags": 0,
+          "hex": "a9"
+        }
+      ],
+      "name": "each channel for itself",
+      "shown": "€é"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61e282"
+        },
+        {
+          "channel": 1,
+          "flags": 1,
+          "hex": ""
+        }
+      ],
+      "name": "the channel ends in a character",
+      "shown": "a�"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61"
+        },
+        {
+          "channel": 1,
+          "flags": 1,
+          "hex": ""
+        }
+      ],
+      "name": "the channel ends between two",
+      "shown": "a"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e282"
+        },
+        {
+          "channel": 1,
+          "flags": 1,
+          "hex": ""
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "ac"
+        }
+      ],
+      "name": "nothing is left of it when the channel goes on",
+      "shown": "��"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e282"
+        },
+        {
+          "channel": 2,
+          "flags": 1,
+          "hex": ""
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "ac"
+        }
+      ],
+      "name": "another channel ends",
+      "shown": "€"
+    },
+    {
+      "ends": true,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61f09f98"
+        }
+      ],
+      "name": "the connection ends in a character",
+      "shown": "a�"
+    },
+    {
+      "ends": true,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "61"
+        }
+      ],
+      "name": "the connection ends between two",
+      "shown": "a"
+    },
+    {
+      "ends": true,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "e2"
+        },
+        {
+          "channel": 2,
+          "flags": 0,
+          "hex": "c3"
+        }
+      ],
+      "name": "the connection ends in one of each channel",
+      "shown": "��"
     }
   ],
   "tunnel_http": [

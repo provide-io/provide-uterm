@@ -46,13 +46,13 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.server.bridge.hub.ext import PolicyContext
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
 
     from provide.uterm.server.bridge.hub.core import TermHub
-    from provide.uterm.server.bridge.identity import Principal
 
 logger = get_logger(__name__)
 
@@ -233,11 +233,10 @@ class StateStore:
             st = hub.registry.get(worker_id)
             role = st.browsers.get(ws) if st else None
 
-        principal = None
-        if hub._identity_provider:
+        principal = getattr(getattr(ws, "state", None), "uterm_principal", None)
+        through_gateway = isinstance(principal, Principal) and principal.gateway is not None
+        if hub._identity_provider and not through_gateway:
             principal = await hub._identity_provider.resolve_principal(ws)
-        else:
-            principal = getattr(getattr(ws, "state", None), "uterm_principal", None)
 
         return self.policy_context_for(principal, worker_id, action, role)
 
@@ -280,6 +279,8 @@ class StateStore:
         return PolicyContext(
             worker_id=worker_id,
             client_id=client_id,
+            tenant_id=getattr(principal, "tenant_id", None),
+            session_tenant_id=self._hub.session_tenant(worker_id),
             role=role,
             action=action,
             metadata=metadata,

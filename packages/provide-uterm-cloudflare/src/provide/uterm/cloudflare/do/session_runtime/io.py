@@ -21,10 +21,10 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
-from provide.uterm.cloudflare._json_nesting import loads
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -140,6 +140,7 @@ class _SessionRuntimeIoMixin:
         browser_resume_tokens: dict[str, str]
         worker_ws: Any
         _credentials_at: float
+        _entry_lock: Any
         _ushell: Any
         _ushell_started: bool
         raw_sockets: Any
@@ -157,6 +158,7 @@ class _SessionRuntimeIoMixin:
         def _socket_browser_role(self, ws: Any) -> str: ...
         def _socket_worker_generation(self, ws: Any) -> str | None: ...
         def _restore_browser_identity(self, ws: Any) -> None: ...
+        def _only_watches(self, ws: Any) -> bool: ...
         def _serialize_socket_attachment(self, ws: Any, **kwargs: Any) -> None: ...
         def _set_browser_ownership_attachment(
             self,
@@ -391,19 +393,27 @@ class _SessionRuntimeIoMixin:
 
         If not, the alarm does it: the one that is set for a lease, or another.
         """
-        done = await update_kv_session(
-            self.env,
-            self.worker_id,
-            connected=connected,
-            hijacked=self.hijack.session is not None,
-            input_mode=self.input_mode,
-            recording_available=self.store.current_event_seq(self.worker_id) > 0,
-            meta=self.meta,
-            credentials_at=self._credentials_at,
-        )
-        if not done and self.hijack.session is None:
-            schedule_alarm(self.ctx, time.time() + KV_REFRESH_S)
+        async with self._entry_lock:
+            if self._deleted_at is not None:
+                return True
+            done = await update_kv_session(
+                self.env,
+                self.worker_id,
+                connected=connected,
+                hijacked=self.hijack.session is not None,
+                input_mode=self.input_mode,
+                recording_available=self.store.current_event_seq(self.worker_id) > 0,
+                meta=self.meta,
+                credentials_at=self._credentials_at,
+            )
+        if not done:
+            self.report_later()
         return done
+
+    def report_later(self) -> None:
+        """Have the alarm write to the registry. One that is set for a lease does so, too."""
+        if self.hijack.session is None:
+            schedule_alarm(self.ctx, time.time() + KV_REFRESH_S)
 
     # ------------------------------------------------------------------
     # Hijack state broadcast
@@ -519,7 +529,7 @@ class _SessionRuntimeIoMixin:
         frame_type = str(payload.get("type") or "")
         failed: list[CFWebSocket] = []
         for ws in all_ws:
-            if self._socket_role(ws) != "browser":
+            if self._socket_role(ws) != "browser" or (frame_type == "presence_leave" and self._only_watches(ws)):
                 continue
             ws_id = self.ws_key(ws)
             # Tier B: drop high-volume term frames to a congested viewer so one slow

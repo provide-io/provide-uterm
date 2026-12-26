@@ -13,6 +13,7 @@
  */
 
 import type { Duplex } from "node:stream";
+import { identityOf } from "../auth/tenancy.ts";
 import { CAP_GRAPHICAL_ATTACH, dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
@@ -38,21 +39,8 @@ export const CONSOLE_CLOSE_TIMEOUT_MS = 1000;
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
 
-/** What closes each open page, by its session. */
-const pagesOf = perApp(() => new Map<string, Set<() => void>>());
-
-/** Call `end` if the session goes, until what this returns is called. */
-function untilSessionEnds(app: AppServices, sessionId: string, end: () => void): () => void {
-  const pages = pagesOf(app);
-  const open = pages.get(sessionId) ?? new Set();
-  pages.set(sessionId, open.add(end));
-  return () => {
-    open.delete(end);
-    if (open.size === 0) {
-      pages.delete(sessionId);
-    }
-  };
-}
+/** The open pages, each with its session. */
+const pagesOf = perApp(() => new Map<SocketConnection, string>());
 
 const INSUFFICIENT = "insufficient privileges";
 
@@ -77,17 +65,18 @@ async function refused(
   workerId: string,
   hijackId: string,
 ): Promise<string | undefined> {
-  if (!(await mayAttach(app, principal, workerId)) || highestRole(principal) === "viewer") {
+  if (highestRole(principal) === "viewer") {
     return INSUFFICIENT;
   }
   const lease = app.hub.liveLease(workerId, hijackId);
   if (lease === undefined) {
     return "invalid or expired hijack session";
   }
-  if (lease.acquiredBy !== undefined && lease.acquiredBy !== principal.subject_id) {
+  if (lease.acquiredBy !== undefined && lease.acquiredBy !== identityOf(principal)) {
     return "hijack lease not owned by caller";
   }
-  return undefined;
+  // The lease does not stand for the rights: it outlives the one that it was taken by.
+  return (await mayAttach(app, principal, workerId)) ? undefined : INSUFFICIENT;
 }
 
 /** What a browser sends, as the bytes they are and however it cut them up. */
@@ -121,10 +110,12 @@ function browserInput(connection: SocketConnection, complain: () => void): ByteS
 function consoleInput(console: Duplex): (message: Uint8Array) => Promise<void> {
   return (message) =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => console.destroy(new Error("the console has stopped reading")),
-        CONSOLE_WRITE_TIMEOUT_MS,
-      );
+      const timer = setTimeout(() => {
+        const error = new Error("the console has stopped reading");
+        console.destroy(error);
+        // Whoever was destroyed over a write need not say what became of it.
+        reject(error);
+      }, CONSOLE_WRITE_TIMEOUT_MS);
       console.write(message, (error) => {
         clearTimeout(timer);
         if (error) {
@@ -220,12 +211,12 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
     connection.close(1000, "eof");
   };
   return async (connection, gone) => {
-    // The relay ends with the page it is for.
-    const stay = untilSessionEnds(app, workerId, () => connection.close(1000, "session ended"));
+    const pages = pagesOf(app);
+    pages.set(connection, workerId);
     try {
       await relay(connection, gone);
     } finally {
-      stay();
+      pages.delete(connection);
     }
   };
 }
@@ -233,9 +224,12 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
 export const CONSOLE_RELAY: ServerFeature = {
   sockets: [{ template: "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc", open: openRelay }],
   install(app) {
-    app.sessions.onRemoved.push((sessionId) => {
-      for (const end of [...(pagesOf(app).get(sessionId) ?? [])]) {
-        end();
+    // The relay ends with the page it is for.
+    app.sessions.onRemoved.push((removed) => {
+      for (const [page, sessionId] of pagesOf(app)) {
+        if (sessionId === removed) {
+          page.close(1000, "session ended");
+        }
       }
     });
   },

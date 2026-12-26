@@ -33,7 +33,11 @@ export interface HijackAnswer {
   body: unknown;
 }
 
-/** As much of an HTTP client as this needs. */
+/**
+ * As much of an HTTP client as this needs.
+ *
+ * It must not follow a redirect: the token it sends is for this server.
+ */
 export interface HijackTransport {
   request(
     method: string,
@@ -139,6 +143,14 @@ export class HijackClient {
       const message = quoteNoCredentials(error instanceof Error ? error.message : String(error));
       this.#logger.requestFailed(method, path, undefined, message);
       return { ok: false, body: { error: message } };
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      // What it says is not handed on: it names where to go instead, and that
+      // is not the server's to choose.
+      const refusal = `redirect refused: HTTP ${response.status}`;
+      this.#logger.requestFailed(method, path, response.status, refusal);
+      return { ok: false, body: { error: refusal } };
     }
 
     let body: unknown;

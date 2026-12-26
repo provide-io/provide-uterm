@@ -29,8 +29,8 @@ function closingQuote(json: string, start: number): number {
  */
 export function nestsDeeperThan(json: string, limit: number): boolean {
   let depth = 0;
-  for (let at = 0; at < json.length; at += 1) {
-    const char = json[at];
+  let at = 0;
+  for (let char = json[at]; char !== undefined; char = json[at]) {
     if (char === '"') {
       at = closingQuote(json, at);
       if (at === -1) {
@@ -44,6 +44,7 @@ export function nestsDeeperThan(json: string, limit: number): boolean {
     } else if (char === "}" || char === "]") {
       depth -= 1;
     }
+    at += 1;
   }
   return false;
 }

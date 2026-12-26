@@ -17,8 +17,8 @@
  * free, whether a guessed token was well-formed.
  */
 
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { PY_SPACE_CLASS, pyStr, pyStrip } from "../pycompat/index.ts";
-import { canonicalTenantId } from "./api-keys.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
@@ -37,16 +37,9 @@ const KNOWN_ROLE_SET = new Set(KNOWN_ROLES);
  * the key a token names and hands that in.
  */
 export function applyCfAccessTeamDomain(auth: Record<string, unknown>): void {
-  let team = String(auth.cf_access_team_domain ?? "").trim();
-  if (team === "") {
-    return;
-  }
-  team = team.replace(/^https?:\/\//, "");
-  const slash = team.indexOf("/");
-  if (slash >= 0) {
-    team = team.slice(0, slash);
-  }
-  team = team.replace(/\.cloudflareaccess\.com$/, "").trim();
+  const domain = String(auth.cf_access_team_domain ?? "").trim();
+  const [host] = domain.replace(/^https?:\/\//, "").split("/") as [string];
+  const team = host.replace(/\.cloudflareaccess\.com$/, "").trim();
   if (team === "") {
     return;
   }
@@ -90,6 +83,8 @@ export interface ServerPrincipal {
   tunnel_share?: boolean | undefined;
   /** Who the tunnel link stands for that the caller holds besides, which is good for the terminal only. */
   link?: ServerPrincipal | undefined;
+  /** The SSH gateway this person came through, by its configured id. */
+  gateway?: string | undefined;
 }
 
 /**
@@ -116,22 +111,12 @@ const ROLE_SEPARATORS = new RegExp(`(?:,|${PY_SPACE_CLASS})+`);
  * rather than an error: the caller is anonymous either way.
  */
 export function extractBearerToken(headers: { get(name: string): string | null }): string | undefined {
-  const authorization = (headers.get("authorization") ?? "").trim();
-  if (authorization === "") {
-    return undefined;
-  }
-  const boundary = authorization.indexOf(" ");
-  if (boundary === -1) {
-    return undefined;
-  }
-  if (authorization.slice(0, boundary).toLowerCase() !== "bearer") {
-    return undefined;
-  }
-  // The reference falls back to "no token" for an empty remainder. That
-  // cannot happen once the whole header has been trimmed: a scheme followed
-  // by nothing but whitespace has already lost it, and was refused above as a
-  // header of one part.
-  return authorization.slice(boundary + 1).trim();
+  // A header that is not there reads as "null", which is no scheme either. The
+  // reference falls back to "no token" for an empty remainder; there is none
+  // once the whole header has been trimmed, as a scheme followed by nothing but
+  // whitespace is a header of one part then.
+  const header = String(headers.get("authorization")).trim();
+  return /^bearer /i.test(header) ? header.slice("bearer ".length).trim() : undefined;
 }
 
 /** The principal a request that proved nothing gets. */
@@ -146,6 +131,12 @@ export function anonymousPrincipal(): ServerPrincipal {
   };
 }
 
+/** What a claim lists: the parts of a text, the members of a list, and nothing for anything else. */
+function listed(claim: unknown, separators: RegExp): string[] {
+  const pieces: unknown[] = typeof claim === "string" ? claim.split(separators) : Array.isArray(claim) ? claim : [];
+  return pieces.map((piece) => pyStrip(pyStr(piece)));
+}
+
 /**
  * The roles a claim set is allowed to hold, after the allow-list.
  *
@@ -155,17 +146,14 @@ export function anonymousPrincipal(): ServerPrincipal {
  * may do least.
  */
 export function rolesFromClaims(claims: JwtClaims, settings: AuthSettings): ReadonlySet<string> {
-  const raw = claims[settings.jwt_roles_claim];
-  const pieces = typeof raw === "string" ? raw.split(ROLE_SEPARATORS) : Array.isArray(raw) ? raw : [];
-  const known = pieces.map((piece) => pyStrip(pyStr(piece)).toLowerCase()).filter((role) => KNOWN_ROLE_SET.has(role));
-  return known.length > 0 ? new Set(known) : filterKnownRoles([settings.jwt_default_role ?? ""]);
+  const claimed = listed(claims[settings.jwt_roles_claim], ROLE_SEPARATORS).map((role) => role.toLowerCase());
+  const known = claimed.filter((role) => KNOWN_ROLE_SET.has(role));
+  return known.length > 0 ? new Set(known) : filterKnownRoles([settings.jwt_default_role]);
 }
 
 /** The scopes a claim set holds. Unlike roles, these are not filtered. */
 export function scopesFromClaims(claims: JwtClaims, settings: AuthSettings): ReadonlySet<string> {
-  const raw = claims[settings.jwt_scopes_claim];
-  const pieces = typeof raw === "string" ? raw.split(SPACES) : Array.isArray(raw) ? raw : [];
-  return new Set(pieces.map((piece) => pyStrip(pyStr(piece))).filter((scope) => scope !== ""));
+  return new Set(listed(claims[settings.jwt_scopes_claim], SPACES).filter((scope) => scope !== ""));
 }
 
 /** The claim an issuer confines an admin to one session with. */
@@ -186,11 +174,10 @@ function adminSessionScope(claims: JwtClaims): string | null {
     return null;
   }
   const raw = claims[ADMIN_SESSION_SCOPE_CLAIM];
-  const scope = typeof raw === "string" ? pyStrip(raw) : "";
-  if (!ADMIN_SESSION_SCOPE.test(scope)) {
+  if (typeof raw !== "string" || !ADMIN_SESSION_SCOPE.test(pyStrip(raw))) {
     throw new JwtError("ValueError", `invalid ${ADMIN_SESSION_SCOPE_CLAIM} claim`);
   }
-  return scope;
+  return pyStrip(raw);
 }
 
 /**
@@ -234,7 +221,7 @@ export function principalFromJwtToken(
     throw new JwtError("ValueError", "sub claim is required");
   }
   const claimed = claims[settings.jwt_tenant_claim];
-  const rawTenant = claimed === undefined || claimed === null ? "" : pyStrip(pyStr(claimed));
+  const rawTenant = pyStrip(pyStr(claimed ?? ""));
   const tenant = canonicalTenantId(rawTenant);
   if (rawTenant !== "" && tenant === undefined) {
     throw new JwtError("ValueError", "invalid tenant_id claim");
@@ -261,12 +248,9 @@ export function resolveJwtPrincipal(
   settings: AuthSettings,
   now?: (() => number) | undefined,
 ): ServerPrincipal {
-  const token = extractBearerToken(headers);
-  if (token === undefined) {
-    return anonymousPrincipal();
-  }
   try {
-    return principalFromJwtToken(token, settings, now);
+    // No token reads as "undefined", which is none.
+    return principalFromJwtToken(String(extractBearerToken(headers)), settings, now);
   } catch {
     return anonymousPrincipal();
   }

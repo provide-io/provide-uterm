@@ -3,12 +3,12 @@
 
 //! Prompt guards on snapshots (Go `hub/resthelpers.go`).
 
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use serde_json::Value;
 
 use super::errors::{PromptRegexError, PromptRegexErrorKind};
 use super::eventbus::{py_text, Event};
-use super::patternsafety::{validate_pattern_safety, REGEX_SIZE_LIMIT};
+use crate::patterns::{compile, is_at_the_end_of, Flags, PatternError};
 
 /// Longest prompt guard regex, in characters.
 pub const MAX_EXPECT_REGEX_LEN: usize = 200;
@@ -23,41 +23,31 @@ pub fn extract_prompt_id(snapshot: Option<&Event>) -> Option<&str> {
         .filter(|id| !id.is_empty())
 }
 
-/// Compiles a prompt guard, case-insensitive and multi-line. An absent or empty
-/// one guards nothing.
+/// Compiles what a guarded send waits for on the screen. An absent or empty
+/// pattern guards nothing.
 ///
 /// # Errors
-/// [`PromptRegexError`] when it is too long, has a shape that would backtrack
-/// catastrophically in the reference, or does not compile.
-pub fn compile_expect_regex(pattern: Option<&str>) -> Result<Option<Regex>, PromptRegexError> {
+/// [`PromptRegexError`] when it is too long, may take too long, or is not in
+/// order.
+pub fn compile_expect_regex(
+    pattern: Option<&str>,
+    flags: Flags,
+) -> Result<Option<Regex>, PromptRegexError> {
     let Some(pattern) = pattern.filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
-    let refuse = |message: String, kind| PromptRegexError { message, kind };
-    if pattern.chars().count() > MAX_EXPECT_REGEX_LEN {
-        return Err(refuse(
-            "expect_regex too long".to_owned(),
-            PromptRegexErrorKind::TooLong,
-        ));
-    }
-    validate_pattern_safety(pattern).map_err(|e| {
-        refuse(
-            format!("unsafe expect_regex: {e}"),
-            PromptRegexErrorKind::Unsafe,
-        )
-    })?;
-    RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .multi_line(true)
-        .size_limit(REGEX_SIZE_LIMIT)
-        .build()
-        .map(Some)
-        .map_err(|e| {
-            refuse(
-                format!("invalid expect_regex: {e}"),
-                PromptRegexErrorKind::Invalid,
-            )
-        })
+    let compiled = compile(pattern, MAX_EXPECT_REGEX_LEN, flags);
+    compiled.map(Some).map_err(|error| {
+        use PromptRegexErrorKind::{Invalid, TooLong, Unsafe};
+        let (kind, message) = match &error {
+            PatternError::TooLong(_) => (TooLong, "expect_regex too long".to_owned()),
+            PatternError::Costly => (Unsafe, format!("unsafe expect_regex: {error}")),
+            // What is wrong with it, and where.
+            PatternError::Invalid(why) => (Invalid, format!("invalid expect_regex: {why}")),
+            PatternError::TwoKinds => (Invalid, format!("invalid expect_regex: {error}")),
+        };
+        PromptRegexError { message, kind }
+    })
 }
 
 /// Whether a snapshot shows the expected prompt and matches the expected regex.
@@ -75,7 +65,7 @@ pub fn snapshot_matches(
         return false;
     }
     expect_regex.is_none_or(|regex| match snapshot.get("screen") {
-        Some(Value::String(screen)) => regex.is_match(screen),
-        other => regex.is_match(&py_text(other)),
+        Some(Value::String(screen)) => is_at_the_end_of(regex, screen),
+        other => is_at_the_end_of(regex, &py_text(other)),
     })
 }

@@ -21,6 +21,8 @@ untested. ``no tests`` is not in the gate's stats dict, so the failure printed
 
 from __future__ import annotations
 
+import ast
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -33,7 +35,7 @@ if str(REPOSITORY_ROOT / "scripts") not in sys.path:
 
 import mutation_gate_config
 
-_SCOPED_LISTS = ("BRIDGE_HUB_MUTATION_TESTS", "PROCESS_MANAGER_MUTATION_TESTS")
+_SCOPED_LISTS = ("BRIDGE_HUB_MUTATION_TESTS", "OWN_SUITES_MUTATION_TESTS", "PROCESS_MANAGER_MUTATION_TESTS")
 
 
 def _root_selection() -> set[str]:
@@ -45,3 +47,65 @@ def _root_selection() -> set[str]:
 def test_scoped_list_is_subset_of_root_selection(name: str) -> None:
     missing = sorted(set(getattr(mutation_gate_config, name)) - _root_selection())
     assert missing == [], f"{name} suites absent from root pytest_add_cli_args_test_selection: {missing}"
+
+
+def test_a_file_with_suites_of_its_own_is_judged_by_those() -> None:
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    suites = mutation_gate_config.OWN_SUITES
+    # The routes are on the perimeter as a directory.
+    listed = {path for path in suites if "/routes/" not in path}
+    assert listed <= set(config["tool"]["mutmut"]["source_paths"])
+    one, other = "src/provide/uterm/server/gateway_pass.py", "src/provide/uterm/server/ssh_key_text.py"
+    assert mutation_gate_config.scoped_test_selection([one]) == suites[one]
+    assert mutation_gate_config.scoped_test_selection([one, other, one]) == (*suites[one], *suites[other])
+    assert mutation_gate_config.scoped_test_selection([one, "src/provide/uterm/server/auth.py"]) is None
+
+
+def test_every_selected_suite_is_in_the_copy_that_mutmut_runs() -> None:
+    """pytest gives up on all of them for one it does not find, so nothing is checked."""
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    copied = [str(entry) for entry in config["also_copy"]]
+    missing = [
+        suite for suite in sorted(_root_selection()) if not any(f"{suite}/".startswith(f"{at}/") for at in copied)
+    ]
+    assert missing == []
+
+
+def _relative_imports(suite: Path) -> set[Path]:
+    """Where the modules are that *suite* names from where it is, relative to the repository."""
+    found = set()
+    for node in ast.walk(ast.parse(suite.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            beside = suite.parents[node.level - 1].joinpath(*(node.module or "").split("."))
+            found.add(beside.relative_to(REPOSITORY_ROOT))
+    return found
+
+
+def test_whatever_a_selected_suite_imports_is_in_that_copy_too() -> None:
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    copied = [str(entry).removesuffix(".py") for entry in config["also_copy"]]
+    missing = {
+        f"{suite} imports {module}"
+        for suite in _root_selection()
+        for file in ([REPOSITORY_ROOT / suite] if suite.endswith(".py") else (REPOSITORY_ROOT / suite).rglob("*.py"))
+        for module in _relative_imports(file)
+        if not any(f"{module}/".startswith(f"{at}/") for at in copied)
+    }
+    assert missing == set()
+
+
+def test_a_selected_suite_names_its_helpers_from_where_it_is() -> None:
+    """The core package has a ``tests`` of its own, and in one run with it that name is the core's."""
+    said = {
+        suite
+        for suite in _root_selection()
+        if suite.endswith(".py")
+        and re.search(r"^from tests\b", (REPOSITORY_ROOT / suite).read_text(encoding="utf-8"), re.MULTILINE)
+    }
+    assert said == set()
+
+
+def test_every_file_of_the_perimeter_is_there() -> None:
+    """mutmut makes no mutants of a path that leads nowhere, and the list still names it."""
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    assert [path for path in config["source_paths"] if not (REPOSITORY_ROOT / path).exists()] == []

@@ -9,25 +9,27 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import WebSocket  # noqa: TC002
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 
 from provide.uterm.manager.auth import refuse_unauthenticated_bind
 from provide.uterm.manager.constants import (
     ACTIVE_STATES,
     RUNNING_STATES,
     SAVE_INTERVAL_S,
-    TERMINAL_STATES,
     TIMESERIES_INTERVAL_S,
 )
 from provide.uterm.manager.models import AgentStatusBase, SwarmStatus
 from provide.uterm.manager.timeseries import TimeseriesManager
 
 if TYPE_CHECKING:
+    import socket
     import subprocess
 
     from provide.uterm.manager.config import ManagerConfig
@@ -80,6 +82,8 @@ class AgentManager:
         self._swarm_status_builder = swarm_status_builder
 
         self._background_tasks: set[asyncio.Task[Any]] = set()
+        self._closed = False
+        self._writing = threading.Lock()
         self._state_lock = asyncio.Lock()
         self._ws_lock = asyncio.Lock()
 
@@ -141,8 +145,39 @@ class AgentManager:
 
     # --- Fleet operations ---
 
+    @property
+    def free_places(self) -> int:
+        """How many agents more there may be."""
+        return self.max_agents - len(self.agents)
+
+    def set_desired(self, count: int) -> None:
+        """Have the fleet be of *count* agents from now on, or raise ``ValueError`` with what to tell the caller."""
+        if count < 0:
+            raise ValueError("count must be >= 0")
+        if count > self.max_agents:
+            raise ValueError(f"count must be <= max agents ({self.max_agents})")
+        self.desired_agents = count
+        self.agent_process_manager.sync_next_agent_index()
+
+    def refuse_oversized_batch(self, size: int) -> None:
+        """Raise ``ValueError`` when *size* agents are more than there may be.
+
+        Told before the first is started: the others would only be missing later.
+        """
+        if size > self.max_agents:
+            raise ValueError(f"config_paths must not exceed max agents ({self.max_agents})")
+
+    def _want_nobody(self) -> None:
+        self.desired_agents = 0
+        self.agent_process_manager.cancel_restarts()
+
     async def kill_all(self) -> dict[str, Any]:
-        """Cancel pending spawns and kill all running agent processes."""
+        """Cancel pending spawns and kill all running agent processes.
+
+        They stay that way: no agent is wanted any more, and none comes back
+        that was to restart.
+        """
+        self._want_nobody()
         await self.cancel_spawn()
         killed: list[str] = []
         for agent_id in list(self.processes.keys()):
@@ -155,6 +190,7 @@ class AgentManager:
 
     async def clear_swarm(self) -> dict[str, Any]:
         """Kill all processes and remove all agent registrations."""
+        self._want_nobody()
         await self.cancel_spawn()
         for agent_id in list(self.processes.keys()):
             with contextlib.suppress(OSError, RuntimeError):
@@ -170,7 +206,7 @@ class AgentManager:
 
     async def prune_dead(self) -> dict[str, Any]:
         """Remove agents in terminal states (stopped/error/completed)."""
-        dead_ids = [bid for bid, b in self.agents.items() if b.state in TERMINAL_STATES]
+        dead_ids = [bid for bid, b in self.agents.items() if self.agent_process_manager.has_finished(b)]
         for bid in dead_ids:
             with contextlib.suppress(AttributeError, RuntimeError):
                 self.agent_process_manager.release_agent_account(bid)
@@ -318,17 +354,32 @@ class AgentManager:
 
     # --- State persistence ---
 
+    async def save(self) -> None:
+        """Write the fleet down for the next start, if there is a place for it."""
+        if not self.state_file:
+            return
+        state = {
+            "timestamp": time.time(),
+            "desired_agents": self.desired_agents,
+            "swarm_paused": self.swarm_paused,
+            "bust_respawn": self.bust_respawn,
+            "agents": {bid: agent.model_dump() for bid, agent in self.agents.items()},
+        }
+        await asyncio.to_thread(self._write_state, state)
+
     def _write_state(self, state: dict[str, Any]) -> None:
         """Write state dict to disk atomically (safe from a thread)."""
         state_path = Path(self.state_file)
         tmp = state_path.with_suffix(".tmp")
-        try:
-            tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-            tmp.replace(state_path)
-        except (OSError, ValueError) as exc:
-            logger.exception("state_save_failed", error=str(exc), state_file=self.state_file)
-            with contextlib.suppress(OSError):
-                tmp.unlink(missing_ok=True)
+        # Who asked for the one before may be gone, and it still being written.
+        with self._writing:
+            try:
+                tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+                tmp.replace(state_path)
+            except (OSError, ValueError) as exc:
+                logger.exception("state_save_failed", error=str(exc), state_file=self.state_file)
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
 
     def _restore_agent(self, agent_id: str, agent_data: dict[str, Any]) -> None:
         """Restore one agent from saved state if not already present."""
@@ -348,7 +399,7 @@ class AgentManager:
             with Path(self.state_file).open() as f:
                 state = json.load(f)
                 if "desired_agents" in state:
-                    self.desired_agents = int(state["desired_agents"] or 0)
+                    self.desired_agents = min(max(int(state["desired_agents"] or 0), 0), self.max_agents)
                 if "swarm_paused" in state:
                     self.swarm_paused = bool(state["swarm_paused"])
                 if "bust_respawn" in state:
@@ -390,14 +441,7 @@ class AgentManager:
         async def save_periodically() -> None:
             while True:
                 await asyncio.sleep(self.config.save_interval_s or SAVE_INTERVAL_S)
-                state = {
-                    "timestamp": time.time(),
-                    "desired_agents": self.desired_agents,
-                    "swarm_paused": self.swarm_paused,
-                    "bust_respawn": self.bust_respawn,
-                    "agents": {bid: agent.model_dump() for bid, agent in self.agents.items()},
-                }
-                await asyncio.to_thread(self._write_state, state)
+                await self.save()
 
         _hold(asyncio.create_task(save_periodically()))
 
@@ -406,12 +450,37 @@ class AgentManager:
             host=_host,
             port=_port,
             log_level=self.config.log_level.lower(),
+            timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
         )
         server = uvicorn.Server(config)
         self._server = server
+        shut_down = server.shutdown
+
+        async def shutdown(sockets: list[socket.socket] | None = None) -> None:
+            await shut_down(sockets)
+            await self.close()
+
+        # Not only after ``serve``: a signal that ended that is raised once more
+        # at its end, and ends this process there.
+        server.shutdown = shutdown  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
         try:
             await server.serve()
         finally:
-            hub = getattr(self, "term_hub", None)
-            if hub is not None:
-                await hub.shutdown()
+            # One that never served is not the one whose state is on disk.
+            await self.close(save=False)
+
+    async def close(self, *, save: bool = True) -> None:
+        """End every worker, and write the fleet down. How many agents are wanted is kept."""
+        if self._closed:
+            return
+        self._closed = True
+        tasks = tuple(self._background_tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await self.agent_process_manager.close()
+        if save:
+            await self.save()
+        hub = getattr(self, "term_hub", None)
+        if hub is not None:
+            await hub.shutdown()

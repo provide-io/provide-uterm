@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.entry import Default
 
@@ -70,26 +71,6 @@ def test_read_header_returns_empty_when_no_name_matches() -> None:
     assert _read_header(req, "X-First", "X-Missing") == ""
 
 
-async def test_resolve_principal_id_cf_access_service_token_header_is_not_trusted() -> None:
-    """Raw CF Access service-token header does not establish principal identity."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.auth import _resolve_principal_id
-
-    config = CloudflareConfig.from_env(
-        SimpleNamespace(
-            AUTH_MODE="jwt",
-            JWT_JWKS_URL=JWKS_URL,
-            WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
-        )
-    )
-    client_id = "abc123.access"
-    req = SimpleNamespace(
-        headers=SimpleNamespace(get=lambda k, d=None: client_id if k.lower() == "cf-access-client-id" else d)
-    )
-    result = await _resolve_principal_id(req, config)
-    assert result == "anonymous"
-
-
 def _make_default(env_attrs: dict | None = None) -> Default:
     # from_env only accepts jwt mode now; build a valid jwt config and override the
     # in-memory mode to ``dev`` unless the caller explicitly requested jwt enforcement.
@@ -116,6 +97,7 @@ def _make_default(env_attrs: dict | None = None) -> Default:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_inspect_page_with_valid_share_cookie_gets_inspect_kind() -> None:
     """F3: /app/inspect/{id} with a share cookie renders page_kind='inspect'."""
     import json as _json
@@ -137,6 +119,7 @@ async def test_inspect_page_with_valid_share_cookie_gets_inspect_kind() -> None:
     assert bootstrap["page_kind"] == "inspect"
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_replay_page_with_valid_share_cookie_gets_replay_kind() -> None:
     """F3: /app/replay/{id} with a share cookie renders page_kind='replay'."""
     import json as _json

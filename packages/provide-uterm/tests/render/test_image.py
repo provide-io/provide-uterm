@@ -397,6 +397,17 @@ def test_fps_calculation_exact_value() -> None:
     assert fps == pytest.approx(10.0)
 
 
+@pytest.mark.parametrize("kind", ["GIF", "PNG", "WEBP"])
+@pytest.mark.parametrize(("durations", "fps"), [([40, 200, 400], 25.0), ([0, 200, 400], 0.0)])
+def test_an_animation_is_as_fast_as_its_first_picture_says(kind: str, durations: list[int], fps: float) -> None:
+    pictures = [Image.new("RGB", (4, 4), color) for color in ("red", "lime", "blue")]
+    out = io.BytesIO()
+    pictures[0].save(out, kind, save_all=True, append_images=pictures[1:], duration=durations)
+    drawn, speed = image_to_ansi_frames(out.getvalue(), cols=1, rows=1)
+    assert len(drawn) == 3
+    assert speed == fps
+
+
 def test_fps_calculation_10ms_duration() -> None:
     data = _make_gif_with_duration(10, n_frames=2)
     _, fps = image_to_ansi_frames(data)

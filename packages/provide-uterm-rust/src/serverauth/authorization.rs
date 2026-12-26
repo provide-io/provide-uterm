@@ -175,6 +175,7 @@ impl LocalAuthorizationProvider {
 
     fn owner(principal: &Principal, session: &SessionDefinition) -> bool {
         session.owner.as_ref() == Some(&principal.subject_id)
+            && session.tenant_id == principal.tenant_id
     }
 
     fn reads(principal: &Principal, session: &SessionDefinition) -> bool {
@@ -350,12 +351,76 @@ impl AuthorizationService {
         !principal.is_only_a_link() && self.is_admin(principal).await
     }
 
+    /// Whether `session` is of the tenant of `principal`, who reaches nothing of
+    /// another.
+    ///
+    /// Asked ahead of the provider, so that none can let anybody else in. Without
+    /// a tenant, an admin is one of the whole server, and a grant that names one
+    /// session is good for it, whichever tenant that is of.
+    pub async fn belongs(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        let tenant = session.tenant_id.as_deref();
+        let is_granted = || principal.names_session(&session.session_id);
+        self.is_within(principal, tenant, is_granted).await
+    }
+
+    /// As [`Self::belongs`], of a connection profile.
+    pub async fn profile_belongs(
+        &self,
+        principal: &Principal,
+        profile: &ConnectionProfile,
+    ) -> bool {
+        let tenant = profile.tenant_id.as_deref();
+        self.is_within(principal, tenant, || false).await
+    }
+
+    async fn is_within(
+        &self,
+        principal: &Principal,
+        tenant: Option<&str>,
+        is_granted: impl FnOnce() -> bool + Send,
+    ) -> bool {
+        if principal.tenant_id.is_some() || tenant.is_none() {
+            return principal.tenant_id.as_deref() == tenant;
+        }
+        is_granted() || self.is_admin(principal).await
+    }
+
+    /// Whether `principal` is in the session's tenant, or holds a link to the
+    /// session.
+    pub async fn reaches(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        for one in identities(principal) {
+            if self.belongs(&one, session).await {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether the session is there for `principal`, who is told otherwise that
+    /// there is none of that id.
+    pub async fn can_know_of(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        session.visibility == Visibility::Public || self.reaches(principal, session).await
+    }
+
+    async fn may_deal_with(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        self.can_use_connector(principal, &session.connector_type)
+            .await
+            && self.belongs(principal, session).await
+    }
+
+    async fn may_deal_with_profile(
+        &self,
+        principal: &Principal,
+        profile: &ConnectionProfile,
+    ) -> bool {
+        self.can_use_connector(principal, profile.connector_type.as_str())
+            .await
+            && self.profile_belongs(principal, profile).await
+    }
+
     /// See [`AuthorizationProvider::is_owner`].
     pub async fn is_owner(&self, principal: &Principal, session: &SessionDefinition) -> bool {
-        if !self
-            .can_use_connector(principal, &session.connector_type)
-            .await
-        {
+        if !self.may_deal_with(principal, session).await {
             return false;
         }
         self.judge_of(principal).is_owner(principal, session).await
@@ -401,7 +466,9 @@ impl AuthorizationService {
     }
 
     async fn may_read_session(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        // Whoever is not of its tenant may watch a public session.
         !self.share_viewer_revoked(principal, &session.session_id)
+            && (session.visibility == Visibility::Public || self.belongs(principal, session).await)
             && self.provider.can_read_session(principal, session).await
     }
 
@@ -420,7 +487,9 @@ impl AuthorizationService {
             return false;
         }
         for one in identities(principal) {
+            // Whoever is not of its tenant has no part in its past, public or not.
             if !self.share_viewer_revoked(&one, &session.session_id)
+                && self.belongs(&one, session).await
                 && self.provider.can_read_recording(&one, session).await
             {
                 return true;
@@ -442,10 +511,7 @@ impl AuthorizationService {
         session: &SessionDefinition,
         action: Capability,
     ) -> bool {
-        if !self
-            .can_use_connector(principal, &session.connector_type)
-            .await
-        {
+        if !self.may_deal_with(principal, session).await {
             return false;
         }
         self.judge_of(principal)
@@ -484,10 +550,7 @@ impl AuthorizationService {
         principal: &Principal,
         profile: &ConnectionProfile,
     ) -> bool {
-        if !self
-            .can_use_connector(principal, profile.connector_type.as_str())
-            .await
-        {
+        if !self.may_deal_with_profile(principal, profile).await {
             return false;
         }
         self.judge_of(principal)
@@ -501,10 +564,7 @@ impl AuthorizationService {
         principal: &Principal,
         profile: &ConnectionProfile,
     ) -> bool {
-        if !self
-            .can_use_connector(principal, profile.connector_type.as_str())
-            .await
-        {
+        if !self.may_deal_with_profile(principal, profile).await {
             return false;
         }
         self.judge_of(principal)
@@ -527,8 +587,10 @@ impl AuthorizationService {
         }
         let mut highest = Role::Viewer;
         for one in identities(principal) {
-            let role = self.provider.resolve_browser_role(&one, session).await;
-            highest = highest.max(role);
+            if self.belongs(&one, session).await {
+                let role = self.provider.resolve_browser_role(&one, session).await;
+                highest = highest.max(role);
+            }
         }
         highest
     }

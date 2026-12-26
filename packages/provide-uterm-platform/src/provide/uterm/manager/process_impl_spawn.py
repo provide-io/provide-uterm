@@ -57,6 +57,9 @@ _GROUP_POLL_S = 0.02
 # option.
 _AGENT_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 
+# What an agent is noted with when its process ends.
+_TOLD_OF_THE_END = ("stopped_at", "completed_at", "exit_reason", "error_message", "error_type", "error_timestamp")
+
 __all__ = [
     "_build_preexec_rlimit_fn",
     "_spawn_platform_kwargs",
@@ -70,11 +73,29 @@ async def spawn_agent(self: AgentProcessManager, config_path: str, agent_id: str
     if not _AGENT_ID_RE.fullmatch(agent_id):
         raise RuntimeError(f"Invalid agent id: {agent_id!r}")
     self.note_agent_id(agent_id)
-    if agent_id not in self.manager.agents and len(self.manager.agents) >= self.manager.max_agents:
+    if self._closing:
+        raise RuntimeError("Manager is shutting down")
+    process = self.manager.processes.get(agent_id)
+    if agent_id in self._starting or (process is not None and process.poll() is None):
+        # A second process under one id would leave the first to nobody.
+        raise RuntimeError(f"Agent {agent_id} is already running")
+    # Those that are being started have a place already, though nobody sees them yet.
+    taken = self.manager.agents.keys() | self._starting.keys()
+    if agent_id not in taken and len(taken) >= self.manager.max_agents:
         raise RuntimeError(f"Max agents ({self.manager.max_agents}) reached")
     if not Path(config_path).exists():
         raise RuntimeError(f"Config not found: {config_path}")
 
+    # Carried through also when who asked for it is gone: a process that was
+    # started and not entered would be one nobody knows of.
+    start = asyncio.create_task(_start(self, config_path, agent_id))
+    self._starting[agent_id] = start
+    start.add_done_callback(lambda _start: self._starting.pop(agent_id))
+    return await asyncio.shield(start)
+
+
+async def _start(self: AgentProcessManager, config_path: str, agent_id: str) -> str:
+    """Start an agent there is room for."""
     logger.info("spawning_agent", agent_id=agent_id, config_path=config_path)
 
     worker_type, raw = await self._load_worker_type(config_path)
@@ -99,10 +120,14 @@ async def spawn_agent(self: AgentProcessManager, config_path: str, agent_id: str
         async with self.manager._state_lock:
             if agent_id in self.manager.agents:
                 self.manager.agents[agent_id].pid = process.pid
+                # What a restart starts it from again.
+                self.manager.agents[agent_id].config = config_path
                 self.manager.agents[agent_id].state = "running"
                 self.manager.agents[agent_id].last_update_time = time.time()
                 self.manager.agents[agent_id].started_at = time.time()
-                self.manager.agents[agent_id].stopped_at = None
+                # How the process before it ended says nothing about this one.
+                for told in _TOLD_OF_THE_END:
+                    setattr(self.manager.agents[agent_id], told, None)
             else:
                 # ``last_update_time`` defaults to 0.0 on the model
                 # (see manager/models.py). Without seeding it here the

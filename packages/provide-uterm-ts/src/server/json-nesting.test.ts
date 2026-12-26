@@ -10,21 +10,26 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { clearEgressCache } from "../egress/index.ts";
 import { parsePamEvent } from "../pty/index.ts";
 import { LocalFileRecordingStore } from "../recording/index.ts";
 import { rawBytesFromLog, replayLogText } from "../replay/index.ts";
 import { webhookAllows } from "../serverauth/index.ts";
 import { castFrames } from "../shell/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ADMIN, ask, bearer, NOW, serve } from "../testing/served.ts";
+import { decodeControl } from "../tunnel/index.ts";
 import { AuditLog } from "./audit-log.ts";
 import { WebhookInputPolicyGate } from "./input-policy.ts";
 import { KeySet } from "./key-set.ts";
+import { WebhookRecordingStore } from "./recording-webhook.ts";
 import { WebhookIdentity } from "./webhook-identity.ts";
 import { answerTo } from "./webhook-question.ts";
+import { httpMessage } from "./ws/tunnel-socket.ts";
 
 /** What a door is given: the fields that make it answer, and one more that nests. */
 interface Door {
@@ -129,13 +134,29 @@ const DOORS: Record<string, Door> = {
   "an input policy": {
     fields: { action: "allow" },
     answers: said(async () => {
-      const context = { workerId: "w1", clientId: "ada", role: "admin", action: "input", metadata: {} } as const;
+      const context = {
+        workerId: "w1",
+        clientId: "ada",
+        tenantId: null,
+        sessionTenantId: null,
+        role: "admin",
+        action: "input",
+        metadata: {},
+      } as const;
       return (await new WebhookInputPolicyGate(SERVICE).interceptInput("ls", context)).action;
     }),
   },
   "a service that is asked": {
     fields: { allow: true },
     answers: said(async () => (await answerTo({ ...SERVICE, secret: null }, {})).allow),
+  },
+  "a service that keeps recordings": {
+    fields: { exists: true },
+    answers: said(async () => {
+      const { logger } = recording();
+      const store = new WebhookRecordingStore({ ...SERVICE, secret: null, logger, onMetric: () => undefined });
+      return (await store.recordingMeta("s1")).exists;
+    }),
   },
   "a decision": { fields: { allow: true }, answers: webhookAllows },
   "a recording": {
@@ -192,5 +213,105 @@ describe.each(Object.entries(DOORS))("%s", (_name, door) => {
 
   it.each([65, 5000, 200_000])("is no JSON at %i levels", async (levels) => {
     expect(await door.answers(nesting(door, levels))).toEqual(await door.answers(nesting(door, 3).slice(0, -1)));
+  });
+});
+
+interface Row {
+  door: string;
+  before: string;
+  after: string;
+  lists: number;
+  result: unknown;
+  malformed: unknown;
+  secret?: string;
+  header?: string;
+  claims?: string;
+  method?: string;
+  path?: string;
+}
+const CORPUS = loadGolden<{ doors: Row[] }>("jsonnesting_golden.json").doors;
+
+/** Whether whoever comes with a token of these two texts, which is alice's, is let in. */
+async function subject({ secret = "", header = "", claims = "" }: Partial<Row>): Promise<string | null> {
+  const signed = `${base64(header)}.${base64(claims)}`;
+  const signature = createHmac("sha256", secret).update(signed).digest("base64url");
+  const auth = { ...JWT_AUTH, jwt_public_key_pem: secret, jwt_algorithms: ["HS256"] };
+  const token = { Authorization: `Bearer ${signed}.${signature}` };
+  return (await ask(serve([], { auth }), "GET", "/api/sessions", undefined, token)).status === 200 ? "alice" : null;
+}
+
+/** What an attempt gives, or what is made of how it failed. */
+async function attempt(give: () => unknown, failed: (message: string) => unknown): Promise<unknown> {
+  try {
+    return await give();
+  } catch (error) {
+    return failed((error as Error).message);
+  }
+}
+
+const TYPED = (type: unknown) => ({ type });
+const sent = async (text: string, { method, path }: Row) =>
+  (await ask(serve([{ session_id: "s1" }]), method as string, path as string, text)).status;
+const cast = (text: string) =>
+  attempt(
+    async () => ({ frames: await castFrames(bytes(text), 10) }),
+    (message) => ({ error: message.split(":")[0] }),
+  );
+
+/** What each door that this server has makes of a text. */
+const OF_THE_CORPUS: Record<string, (text: string, row: Row) => unknown> = {
+  control_frame: (text) =>
+    attempt(
+      () => ({
+        frames: new ControlFrameDecoder().feed(`\x10\x02${text.length.toString(16).padStart(8, "0")}:${text}`).length,
+      }),
+      (error) => ({ error }),
+    ),
+  tunnel_control: (text) =>
+    attempt(
+      () => TYPED(decodeControl(bytes(text)).type),
+      (error) => ({ error }),
+    ),
+  tunnel_http: (text) =>
+    attempt(
+      () => TYPED(httpMessage(bytes(text)).type),
+      () => null,
+    ),
+  token_header: (header, row) => subject({ ...row, header }),
+  token_claims: (claims, row) => subject({ ...row, claims }),
+  body_session: sent,
+  body_input_mode: sent,
+  policy_webhook: webhookAllows,
+  jwks: (text) => {
+    wire.answer = () => ({ body: text });
+    return new KeySet({ ...OUTBOUND, url: URL_ }).key("k").then(
+      () => 1,
+      () => null,
+    );
+  },
+  pam_notify_line: (text) => parsePamEvent(bytes(text))?.username ?? null,
+  recording: async (text) => {
+    writeFileSync(join(directory, "s3.jsonl"), text);
+    return (await new LocalFileRecordingStore(directory).getEntries("s3")).map(({ event }) => event);
+  },
+  cast_header: cast,
+  cast_event: cast,
+};
+
+/** What this server does not have yet, and the identity service, whose answer has a signature that is asked above. */
+const ELSEWHERE = ["body_pam_event", "capture_record", "identity_webhook", "owner_hook", "spawn_policy_webhook"];
+
+describe("the doors of the reference", () => {
+  it("are all here, or known to be missing", () => {
+    expect([...new Set(CORPUS.map(({ door }) => door))].toSorted()).toEqual(
+      [...Object.keys(OF_THE_CORPUS), ...ELSEWHERE].toSorted(),
+    );
+  });
+
+  it.each(CORPUS.filter(({ door }) => door in OF_THE_CORPUS))("$door, $lists lists in each other", async (row) => {
+    const answers = OF_THE_CORPUS[row.door] as (text: string, row: Row) => unknown;
+    const { before, after, lists } = row;
+    expect(await answers(`${before}${"[".repeat(lists)}${"]".repeat(lists)}${after}`, row)).toEqual(row.result);
+    expect(await answers(`${before}[${after}`, row)).toEqual(row.malformed);
   });
 });

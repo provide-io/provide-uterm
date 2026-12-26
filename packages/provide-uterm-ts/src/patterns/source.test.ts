@@ -111,6 +111,24 @@ const FOUND: readonly (readonly [pattern: string, found: readonly string[], notF
   ["\u{1f600}+$", ["\u{1f600}\u{1f600}"], []],
   [".$", ["\u{1f600}"], []],
   ["^.$", ["\u{1f600}"], []],
+  ["(?m)^$", ["", "a\n", "\n\na"], ["a", "ab"]],
+  ["(?x:a| b)", ["b"], []],
+  ["(?x)a| b", ["b"], []],
+  ["a| b", [" b"], ["b"]],
+  ["[ab]|[^cd]", ["z", "a"], ["c"]],
+  ["^a{2?}$", ["a{2}", "a{}"], ["a{?}"]],
+  ["(?a)i", ["i"], ["I"]],
+  ["(?ia)!", ["!"], ["S", "k"]],
+  ["(?i)_", ["_"], ["i"]],
+  ["(?a)(?s:\\w)", ["a"], ["\xe9"]],
+];
+
+/** How far CPython 3.14 gets in a text. */
+const ENDS: readonly (readonly [pattern: string, text: string, end: number])[] = [
+  ["a+", "aaa", 3],
+  ["a+?", "aaa", 1],
+  ["a++", "aaa", 3],
+  ["a{2,}?", "aaaa", 2],
 ];
 
 describe("a pattern as this engine takes it", () => {
@@ -122,6 +140,19 @@ describe("a pattern as this engine takes it", () => {
     };
     expect(found.filter((text) => !isFound(text))).toEqual([]);
     expect(notFound.filter(isFound)).toEqual([]);
+  });
+
+  it.each(ENDS)("gets as far as CPython does: %j in %j", (pattern, text, end) => {
+    const expression = toRegExp(parsePattern(pattern));
+    expect(expression.test(text)).toBe(true);
+    expect(expression.lastIndex).toBe(end);
+  });
+
+  it("asks in two ways only for what is named in a category's company, or is an i", () => {
+    const written = (pattern: string) => toRegExp(parsePattern(pattern)).source;
+    expect(written("(?i)\\w")).toBe("[[\\p{L}\\p{N}_]]");
+    expect(written("(?i)[^a]")).toBe("(?i:[^a-aA-A])");
+    expect(written("(?i)[h_]")).toBe("(?i:[h-hH-H\\u{5f}-\\u{5f}])");
   });
 
   it("finds a character only once, though it is named and in a category", () => {

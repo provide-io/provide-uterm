@@ -12,12 +12,18 @@
  */
 
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../../bridge/contracts.ts";
-import { ControlFrameDecoder, ControlFrameProtocolError } from "../../control-channel/index.ts";
-import { type BrowserRegistration, type BrowserRole, ConnectionQuotaError } from "../../hub/index.ts";
+import { ControlFrameDecoder, ControlFrameProtocolError, encodeControlFrame } from "../../control-channel/index.ts";
+import {
+  BacklogTooLongError,
+  type BrowserRegistration,
+  type BrowserRole,
+  ConnectionQuotaError,
+} from "../../hub/index.ts";
 import { TokenBucket } from "../../ratelimit/index.ts";
 import type { ServerPrincipal } from "../../serverauth/index.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { type BrowserSession, dashboardControl, handleBrowserMessage, letRun } from "./browser-messages.ts";
+import { type BrowserConnection, BrowserOutbox, SessionPace } from "./browser-outbox.ts";
 import { BrowserPeer } from "./browser-peer.ts";
 import { resumeBrowser, sessionHello } from "./browser-resume.ts";
 import { MAX_WS_MESSAGE_BYTES, type SocketConnection, WS_IDLE_TIMEOUT_S } from "./connection.ts";
@@ -59,9 +65,38 @@ export async function serveBrowser(
   role: BrowserRole,
   dismissed: () => Dismissal | undefined,
   clientAddress?: string,
+  onlyWatches = false,
 ): Promise<void> {
-  const peer = new BrowserPeer(connection, principal, clientAddress);
-  const session: BrowserSession = { hub, workerId, peer, tookOver: false };
+  const pace = hub.browserPaces.get(workerId) ?? new SessionPace();
+  hub.browserPaces.set(workerId, pace);
+  const outbox: BrowserOutbox = new BrowserOutbox(connection, pace, {
+    idleS: WS_IDLE_TIMEOUT_S,
+    lastScreen: async () => {
+      const screen = await hub.getLastSnapshot(workerId, peer);
+      return screen === undefined ? undefined : encodeControlFrame(screen);
+    },
+    askForScreen: () => hub.presence.requestSnapshot(workerId),
+    logger: hub.logger,
+  });
+  const peer = new BrowserPeer(outbox, principal, clientAddress, onlyWatches);
+  try {
+    await visit({ hub, workerId, peer, tookOver: false }, outbox, role, dismissed);
+  } finally {
+    await outbox.stop();
+    if (pace.outboxes.size === 0 && hub.browserPaces.get(workerId) === pace) {
+      hub.browserPaces.delete(workerId);
+    }
+  }
+}
+
+/** Let a browser in, greet it, and take what it sends. */
+async function visit(
+  session: BrowserSession,
+  connection: BrowserConnection,
+  role: BrowserRole,
+  dismissed: () => Dismissal | undefined,
+): Promise<void> {
+  const { hub, workerId, peer } = session;
   let joined: BrowserRegistration;
   try {
     joined = await hub.connections.registerBrowser(workerId, peer, role, { deferBroadcast: true });
@@ -86,7 +121,7 @@ export async function serveBrowser(
     const hello = sessionHello(session, role, joined.resumeToken as string);
     await peer.tell({
       ...hello,
-      ...hub.offers,
+      ...(peer.onlyWatches ? {} : hub.offers),
       protocol_version: PREFERRED_PROTOCOL_VERSION,
       protocol: {
         selected: PREFERRED_PROTOCOL_VERSION,
@@ -103,7 +138,15 @@ export async function serveBrowser(
     } else {
       await peer.tell(joined.initialSnapshot);
     }
-    await hub.connections.activateBrowserBroadcasts(workerId, peer);
+    try {
+      await hub.connections.activateBrowserBroadcasts(workerId, peer);
+    } catch (error) {
+      if (!(error instanceof BacklogTooLongError)) {
+        throw error;
+      }
+      connection.close(error.code, error.message);
+      return;
+    }
     await hub.approvalFlow.show(workerId, peer, role);
     await converse(session, connection);
   } finally {
@@ -113,7 +156,7 @@ export async function serveBrowser(
 }
 
 /** Take what the browser sends until it leaves. */
-async function converse(session: BrowserSession, connection: SocketConnection): Promise<void> {
+async function converse(session: BrowserSession, connection: BrowserConnection): Promise<void> {
   const { hub, workerId } = session;
   const decoder = new ControlFrameDecoder({ maxControlPayloadBytes: MAX_WS_MESSAGE_BYTES });
   const typing = new TokenBucket(hub.browserRate, { now: () => hub.monotonic() });
@@ -170,7 +213,8 @@ async function dispatch(
 
 /** Whether a fan-out command may go on to whatever sends them. */
 async function mayFanOut({ hub, peer }: BrowserSession, { group_id = "", data = "" }: Record<string, unknown>) {
-  if (!(await hub.authorization.isAdmin(peer.principal))) {
+  // A gateway's pass is good for the session it names, not for a group.
+  if (peer.principal.gateway !== undefined || !(await hub.authorization.isAdmin(peer.principal))) {
     await peer.complain("global admin role required");
     return false;
   }

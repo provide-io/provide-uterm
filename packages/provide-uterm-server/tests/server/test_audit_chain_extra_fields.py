@@ -36,6 +36,14 @@ def test_an_unknown_field_is_malformed(tmp_path: Path) -> None:
     assert (result.ok, result.count, result.first_bad_seq, result.reason) == (False, 2, 2, "malformed record")
 
 
+@pytest.mark.parametrize(("seq", "named"), [("2", None), (2.0, None), (None, None), (True, None)])
+def test_a_sequence_number_that_is_no_whole_number_is_malformed(tmp_path: Path, seq: object, named: int | None) -> None:
+    records = [json.loads(line) for line in _log(tmp_path).read_text(encoding="utf-8").splitlines()]
+    records[1]["seq"] = seq
+    result = verify_records(records)
+    assert (result.ok, result.count, result.first_bad_seq, result.reason) == (False, 2, named, "malformed record")
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [

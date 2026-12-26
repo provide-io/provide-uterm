@@ -32,6 +32,7 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleGuiAttach(HttpContext ctx, string workerId)
     {
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
+        using var life = _deps.Hub.Registry.WatchSession(workerId);
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
         if (!_deps.Authz.HasCapability(p, "graphical.session.attach"))
@@ -106,14 +107,6 @@ public sealed partial class UtermServer
                     return DetailError(502, AttachRfbFailed);
                 }
 
-                // Dispose any previous graphical session before replace. RfbClient
-                // is IAsyncDisposable (not IDisposable), and its dispose never
-                // throws: the read loop and socket teardown swallow their faults.
-                if (_deps.Hub.Registry.Get(workerId) is { GraphicalSession: IAsyncDisposable prev })
-                {
-                    await prev.DisposeAsync().ConfigureAwait(false);
-                }
-
                 session = client;
             }
             else if (protocol == GraphicalTargetConstants.ProtocolLitevirt)
@@ -127,9 +120,7 @@ public sealed partial class UtermServer
                 return DetailError(501, "graphical protocol not supported: " + protocol);
             }
 
-            var st = _deps.Hub.Registry.Get(workerId)
-                     ?? _deps.Hub.Registry.SetDefault(workerId, new WorkerTermState());
-            st.GraphicalSession = session;
+            if (!_deps.Hub.Registry.Attach(life, session)) return BridgeError(404, "session not found");
         }
         catch (ArgumentOutOfRangeException ex)
         {

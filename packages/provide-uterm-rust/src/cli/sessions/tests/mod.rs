@@ -268,7 +268,29 @@ fn fake_rig(behaviour: &Arc<Behaviour>) -> Rig {
     rig_with(&config(), setup)
 }
 
+/// What a session's runtime decides of its status, as the corpus has it.
+fn wire(status: &SessionStatus) -> Value {
+    json!({
+        "lifecycle_state": status.lifecycle_state, "connected": status.connected,
+        "last_error": status.last_error, "stopped_at_set": status.stopped_at.is_some(),
+    })
+}
+
 impl Rig {
+    /// Waits until the session is in `state`.
+    async fn settles(&self, id: &str, state: SessionLifecycle) -> SessionStatus {
+        within(async {
+            loop {
+                let status = self.status(id).await;
+                if status.lifecycle_state == state {
+                    return status;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+    }
+
     async fn create(&self, value: Value) -> SessionStatus {
         within(self.sessions.create(object(value)))
             .await

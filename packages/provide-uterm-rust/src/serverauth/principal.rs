@@ -10,8 +10,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 
+use super::authorization::is_share_grant;
 use super::request::AuthRequest;
 use super::roles::Role;
+use crate::people::identity_in;
 
 /// The subject of an unauthenticated request.
 pub const ANONYMOUS: &str = "anonymous";
@@ -42,6 +44,8 @@ pub struct Principal {
     /// it and, for a control link, driving it. Everything else is judged by who
     /// the caller is, so whatever does not ask about a link honours none.
     pub link: Option<Arc<Principal>>,
+    /// The SSH gateway that vouched for the key they came with.
+    pub gateway: Option<String>,
 }
 
 impl Principal {
@@ -57,6 +61,7 @@ impl Principal {
             admin_session_scope: None,
             tunnel_share: false,
             link: None,
+            gateway: None,
         }
     }
 
@@ -76,6 +81,20 @@ impl Principal {
         link.is_some_and(|link| link.subject_id == self.subject_id)
     }
 
+    /// Who this is among the people of every tenant; see [`identity_in`].
+    #[must_use]
+    pub fn person(&self) -> String {
+        identity_in(self.tenant_id.as_deref(), &self.subject_id)
+    }
+
+    /// Whether this is a grant for that one session: a share or control link, or
+    /// an admin of it alone.
+    #[must_use]
+    pub fn names_session(&self, session_id: &str) -> bool {
+        self.admin_session_scope.as_deref() == Some(session_id)
+            || is_share_grant(&self.subject_id, session_id)
+    }
+
     /// The name to show: the display name, or the subject.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -86,19 +105,20 @@ impl Principal {
     }
 }
 
-/// Claims are personal data, so only their names are shown.
 /// A caller as the hub knows them.
 impl From<&Principal> for crate::hub::Principal {
     fn from(principal: &Principal) -> Self {
         let roles = principal.roles.iter();
         Self {
             subject_id: principal.subject_id.clone(),
+            tenant_id: principal.tenant_id.clone(),
             roles: roles.map(|role| role.as_str().to_owned()).collect(),
             claims: principal.claims.clone(),
         }
     }
 }
 
+/// Claims are personal data, so only their names are shown.
 impl fmt::Debug for Principal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Principal")
@@ -111,6 +131,7 @@ impl fmt::Debug for Principal {
             .field("admin_session_scope", &self.admin_session_scope)
             .field("tunnel_share", &self.tunnel_share)
             .field("link", &self.link)
+            .field("gateway", &self.gateway)
             .finish()
     }
 }
@@ -128,6 +149,8 @@ pub struct AuditEvent {
     pub action: &'static str,
     /// Who it is about, when known.
     pub principal: Option<String>,
+    /// The tenant within which that is a name.
+    pub tenant_id: Option<String>,
     /// The particulars.
     pub detail: Map<String, Value>,
 }

@@ -16,6 +16,7 @@ use crate::hub::{
     EventBus, HubError, InMemoryApprovalStore, PolicyGateError, PrincipalRef, PromptRegexError,
     SharedClock, TermHub,
 };
+use crate::patterns::Flags;
 use crate::serverauth::{Principal, ANONYMOUS};
 
 /// Most members of a group, unless configured.
@@ -48,8 +49,9 @@ pub enum GroupRejected {
 pub trait FanOutAuthorizer: Send + Sync {
     /// Whether the caller is an admin of the whole server, not of one session.
     async fn is_global_admin(&self, principal: &Principal) -> bool;
-    /// Whether the caller may read a member. An unknown member is `false`.
-    async fn can_read_member(&self, principal: &Principal, worker_id: &str) -> bool;
+    /// Whether the caller may have a member of its tenant typed into. An unknown
+    /// member is `false`.
+    async fn can_type_in(&self, principal: &Principal, worker_id: &str) -> bool;
 }
 
 /// What the controller needs from the hub.
@@ -87,6 +89,8 @@ pub trait FanOutHub: Send + Sync {
         status: ApprovalStatus,
         detail: Option<&str>,
     );
+    /// The tenant of the session at that worker.
+    async fn session_tenant(&self, worker_id: &str) -> Option<String>;
     /// Records an event.
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event);
 }
@@ -133,6 +137,10 @@ impl FanOutHub for TermHub {
         detail: Option<&str>,
     ) {
         self.announce_outcome(held, status, detail).await;
+    }
+
+    async fn session_tenant(&self, worker_id: &str) -> Option<String> {
+        self.session_tenant(worker_id).await
     }
 
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event) {
@@ -238,7 +246,8 @@ impl FanOutController {
     }
 
     /// Checks and stores a new group for `creator`, and returns its id. The
-    /// caller has checked that `creator` may read the members.
+    /// caller has checked that `creator` may read the members. Here as below,
+    /// people are named as [`Principal::person`] does.
     ///
     /// # Errors
     ///
@@ -252,7 +261,7 @@ impl FanOutController {
         if size > max {
             return Err(GroupRejected::TooLarge { size, max });
         }
-        compile_expect_regex(group.error_pattern.as_deref())?;
+        compile_expect_regex(group.error_pattern.as_deref(), Flags::NONE)?;
         if self.config.store.count() >= MAX_GROUPS {
             return Err(GroupRejected::TooMany);
         }
@@ -262,24 +271,24 @@ impl FanOutController {
         Ok(id)
     }
 
-    /// Deletes a group `subject` can see; the route admits its creator only.
-    pub fn delete_group(&self, group_id: &str, subject: &str) {
-        if self.get_group(group_id, subject).is_some() {
+    /// Deletes a group `person` can see; the route admits its creator only.
+    pub fn delete_group(&self, group_id: &str, person: &str) {
+        if self.get_group(group_id, person).is_some() {
             self.config.store.delete(group_id);
         }
     }
 
-    /// The group, if `subject` made it or was granted it.
+    /// The group, if `person` made it or was granted it.
     #[must_use]
-    pub fn get_group(&self, group_id: &str, subject: &str) -> Option<FanOutGroup> {
+    pub fn get_group(&self, group_id: &str, person: &str) -> Option<FanOutGroup> {
         let group = self.config.store.get(group_id)?;
-        group.is_visible_to(subject).then_some(group)
+        group.is_visible_to(person).then_some(group)
     }
 
-    /// The groups `subject` made or was granted.
+    /// The groups `person` made or was granted.
     #[must_use]
-    pub fn list_groups(&self, subject: &str) -> Vec<FanOutGroup> {
-        self.config.store.list_for_principal(subject)
+    pub fn list_groups(&self, person: &str) -> Vec<FanOutGroup> {
+        self.config.store.list_for_principal(person)
     }
 
     /// Shares a group with `grantee`; only its creator can. `false` if nothing
@@ -330,12 +339,12 @@ impl FanOutController {
             return Err("global admin role required");
         }
         let mut group = self
-            .get_group(group_id, &principal.subject_id)
+            .get_group(group_id, &principal.person())
             .ok_or("fan-out group not found")?;
         let mut refused = Vec::new();
         let mut allowed = Vec::with_capacity(group.worker_ids.len());
         for worker_id in group.worker_ids {
-            if authorizer.can_read_member(principal, &worker_id).await {
+            if authorizer.can_type_in(principal, &worker_id).await {
                 allowed.push(worker_id);
             } else {
                 refused.push(worker_id);

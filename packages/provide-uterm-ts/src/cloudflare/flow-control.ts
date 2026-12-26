@@ -14,6 +14,16 @@
  * have consumed. Each reports a cumulative byte count, and what is in flight
  * is what was sent minus what was acknowledged.
  *
+ * Saying so is an offer: a browser that does is spared output while it is
+ * behind. One that never did, or has gone silent, is sent everything, as every
+ * browser is by the hosted server, and never pauses the producer. See
+ * `docs/ard-cloudflare-backpressure.md`.
+ *
+ * What a browser that has gone silent does not read stays in the object's
+ * memory. So there is an end to that: past it the browser misses the output
+ * until it reads again, and one that is too far behind even so is given up. Of
+ * one that never acknowledged anything it is not known what it has read.
+ *
  * Pure logic: the session runtime wires it into the broadcast and
  * acknowledgement paths.
  */
@@ -35,6 +45,10 @@ export interface FlowControllerOptions {
   lowWater: number;
   /** How long a browser may go without acknowledging before it is ignored. */
   ackGraceS: number;
+  /** How far behind the high mark output goes on to a browser that is ignored, in bytes, and all else behind that. */
+  room: number;
+  /** How long a browser may miss output before it is given up. */
+  idleS: number;
 }
 
 /** Tracks what each browser has consumed and decides whether to keep sending. */
@@ -42,6 +56,8 @@ export class FlowController {
   readonly #highWater: number;
   readonly #lowWater: number;
   readonly #ackGraceS: number;
+  readonly #room: number;
+  readonly #idleS: number;
   readonly #sent = new Map<string, number>();
   readonly #acked = new Map<string, number>();
   readonly #lastAck = new Map<string, number>();
@@ -49,12 +65,16 @@ export class FlowController {
   readonly #congested = new Map<string, boolean>();
   /** Browsers that just stopped being congested and need a fresh snapshot. */
   #recovered = new Set<string>();
+  /** Browsers that have missed output since they were last shown the screen, and since when. */
+  readonly #missed = new Map<string, number>();
   #paused = false;
 
   constructor(options: FlowControllerOptions) {
     this.#highWater = options.highWater;
     this.#lowWater = options.lowWater;
     this.#ackGraceS = options.ackGraceS;
+    this.#room = options.room;
+    this.#idleS = options.idleS;
   }
 
   /** Whether the producer has been told to stop. */
@@ -74,10 +94,20 @@ export class FlowController {
    * Only ever forwards. These are cumulative counts, so a stale or replayed
    * one carrying a lower number must not rewind what a browser is known to
    * have consumed — that would invent congestion that is not there.
+   *
+   * A browser counts from when it connected, and this from when the runtime
+   * started, which may be a hibernation later. Nobody can have consumed more
+   * than was sent, so that much was sent at least.
    */
   onAck(wsId: string, ackedBytes: number, now: number): void {
-    this.#acked.set(wsId, Math.max(this.#acked.get(wsId) ?? 0, ackedBytes));
+    const acked = Math.max(this.#acked.get(wsId) ?? 0, ackedBytes);
+    this.#acked.set(wsId, acked);
+    this.#sent.set(wsId, Math.max(this.#sent.get(wsId) ?? 0, acked));
     this.#lastAck.set(wsId, now);
+    if (this.#missed.has(wsId) && this.#inflight(wsId) < this.#lowWater) {
+      this.#missed.delete(wsId);
+      this.#recovered.add(wsId);
+    }
     this.#refreshCongestion(wsId);
   }
 
@@ -99,23 +129,42 @@ export class FlowController {
     this.#lastAck.delete(wsId);
     this.#congested.delete(wsId);
     this.#recovered.delete(wsId);
+    this.#missed.delete(wsId);
+  }
+
+  /** Whether a browser misses output from here on, or already does: there is no more room for it. */
+  misses(wsId: string, now: number): boolean {
+    if (!this.#missed.has(wsId) && this.#isOver(wsId, this.#highWater + this.#room)) {
+      this.#missed.set(wsId, now);
+    }
+    return this.#missed.has(wsId);
+  }
+
+  /** Whether nothing more is to be sent to a browser: what it cannot miss is too much too, or it reads no more. */
+  isLost(wsId: string, now: number): boolean {
+    const since = this.#missed.get(wsId) ?? now;
+    return now - since > this.#idleS || this.#isOver(wsId, this.#highWater + 2 * this.#room);
+  }
+
+  /** Whether more is outstanding, for a browser that ever said what it has read. */
+  #isOver(wsId: string, bytes: number): boolean {
+    return this.#acked.has(wsId) && this.#inflight(wsId) > bytes;
   }
 
   /** What one browser has outstanding. */
   #inflight(wsId: string): number {
-    return (this.#sent.get(wsId) ?? 0) - (this.#acked.get(wsId) ?? 0);
+    // Whoever is asked about has acknowledged something, which so was sent.
+    return (this.#sent.get(wsId) as number) - (this.#acked.get(wsId) as number);
   }
 
   /**
    * Whether a browser has acknowledged recently enough to be listened to.
    *
-   * The existence check cannot fail for the callers here — both walk the
-   * acknowledgement times — but it is what makes "never acknowledged" mean
-   * inactive rather than "acknowledged at the epoch".
+   * Asked only about one that has acknowledged at all: every caller walks the
+   * acknowledgement times.
    */
   #isActive(wsId: string, now: number): boolean {
-    const last = this.#lastAck.get(wsId);
-    return last !== undefined && now - last <= this.#ackGraceS;
+    return now - (this.#lastAck.get(wsId) as number) <= this.#ackGraceS;
   }
 
   /**
@@ -135,6 +184,19 @@ export class FlowController {
     return best;
   }
 
+  /** Treat a browser that says nothing any more as one that never did. */
+  #letSilentGo(now: number): void {
+    for (const wsId of [...this.#lastAck.keys()].filter((id) => !this.#isActive(id, now))) {
+      this.#lastAck.delete(wsId);
+      if (this.isCongested(wsId)) {
+        this.#congested.delete(wsId);
+        if (!this.#missed.has(wsId)) {
+          this.#recovered.add(wsId);
+        }
+      }
+    }
+  }
+
   /**
    * Update one browser's sticky congestion.
    *
@@ -143,6 +205,9 @@ export class FlowController {
    * threshold, pausing and resuming on every frame.
    */
   #refreshCongestion(wsId: string): void {
+    if (!this.#lastAck.has(wsId)) {
+      return;
+    }
     const inflight = this.#inflight(wsId);
     if (this.#congested.get(wsId) !== true) {
       if (inflight > this.#highWater) {
@@ -183,6 +248,7 @@ export class FlowController {
    * told to pause repeatedly while it already is.
    */
   decide(now: number): FlowDecision {
+    this.#letSilentGo(now);
     const congested = this.allActiveCongested(now);
     if (!this.#paused && congested) {
       this.#paused = true;

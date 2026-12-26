@@ -5,7 +5,7 @@
 """Connection profiles CRUD — stored in KV (``profile:{id}`` keys).
 
 Routes handled by entry.py (global, not per-session DO):
-  GET    /api/profiles              — list own + shared profiles
+  GET    /api/profiles              — list own + shared profiles of the caller's tenant
   GET    /api/profiles/{id}         — get one profile
   POST   /api/profiles              — create profile
   PUT    /api/profiles/{id}         — update mutable fields
@@ -20,12 +20,16 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
+from provide.uterm.cloudflare.auth.access import belongs, may_make_sessions, owns, runs_the_deployment
+
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
     from provide.uterm.cloudflare.state.registry import kv_keys, kv_text
+
+    from provide.uterm.server.bridge.identity import Principal
 else:
     try:
         from provide.uterm.cloudflare.cf_types import json_response
@@ -54,11 +58,9 @@ async def route_profiles(
     env: object,
     path: str,
     method: str,
-    principal_id: str,
-    *,
-    is_admin: bool,
+    principal: Principal,
 ) -> object:
-    """Dispatch /api/profiles routes.  *principal_id* is the authenticated user.
+    """Dispatch /api/profiles routes.  *principal* is whoever signed in.
 
     A shell of the edge is for admins, so a profile of one is there for nobody else.
     """
@@ -68,11 +70,11 @@ async def route_profiles(
 
     # POST /api/profiles (create)
     if path == "/api/profiles" and method == "POST":
-        return await _create(request, kv, principal_id, is_admin=is_admin)
+        return await _create(request, kv, principal)
 
     # GET /api/profiles (list)
     if path == "/api/profiles" and method == "GET":
-        return await _list(kv, principal_id, is_admin=is_admin)
+        return await _list(kv, principal)
 
     # /api/profiles/{id}[/connect]
     parts = path.removeprefix("/api/profiles/").split("/", 1)
@@ -83,13 +85,13 @@ async def route_profiles(
         return json_response({"error": "not_found"}, status=404)
 
     if sub == "connect" and method == "POST":
-        return await _connect(request, env, kv, pid, principal_id, is_admin=is_admin)
+        return await _connect(request, env, kv, pid, principal)
     if sub == "" and method == "GET":
-        return await _get(kv, pid, principal_id, is_admin=is_admin)
+        return await _get(kv, pid, principal)
     if sub == "" and method == "PUT":
-        return await _update(request, kv, pid, principal_id, is_admin=is_admin)
+        return await _update(request, kv, pid, principal)
     if sub == "" and method == "DELETE":
-        return await _delete(kv, pid, principal_id, is_admin=is_admin)
+        return await _delete(kv, pid, principal)
 
     return json_response({"error": "not_found"}, status=404)
 
@@ -116,17 +118,25 @@ async def _kv_put_profile(kv: object, profile: dict[str, Any]) -> None:
     await kv.put(f"{_KEY_PREFIX}{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
 
-def _may_use(profile: dict[str, Any], is_admin: bool) -> bool:
-    return is_admin or profile.get("connector_type") != "ushell"
+async def _find(kv: object, pid: str, principal: Principal) -> dict[str, Any] | None:
+    """The profile of that id. One of another tenant is one that is not there."""
+    profile = await _kv_get_profile(kv, pid)
+    return profile if profile is not None and belongs(principal, profile) else None
 
 
-def _can_access(profile: dict[str, Any], principal_id: str, is_admin: bool) -> bool:
-    is_theirs = profile.get("owner") == principal_id or profile.get("visibility") == "shared"
-    return is_theirs and _may_use(profile, is_admin)
+def _may_use(profile: dict[str, Any], principal: Principal) -> bool:
+    return profile.get("connector_type") != "ushell" or runs_the_deployment(principal)
 
 
-def _can_change(profile: dict[str, Any], principal_id: str, is_admin: bool) -> bool:
-    return profile.get("owner") == principal_id and _may_use(profile, is_admin)
+def _can_access(profile: dict[str, Any], principal: Principal) -> bool:
+    is_shared = profile.get("visibility") == "shared" and belongs(principal, profile)
+    return _can_change(profile, principal) or (is_shared and _may_use(profile, principal))
+
+
+def _can_change(profile: dict[str, Any], principal: Principal) -> bool:
+    """Whether they own the profile, or are an admin of its tenant."""
+    is_theirs = owns(principal, profile) or ("admin" in principal.roles and belongs(principal, profile))
+    return is_theirs and _may_use(profile, principal)
 
 
 # ---------------------------------------------------------------------------
@@ -134,25 +144,25 @@ def _can_change(profile: dict[str, Any], principal_id: str, is_admin: bool) -> b
 # ---------------------------------------------------------------------------
 
 
-async def _list(kv: object, principal_id: str, *, is_admin: bool) -> object:
+async def _list(kv: object, principal: Principal) -> object:
     profiles = []
     for key in await kv_keys(kv, _KEY_PREFIX):
         p = await _load(kv, key)
-        if p is not None and _can_access(p, principal_id, is_admin):
+        if p is not None and _can_access(p, principal):
             profiles.append(p)
     return json_response(profiles)
 
 
-async def _get(kv: object, pid: str, principal_id: str, *, is_admin: bool) -> object:
-    p = await _kv_get_profile(kv, pid)
+async def _get(kv: object, pid: str, principal: Principal) -> object:
+    p = await _find(kv, pid, principal)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_access(p, principal_id, is_admin):
+    if not _can_access(p, principal):
         return json_response({"detail": "insufficient privileges"}, status=403)
     return json_response(p)
 
 
-async def _create(request: object, kv: object, principal_id: str, *, is_admin: bool) -> object:
+async def _create(request: object, kv: object, principal: Principal) -> object:
     body = await read_json_or_default(request)
     problem = body_problem(body, _FIELDS)
     if problem is not None:
@@ -161,11 +171,12 @@ async def _create(request: object, kv: object, principal_id: str, *, is_admin: b
     ct = body.get("connector_type") or "ssh"
     if ct not in _CONNECTOR_TYPES:
         return json_response({"detail": f"invalid connector_type: {ct}"}, status=422)
-    if ct == "ushell" and not is_admin:
+    if not may_make_sessions(principal) or (ct == "ushell" and not runs_the_deployment(principal)):
         return json_response({"detail": "insufficient privileges"}, status=403)
     profile = {
         "profile_id": f"profile-{uuid.uuid4().hex[:12]}",
-        "owner": principal_id,
+        "owner": principal.subject_id,
+        "tenant_id": principal.tenant_id,
         "name": body.get("name") or "Unnamed",
         "connector_type": ct,
         "host": body.get("host"),
@@ -182,11 +193,11 @@ async def _create(request: object, kv: object, principal_id: str, *, is_admin: b
     return json_response(profile)
 
 
-async def _update(request: object, kv: object, pid: str, principal_id: str, *, is_admin: bool) -> object:
-    p = await _kv_get_profile(kv, pid)
+async def _update(request: object, kv: object, pid: str, principal: Principal) -> object:
+    p = await _find(kv, pid, principal)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_change(p, principal_id, is_admin):
+    if not _can_change(p, principal):
         return json_response({"detail": "insufficient privileges"}, status=403)
     body = await read_json_or_default(request)
     problem = body_problem(body, _FIELDS)
@@ -200,11 +211,11 @@ async def _update(request: object, kv: object, pid: str, principal_id: str, *, i
     return json_response(p)
 
 
-async def _delete(kv: object, pid: str, principal_id: str, *, is_admin: bool) -> object:
-    p = await _kv_get_profile(kv, pid)
+async def _delete(kv: object, pid: str, principal: Principal) -> object:
+    p = await _find(kv, pid, principal)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_change(p, principal_id, is_admin):
+    if not _can_change(p, principal):
         return json_response({"detail": "insufficient privileges"}, status=403)
     await kv.delete(f"{_KEY_PREFIX}{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
     return json_response({"ok": True})
@@ -215,19 +226,19 @@ async def _connect(
     env: object,
     kv: object,
     pid: str,
-    principal_id: str,
-    *,
-    is_admin: bool,
+    principal: Principal,
 ) -> object:
-    p = await _kv_get_profile(kv, pid)
+    p = await _find(kv, pid, principal)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_access(p, principal_id, is_admin):
+    if not _can_access(p, principal) or not may_make_sessions(principal):
         return json_response({"detail": "insufficient privileges"}, status=403)
-    # The request body is deliberately not read. The only field the FastAPI
-    # route takes from it is ``password``, and credentials must never be
-    # persisted to KV (see the connector_config note below).
-    del request
+    # The only field the FastAPI route takes from the body is ``password``, and
+    # credentials must never be persisted to KV (see the connector_config note
+    # below), so it is not looked at.
+    problem = body_problem(await read_json_or_default(request), {})
+    if problem is not None:
+        return json_response({"detail": problem}, status=422)
     # Build session entry (same shape as /api/connect)
     import json as _json
 
@@ -256,7 +267,8 @@ async def _connect(
         "tags": list(p.get("tags") or []),
         "recording_enabled": bool(p.get("recording_enabled")),
         "recording_available": False,
-        "owner": principal_id,
+        "owner": principal.subject_id,
+        "tenant_id": principal.tenant_id,
         "visibility": "private",
         "last_error": None,
     }

@@ -124,7 +124,7 @@ describe("Uterm consumer extension registry", () => {
     expect(registry.resolvePage("same-page")).toBeNull();
   });
 
-  it.each(["dashboard", "session", "operator", "replay", "connect", "inspect"])(
+  it.each(["dashboard", "session", "operator", "replay", "connect", "inspect", "ssh-keys"])(
     "reserves the built-in %s page kind",
     (kind) => {
       const registry = createUtermExtensionRegistry();

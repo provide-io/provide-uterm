@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { identityIn } from "../auth/tenancy.ts";
 import { pyTruthy } from "../connectors/overlay.ts";
 import { generateColor, generateInitials, generateName } from "./names.ts";
 import { PresenceStore, presenceToWire, type UserPresence } from "./presence.ts";
@@ -42,6 +43,8 @@ export type BrowserSocket = object;
 /** An authenticated principal, as the hub hands it over. */
 export interface DeckMuxPrincipal {
   subjectId?: string;
+  /** What tells them from whoever else has that name. */
+  tenantId?: string | null;
   displayName?: string;
 }
 
@@ -81,7 +84,7 @@ const BROWSER_FIELDS: readonly string[] = [
 export class DeckMuxPresence {
   readonly #hub: DeckMuxHub;
   readonly #newUserId: () => string;
-  readonly #now: (() => number) | undefined;
+  readonly #clock: Pick<DeckMuxPresenceOptions, "now">;
   readonly #stores = new Map<string, PresenceStore>();
   readonly #managers = new Map<string, TransferManager>();
   /** Whose each open connection is, by session. */
@@ -94,10 +97,10 @@ export class DeckMuxPresence {
    */
   readonly #identities = new WeakMap<object, string>();
 
-  constructor(hub: DeckMuxHub, options: DeckMuxPresenceOptions = {}) {
+  constructor(hub: DeckMuxHub, { newUserId, ...clock }: DeckMuxPresenceOptions = {}) {
     this.#hub = hub;
-    this.#newUserId = options.newUserId ?? (() => randomUUID().replaceAll("-", ""));
-    this.#now = options.now;
+    this.#newUserId = newUserId ?? (() => randomUUID().replaceAll("-", ""));
+    this.#clock = clock;
   }
 
   /**
@@ -122,7 +125,9 @@ export class DeckMuxPresence {
   #userId(socket: BrowserSocket, principal?: DeckMuxPrincipal): string {
     // Resolved the same way everywhere, so an update finds the participant
     // the connect added.
-    return principal?.subjectId ?? this.#anonymousId(socket);
+    return principal?.subjectId === undefined
+      ? this.#anonymousId(socket)
+      : identityIn(principal.tenantId, principal.subjectId);
   }
 
   /** The presence store for a session, made if it is new. */
@@ -131,7 +136,7 @@ export class DeckMuxPresence {
     if (existing !== undefined) {
       return existing;
     }
-    const store = new PresenceStore(this.#now === undefined ? {} : { now: this.#now });
+    const store = new PresenceStore(this.#clock);
     this.#stores.set(workerId, store);
     return store;
   }
@@ -181,7 +186,7 @@ export class DeckMuxPresence {
         ? generateName(userId)
         : principal.displayName !== undefined && principal.displayName !== ""
           ? principal.displayName
-          : userId;
+          : principal.subjectId;
 
     const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
     this.#connections.set(workerId, connections.set(socket, userId));
@@ -207,9 +212,9 @@ export class DeckMuxPresence {
    * were queued included: whoever comes next under its id must not get them.
    */
   async onBrowserDisconnect(workerId: string, socket: BrowserSocket): Promise<void> {
-    const connections = this.#connections.get(workerId);
-    const userId = connections?.get(socket);
-    if (connections === undefined || userId === undefined) {
+    const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
+    const userId = connections.get(socket);
+    if (userId === undefined) {
       return;
     }
     connections.delete(socket);
@@ -268,8 +273,7 @@ export class DeckMuxPresence {
     } catch {
       // An oversized or unusable value. Swallowed deliberately: without this a
       // browser could end everybody else's session by sending one message.
-      // Nothing was written, so there is nothing to undo.
-      return;
+      // Nothing was written, so there is nothing to undo, or to tell.
     }
     if (user === undefined) {
       return;

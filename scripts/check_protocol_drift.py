@@ -15,9 +15,9 @@ Four independent drifts, none of which any existing check could see:
    advertise one range and negotiate another, and every test in that port would
    still pass, because each side is self-consistent.
 
-2. **Divergent copies of a shared fixture.** ``signature_corpus.json`` is
-   committed twice, byte-identical, under the Go and C# test trees. Regenerating
-   one leaves the other asserting the old behaviour. ``ci/check_fuzz_corpus.sh``
+2. **Divergent copies of a shared fixture.** Corpora such as
+   ``builder_golden.json`` are committed twice, byte-identical, under the Go and
+   C# test trees. Regenerating one leaves the other asserting the old behaviour. ``ci/check_fuzz_corpus.sh``
    covers the two ``conformance/fuzz`` corpora and does not reach these.
 
 3. **Capture-channel disagreement.** The capture wire's channel bytes are
@@ -148,7 +148,7 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
 
 # Fixtures committed in more than one place that must stay byte-identical.
 #
-# Only the signature corpus was listed here at first, and the omission was not
+# Only one corpus was listed here at first, and the omission was not
 # theoretical: the C# copy of frames/python_golden.json had already drifted from
 # Go's, having lost `bytes_read`/`chunks_read` and `mcp_supported`/
 # `vnc_supported`. That mattered because C# had no snapshot counters at all, so
@@ -160,10 +160,6 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
 # level deeper. Until that is fixed, this list is the only thing holding them
 # together.
 TWINNED_FIXTURES: tuple[tuple[str, ...], ...] = (
-    (
-        "packages/provide-uterm-go/ctrlmsg/testdata/signature_corpus.json",
-        "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/testdata/ctrlmsg/signature_corpus.json",
-    ),
     (
         "packages/provide-uterm-go/ctrlmsg/testdata/builder_golden.json",
         "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/testdata/ctrlmsg/builder_golden.json",

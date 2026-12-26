@@ -24,10 +24,12 @@ impl FanOutAuthorizer for FanOutAccess {
         principal.admin_session_scope.is_none() && self.authz.is_admin(principal).await
     }
 
-    async fn can_read_member(&self, principal: &Principal, worker_id: &str) -> bool {
-        match self.registry.definition(worker_id).await {
-            Some(session) => self.authz.can_read_session(principal, &session).await,
-            None => false,
-        }
+    async fn can_type_in(&self, principal: &Principal, worker_id: &str) -> bool {
+        let Some(session) = self.registry.definition(worker_id).await else {
+            return false;
+        };
+        // A group types, which whoever may only watch does not.
+        self.authz.belongs(principal, &session).await
+            && self.authz.can_read_session(principal, &session).await
     }
 }

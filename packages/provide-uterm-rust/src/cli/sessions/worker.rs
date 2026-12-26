@@ -113,14 +113,18 @@ impl Worker for SessionWorker {
     }
 }
 
-/// Called when a connection to the hub has ended.
-pub(super) type LinkEnded = Box<dyn Fn() + Send + Sync>;
+/// Called when a connection to the hub was made, with `None`, or has ended.
+pub(super) type LinkChanged = Box<dyn Fn(Option<LinkEnd<'_>>) + Send + Sync>;
+
+/// How a connection to the hub ended; `None` when this side ended it.
+#[derive(Clone, Copy)]
+pub(super) struct LinkEnd<'a>(pub(super) Option<&'a LinkError>);
 
 /// Everything that watches one session's bridge.
 pub(super) struct SessionObserver {
     pub(super) recorder: Option<Arc<SessionRecorder>>,
     pub(super) keeper: Option<Arc<CaptureKeeper>>,
-    pub(super) link_ended: LinkEnded,
+    pub(super) link_changed: LinkChanged,
 }
 
 impl SessionObserver {
@@ -145,6 +149,7 @@ impl Observer for SessionObserver {
     }
 
     fn connected(&self) -> Result<(), BoxError> {
+        (self.link_changed)(None);
         self.record(Observer::connected)
     }
 
@@ -187,6 +192,6 @@ impl Observer for SessionObserver {
         if let Some(recorder) = &self.recorder {
             recorder.attempt_ended(error);
         }
-        (self.link_ended)();
+        (self.link_changed)(Some(LinkEnd(error)));
     }
 }

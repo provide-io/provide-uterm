@@ -6,14 +6,14 @@
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::Response;
+use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-use crate::pycompat::{str_value, strip};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::finite_number;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, QueryParams,
-    SessionStatus,
+    SessionLifecycle, SessionStatus,
 };
 use crate::serverauth::Capability;
 
@@ -86,9 +86,13 @@ pub(super) async fn list(
     query.check()?;
 
     let mut kept = Vec::new();
-    for item in state.registry.list().await {
-        let readable = state.authz.can_read_session(&principal, &item.definition);
+    let authz = &state.authz;
+    for mut item in state.registry.list().await {
+        let readable = authz.can_read_session(&principal, &item.definition);
         if readable.await && filter.keeps(&item.status) {
+            if !authz.reaches(&principal, &item.definition).await {
+                item.status.hide_owner();
+            }
             kept.push(item.status);
         }
     }
@@ -109,30 +113,49 @@ pub(super) async fn list(
 
 /// Which sessions a bulk delete takes.
 struct Doomed {
-    state: Option<String>,
+    state: Option<SessionLifecycle>,
     older_than_s: Option<f64>,
 }
 
 impl Doomed {
-    /// Reads a `filter`. An absent or empty one takes every session.
-    fn read(filter: Option<&Value>) -> Result<Self, ApiError> {
-        let empty = Map::new();
-        let filter = match filter {
-            None => &empty,
-            Some(Value::Object(filter)) => filter,
-            Some(_) => return Err(ApiError::unprocessable("filter must be an object")),
+    /// Reads the `filter` of `body`; an empty one takes every session. What is
+    /// not understood is refused: passing over it would take more than was
+    /// asked for.
+    fn read(body: &Map<String, Value>) -> Result<Self, ApiError> {
+        let refused = |why: &str| Err(ApiError::unprocessable(why));
+        let Some(Value::Object(filter)) = body.get("filter") else {
+            return refused("filter must be an object");
         };
-        let state = filter.get("state").map(str_value).unwrap_or_default();
-        let state = strip(&state);
+        if body.len() > 1 {
+            return refused("nothing but filter may be given");
+        }
+        let is_known = |key: &String| matches!(key.as_str(), "state" | "older_than_s");
+        if !filter.keys().all(is_known) {
+            return refused("sessions can only be filtered by state and older_than_s");
+        }
+        let state = filter.get("state").map(|state| {
+            let known = state.as_str().and_then(SessionLifecycle::parse);
+            known.ok_or_else(|| {
+                let mut states = SessionLifecycle::ALL.map(SessionLifecycle::as_str);
+                states.sort_unstable();
+                ApiError::unprocessable(format!("state must be one of {}", states.join(", ")))
+            })
+        });
+        let older_than_s = finite_number(filter, "older_than_s")?;
+        if older_than_s.is_none() && filter.contains_key("older_than_s") {
+            return refused("older_than_s must be a finite number");
+        }
         Ok(Self {
-            state: (!state.is_empty()).then(|| state.to_owned()),
-            older_than_s: finite_number(filter, "older_than_s")?,
+            state: state.transpose()?,
+            older_than_s,
         })
     }
 
     fn takes(&self, status: &SessionStatus, now: f64) -> bool {
-        let state = self.state.as_ref();
-        if state.is_some_and(|state| state != status.lifecycle_state.as_str()) {
+        if self
+            .state
+            .is_some_and(|state| state != status.lifecycle_state)
+        {
             return false;
         }
         self.older_than_s.is_none_or(|age| {
@@ -152,50 +175,54 @@ pub(super) async fn bulk_delete(
         return Err(ApiError::forbidden("insufficient role privileges"));
     }
     let body = body.object(BodyShape::Dict)?;
-    let filter = body.get("filter");
-    let doomed = Doomed::read(filter)?;
+    let doomed = Doomed::read(&body)?;
     let now = state.clock.wall();
-    let mut ids = Vec::new();
+    // By tenant: a line of the audit log is about the sessions of one.
+    let mut doomed_ids: IndexMap<Option<String>, Vec<String>> = IndexMap::new();
     for item in state.registry.list().await {
         let definition = &item.definition;
         let authz = &state.authz;
         let allowed = authz.can_mutate_session(&principal, definition, Capability::SessionDelete);
         if allowed.await && doomed.takes(&item.status, now) {
+            let ids = doomed_ids.entry(definition.tenant_id.clone()).or_default();
             ids.push(definition.session_id.clone());
         }
     }
-    let mut failure = None;
-    let mut deleted = Vec::new();
-    for id in ids {
-        match super::crud::remove(&state, &id).await {
-            Ok(()) => deleted.push(id),
-            Err(error) => {
-                failure = Some(error);
-                break;
+    let mut count = 0;
+    for (tenant, ids) in doomed_ids {
+        let mut deleted = Vec::new();
+        let mut failure = None;
+        for id in ids {
+            match super::crud::remove(&state, &id).await {
+                Ok(()) => deleted.push(id),
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
             }
         }
-    }
-    // What was deleted before a failure was deleted all the same.
-    if !deleted.is_empty() {
-        let detail = json!({
-            "count": deleted.len(),
-            "filter": filter.cloned().unwrap_or_else(|| json!({})),
-        });
-        Audit {
-            action: "session.bulk_delete",
-            principal: &principal.subject_id,
-            session_id: &deleted.join(","),
-            source: &source,
-            detail,
+        // What was deleted before a failure was deleted all the same.
+        if !deleted.is_empty() {
+            let detail = json!({
+                "count": deleted.len(),
+                "filter": body.get("filter"),
+            });
+            Audit {
+                action: "session.bulk_delete",
+                principal: &principal.subject_id,
+                tenant_id: principal.tenant_id.as_deref(),
+                session_id: &deleted.join(","),
+                session_tenant_id: tenant.as_deref(),
+                source: &source,
+                detail,
+            }
+            .record(&state)
+            .await;
         }
-        .record(&state)
-        .await;
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        count += deleted.len();
     }
-    match failure {
-        Some(error) => Err(error),
-        None => Ok(json_response(
-            StatusCode::OK,
-            &json!({"deleted": deleted.len()}),
-        )),
-    }
+    Ok(json_response(StatusCode::OK, &json!({"deleted": count})))
 }

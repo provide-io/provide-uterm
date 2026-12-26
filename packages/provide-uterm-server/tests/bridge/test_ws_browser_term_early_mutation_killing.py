@@ -41,6 +41,7 @@ import asyncio
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -119,6 +120,7 @@ class _FakeHub:
         self.browser_control_rate_limit_per_sec = 100
         self.resume_store: Any = None
         self.approval_store = InMemoryApprovalStore()
+        self._background_tasks: set[Any] = set()
         self.metric_calls: list[str] = []
         self.cleanup_browser_disconnect_calls: list[tuple[Any, Any, Any]] = []
         self.cleanup_browser_disconnect_result: dict[str, Any] = {
@@ -628,10 +630,15 @@ async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, r
     hub.resolve_role_result = role
     now = time.time()
     assert hub.approval_store.add(
-        ApprovalRequest("r1", WORKER_ID, "bob", "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
+        ApprovalRequest("r1", WORKER_ID, "bob", None, "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
     )
     ws = _FakeWebSocket(principal=Principal("alice", roles=frozenset({"admin"})))
-    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService()))
+    ws.app = SimpleNamespace(
+        state=SimpleNamespace(
+            uterm_authz=AuthorizationService(),
+            uterm_registry=SimpleNamespace(get_definition=AsyncMock(return_value=None)),
+        )
+    )
     await _run(hub, ws)
     assert hub.activate_broadcasts_calls == [(WORKER_ID, ws)]
     assert ["waits-here" in str(text) for text in ws.sent_texts].count(True) == shown

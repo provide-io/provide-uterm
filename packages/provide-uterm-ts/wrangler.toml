@@ -37,6 +37,20 @@ JWT_ALGORITHMS = "RS256"
 # What a caller may do whose token names no role.
 JWT_DEFAULT_ROLE = "viewer"
 
+# "true" refuses internal addresses to `fetch`, `render` and `cast` of the shell
+# (`ushell`), which only admins have. Without it they ask whatever they are told.
+# SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES = "true"
+
+# The pages, as `npm run build:frontend` in the root of the repository writes
+# them, which has to be done first. The Worker answers for each file, so that
+# all have its security headers.
+[assets]
+directory = "../provide-uterm-server/src/provide/uterm/server/frontend"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
+
 [[durable_objects.bindings]]
 name = "SESSION_RUNTIME"
 class_name = "SessionRuntime"

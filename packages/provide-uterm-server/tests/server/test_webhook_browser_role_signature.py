@@ -12,9 +12,10 @@ from unittest.mock import MagicMock
 import pytest
 from httpx2 import Response
 
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.webhook_signing import build_webhook_signature
-from tests.helpers import http_mock
+
+from ..helpers import http_mock  # noqa: TID252
 
 URL = "https://fleet.example.com/policy"
 SECRET = "shhh"  # pragma: allowlist secret
@@ -32,8 +33,8 @@ def _signed(secret: str, body: bytes = BODY) -> dict[str, str]:
 async def _role(headers: dict[str, str], **options: object) -> str:
     http_mock.post(URL).mock(return_value=Response(200, content=BODY, headers=headers))
     provider = WebhookAuthorizationProvider(URL, **options)
-    principal = MagicMock(subject_id="alice", roles=["viewer"])
-    return await provider.resolve_browser_role(principal, MagicMock(session_id="s1"))
+    principal = MagicMock(subject_id="alice", tenant_id=None, roles=["viewer"])
+    return await provider.resolve_browser_role(principal, MagicMock(session_id="s1", tenant_id=None))
 
 
 @pytest.mark.parametrize(

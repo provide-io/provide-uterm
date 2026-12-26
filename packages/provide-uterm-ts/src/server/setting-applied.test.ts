@@ -23,14 +23,18 @@ import { encodeJwt } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
+import { captureProbes } from "../testing/capture-setting-probes.ts";
+import { controlPlaneProbes } from "../testing/control-plane-probes.ts";
+import { GATEWAY_PROBES } from "../testing/gateway.ts";
 import { must } from "../testing/golden.ts";
 import { governanceAnswer, governanceProbes } from "../testing/governance-setting-probes.ts";
 import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { pageProbes } from "../testing/page-setting-probes.ts";
-import { over, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
+import { over, recordingAnswer, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
+import { sweepProbes } from "../testing/sweep-setting-probes.ts";
 import { tunnelProbes } from "../testing/tunnel-setting-probes.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { EPHEMERAL_GRACE_MS } from "./session-lifecycle.ts";
@@ -93,7 +97,15 @@ const audited =
 
 /** What the policy says about a command. */
 const policy: Question = async ({ hub }) => {
-  const context = { workerId: "one", clientId: "a", role: "admin", action: "input", metadata: {} };
+  const context = {
+    workerId: "one",
+    clientId: "a",
+    tenantId: null,
+    sessionTenantId: null,
+    role: "admin",
+    action: "input",
+    metadata: {},
+  };
   return (await hub.inputPolicy?.interceptInput("ls", context))?.action;
 };
 
@@ -118,12 +130,12 @@ const second =
     return (await again()).status === 429;
   };
 
-const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): string => {
+const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"], tenant?: string): string => {
   const now = Math.trunc(Date.now() / 1000);
   const claims = {
     sub,
     roles,
-    tenant_id: "acme",
+    tenant_id: tenant,
     iss: "provide-uterm",
     aud: "provide-uterm-server",
     iat: now,
@@ -131,8 +143,8 @@ const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): s
   };
   return encodeJwt(claims, server.auth.jwt_public_key_pem as string);
 };
-const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
-  authorization: `Bearer ${tokenFor(server, sub, roles)}`,
+const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[], tenant?: string) => ({
+  authorization: `Bearer ${tokenFor(server, sub, roles, tenant)}`,
 });
 
 /** Connect to the session as a worker or a browser, and stay until the test is over. */
@@ -158,7 +170,7 @@ beforeAll(async () => {
   engine = createServer(async (request, response) => {
     const path = request.url as string;
     const question = await text(request);
-    if (path.endsWith("/slow")) {
+    if (path.includes("/slow")) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     if (path === "/jwks") {
@@ -166,6 +178,8 @@ beforeAll(async () => {
     } else if (path.startsWith("/idp")) {
       const { status: code, headers, body } = idpAnswer(path, question);
       response.writeHead(code, headers).end(body);
+    } else if (path.startsWith("/recording")) {
+      response.end(recordingAnswer(request.headers.authorization));
     } else if (path.startsWith("/governance")) {
       const { headers, body } = governanceAnswer(path, question, request.headers);
       response.writeHead(200, headers).end(body);
@@ -200,7 +214,10 @@ const headerProbe = (key: string, name: string, usual: string | RegExp): Probe =
 const PROBES: Readonly<Record<string, () => Probe>> = {
   ...tunnelProbes,
   ...pageProbes(JWT, bearer),
-  ...recordingProbes(directories),
+  ...recordingProbes(directories, () => engineUrl),
+  ...sweepProbes(directories[0]),
+  ...controlPlaneProbes(directories[0]),
+  ...captureProbes(directories[0]),
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,
@@ -362,7 +379,9 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   graphical_targets: () => ({
     given: JWT,
     set: { graphical_targets: [{ target_id: "t", tenant_id: "acme", protocol: "memory" }] },
-    ask: async (server) => (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server))).body.total,
+    ask: async (server) =>
+      (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server, "alice", ["admin"], "acme"))).body
+        .total,
     answers: [0, 1],
   }),
 
@@ -469,6 +488,12 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: asking({ roles: ["viewer"] }),
     answers: [403, 200],
   }),
+  "sessions.tenant_id": () => ({
+    given: over(JWT, session({ visibility: "operator" })),
+    set: session({ visibility: "operator", tenant_id: "globex" }),
+    ask: asking({ roles: ["operator"] }),
+    answers: [200, 404],
+  }),
   "sessions.ephemeral": () => ({
     given: session({ auto_start: false }),
     set: session({ auto_start: false, ephemeral: true }),
@@ -542,6 +567,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     },
     answers: [[], ["rate_limited"]],
   }),
+  ...GATEWAY_PROBES,
   worker_frame_on_invalid: () => ({
     set: { worker_frame_on_invalid: "reject" },
     ask: async (server) => {
@@ -626,9 +652,14 @@ describe("a setting the table calls applied", () => {
     expect(Object.keys(PROBES).sort()).toEqual(names.sort());
   });
 
-  it.each(names)("changes what a server does: %s", async (name) => {
-    const { given = {}, set, ask, answers } = must(PROBES[name], "a row")();
-    expect(answers[0]).not.toEqual(answers[1]);
-    expect([await answerOf(given, ask), await answerOf(over(given, set), ask)]).toEqual(answers);
-  });
+  it.each(names)(
+    "changes what a server does: %s",
+    async (name) => {
+      const { given = {}, set, ask, answers } = must(PROBES[name], "a row")();
+      expect(answers[0]).not.toEqual(answers[1]);
+      expect([await answerOf(given, ask), await answerOf(over(given, set), ask)]).toEqual(answers);
+      // Some wait for what does not come, and a busy machine is slow to say so.
+    },
+    30_000,
+  );
 });

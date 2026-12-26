@@ -114,15 +114,24 @@ describe("an API key", () => {
       { action: "auth.failure", principal: "", detail: missing },
       { action: "auth.success", principal: "olga", detail: {} },
     ]);
-    expect(log.events("api_key_auth_failed")).toHaveLength(4);
+    expect(log.events("api_key_auth_failed")).toEqual([
+      { key_id: "unknown" },
+      { key_id: one.keyId, reason: "missing_or_invalid_tenant" },
+      { key_id: two.keyId, reason: "unrecognized_or_empty_scope" },
+      { key_id: one.keyId, reason: "missing_or_invalid_tenant" },
+    ]);
   });
 
   it("is not looked at unless there are to be any", async () => {
     const { from, apiKeys, audited } = identity({});
     const [key] = apiKeys.createForTenant("acme", "mine", { scopes: ["viewer"] });
     expect((await from({ "X-Api-Key": key })).subject_id).toBe("anonymous");
-    expect((await identity(KEYS).from({ "X-Api-Key": " " })).subject_id).toBe("anonymous");
     expect(audited()).toEqual([]);
+    const blank = identity(KEYS);
+    for (const headers of [{ "X-Api-Key": " " }, {}] as Record<string, string>[]) {
+      expect((await blank.from(headers)).subject_id).toBe("anonymous");
+    }
+    expect(blank.audited()).toEqual([]);
   });
 });
 
@@ -150,7 +159,11 @@ describe("a caller a proxy vouches for", () => {
       detail: { method: "header", reason: "untrusted_source", source_ip: source },
     });
     expect(audited()).toEqual([refused("10.0.0.8"), refused("")]);
-    expect(log.events("header_auth_rejected_untrusted_source")).toHaveLength(2);
+    const trusted = ["10.0.0.7", "::1", "proxy"];
+    expect(log.events("header_auth_rejected_untrusted_source")).toEqual([
+      { source: "10.0.0.8", trusted },
+      { source: "", trusted },
+    ]);
   });
 
   it("is told to a server that asks for its address", async () => {
@@ -182,12 +195,12 @@ describe("a caller with a token", () => {
     expect((await from({ ...everywhere, Authorization: "Bearer x" })).subject_id).toBe("anonymous");
     // The name Access sends in plain text proves nothing.
     expect((await from({ "Cf-Access-Authenticated-User-Email": "a@b.example" })).subject_id).toBe("anonymous");
-    expect(audited().map(({ principal, detail }) => [principal, detail])).toEqual([
-      ["bearer", {}],
-      ["access", {}],
-      ["browser", {}],
-      ["cookie", {}],
-      ["", { error: "Not enough segments" }],
+    expect(audited().map(({ action, principal, detail }) => [action, principal, detail])).toEqual([
+      ["auth.success", "bearer", {}],
+      ["auth.success", "access", {}],
+      ["auth.success", "browser", {}],
+      ["auth.success", "cookie", {}],
+      ["auth.failure", "", { error: "Not enough segments" }],
     ]);
   });
 });

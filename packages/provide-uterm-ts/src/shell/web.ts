@@ -189,15 +189,18 @@ async function readUpTo(
   body: ReadableStream<Uint8Array> | null,
   maxBytes: number,
 ): Promise<{ body: Uint8Array; more: boolean }> {
+  if (body === null) {
+    return { body: new Uint8Array(0), more: false };
+  }
   const read = new Uint8Array(maxBytes);
-  const reader = body?.getReader();
+  const reader = body.getReader();
   let length = 0;
-  for (let part = await reader?.read(); part?.value !== undefined; part = await reader?.read()) {
+  for (let part = await reader.read(); part.value !== undefined; part = await reader.read()) {
     const room = maxBytes - length;
     read.set(part.value.subarray(0, room), length);
     length += Math.min(part.value.length, room);
     if (part.value.length > room) {
-      await reader?.cancel();
+      await reader.cancel();
       return { body: read, more: true };
     }
   }

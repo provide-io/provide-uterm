@@ -168,7 +168,8 @@ describe("a browser", () => {
       revocations: { revoked: () => false },
     } as unknown as AppServices;
     const principal = known("somebody", [row.role], row.admin_session_scope ?? undefined);
-    expect((await terminalRole(app, principal, "w1")) ?? null).toBe(row.browser_role);
+    const standing = await terminalRole(app, principal, "w1");
+    expect(standing ?? null).toEqual(row.browser_role && { role: row.browser_role, onlyWatches: false });
   });
 
   it("may watch a worker without a session where the configuration says so", async () => {

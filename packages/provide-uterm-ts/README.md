@@ -20,7 +20,7 @@ It is distinct from the two browser packages:
 |---|---|
 | `provide-uterm-frontend` | Browser widgets (lit + xterm.js), shipped to the SPA |
 | `provide-uterm-app` | Browser SPA shell (React) |
-| **`provide-uterm-ts`** | **Runtime port: libraries, client, and the server `uterm-ts server`** |
+| **`provide-uterm-ts`** | **Runtime port: libraries, client, the server `uterm-ts server`, and a Cloudflare Worker** |
 
 ## The server
 
@@ -61,11 +61,14 @@ It serves:
   and sent to an endpoint, for as long as the session exists;
 - connection profiles under `/api/profiles`, and a session from one of them;
 - graphical targets under `/api/graphical-targets`, and through the lease of a
-  session an RFB console of theirs: its screen and input under `gui/`, and the
-  console itself for a browser on `gui/vnc`;
+  session a console of theirs, reached as RFB or through a litevirt host: its
+  screen and input under `gui/`, and the console itself for a browser on
+  `gui/vnc`;
 - the web interface below `ui.app_path`, for whoever the server knows, and the
   built frontend's files below `ui.assets_path`, for anybody, from the directory
   `--frontend-dir` names;
+- with `[[auth.gateways]]`, people who log in with `ssh` through such a gateway,
+  and their keys under `/api/ssh-keys` and on the page `/app/ssh-keys`;
 - `/api/health`, `/healthz` and `/readyz`.
 
 It knows its callers by every `auth.mode` of the reference: tokens it issued
@@ -75,25 +78,42 @@ What they may do its own rules decide, or the policy engine of
 `governance.authz_webhook_url`.
 
 With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
-record chained to the one before, and checks that file at every start. It keeps
-its state in memory, so it cannot tell that the last records were cut off while
-it was not running.
+record chained to the one before, and checks that file at every start.
+
+With `control_plane.backend = "sqlite"` it keeps its resume tokens and how far that
+audit chain goes in the database of `control_plane.database_url`, so that it notices
+if the last records were cut off while it was not running. With the default,
+`memory`, neither is there after a restart. The rest of its state never is, and
+`GET /api/durability/capabilities` says so.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
-`ushell` is for admins alone; its `render` reads PNG, APNG and GIF. The `pty`
+`ushell` is for admins alone; its `render` reads PNG, APNG, GIF, JPEG, WebP, BMP and
+TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `pty`
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- litevirt consoles;
 - PAM logins and their capture;
 - previous sessions, or any state that outlives the process except the
-  recordings, the audit log and the connection profiles;
-- a fleet of agents: there is no counterpart of `uterm-manager`.
+  recordings, the audit log and the connection profiles.
 
 Some of these exist here as tested libraries.
+
+### The manager
+
+`uterm-ts manager [--host HOST] [--port PORT]` starts agents, watches them,
+starts them again and ends them, and serves the REST API, the WebSockets and the
+environment variables of the reference's `uterm-manager`. By itself it knows no
+kind of worker, so it only watches the agents that register with it. Whoever has
+workers builds it instead with `createManagerApp` and `serveManager` of
+`provide-uterm-ts/manager`, which take them, the settings and the hooks; the
+manager's MCP tools are there as `callManagerTool`.
+
+It differs from the reference in its command line only: an option it does not
+know is an error, and there is no `--log-level`, which is the level of the web
+server the reference runs on.
 
 ### The other commands
 
@@ -102,10 +122,15 @@ Some of these exist here as tested libraries.
 `uterm-ts proxy HOST PORT` puts a telnet host in a browser, and
 `uterm-ts listen WS_URL` a terminal of a server within reach of telnet clients.
 `listen` differs from the reference
-in three ways: it has no SSH listener, whose login
-[is being rebuilt](../../docs/ard-ssh-gateway-login.md); what a client types
-while it is being asked for its terminal is kept; and connections, idle sessions
-and writes have limits.
+in two ways: what a client types while it is being asked for its terminal is
+kept; and connections, idle sessions and writes have limits.
+
+`uterm-ts gateway init DIR` and `uterm-ts gateway run` let people open sessions
+with a plain `ssh`, by public key alone, and `uterm-ts ssh-key` registers the
+keys, as [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md)
+says. The gateway stands before any server of that contract, and this server
+behind any gateway. It takes from a key in hardware only what was signed with a
+touch.
 
 `uterm-ts share`, `uterm-ts tunnel PORT` and `uterm-ts inspect PORT` go through a
 tunnel server named with `--server`: a terminal of its own for a program or,
@@ -119,8 +144,8 @@ somebody has, is noticed before there is a tunnel.
 `uterm-ts watch TUNNEL` shows the HTTP traffic of a tunnel in a terminal, given
 its ID and `--server`, or a link to it. A link may be anybody's, so unless it is
 of this machine the user's own token goes to its server only with `--server`,
-`--token` or `--token-file`; the reference sends it to whatever a link names. The
-latest 5,000 requests are kept, and at most 64 MiB of them.
+`--token` or `--token-file`. The latest 5,000 requests are kept, and at most
+64 MiB of them.
 
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.
@@ -158,14 +183,8 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
-| `control_plane.backend` | keeps its state in memory only |
-| `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
-| `recording.retention_s` | deletes no old recording |
-| `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
-| `session_idle_timeout_s` | disconnects no idle session |
 
 It starts only with the `[auth]` settings the reference starts with, and says why
 in the same words: a shared secret, for instance, may not be blank or a public
@@ -174,6 +193,34 @@ characters.
 
 It starts from the example configurations of the repository,
 `scripts/uterm-server*.example.toml`.
+
+## The Cloudflare Worker
+
+`wrangler.toml` describes a Worker, `src/cloudflare/entry.ts`, with a Durable
+Object for each session. It has the routes, the wire format, the bindings and
+the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
+take over a deployment of that. What it deliberately does otherwise is in
+[`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
+
+A session with the `ushell` connector is a small command shell in its object,
+for admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`, `cast`.
+It evaluates no code and shows no secret. It runs as long as somebody is
+connected, and what it shows is recorded like the output of a worker.
+
+To deploy it:
+
+1. `npm run build:frontend` in the root of the repository, which writes the
+   pages that it serves.
+2. Copy `wrangler.toml` beside itself, keep the copy out of version control, and
+   fill in every `REPLACE_ME` in it. To take over a deployment, use its
+   `name` and the id of its `SESSION_REGISTRY`.
+3. `npx wrangler secret put WORKER_BEARER_TOKEN --config FILE`, and the same for
+   `WEBHOOK_SECRET_KEY`.
+4. `npx wrangler deploy --config FILE`.
+
+`make typescript-worker` in the root plays it in a workerd of this machine,
+where nothing is deployed: its own scenarios (`npm run test:workerd`), the shared
+session-lifecycle contract, and the end-to-end tests of the Python Worker.
 
 ## Compatibility contract
 

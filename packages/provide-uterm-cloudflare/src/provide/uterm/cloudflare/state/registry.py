@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.json_nesting import loads
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +25,20 @@ SESSION_KEY_PREFIX = "session:"
 KV_REFRESH_S = 60  # alarm reschedule interval for KV heartbeat (exported)
 
 
-def is_described(entry: dict[str, Any]) -> bool:
+def is_described(entry: Mapping[str, Any]) -> bool:
     """Whether somebody said what a session is, and who may see it.
 
     Whoever creates a session does. A worker that merely connects does not.
     """
     return bool(entry.get("visibility"))
+
+
+def is_of_another(entry: Mapping[str, Any], session: Mapping[str, Any]) -> bool:
+    """Whether an entry describes a session of another tenant than *session*, both of which are described.
+
+    The id of a login says who and where, so it can be used again.
+    """
+    return is_described(entry) and is_described(session) and entry.get("tenant_id") != session.get("tenant_id")
 
 
 def is_outdated(entry: dict[str, Any], credentials_at: float) -> bool:
@@ -85,7 +96,7 @@ async def update_kv_session(
 
     The answer is whether that is all: it has to be said again later when the
     registry cannot be read, or not written, or shows an entry from before
-    *credentials_at*.
+    *credentials_at* or the one of another tenant's session that had the id.
 
     Safe to call from a DO — does nothing if the KV binding is absent (e.g.
     in unit tests or when the registry feature is not configured).
@@ -94,8 +105,8 @@ async def update_kv_session(
     if kv is None:
         return True
     key = f"{SESSION_KEY_PREFIX}{worker_id}"
-    existing = await _read_entry(kv, key)
-    if existing is None or is_outdated(existing, credentials_at):
+    existing = await read_entry(kv, key)
+    if existing is None or is_outdated(existing, credentials_at) or is_of_another(existing, meta or {}):
         return False
     if connected is False and not existing:
         return True
@@ -123,7 +134,12 @@ async def update_kv_session(
         "tags": m.get("tags") or [],
     }
     if is_described(m):
-        status |= {**description, "owner": m.get("owner"), "visibility": m["visibility"]}
+        status |= {
+            **description,
+            "owner": m.get("owner"),
+            "tenant_id": m.get("tenant_id"),
+            "visibility": m["visibility"],
+        }
     else:
         status = {**description, **existing, **status}
     # Read-modify-write: merge the status fields OVER the existing entry instead
@@ -148,7 +164,7 @@ async def update_kv_session(
     return True
 
 
-async def _read_entry(kv: Any, key: str) -> dict[str, Any] | None:
+async def read_entry(kv: Any, key: str) -> dict[str, Any] | None:
     """Return the existing KV entry, ``{}`` if there is none, or ``None``.
 
     Used by :func:`update_kv_session` to merge status over the prior entry
@@ -240,9 +256,11 @@ _LIST_REDACT_KEYS = frozenset(
 def _public_session_row(entry: dict[str, Any]) -> dict[str, Any]:
     """Project a KV session document to a public list/get DTO.
 
-    A session that nobody described is an admin's only.
+    A session that nobody described is of no tenant, and an admin's only.
     """
-    return {"owner": None, "visibility": "private"} | {k: v for k, v in entry.items() if k not in _LIST_REDACT_KEYS}
+    return {"owner": None, "tenant_id": None, "visibility": "private"} | {
+        k: v for k, v in entry.items() if k not in _LIST_REDACT_KEYS
+    }
 
 
 async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:

@@ -26,8 +26,16 @@ those (`control_channel` § `reject`).
 `worker` has frames of a worker's control channel, `tunnel_http` payloads of a
 tunnel's HTTP channel (a JSON object each, which goes to the viewers with
 `_channel` added; one that names a type must name one that begins with `http`, for
-the others are the hub's own to say) and `tunnel_control` those of its control channel. The hub's
+the others are the hub's own to say) and `tunnel_control` those of its control channel. The input mode of either's hello is
+told to the viewers, as any other change of it is. The hub's
 clock stands at `now`.
+
+`tunnel_data` has the frames of one tunnel, each its channel, its flags (1 ends the
+channel) and its bytes in hexadecimal, and `shown`: all the terminal output that a
+viewer is sent, however it is cut. The bytes are UTF-8, and a character may begin in one frame
+and end in the next one of its channel: what is unfinished waits. It is given out
+as a replacement character when the channel ends, or, if the row says `ends`, the
+connection, before the viewer is told that the worker is gone.
 
 Usage (from the repository root)::
 
@@ -113,10 +121,93 @@ TUNNEL_CONTROL: list[tuple[str, str]] = [
     ("half a character on the screen", '{"type":"snapshot","screen":"\\ud800"}'),
     ("a size that is no size", '{"type":"resize","cols":"x","rows":[]}'),
     ("a channel that is none", '{"type":"close","channel":"x"}'),
+    ("a mode that opens the terminal", '{"type":"open","input_mode":"open"}'),
+    ("a mode that is the one it was", '{"type":"open","input_mode":"hijack"}'),
+    ("no mode, which opens it too", '{"type":"open"}'),
+    ("a mode that is none", '{"type":"open","input_mode":"closed"}'),
     ("a mode that is a list", '{"type":"open","input_mode":["open"]}'),
     ("a type that is a list", '{"type":["snapshot"]}'),
     ("no object", "[1]"),
 ]
+
+#: Its number does not matter: every channel but those of the control and of HTTP is terminal output.
+OTHER_CHANNEL = 2
+_DATA, _END = 0, 1
+_CHARACTERS = {"two": "\u00e9", "three": "\u20ac", "four": "\U0001f600"}
+
+
+def _frames(*pieces: bytes) -> list[tuple[int, int, bytes]]:
+    return [(CHANNEL_DATA, _DATA, piece) for piece in pieces]
+
+
+# (name, whether the connection ends then, the frames)
+TUNNEL_DATA: list[tuple[str, bool, list[tuple[int, int, bytes]]]] = [
+    ("whole characters", False, _frames("a\u00e9\u20ac\U0001f600".encode())),
+    *(
+        (f"a character of {size} bytes, split after {at}", False, _frames(b"a" + raw[:at], raw[at:] + b"b"))
+        for size, raw in ((size, text.encode()) for size, text in _CHARACTERS.items())
+        for at in range(1, len(raw))
+    ),
+    ("one byte a frame", False, _frames(*(bytes([byte]) for byte in "\u20ac\U0001f600".encode()))),
+    ("a byte that begins nothing", False, _frames(b"a\xffb", b"\x80")),
+    ("a character that goes on with another letter", False, _frames(b"a\xe2\x82", b"b")),
+    ("a character that begins anew", False, _frames(b"\xe2\x82", "\u20ac".encode())),
+    ("half a surrogate pair", False, _frames(b"\xed\xa0", b"\x80")),
+    ("an overlong form", False, _frames(b"\xc0", b"\xaf")),
+    ("beyond the last character", False, _frames(b"\xf4\x90", b"\x80\x80")),
+    ("an empty frame in between", False, _frames(b"\xe2", b"", b"\x82\xac")),
+    (
+        "each channel for itself",
+        False,
+        [
+            (CHANNEL_DATA, _DATA, b"\xe2\x82"),
+            (OTHER_CHANNEL, _DATA, b"\xc3"),
+            (CHANNEL_DATA, _DATA, b"\xac"),
+            (OTHER_CHANNEL, _DATA, b"\xa9"),
+        ],
+    ),
+    ("the channel ends in a character", False, [*_frames(b"a\xe2\x82"), (CHANNEL_DATA, _END, b"")]),
+    ("the channel ends between two", False, [*_frames(b"a"), (CHANNEL_DATA, _END, b"")]),
+    (
+        "nothing is left of it when the channel goes on",
+        False,
+        [*_frames(b"\xe2\x82"), (CHANNEL_DATA, _END, b""), *_frames(b"\xac")],
+    ),
+    ("another channel ends", False, [*_frames(b"\xe2\x82"), (OTHER_CHANNEL, _END, b""), *_frames(b"\xac")]),
+    ("the connection ends in a character", True, _frames(b"a\xf0\x9f\x98")),
+    ("the connection ends between two", True, _frames(b"a")),
+    (
+        "the connection ends in one of each channel",
+        True,
+        [(CHANNEL_DATA, _DATA, b"\xe2"), (OTHER_CHANNEL, _DATA, b"\xc3")],
+    ),
+]
+
+
+def _data_row(name: str, ends: bool, frames: list[tuple[int, int, bytes]]) -> dict[str, Any]:
+    hub = TermHub(resolve_browser_role=lambda _ws, _id: "operator", allow_workers_without_token=True)
+    app = FastAPI()
+    app.include_router(hub.create_router(extra_route_registrars=[register_tunnel_routes]))
+    shown = ""
+    with TestClient(app) as client, client.websocket_connect("/tunnel/w1") as agent:
+        with connect_test_ws(client, "/ws/browser/w1/term") as viewer:
+            while viewer.receive_json()["type"] != "hijack_state":
+                pass
+            for channel, flags, payload in frames:
+                agent.send_bytes(encode_frame(channel, payload, flags=flags))
+            if ends:
+                agent.close()
+            else:
+                agent.send_bytes(encode_frame(CHANNEL_CONTROL, b'{"type":"open","input_mode":"open"}'))
+            # The next thing a viewer is told that is no output.
+            while (frame := viewer.receive_json())["type"] == "term":
+                shown += frame["data"]
+    return {
+        "name": name,
+        "ends": ends,
+        "frames": [{"channel": channel, "flags": flags, "hex": payload.hex()} for channel, flags, payload in frames],
+        "shown": shown,
+    }
 
 
 def _in_text(payload: str) -> str:
@@ -186,6 +277,7 @@ def _build() -> dict[str, Any]:
             "worker": [_worker(*case) for case in WORKER],
             "tunnel_http": [_tunnel(CHANNEL_HTTP)(*case) for case in TUNNEL_HTTP],
             "tunnel_control": [_tunnel(CHANNEL_CONTROL)(*case) for case in TUNNEL_CONTROL],
+            "tunnel_data": [_data_row(*case) for case in TUNNEL_DATA],
         }
 
 
@@ -193,7 +285,7 @@ def main() -> int:
     """Write the golden corpus and report what it covers."""
     corpus = _build()
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {OUT} ({len(WORKER) + len(TUNNEL_HTTP) + len(TUNNEL_CONTROL)} frames)")
+    print(f"wrote {OUT} ({len(WORKER) + len(TUNNEL_HTTP) + len(TUNNEL_CONTROL) + len(TUNNEL_DATA)} rows)")
     return 0
 
 

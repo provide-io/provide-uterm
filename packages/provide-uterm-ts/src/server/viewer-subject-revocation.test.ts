@@ -198,7 +198,6 @@ function buildApp(now: () => number) {
       flushRecording: async () => undefined,
     },
     version: "0.0.0",
-    controlPlaneBackend: "memory",
     startupTime: 0,
     now,
   });

@@ -9,21 +9,27 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { noTerminal } from "../testing/command.ts";
 import { AUDIT_USAGE } from "./audit.ts";
+import { GATEWAY_USAGE } from "./gateway.ts";
 import { INSPECT_USAGE } from "./inspect-command.ts";
 import { LISTEN_USAGE } from "./listen.ts";
 import { runUterm } from "./main.ts";
+import { MANAGER } from "./manager.ts";
 import { PROXY_USAGE } from "./proxy.ts";
 import { SERVER_USAGE } from "./server.ts";
 import { SHARE_USAGE } from "./share-command.ts";
 import { shutdownSignal } from "./shutdown.ts";
+import { SSH_KEY_USAGE } from "./ssh-key.ts";
 import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 import { WATCH_USAGE } from "./watch-command.ts";
 
 const USAGES = [
   SERVER_USAGE,
+  MANAGER.usage,
   AUDIT_USAGE,
   PROXY_USAGE,
   LISTEN_USAGE,
+  GATEWAY_USAGE,
+  SSH_KEY_USAGE,
   SHARE_USAGE,
   TUNNEL_COMMAND_USAGE,
   INSPECT_USAGE,

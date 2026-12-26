@@ -238,20 +238,6 @@ class ResumeFrame(_FrameBase):
     player_id: int | None = None
 
 
-class IdentityFrame(_FrameBase):
-    """Inline control-channel identity frame."""
-
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal["identity"]
-    version: int = 1
-    subject: str
-    fingerprint: str = ""
-    transport: str = "ssh"
-    claims: dict[str, Any] | None = None
-    signature: str | None = None
-
-
 class SessionTokenFrame(_FrameBase):
     type: Literal["session_token"]
     token: str
@@ -374,6 +360,9 @@ class PresenceSyncFrame(_FrameBase):
     users: list[dict[str, Any]] | None = None
     config: dict[str, Any] | None = None
     owner_id: str | None = None
+    # Which of them this browser is: in the roster it gets as it connects, and
+    # in no other.
+    your_id: str | None = None
 
 
 class PresenceLeaveFrame(_FrameBase):
@@ -416,7 +405,6 @@ AnyFrame = Annotated[
     | PongFrame
     | HelloFrame
     | ResumeFrame
-    | IdentityFrame
     | SessionTokenFrame
     | ResumeOkFrame
     | ResumeFailedFrame
@@ -450,7 +438,6 @@ __all__ = [
     "HijackRequestFrame",
     "HijackStateFrame",
     "HijackStepFrame",
-    "IdentityFrame",
     "InputFrame",
     "InputModeChangedFrame",
     "LinkPatternEntry",

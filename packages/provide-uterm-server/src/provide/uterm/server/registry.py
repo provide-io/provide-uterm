@@ -36,6 +36,7 @@ from provide.uterm.server.models import (
     validation_error_message,
 )
 from provide.uterm.server.runtime import HostedSessionRuntime
+from provide.uterm.server.snapshot_freshness import stamp_freshness
 
 logger = get_logger(__name__)
 
@@ -93,6 +94,8 @@ class SessionRegistry:
         capture_state: CaptureStateStore | None = None,
         capture_socket_mode: int = OWNER_ONLY_CAPTURE_SOCKET_MODE,
         on_removed: Callable[[str], None] = lambda _session_id: None,
+        on_created: Callable[[str], None] = lambda _session_id: None,
+        on_changed: Callable[[str], None] = lambda _session_id: None,
     ) -> None:
         self._hub = hub
         # Where PAM capture sessions are kept across a restart and after they
@@ -123,6 +126,8 @@ class SessionRegistry:
         self._tunnel_tokens = tunnel_tokens
         # Told in the same step as a session goes: no other can have its id yet.
         self._on_removed = on_removed
+        # Told in the same step as a session is there, and as it is another's or seen by others.
+        self._on_created, self._on_changed = on_created, on_changed
         self._lock = asyncio.Lock()
         self._sessions: dict[str, SessionDefinition] = {session.session_id: session for session in sessions}
         self._runtimes: dict[str, HostedSessionRuntime] = {}
@@ -303,6 +308,7 @@ class SessionRegistry:
                 return False
             store.adopt(record)
             self._sessions[definition.session_id] = definition
+            self._on_created(definition.session_id)
             self._runtime_for(definition)
         return True
 
@@ -347,6 +353,14 @@ class SessionRegistry:
     async def get_definition(self, session_id: str) -> SessionDefinition | None:
         async with self._lock:
             return self._sessions.get(session_id)
+
+    def definition(self, session_id: str) -> SessionDefinition | None:
+        """The session as it is at this moment, for whoever cannot wait or must not take the lock."""
+        return self._sessions.get(session_id)
+
+    def tenant_of(self, session_id: str) -> str | None:
+        session = self.definition(session_id)
+        return None if session is None else session.tenant_id
 
     async def unknown_sessions(self, session_ids: Iterable[str]) -> list[str]:
         """The ids in ``session_ids`` with no definition, in one lock acquisition."""
@@ -423,6 +437,7 @@ class SessionRegistry:
                 None if payload.get("recording_enabled") is None else bool(payload.get("recording_enabled"))
             ),
             owner=(None if payload.get("owner") is None else str(payload.get("owner"))),
+            tenant_id=payload.get("tenant_id"),
             visibility=visibility_raw,
             ephemeral=bool(payload.get("ephemeral")),
         )
@@ -438,10 +453,10 @@ class SessionRegistry:
                 if self._max_sessions is not None and len(self._sessions) >= self._max_sessions:
                     raise ValueError(f"session limit reached: max_sessions={self._max_sessions}")
                 self._sessions[session.session_id] = session
+                self._on_created(session.session_id)
                 runtime = self._runtime_for(session)
         finally:
-            # However this ended, a cancelled wait for the lock included.
-            self._release_mine(session.session_id, reservation)
+            self._release_mine(session.session_id, reservation)  # However this ended, cancelled included.
         await self._save_definition(session)
         if session.auto_start:
             await runtime.start()
@@ -509,6 +524,8 @@ class SessionRegistry:
             for field in updates:
                 if field != "input_mode":
                     setattr(session, field, getattr(validated, field))
+            if updates.keys() & {"owner", "visibility"}:
+                self._on_changed(session_id)
         if "input_mode" in updates:
             await self._change_mode(runtime, session_id, validated.input_mode)
         await self._save_definition(session)
@@ -602,45 +619,7 @@ class SessionRegistry:
         snapshot = await self._hub.get_last_snapshot(session_id, recipient=recipient)
         if snapshot is None:
             return None
-        return self._stamp_snapshot_freshness(snapshot, requested_fresh=wait_ms > 0, got_fresh=fresh is not None)
-
-    @staticmethod
-    def _stamp_snapshot_freshness(
-        snapshot: dict[str, Any], *, requested_fresh: bool, got_fresh: bool
-    ) -> dict[str, Any]:
-        """Annotate a snapshot with how old it is and where it came from.
-
-        A snapshot carries a ``ts`` and nothing else about its provenance, so a
-        client polling this endpoint sees a screen with no way to distinguish
-        "the terminal is idle" from "the worker stopped answering an hour ago".
-        Both render as the same unchanging screen. The three fields added here
-        are the whole difference:
-
-        * ``snapshot_age_ms``   -- how stale, or ``None`` if the snapshot has no
-          usable ``ts`` (an old worker, or a hand-built one in tests).
-        * ``snapshot_source``   -- ``"fresh"`` only when a round trip to the
-          worker was requested AND a newer snapshot came back. A request that
-          timed out reports ``"cache"``, because that is what the caller is
-          holding.
-        * ``snapshot_requested`` -- whether a round trip was even attempted, so
-          ``"cache"`` on a plain read is not misread as a worker that failed to
-          answer.
-        """
-        ts = snapshot.get("ts")
-        age_ms: int | None = None
-        # ``bool`` is excluded explicitly because it is a subclass of ``int``:
-        # a ``ts`` of ``True`` would otherwise date the snapshot to one second
-        # after the epoch and report it as ~57 years stale. ``ts > 0`` rejects
-        # the absent-timestamp default of 0 for the same reason.
-        if isinstance(ts, int | float) and not isinstance(ts, bool) and ts > 0:
-            # max(0, ...) clamps clock skew between the worker and this process.
-            # A negative age says nothing, and a consumer comparing it against a
-            # staleness threshold would sail straight past it.
-            age_ms = max(0, int((time.time() - float(ts)) * 1000))
-        snapshot["snapshot_age_ms"] = age_ms
-        snapshot["snapshot_source"] = "fresh" if got_fresh else "cache"
-        snapshot["snapshot_requested"] = requested_fresh
-        return snapshot
+        return stamp_freshness(snapshot, requested_fresh=wait_ms > 0, got_fresh=fresh is not None)
 
     async def events(self, session_id: str, limit: int = 100, recipient: Any = None) -> list[dict[str, Any]]:
         """Recent events, as *recipient*'s output policy lets it read them."""

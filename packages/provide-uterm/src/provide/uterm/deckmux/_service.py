@@ -47,6 +47,7 @@ from provide.uterm.deckmux._protocol import (
     make_presence_leave,
 )
 from provide.uterm.deckmux._transfer import TransferManager
+from provide.uterm.identity import identity_of
 
 # Attribute name used to stash a stable per-connection anonymous identity on
 # the websocket object. Using a private dunder-ish name avoids clashing with
@@ -76,6 +77,11 @@ def _anon_user_id(ws: Any) -> str:
         # but uniqueness (the security property) is preserved.
         return minted
     return minted
+
+
+def _user_id(ws: Any, principal: Any) -> str:
+    """Who the browser is: a name means somebody within a tenant, so the tenant is part of it."""
+    return identity_of(principal) or _anon_user_id(ws)
 
 
 class DeckMuxPresence:
@@ -136,17 +142,14 @@ class DeckMuxPresence:
         store = self.get_presence_store(worker_id)
 
         # Generate identity
-        user_id = _anon_user_id(ws)
+        user_id = _user_id(ws, principal)
         if principal and hasattr(principal, "subject_id"):
-            # hasattr guard guarantees ``subject_id`` exists, so no getattr
-            # default is needed (removing it eliminates dead-default mutants).
-            user_id = principal.subject_id
             # Explicit hasattr check rather than ``getattr(..., "")`` so there is
             # no mutatable (and behaviourally-inert under ``or``) default literal.
             if hasattr(principal, "display_name") and principal.display_name:
                 name = principal.display_name
             else:
-                name = user_id
+                name = principal.subject_id
         else:
             name = generate_name(user_id)
 
@@ -166,7 +169,9 @@ class DeckMuxPresence:
         if store.count > 1:
             await self._hub.broadcast(worker_id, result)
 
-        return result
+        # Only this browser is told that it is this person. The list does not say
+        # so: whoever has another tab open already is not the last one of it.
+        return {**result, "your_id": user_id}
 
     async def on_browser_disconnect(self, worker_id: str, ws: Any) -> None:
         """Called when a browser disconnects. Broadcasts presence_leave with a user's last one."""
@@ -189,11 +194,7 @@ class DeckMuxPresence:
         """Route a DeckMux message from a browser."""
         msg_type = msg.get("type")
         store = self.get_presence_store(worker_id)
-        # Resolve user_id the same way as on_browser_connect so the
-        # store lookup succeeds (must match the ID used during add()).
-        user_id = _anon_user_id(ws)
-        if principal and hasattr(principal, "subject_id"):
-            user_id = principal.subject_id
+        user_id = _user_id(ws, principal)
 
         if msg_type == MSG_PRESENCE_UPDATE:
             fields = {

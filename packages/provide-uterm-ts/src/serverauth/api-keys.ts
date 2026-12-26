@@ -15,16 +15,11 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { canonicalTenantId, TENANT_PATTERN } from "../auth/tenancy.ts";
 import { digestsMatch } from "./digests.ts";
 
-/**
- * A tenant id: an alphanumeric first character and up to 127 more of
- * `[A-Za-z0-9_.-]`.
- */
-const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-
 /** What a caller is told when a tenant id will not do. */
-export const INVALID_TENANT_MESSAGE = "tenant_id is required and must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$";
+export const INVALID_TENANT_MESSAGE = `tenant_id is required and must match ${TENANT_PATTERN.source}`;
 
 /** How many bytes of entropy a key carries. */
 const KEY_BYTES = 32;
@@ -68,23 +63,9 @@ export interface ApiKeyStoreOptions {
   newKey?: () => string;
 }
 
-/**
- * The trimmed tenant id when it is one, or nothing.
- *
- * Empty or whitespace-only is absent rather than invalid; anything else has
- * to match the shared pattern.
- */
-export function canonicalTenantId(tenantId: string | undefined): string | undefined {
-  const text = (tenantId ?? "").trim();
-  if (text === "") {
-    return undefined;
-  }
-  return TENANT_PATTERN.test(text) ? text : undefined;
-}
-
 /** The digest of a raw key. */
 function hashKey(rawKey: string): string {
-  return createHash("sha256").update(rawKey, "utf8").digest("hex");
+  return createHash("sha256").update(rawKey).digest("hex");
 }
 
 /** An in-memory key registry. */
@@ -149,7 +130,7 @@ export class ApiKeyStore {
         continue;
       }
       // Expiry that is not enforced is a note in a database.
-      if (record.expiresAt !== undefined && this.#now() > record.expiresAt) {
+      if (this.#now() > (record.expiresAt ?? Number.POSITIVE_INFINITY)) {
         continue;
       }
       if (digestsMatch(record.keyHash, keyHash)) {
@@ -180,12 +161,14 @@ export class ApiKeyStore {
     return [...this.#keys.values()];
   }
 
+  /** The tenant that a key was made in. */
+  tenantOf(keyId: string): string | undefined {
+    return this.#keys.get(keyId)?.tenantId;
+  }
+
   /** The live keys one tenant owns. Nothing for a tenant that is not one. */
   listKeysForTenant(tenantId: string): ApiKey[] {
     const tenant = canonicalTenantId(tenantId);
-    if (tenant === undefined) {
-      return [];
-    }
     return [...this.#keys.values()].filter((record) => !record.revoked && record.tenantId === tenant);
   }
 
@@ -197,9 +180,6 @@ export class ApiKeyStore {
    */
   revokeForTenant(keyId: string, tenantId: string): boolean {
     const tenant = canonicalTenantId(tenantId);
-    if (tenant === undefined) {
-      return false;
-    }
     const record = this.#keys.get(keyId);
     if (record === undefined || record.tenantId !== tenant) {
       return false;

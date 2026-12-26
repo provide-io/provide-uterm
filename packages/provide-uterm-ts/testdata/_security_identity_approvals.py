@@ -26,6 +26,7 @@ from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import HijackSendRequest, HijackSession
 from provide.uterm.server.bridge.routes.browser_handlers import _handle_input
 from provide.uterm.server.bridge.routes.rest import _hijack_send
+from provide.uterm.server.config_schema_session import SessionDefinition
 
 # (decision, action of the policy by then, its reason).
 OUTCOMES: list[tuple[str, Any, str | None]] = [
@@ -41,16 +42,33 @@ COMMAND = "login --password=hunter2 now\n"
 # Who, the role in the session, and the principal.
 WHO: dict[str, tuple[str, Principal]] = {
     "admin": ("admin", Principal("alice", roles=frozenset({"admin"}))),
+    "tenant_admin": ("admin", Principal("boss", tenant_id="acme", roles=frozenset({"admin"}))),
+    "outsider": ("viewer", Principal("boss", tenant_id="globex", roles=frozenset({"admin"}))),
     "session_admin": ("admin", Principal("guest", roles=frozenset({"admin"}), admin_session_scope="w1")),
     "operator": ("operator", Principal("carol", roles=frozenset({"operator"}))),
     "viewer": ("viewer", Principal("dave", roles=frozenset({"viewer"}))),
 }
 
 
+# The tenant of each session; w3 is of none.
+TENANTS = {"w1": "acme", "w2": "acme", "w3": None, "secret": "acme"}
+
+
+async def _definition(session_id: str) -> SessionDefinition:
+    return SessionDefinition(session_id=session_id, connector_type="shell", tenant_id=TENANTS[session_id])
+
+
+def _enter(ws: Any, who: str) -> None:
+    ws.state.uterm_principal = WHO[who][1]
+    ws.state.uterm_only_watches = who == "outsider"
+
+
 def _browser(who: str) -> mock.AsyncMock:
     ws = mock.AsyncMock()
-    ws.state = SimpleNamespace(uterm_principal=WHO[who][1])
-    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService()))
+    ws.state = SimpleNamespace()
+    _enter(ws, who)
+    registry = SimpleNamespace(get_definition=_definition)
+    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService(), uterm_registry=registry))
     return ws
 
 
@@ -129,8 +147,8 @@ HELD: list[tuple[str, str, list[str], ApprovalStatus]] = [
 
 def _later_case(who: str) -> dict[str, Any]:
     async def role_of(ws: Any, _worker_id: str) -> str:
-        role, ws.state.uterm_principal = WHO[who]
-        return role
+        _enter(ws, who)
+        return WHO[who][0]
 
     hub = TermHub(resolve_browser_role=role_of)
     now = time.time()
@@ -140,6 +158,7 @@ def _later_case(who: str) -> dict[str, Any]:
             request_id,
             worker_id,
             "bob",
+            None,
             f"echo {request_id}\n",
             status,
             now,
@@ -151,6 +170,7 @@ def _later_case(who: str) -> dict[str, Any]:
         assert hub.approval_store.add(request)
     app = FastAPI()
     app.state.uterm_authz = AuthorizationService()
+    app.state.uterm_registry = SimpleNamespace(get_definition=_definition)
     app.include_router(hub.create_router())
     frames: list[dict[str, Any]] = []
     with TestClient(app) as client, client.websocket_connect("/ws/browser/w1/term") as ws:
@@ -223,6 +243,7 @@ def outcome_cases() -> list[dict[str, Any]]:
 
 def shown_cases() -> dict[str, Any]:
     return {
+        "tenants": TENANTS,
         "held": [
             {"id": name, "worker_id": worker_id, "worker_ids": members, "status": status.value}
             for name, worker_id, members, status in HELD

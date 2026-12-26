@@ -34,8 +34,9 @@ export default {
   // Perimeter: egress/CIDR + webhook-destination guards, the hub state
   // store, the hosted-server bootstrap factory, server-config schema +
   // validators + posture/security-headers resolution, and the rate
-  // limiter's boundary arithmetic, the audit chain, the patterns of callers, and what the Cloudflare
-  // Worker lets in, up to where it sends webhooks. Excludes anything needing a real
+  // limiter's boundary arithmetic, the audit chain, the patterns of callers, what the Cloudflare
+  // Worker lets in, up to where it sends webhooks, who a request to the server is from, the built-in
+  // shell, and the pictures it reads. Excludes anything needing a real
   // WebSocket/PTY/child-process (transports, connectors, the actual hub
   // wiring beyond the store) --- matching why Python/Go exclude live-I/O
   // code from their perimeters; that code is exercised by integration/e2e
@@ -43,14 +44,22 @@ export default {
   mutate: [
     "src/audit/chain.ts",
     "src/audit/startup.ts",
+    "src/audit/writer.ts",
+    "src/cloudflare/assets.ts",
     "src/cloudflare/body.ts",
     "src/cloudflare/event-routes.ts",
     "src/cloudflare/fleet.ts",
+    "src/cloudflare/flow-control.ts",
     "src/cloudflare/global-access.ts",
+    "src/cloudflare/guest.ts",
     "src/cloudflare/hijack-routes.ts",
     "src/cloudflare/http.ts",
-    "src/cloudflare/jwt.ts",
+    "src/cloudflare/invitations.ts",
     "src/cloudflare/jwt-verify.ts",
+    "src/cloudflare/jwt.ts",
+    "src/cloudflare/numbers.ts",
+    "src/cloudflare/outbound.ts",
+    "src/cloudflare/pages.ts",
     "src/cloudflare/pam-events.ts",
     "src/cloudflare/principal.ts",
     "src/cloudflare/profiles.ts",
@@ -58,25 +67,70 @@ export default {
     "src/cloudflare/session-access.ts",
     "src/cloudflare/session-auth.ts",
     "src/cloudflare/session-entry.ts",
+    "src/cloudflare/session-fetch.ts",
+    "src/cloudflare/session-id.ts",
+    "src/cloudflare/session-internal.ts",
     "src/cloudflare/session-messages.ts",
     "src/cloudflare/session-routes.ts",
     "src/cloudflare/session-runtime.ts",
+    "src/cloudflare/session-shell.ts",
+    "src/cloudflare/session-state.ts",
+    "src/cloudflare/session-stub.ts",
+    "src/cloudflare/shell-commands.ts",
     "src/cloudflare/tunnel-routes.ts",
+    "src/cloudflare/tunnel-socket.ts",
     "src/cloudflare/webhook-delivery.ts",
     "src/cloudflare/webhook-routes.ts",
+    "src/cloudflare/wire.ts",
     "src/cloudflare/worker.ts",
+    "src/control-channel/nesting.ts",
+    "src/deckmux/service.ts",
     "src/egress/egress.ts",
     "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",
     "src/hub/store.ts",
+    "src/mcp/authorization.ts",
     "src/patterns/bounded.ts",
     "src/patterns/characters.ts",
     "src/patterns/parser.ts",
     "src/patterns/source.ts",
     "src/patterns/steps.ts",
+    "src/ratelimit/ratelimit.ts",
+    "src/render/bmp.ts",
+    "src/render/codecs.ts",
+    "src/render/jpeg.ts",
+    "src/render/packing.ts",
+    "src/render/picture.ts",
+    "src/render/resample.ts",
+    "src/render/tiff.ts",
+    "src/render/webp.ts",
+    "src/server/api-key-routes.ts",
+    "src/server/audit-event.ts",
+    "src/server/audit-log.ts",
+    "src/server/authorization-service.ts",
+    "src/server/authorization.ts",
+    "src/server/background.ts",
     "src/server/bootstrap.ts",
     "src/server/config-guards.ts",
+    "src/server/operations.ts",
+    "src/server/policy-role.ts",
+    "src/server/request-auth.ts",
+    "src/server/request-log.ts",
+    "src/server/session-sweeps.ts",
     "src/server/setting-support.ts",
+    "src/server/ws/browser-outbox.ts",
+    "src/server/ws/tunnel-socket.ts",
+    "src/serverauth/api-keys.ts",
+    "src/serverauth/dev-idp.ts",
+    "src/serverauth/digests.ts",
+    "src/serverauth/header-auth.ts",
+    "src/serverauth/jwt.ts",
+    "src/serverauth/principal.ts",
+    "src/serverauth/public-key.ts",
+    "src/serverauth/roles.ts",
+    "src/serverauth/signature-key.ts",
+    "src/serverauth/token-hash.ts",
+    "src/serverauth/webhook-signing.ts",
     "src/serverconfig/defaults.ts",
     "src/serverconfig/loader.ts",
     "src/serverconfig/posture.ts",
@@ -86,8 +140,14 @@ export default {
     "src/serverconfig/security-headers.ts",
     "src/serverconfig/server-defaults.ts",
     "src/serverconfig/validators.ts",
-    "src/ratelimit/ratelimit.ts",
-    "src/mcp/authorization.ts",
+    "src/shell/cast.ts",
+    "src/shell/connector.ts",
+    "src/shell/dispatcher.ts",
+    "src/shell/flags.ts",
+    "src/shell/line-buffer.ts",
+    "src/shell/web.ts",
+    "src/vnc/held-down.ts",
+    "src/vnc/human-relay.ts",
   ],
 
   vitest: {
@@ -116,6 +176,12 @@ export default {
   // ignored below (equivalent mutants) is enumerated with a one-line reason
   // in mutation_equivalents.toml, not silently dropped here.
   ignoreStatic: true,
+
+  // Run every test that covers a mutant, also after the first has failed. With
+  // Stryker's own stop at the first failure, vitest 4 ends the other files that
+  // run, and the failure is lost with them: a mutant that several test files
+  // cover comes back as survived although a test has failed for it.
+  disableBail: true,
 
   // inPlace (mutate the working tree, restore afterwards) rather than Stryker's
   // default sandbox copy. The sandbox contains only this package, but

@@ -216,12 +216,16 @@ class _FakeHub:
         ws_idle_timeout_s: float = 30.0,
         deregister_result: tuple[bool, bool] = (False, False),
     ) -> None:
+        self._background_tasks: set[Any] = set()
         self._worker_token = worker_token
         self._prev_was_hijacked = prev_was_hijacked
         self._is_active = is_active
         self.max_ws_message_bytes = max_ws_message_bytes
         self.ws_idle_timeout_s = ws_idle_timeout_s
         self._deregister_result = deregister_result
+
+        # Whoever is not active was replaced by another.
+        self.registry = {WORKER_ID: SimpleNamespace(worker_ws=object())}
 
         self.touch_activity_calls: list[str] = []
         self.register_worker_calls: list[tuple[str, Any]] = []

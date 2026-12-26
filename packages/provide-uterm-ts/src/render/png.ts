@@ -10,6 +10,7 @@
  * each. What is packed is unpacked by the platform.
  */
 
+import { sample, Unpacked } from "./packing.ts";
 import type { Pause } from "./pauses.ts";
 import type { Pixels } from "./resample.ts";
 
@@ -151,39 +152,6 @@ export function readPng(data: Uint8Array<ArrayBuffer>): Png {
   return png;
 }
 
-/** Hands out what is packed, a row at a time. */
-class Unpacked {
-  readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
-  #part = new Uint8Array(0);
-
-  constructor(packed: Uint8Array<ArrayBuffer>[]) {
-    this.#reader = new Blob(packed).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
-  }
-
-  async take(length: number): Promise<Uint8Array> {
-    const row = new Uint8Array(length);
-    let filled = 0;
-    while (filled < length) {
-      if (this.#part.length === 0) {
-        const { value } = await this.#reader.read().catch(() => ({ value: undefined }));
-        if (value === undefined) {
-          throw new Error("truncated PNG");
-        }
-        this.#part = new Uint8Array(value);
-      }
-      const some = this.#part.subarray(0, length - filled);
-      row.set(some, filled);
-      filled += some.length;
-      this.#part = this.#part.subarray(some.length);
-    }
-    return row;
-  }
-
-  end(): void {
-    this.#reader.cancel().catch(() => undefined);
-  }
-}
-
 /** Of left, above and above left, the one closest to left + above - above left. */
 function nearest(left: number, above: number, corner: number): number {
   const [byLeft, byAbove] = [Math.abs(above - corner), Math.abs(left - corner)];
@@ -214,15 +182,6 @@ function unfilter(row: Uint8Array, above: Uint8Array, step: number): Uint8Array 
     out[i] = (out[i] as number) + filter(out[i - step] ?? 0, above[i] as number, above[i - step] ?? 0);
   }
   return out;
-}
-
-/** Number `index` of a row whose numbers have `depth` bits. */
-function sample(row: Uint8Array, index: number, depth: number): number {
-  if (depth === 16) {
-    return (row[index * 2] as number) * 256 + (row[index * 2 + 1] as number);
-  }
-  const bit = index * depth;
-  return ((row[bit >> 3] as number) >> (8 - depth - (bit & 7))) & (2 ** depth - 1);
 }
 
 /** Reads the colour of pixel `x` of a row. */
@@ -260,7 +219,7 @@ async function decode(png: Png, { width, height, packed }: PngPicture, pause: Pa
   const data = new Uint8Array(width * height * 4);
   const bits = (CHANNELS[png.kind] as number) * png.depth;
   const pixelOf = pixelReader(png);
-  const unpacked = new Unpacked(packed);
+  const unpacked = new Unpacked(packed, "truncated PNG");
   try {
     for (const [left, top, right, down] of png.interlaced ? PASSES : ONE_PASS) {
       const across = Math.ceil((width - left) / right);

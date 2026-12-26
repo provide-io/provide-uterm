@@ -11,6 +11,7 @@
  * it calls applied is shown to be in `setting-applied.test.ts`.
  */
 
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -48,14 +49,20 @@ const named = (handling: SettingHandling): string[] =>
 /** A value that would betray itself in a message. */
 const TELLTALE = "https://telltale.example/x";
 
+const GATEWAY_KEY = generateKeyPairSync("ec", {
+  namedCurve: "P-256",
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).publicKey;
+
 /** What some settings have to be, or be next to, to pass the schema. */
 const PARTICULAR: Readonly<Record<string, Document>> = {
-  "auth.require_upstream_proxy_secret": { require_upstream_proxy_secret: true, upstream_proxy_secret: TELLTALE },
+  "auth.gateways": { gateways: [{ id: "office", public_key: GATEWAY_KEY }] },
   "control_plane.backend": { backend: "sqlite", database_url: TELLTALE },
   "session_persistence.persist_capture": { persist_capture: true, state_dir: "/telltale" },
   "session_persistence.previous_keep_days": { previous_keep_days: 1, state_dir: "/telltale" },
   "session_persistence.state_dir": { state_dir: "/telltale" },
   "audit.chain_enabled": { chain_enabled: true, chain_file: TELLTALE },
+  "pam.tenant_id": { tenant_id: "telltale" },
   "pam.capture_owner": { capture_owner: "none" },
   "pam.capture_socket_mode": { capture_socket_mode: 0o660 },
 };
@@ -129,21 +136,12 @@ describe("a setting that must not be ignored", () => {
     );
   });
 
-  it.each([[{ recording: { store_type: "webhook" } }, "recording.store_type", "local, memory, null"]])(
-    "is as much a value that is not served: %j",
-    (document, name, served) => {
-      expect(() => bootstrapServer({ document })).toThrow(
-        new ServerBootstrapError(`${name}: the TypeScript server does not implement this value: it serves ${served}`),
-      );
-    },
-  );
-
   it("is named with every other one, and none is warned about by then", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      recording: { retention_s: 60 },
-      control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
+      session_persistence: { previous_keep_days: 7, state_dir: "/x" },
+      pam: { notify_socket: "/run/x" },
     };
     let message = "";
     try {
@@ -152,8 +150,8 @@ describe("a setting that must not be ignored", () => {
       ({ message } = error as Error);
     }
     expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "control_plane.backend",
-      "recording.retention_s",
+      "pam.notify_socket",
+      "session_persistence.previous_keep_days",
     ]);
     expect(warn).not.toHaveBeenCalled();
   });

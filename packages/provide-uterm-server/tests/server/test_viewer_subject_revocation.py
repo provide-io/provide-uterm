@@ -30,7 +30,7 @@ from provide.uterm.server.authorization import (
     ShareViewerSubjectRevocationsFullError,
 )
 from provide.uterm.server.bridge.identity import Principal
-from provide.uterm.server.viewer_revocation import VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON
+from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON
 
 from .viewer_revocation_helpers import SESSION, bearer, close_of, make_app, mint_token, wait_for
 
@@ -200,15 +200,15 @@ def test_revoking_one_subject_closes_only_its_socket_and_lets_a_fresh_token_rejo
                 "session_id": SESSION,
                 "revoked_at": body["revoked_at"],
                 "closed": 1,
-                "close_code": VIEWER_REVOKED_CLOSE_CODE,
-                "close_reason": VIEWER_REVOKED_REASON,
+                "close_code": LINK_ENDED_CLOSE_CODE,
+                "close_reason": LINK_ENDED_REASON,
                 "subject": _ALICE,
             }
             assert isinstance(body["revoked_at"], float)
 
             closed = close_of(alice_ws)
-            assert closed.code == VIEWER_REVOKED_CLOSE_CODE
-            assert closed.reason == VIEWER_REVOKED_REASON
+            assert closed.code == LINK_ENDED_CLOSE_CODE
+            assert closed.reason == LINK_ENDED_REASON
             bob_ws.send_json({"type": "ping"})
             assert wait_for(bob_ws, "pong")["type"] == "pong"
 
@@ -247,8 +247,7 @@ def test_no_body_an_empty_one_null_or_no_subject_still_revokes_the_whole_session
         b"not json",
         b'{"subject": ',
         b"[]",
-        # Nested deeper than Python 3.11's json recursion limit (1000) yet under
-        # the body cap: a RecursionError there, an array here, 422 either way.
+        # Nested deeper than any body may be, yet under the cap.
         b"[" * 2000 + b"]" * 2000,
         b'"share:provide-shell:x"',
         b'{"subject": null}',

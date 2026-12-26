@@ -93,7 +93,7 @@ class TestCreateTunnelEdge:
         payload = json.dumps(
             {"tunnel_id": "t1", "ws_endpoint": "ws://x/t", "worker_token": "", "share_url": ""}
         ).encode()
-        with patch("provide.uterm.cli.inspect.urllib.request.urlopen") as mock_open:
+        with patch("provide.uterm.cli.inspect.open_named") as mock_open:
             mock_open.return_value = self._make_urlopen(payload)
             result = _create_tunnel("https://example.com/", "my-tunnel", None, 4000)
         # URL must not double-slash: should be .../api/tunnels not ...//api/tunnels
@@ -107,7 +107,7 @@ class TestCreateTunnelEdge:
         payload = json.dumps(
             {"tunnel_id": "t2", "ws_endpoint": "ws://x/t", "worker_token": "", "share_url": ""}
         ).encode()
-        with patch("provide.uterm.cli.inspect.urllib.request.urlopen") as mock_open:
+        with patch("provide.uterm.cli.inspect.open_named") as mock_open:
             mock_open.return_value = self._make_urlopen(payload)
             _create_tunnel("https://example.com", "test", None, 3000)
         req_obj = mock_open.call_args[0][0]
@@ -119,7 +119,7 @@ class TestCreateTunnelEdge:
         err = urllib.error.HTTPError("http://x", 401, "Unauthorized", {}, None)
         err.read = lambda: b"invalid token"
         with (
-            patch("provide.uterm.cli.inspect.urllib.request.urlopen", side_effect=err),
+            patch("provide.uterm.cli.inspect.open_named", side_effect=err),
             pytest.raises(SystemExit) as exc_info,
         ):
             _create_tunnel("https://example.com", "t", "bad-tok", 3000)

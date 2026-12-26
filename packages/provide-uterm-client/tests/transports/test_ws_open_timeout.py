@@ -29,7 +29,7 @@ async def test_transport_forwards_explicit_opening_policy(monkeypatch, budget):
 
 
 @pytest.mark.parametrize("status", [302, 403])
-async def test_forbidden_upgrade_redirect_never_opens_second_destination(monkeypatch, status):
+async def test_an_upgrade_that_is_redirected_never_opens_a_second_destination(monkeypatch, status):
     import asyncio
 
     from websockets.asyncio.server import serve
@@ -57,9 +57,7 @@ async def test_forbidden_upgrade_redirect_never_opens_second_destination(monkeyp
         monkeypatch.setattr(loop, "create_connection", only_loopback)
         transport = WebSocketTransport()
         with pytest.raises(ConnectionError) as caught:
-            await asyncio.wait_for(
-                transport.connect("ignored", 0, url=f"ws://127.0.0.1:{port}", follow_redirects=False), 1
-            )
+            await asyncio.wait_for(transport.connect("ignored", 0, url=f"ws://127.0.0.1:{port}"), 1)
         refusal = caught.value.__cause__
         if status == 302:
             assert isinstance(refusal, SecurityError)
@@ -70,7 +68,7 @@ async def test_forbidden_upgrade_redirect_never_opens_second_destination(monkeyp
         assert not transport.is_connected()
 
 
-async def test_refusing_redirects_still_accepts_successful_local_upgrade():
+async def test_an_upgrade_that_is_not_redirected_is_accepted():
     from websockets.asyncio.server import serve
 
     async def handler(connection):
@@ -80,7 +78,7 @@ async def test_refusing_redirects_still_accepts_successful_local_upgrade():
         port = server.sockets[0].getsockname()[1]
         transport = WebSocketTransport()
         try:
-            await transport.connect("ignored", 0, url=f"ws://127.0.0.1:{port}", follow_redirects=False)
+            await transport.connect("ignored", 0, url=f"ws://127.0.0.1:{port}")
             assert transport.is_connected()
         finally:
             await transport.disconnect()

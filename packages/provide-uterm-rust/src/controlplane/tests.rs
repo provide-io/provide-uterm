@@ -99,7 +99,7 @@ pub(super) fn target(id: &str) -> GraphicalTargetRecord {
 }
 
 /// Runs `test` against a fresh engine of each backend.
-fn each_engine(test: impl Fn(&dyn Engine)) {
+pub(super) fn each_engine(test: impl Fn(&dyn Engine)) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cp.db").to_str().unwrap().to_owned();
     for config in [Config::default(), Config::sqlite(path)] {

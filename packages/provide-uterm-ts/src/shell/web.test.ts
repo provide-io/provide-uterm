@@ -17,6 +17,7 @@ import {
   type WebAnswer,
   type WebRequest,
 } from "./index.ts";
+import { MAX_REDIRECTS } from "./web.ts";
 
 const URL_ASKED = "http://web.example/a/b";
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -91,6 +92,29 @@ describe("a request", () => {
       ["HEAD", "text"],
       ["HEAD", undefined],
     ]);
+  });
+
+  it.each([
+    [301, "GET", undefined],
+    [302, "GET", undefined],
+    [303, "GET", undefined],
+    [307, "POST", "text"],
+    [308, "POST", "text"],
+  ])("that is sent on with %i becomes a %s", async (status, method, body) => {
+    const { asked, send } = sender({ status, location: "/c" });
+    await request("POST", URL_ASKED, asking(send, { body: "text" }));
+    expect(asked[1]).toMatchObject({ method, url: "http://web.example/c" });
+    expect(asked[1]?.body).toBe(body);
+  });
+
+  it("is sent on ten times, and no more", async () => {
+    const onward = Array.from({ length: MAX_REDIRECTS }, () => ({ status: 302, location: "/c" }));
+    const enough = sender(...onward);
+    expect((await request("GET", URL_ASKED, asking(enough.send))).status).toBe(200);
+    expect(enough.asked).toHaveLength(MAX_REDIRECTS + 1);
+    const many = sender(...onward, { status: 302, location: "/c" });
+    await expect(request("GET", URL_ASKED, asking(many.send))).rejects.toThrow(new RequestError("too many redirects"));
+    expect(many.asked).toHaveLength(MAX_REDIRECTS + 1);
   });
 
   it.each([300, 304, 305, 306])("takes %i for an answer, wherever it leads", async (status) => {

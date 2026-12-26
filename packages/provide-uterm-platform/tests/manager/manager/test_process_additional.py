@@ -175,7 +175,7 @@ class TestAdditionalCoverage:
 
     @pytest.mark.asyncio
     async def test_launch_queued_agent_failure_marks_error(self, pm, manager):
-        manager.agents["agent_009"] = AgentStatusBase(agent_id="agent_009", state="queued")
+        manager.agents["agent_009"] = AgentStatusBase(agent_id="agent_009", pid=0, state="queued")
         manager.broadcast_status = AsyncMock()
         with patch.object(pm, "spawn_agent", new_callable=AsyncMock, side_effect=RuntimeError("bad")):
             await pm._launch_queued_agent("agent_009", "cfg")

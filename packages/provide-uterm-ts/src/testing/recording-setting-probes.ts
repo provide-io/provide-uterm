@@ -44,8 +44,41 @@ const recorded =
     );
   };
 
-/** The probes, two of which record into `directories`. */
-export const recordingProbes = (directories: readonly [string, string]): Record<string, () => AuthProbe> => ({
+/** What both ends know. */
+const SHARED = "of-both-ends"; // pragma: allowlist secret
+
+/** What a service that keeps recordings answers: that there is one, to whoever holds the secret. */
+export const recordingAnswer = (authorization: string | undefined): string =>
+  JSON.stringify({ exists: authorization === `Bearer ${SHARED}` });
+
+const isThere: Question = async ({ runtimes }) => (await runtimes.recordingStore.recordingMeta("one")).exists;
+const service = (webhook_url: string): Document => ({
+  recording: { store_type: "webhook", webhook_url, webhook_secret: SHARED },
+});
+
+/** The probes, two of which record into `directories`, and some with the service at `url`. */
+export const recordingProbes = (
+  directories: readonly [string, string],
+  url: () => string,
+): Record<string, () => AuthProbe> => ({
+  "recording.webhook_url": () => ({
+    given: { recording: { store_type: "webhook" } },
+    set: { recording: { webhook_url: `${url()}/recording` } },
+    ask: ({ runtimes }) => runtimes.recordingStore.constructor.name,
+    answers: ["LocalFileRecordingStore", "WebhookRecordingStore"],
+  }),
+  "recording.webhook_secret": () => ({
+    given: over(service(`${url()}/recording`), { recording: { webhook_secret: null } }),
+    set: { recording: { webhook_secret: SHARED } },
+    ask: isThere,
+    answers: [false, true],
+  }),
+  "recording.webhook_timeout_s": () => ({
+    given: service(`${url()}/recording/slow`),
+    set: { recording: { webhook_timeout_s: 0.05 } },
+    ask: isThere,
+    answers: [true, false],
+  }),
   "recording.enabled_by_default": () => ({
     given: over(session({}), { recording: { store_type: "memory" } }),
     set: { recording: { enabled_by_default: true } },
@@ -93,8 +126,15 @@ export const recordingProbes = (directories: readonly [string, string]): Record<
     ask: recorded((events) => events.includes("send")),
     answers: [false, true],
   }),
+  "recording.screen_interval_s": () => ({
+    given: over(session({ connector_type: "ushell" }), RECORDED),
+    set: { recording: { screen_interval_s: 0.25 } },
+    // Its opening screen, and the one after something was typed that nobody read.
+    ask: recorded((events) => events.filter((event) => event === "read").length > 1, "ls\r", 700),
+    answers: [false, true],
+  }),
   "recording.flush_interval_s": () => ({
-    given: over(session({}), RECORDED, { recording: { flush_batch_size: 100 } }),
+    given: over(session({}), RECORDED, { recording: { flush_batch_size: 100, flush_interval_s: 3600 } }),
     set: { recording: { flush_interval_s: 0.02 } },
     ask: recorded((events) => events.includes("send"), "ls\r", 200),
     answers: [false, true],

@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use super::status_of;
+use super::{refuse_tenant, status_of};
 use crate::pycompat::str_value;
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::registry::RegistryError;
@@ -42,6 +42,9 @@ pub(super) async fn create(
     {
         return Err(ApiError::insufficient());
     }
+    refuse_tenant(&payload)?;
+    let tenant = principal.tenant_id.as_deref();
+    payload.insert("tenant_id".to_owned(), tenant.into());
     if !state.authz.is_admin(&principal).await {
         let subject = Value::from(principal.subject_id.as_str());
         let owner = payload.get("owner");
@@ -58,7 +61,9 @@ pub(super) async fn create(
     Audit {
         action: "session.create",
         principal: &principal.subject_id,
+        tenant_id: tenant,
         session_id: &status.session_id,
+        session_tenant_id: tenant,
         source: &source,
         detail: json!({}),
     }
@@ -72,8 +77,13 @@ pub(super) async fn read(
     principal: AuthPrincipal,
     PathId(id): PathId,
 ) -> Result<Response, ApiError> {
-    state.readable_session(&principal, &id).await?;
-    status_of(&id, state.registry.status(&id).await)
+    let session = state.readable_session(&principal, &id).await?;
+    let status = state.registry.status(&id).await;
+    let mut status = status.map_err(|error| ApiError::from_registry(&id, &error))?;
+    if !state.authz.reaches(&principal, &session).await {
+        status.hide_owner();
+    }
+    json_of(StatusCode::OK, &status)
 }
 
 pub(super) async fn update(
@@ -87,6 +97,7 @@ pub(super) async fn update(
     let before = state
         .mutable_session(&principal, &id, Capability::SessionUpdate)
         .await?;
+    refuse_tenant(&changes)?;
     if changes.contains_key("owner") && !state.authz.is_admin(&principal).await {
         return Err(ApiError::forbidden(
             "admin privileges required to reassign owner",
@@ -99,7 +110,9 @@ pub(super) async fn update(
             Audit {
                 action: "session.owner_change",
                 principal: &principal.subject_id,
+                tenant_id: principal.tenant_id.as_deref(),
                 session_id: &id,
+                session_tenant_id: after.tenant_id.as_deref(),
                 source: &source,
                 detail: json!({"from": before.owner, "to": after.owner}),
             }
@@ -122,14 +135,16 @@ pub(super) async fn delete(
     PathId(id): PathId,
     source: SourceIp,
 ) -> Result<Response, ApiError> {
-    state
+    let session = state
         .mutable_session(&principal, &id, Capability::SessionDelete)
         .await?;
     remove(&state, &id).await?;
     Audit {
         action: "session.delete",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: session.tenant_id.as_deref(),
         source: &source,
         detail: json!({}),
     }

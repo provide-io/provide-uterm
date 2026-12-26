@@ -291,11 +291,11 @@ async def test_webhook_hmac_signature_header(shell_server: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. Worker disconnect — delivery loop stops, no spurious deliveries
+# 5. Worker disconnect — the webhook stays for the next worker
 # ---------------------------------------------------------------------------
 
 
-async def test_webhook_loop_stops_on_worker_disconnect(shell_server: Any) -> None:
+async def test_a_webhook_outlives_the_worker(shell_server: Any) -> None:
     hub, base_url = shell_server
 
     async with webhook_receiver() as (hook_url, received):
@@ -305,29 +305,14 @@ async def test_webhook_loop_stops_on_worker_disconnect(shell_server: Any) -> Non
 
         async with connect_async_ws(ws_url(base_url, "/ws/worker/wh1/term")) as worker:
             await worker.recv()
-            await asyncio.sleep(0.1)
-        # Worker context exits → disconnect sentinel delivered.
-        # No public state to wait on; the upper-bound sleep is the
-        # delivery-loop's chance to consume the sentinel.
-        await asyncio.sleep(0.3)
+        while hub.registry.get("wh1") is not None:
+            await asyncio.sleep(0.01)
 
-        # Now send an event after worker disconnected — nothing delivered
-        event_bus = hub.event_bus
-        if event_bus is not None:
-            event_bus._enqueue(  # type: ignore[attr-defined]
-                "wh1",
-                {"type": "snapshot", "seq": 99, "ts": time.time(), "data": {"screen": "$ after"}},
-            )
-        # Probe for an unexpected delivery — fails fast on regression,
-        # waits up to 0.5s on pass.
-        with contextlib.suppress(TimeoutError):
-            await wait_for_condition(
-                lambda: not received.empty(),
-                timeout=0.5,
-                description="no webhook delivery after worker disconnect",
-            )
-
-    assert received.empty()
+        # What the next worker of the session shows is delivered as before.
+        hub.event_bus._enqueue("wh1", {"type": "snapshot", "seq": 99, "ts": time.time(), "data": {"screen": "$ after"}})
+        while (event := await asyncio.wait_for(received.get(), 10))["event"]["type"] != "snapshot":
+            pass
+        assert event["event"]["seq"] == 99
 
 
 # ---------------------------------------------------------------------------

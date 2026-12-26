@@ -207,6 +207,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             recording_enabled=self._recording_enabled(),
             recording_available=self._recording_enabled(),
             owner=self.definition.owner,
+            tenant_id=self.definition.tenant_id,
             visibility=self.definition.visibility,
             stopped_at=self._stopped_at,
             last_error=self._last_error,
@@ -765,7 +766,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
     async def _run(self) -> None:
         import websockets
 
-        from provide.uterm.transports.ws_dial import unquoted
+        from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
 
         backoff_s = [0.25, 0.5, 1.0, 2.0, 5.0]
         attempt = 0
@@ -789,7 +790,12 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 headers = {"Authorization": f"Bearer {self._worker_bearer_token}"} if self._worker_bearer_token else {}
                 async with (
                     unquoted(worker_url),
-                    websockets.connect(worker_url, additional_headers=headers, open_timeout=10) as ws,
+                    websockets.connect(
+                        worker_url,
+                        create_connection=NoRedirectConnection,
+                        additional_headers=headers,
+                        open_timeout=10,
+                    ) as ws,
                 ):
                     await self._bridge_session(ws)
                     # Reset backoff only after a session completes normally,

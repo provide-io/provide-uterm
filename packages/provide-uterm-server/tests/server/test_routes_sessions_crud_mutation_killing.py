@@ -36,6 +36,8 @@ from fastapi import HTTPException
 
 from provide.uterm.server.registry import SessionValidationError
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.sessions"
 _SID = "s-1"
 
@@ -47,13 +49,13 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(
     *, admin: bool = False, can_create: bool = True, can_mutate: bool = True, can_read: bool = True
 ) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=can_create)
     az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
@@ -65,7 +67,7 @@ def _authz(
 
 def _registry(**methods: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, owner=None))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, tenant_id="acme", owner=None))
     for name in (
         "create_session",
         "get_session",
@@ -249,7 +251,9 @@ class TestCreateSessionObservability:
         audit.assert_called_once_with(
             "session.create",
             principal="root",
+            tenant_id="globex",
             session_id="new-1",
+            session_tenant_id="globex",
             source_ip="1.2.3.4",
         )
 
@@ -275,6 +279,15 @@ class TestGetSession:
         req = _request(registry=reg, authz_obj=_authz())
 
         assert await _call("sessions.get", req, _SID) == {"id": _SID}
+
+    async def test_whose_it_is_stays_within_its_tenant(self) -> None:
+        for within, owner in ((True, "alice"), (False, None)):
+            az = _authz()
+            az.reaches = AsyncMock(return_value=within)
+            reg = _registry(get_session=AsyncMock(return_value={"id": _SID, "owner": "alice"}))
+            req = _request(registry=reg, authz_obj=az)
+
+            assert await _call("sessions.get", req, _SID) == {"id": _SID, "owner": owner}
 
     async def test_an_unreadable_session_is_a_403(self) -> None:
         req = _request(registry=_registry(), authz_obj=_authz(can_read=False))
@@ -340,7 +353,7 @@ class TestPatchSessionOwnerChange:
 
     @pytest.mark.parametrize("failure", [None, KeyError(_SID)])
     async def test_a_changed_owner_is_audited_whatever_follows(self, failure: Exception | None) -> None:
-        definition = SimpleNamespace(session_id=_SID, owner="alice")
+        definition = SimpleNamespace(session_id=_SID, tenant_id="acme", owner="alice")
 
         async def change(*_: Any, **__: Any) -> Any:
             definition.owner = "bob"
@@ -358,7 +371,9 @@ class TestPatchSessionOwnerChange:
         audited.assert_called_once_with(
             "session.owner_change",
             principal="alice",
+            tenant_id="globex",
             session_id=_SID,
+            session_tenant_id="acme",
             source_ip="1.2.3.4",
             detail={"from": "alice", "to": "bob"},
         )
@@ -477,7 +492,9 @@ class TestDeleteSession:
         audit.assert_called_once_with(
             "session.delete",
             principal="root",
+            tenant_id="globex",
             session_id=_SID,
+            session_tenant_id="acme",
             source_ip="1.2.3.4",
         )
 

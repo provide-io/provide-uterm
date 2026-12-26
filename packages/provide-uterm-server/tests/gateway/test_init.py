@@ -15,7 +15,6 @@ from provide.uterm.gateway._gateway import (
     _read_token,
     _write_token,
 )
-from provide.uterm.gateway._ssh_handler import _token_file_for_connection
 
 
 class TestPublicExports:
@@ -25,25 +24,21 @@ class TestPublicExports:
 
     def test_all_is_complete(self) -> None:
         expected = {
-            "SshWsGateway",
             "TelnetWsGateway",
             "_delete_token",
             "_handle_ws_control",
             "_normalize_crlf",
             "_pipe_ws",
             "_read_token",
-            "_ssh_to_ws",
             "_strip_iac",
             "_tcp_to_ws",
             "_write_token",
-            "_ws_to_ssh",
             "_ws_to_tcp",
         }
         assert set(gateway.__all__) == expected
 
     def test_classes_importable(self) -> None:
         assert gateway.TelnetWsGateway is not None
-        assert gateway.SshWsGateway is not None
 
     def test_functions_callable(self) -> None:
         assert callable(gateway._normalize_crlf)
@@ -52,8 +47,6 @@ class TestPublicExports:
         assert callable(gateway._pipe_ws)
         assert callable(gateway._tcp_to_ws)
         assert callable(gateway._ws_to_tcp)
-        assert callable(gateway._ssh_to_ws)
-        assert callable(gateway._ws_to_ssh)
 
 
 class TestTokenHelpers:
@@ -121,40 +114,3 @@ class TestTokenHelpers:
 
     def test_delete_missing_token_does_not_raise(self, tmp_path: Path) -> None:
         _delete_token(tmp_path / "nonexistent.txt")
-
-
-class TestTokenFileForConnection:
-    """Per-connection token-path resolver — used by SSH gateway to pick a
-    fingerprint-scoped token file when the caller passes a directory."""
-
-    def test_none_base_returns_none(self, tmp_path: Path) -> None:
-        assert _token_file_for_connection(None, "SHA256:abc") is None
-
-    def test_file_path_returned_verbatim(self, tmp_path: Path) -> None:
-        base = tmp_path / "token.json"
-        base.write_text("{}")
-        assert _token_file_for_connection(base, "SHA256:abc") == base
-
-    def test_directory_plus_fingerprint_slugs_into_filename(self, tmp_path: Path) -> None:
-        base = tmp_path  # existing directory
-        out = _token_file_for_connection(base, "SHA256:aB+c/D:e")
-        assert out is not None
-        assert out.parent == base
-        # Path-hostile characters are replaced.
-        assert ":" not in out.name
-        assert "/" not in out.name
-        assert "+" not in out.name
-        assert out.suffix == ".token"
-
-    def test_dir_shaped_nonexistent_path_is_treated_as_directory(self, tmp_path: Path) -> None:
-        """Bare `--persist-token-dir /tmp/warp-tokens` (dir doesn't exist yet)."""
-        base = tmp_path / "tokens"
-        out = _token_file_for_connection(base, "SHA256:abc")
-        assert out is not None
-        assert out.parent == base
-        assert out.suffix == ".token"
-
-    def test_directory_without_fingerprint_falls_back_to_base(self, tmp_path: Path) -> None:
-        """Client with no offered pubkey → proxy-wide token at the dir root."""
-        base = tmp_path
-        assert _token_file_for_connection(base, None) == base

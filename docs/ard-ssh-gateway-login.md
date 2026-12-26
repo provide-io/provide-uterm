@@ -61,7 +61,9 @@ ssh_key_max_idle_days = 30         # default; 1 to 365
   binds to loopback: registered keys must survive a restart. Otherwise it does
   not start, and the message names the setting.
 - An invalid or repeated `id` or key, or a key on another curve, is an error at
-  start.
+  start. Two PEM texts of one key are one key.
+- An address that `--host` or `--port` put together is not written out, whatever
+  the file says. An SQLite database in memory survives no restart either.
 
 Gateway, a command of its own, `uterm gateway`:
 
@@ -79,6 +81,46 @@ uterm gateway run --server URL --id ID --keys DIR [--bind ADDR] [--port PORT]
 - Only public-key login exists. No password, no keyboard-interactive, no `none`,
   no forwarding, no agent, no exec, no subsystem, no environment besides `TERM`
   and `COLORTERM`.
+
+- The key files are `gateway_key.pem` (PKCS #8) and `ssh_host_ed25519_key`
+  (OpenSSH), neither with a passphrase. `init` proposes the name of `DIR` as the
+  `id` when it is one, else `gateway`, and prints the host key and its fingerprint.
+- Neither a proxy of the environment nor a redirect is followed, and an answer is
+  read only if it has the status, the form and at most the size (4 MiB) it should
+  have, uncompressed and within 10 seconds. Anything else is "cannot check at the
+  moment".
+
+A visit at the gateway:
+
+- A key of a kind that no server takes is refused without a question, with the
+  reason of the corpus `sshkeys`. One banner serves an unknown key and one that
+  the idle limit stopped, because the server does not tell the gateway which it
+  is: `The key FINGERPRINT is not known here, or its holder has not signed in for a
+  while.` and `Sign in and look at URL/app/ssh-keys`. If the server cannot be
+  asked: `The server cannot be asked at the moment. Please try again later.`
+- A signature with SHA-1 (`ssh-rsa`) is refused even if the SSH library takes it.
+  Whoever only offers a key has proved nothing: the key that counts is the one
+  whose signature was good.
+- The list is numbered in the order of the server's answer: `NUMBER  NAME  (ID)`,
+  without the id where it is the name. A number and Enter open a session, `q`,
+  Ctrl-C, Ctrl-D and five minutes without a choice leave. What was typed after
+  Enter goes to the session.
+- Terminal data is text and is sent as UTF-8 in both directions; `TERM` and
+  `COLORTERM` choose the colours. A `snapshot` is painted as the web page paints
+  it, and the first one moves what was there up instead of erasing it.
+  `approval_pending`, `worker_disconnected` and `error` are shown as a line of
+  their own; every other frame, `redirect` too, does nothing.
+- 1000 ends the visit, 4403 with its reason, 1008 with `The session cannot be
+  opened.`, and so does a 401. After anything else the gateway tries again every 3
+  seconds, 12 times; a connection that lasted a minute begins the count anew. What
+  is typed meanwhile is dropped, and Ctrl-C leaves.
+
+`uterm ssh-key add FILE | list | remove KEY` take `--server` (a server on this
+machine if left out), `--ca`, `--token` and `--token-file`. `add` reads the file as
+the server will and so never sends a private key; `--name` is the key's comment if
+left out. An admin gives a key to somebody else with `--subject`, `--role` and
+`--days`, and sees everybody's with `list --all`. The token goes to an `https`
+address or a loopback one only.
 
 `uterm listen` keeps its telnet listener for other servers. It loses its SSH
 listener with all its options.
@@ -107,6 +149,36 @@ when it is full, a pass is refused, never an entry dropped. The signature is
 checked before the `jti` is stored, so that nobody without a gateway's key can
 fill it.
 
+What the corpus `gatewaypass` holds every port to, in this order:
+
+- The scheme is recognised in any letter case, in any of several `Authorization`
+  headers and also where a proxy has joined them with a comma. A request that
+  carries one is judged as a pass and never by another kind of login; away from
+  the three doors it is refused.
+- One space, then at most 4,096 characters: three parts in base64url without
+  padding, each in the one spelling its bytes have. Header and claims are JSON
+  objects in UTF-8; a name that comes twice, or half of a surrogate pair, is
+  refused.
+- The header holds `alg` and `typ` and nothing else. `iat` and `exp` are written
+  in digits alone, no larger than 2^53-1. `jti`, `fp` and `iss` have exactly the
+  form above. `sid` is what may name a session, at most 200 bytes. `ip` is an
+  address in its one short form without a zone; an IPv4 address is never written
+  as the IPv6 address it maps to.
+- The signature is 64 bytes, the two numbers one after the other.
+- A pass is good while `iat - skew <= now < exp + skew` and `exp - iat` is
+  between 1 and 60. The table of used passes begins empty, so one with an `iat`
+  before the second the server started is refused. What is left is a pass from a
+  gateway whose clock is ahead, used just before a restart, and good for the
+  rest of its seconds after it: closing that too would refuse every gateway for
+  15 seconds after each start.
+- The limit of 100 a second counts all three doors. It is asked once the pass has
+  proved good and before its `jti` is stored, so that one gateway cannot fill the
+  table for the others.
+- The origin is lower case, without the port its scheme has anyway, and an IPv6
+  address is in its shortest form. A URL with a user, a query or a fragment is
+  refused.
+- Nothing that an unverified pass says is written to a log or the audit trail.
+
 Every refusal gives the same answer, 401 `{"detail":"authentication required"}`,
 and says why only in the log and the audit trail.
 
@@ -123,6 +195,26 @@ ordinary principal and every ordinary rule applies: visibility, tenant, roles,
 leases, policies, `ushell` for admins alone. `claims` carries `gateway` and
 `ssh_key` for audit and policy webhooks. A share link counts for nothing here.
 
+Sessions belong to a tenant (`docs/security-considerations.md`), and a key stands
+for somebody of the tenant that it was registered in: it lists and opens the
+sessions of that one, and watches public ones.
+
+What the corpus `gatewaylogin` holds every port to, step by step:
+
+- The pass is judged before every other way to log in, the shortcut for browser
+  tests included, and never shown to an identity provider: not when the request
+  comes, nor later for what the person types.
+- The answer of `sessions` is `subject`, `role` (what is left of it at this
+  gateway) and `sessions`, each `session_id` and `display_name`, in the order of
+  the ids' code points. At the two other doors a key that opens nothing is a
+  refusal like any other. The doors do not open to an ordinary login: 401.
+- A session the person may not open and one that does not exist end the socket in
+  the same way, as they do for anybody who is signed in.
+- The socket is good for the session in `sid` and nothing beside it: `fanout_send`,
+  which types into a group of sessions, is refused there to an admin as well.
+- 429 has the body `{"detail":"too many requests"}`; on the socket it comes before
+  the upgrade, like 401.
+
 ## Who a key stands for
 
 A registered key holds: fingerprint, public key, type, a name, subject, tenant,
@@ -131,39 +223,86 @@ role, when it was added and by whom, when it was last used, an optional expiry.
 - **A person adds their own key** while signed in in the ordinary way. A share
   link, an API key, a role confined to one session and a gateway cannot. The key
   takes subject, tenant and role from that sign-in.
+  What makes a sign-in an ordinary one is the section `sign_ins` of the corpus: a
+  token narrowed to some scopes is none either. The key of somebody without a
+  tenant is one without a tenant.
 - **The role follows the person.** Each later ordinary sign-in of the same
-  subject and tenant updates role and `last_seen` of their keys. A key whose
+  subject and tenant, which is any request they make while signed in, updates role
+  and `last_seen` of their keys: a new role at once, `last_seen` once a minute at
+  most. Using the key does not count, nor does an API key. A key whose
   person has not signed in for `ssh_key_max_idle_days` is refused until they do,
   and the banner says so. Without this a key would outlive the account behind it.
 - **An admin adds a key for somebody else** or for a program, with subject and
   role, in the admin's own tenant, and with an expiry of at most 365 days in
-  place of the idle limit. The role is at most the admin's.
+  place of the idle limit. The role is at most the admin's. Such a key is only
+  ever lowered to the role its subject signs in with, never raised. All three of
+  `subject`, `role` and `expires_in_s` are given, or none; the last is a whole
+  number from 60. A subject is 1 to 256 characters under the rules of a name, and
+  never `anonymous`, a share link or an API key.
 - **Never more than operator** through a gateway, unless it has `allow_admin`.
 - A fingerprint is registered once per server: 409 for a second time, without
   saying whose it is. At most 20 keys per subject, 100,000 per server.
 - Accepted: `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, their `sk-` forms, and
   RSA from 3072 bits with SHA-2. Refused: DSA, shorter RSA, certificates, any
   line with options, more than one line, more than 16 KiB.
+- The corpus `sshkeys` holds the reading of a line, and what the person is told.
+  Also refused are RSA beyond 16,384 bits or with an exponent that is even, below
+  3 or from 2^24, a blob or a base64 text that is not the one spelling of its key,
+  and control characters anywhere in the line. A private key is refused by name.
+  Whether a point is on its curve is not asked: with one that is not, nobody can
+  log in. Type and blob are kept, the comment is not.
+- A key needs a name: 1 to 64 characters without controls, line separators or
+  marks of direction. The spaces around it are dropped.
 
 | Route | Who | |
 |---|---|---|
-| `GET /api/ssh-keys` | signed in | their own; an admin with `?all=true` those of the tenant |
+| `GET /api/ssh-keys` | signed in | their own; an admin with `?all=true` those of the tenant or, without one, of the whole server |
 | `POST /api/ssh-keys` | signed in | `public_key`, `name`; an admin also `subject`, `role`, `expires_in_s` |
-| `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant | ends its connections; 404 for anybody else |
+| `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant, an admin without a tenant | ends its connections; 404 for anybody else |
+
+The page `/app/ssh-keys` shows a person their own keys, adds one and removes one;
+keys for others are given with `uterm ssh-key`. It is there when the server has a
+gateway. With another `ui.app_path` it is among the other pages, and
+`/app/ssh-keys`, which is what every gateway names, leads there with a relative
+307. It loads nothing from another host, not even xterm.js: what runs in it could
+register a key. It does not send a private key that somebody pastes. The corpus
+`pages` holds it as `ssh-keys`.
+
+A key is shown with everything it holds and with `refused`: null while it is good,
+else `idle_key` or `expired_key`. A field that is not in the table is an error, and
+so is a body that is not `application/json`, which a form on another page could send.
 
 ## Ending a connection
 
 The server keeps the key with each socket opened through a gateway. When the key
 is removed, expires, passes the idle limit, or its role changes, it closes the
-sockets within a second with code 4403, and any lease held through them ends. The
+sockets within a second with code 4403, and any lease held through them ends. A key
+that was removed and registered again is another key. From that moment nothing more
+is read from the socket or sent to it, whether or not the other end answers the
+close. The role that counts is the one left at this gateway: a rise that it caps
+anyway ends nothing. The reason is one of the four in the corpus. The
 gateway prints the reason and does not reconnect after 4403. After other closes
 it reconnects as before, with a new pass each time.
+
+A key that cannot be looked up, because the store does not answer, has not ended.
+The server tries again after 1, 2, 4 seconds and so on, at most a minute apart,
+and closes the sockets with 4403 `this SSH key cannot be checked at the moment`
+after 5 minutes without any lookup. A key that turns out to have ended when the
+store is back ends at once, and nobody new gets in meanwhile. The schedule is
+`patience` in the corpus `withdrawn`.
+
+A socket opened through a gateway also ends like any other when the session is
+no longer the person's to see (`docs/security-considerations.md`).
 
 ## Limits
 
 - The gateway allows 6 keys per connection, 30 seconds until login, 10
   connections at a time that are not logged in yet per address (an IPv6 address
-  counts by its /64), and 1,000 connections in all.
+  counts by its /64), and 1,000 connections in all. A connection has 10 shells at
+  most.
+- A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
+  client says when it asks for one or when its window changes. The number of
+  pixels is not used.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the
   moment", never as a known key.
@@ -175,6 +314,13 @@ it reconnects as before, with a new pass each time.
 `ssh_key.add`, `ssh_key.remove`, `gateway.login`, `gateway.refused` and
 `gateway.closed`, each with gateway, fingerprint, address, and subject where one
 is known, and the reason for a refusal. A pass never appears in any log.
+`gateway.login` is written at the doors `sessions` and `open`, which `act` tells
+apart; `gateway.closed` only when the server ends a connection because of its key.
+A request with a pass away from the doors is `no_door`, and nothing it says is
+written down. The words for each reason are those of the corpora.
+A whole fingerprint looks like a secret to provide-telemetry, which writes `***`
+for it: a log holds its first 32 characters after `SHA256:` and `...`, the audit
+chain all of it.
 
 ## What goes
 
@@ -184,7 +330,14 @@ is known, and the reason for a refusal. A pass never appears in any log.
 - `AuthorizedKeysFileResolver`, `NullResolver`, `SSHKeyResolver`,
   `ResolvedIdentity`, and the options `--authorized-keys`,
   `--require-authorized-keys`, `--allow-unauthenticated-ssh`, `--ssh-port` and
-  `--server-key` of `uterm listen`.
+  `--server-key` of `uterm listen`, which is a telnet gateway alone and has to be
+  told where to listen (`--port`, not 0).
+- With them `SshWsGateway`, the class behind those options: without a resolver it
+  could only let everybody in. `uterm gateway` is the one way in over SSH.
+- What read the identity frame: `parse_identity_frame`, `presence_from_identity`,
+  `identity_as_principal` and `identity_signature_payload`.
+
+What stays is `fingerprint_from_openssh_blob`: a fingerprint is not an identity.
 
 ## How it is held together
 

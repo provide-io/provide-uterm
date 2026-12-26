@@ -12,7 +12,6 @@ use axum::response::Response;
 use serde_json::{json, Map, Value};
 
 use super::blocking;
-use super::events::policy_unavailable;
 use crate::capturestate::{CaptureRecord, CaptureStateStore, PreviousChanges};
 use crate::hub::BrowserConn;
 use crate::pycompat::loads;
@@ -57,7 +56,8 @@ fn is_share(principal: &Principal) -> bool {
 }
 
 /// Whether the caller may read an ended session: its owner, its admin, or an
-/// operator if it is not private. Never someone who was only given a link.
+/// operator if it is not private. Never someone who was only given a link, and
+/// nobody of another tenant: that it was public then is for those who watched.
 async fn may_read(
     state: &AppState,
     principal: &Principal,
@@ -65,7 +65,10 @@ async fn may_read(
     definition: &SessionDefinition,
 ) -> bool {
     let authz = &state.authz;
-    if is_share(principal) || !authz.can_read_session(principal, definition).await {
+    if is_share(principal)
+        || !authz.belongs(principal, definition).await
+        || !authz.can_read_session(principal, definition).await
+    {
         return false;
     }
     authz.is_owner(principal, definition).await
@@ -78,15 +81,21 @@ fn unknown(session_id: &str) -> ApiError {
     ApiError::not_found(format!("unknown previous session: {session_id}"))
 }
 
-/// The store and what it lists of a session.
-fn listed(
+/// The store and what it lists of a session. One of another tenant is answered
+/// as one that is not there.
+async fn listed(
     state: &AppState,
+    principal: &Principal,
     session_id: &str,
 ) -> Result<(Arc<CaptureStateStore>, CaptureRecord), ApiError> {
     let store = state.capture_state.as_ref();
-    store
-        .and_then(|store| Some((Arc::clone(store), store.previous_summary(session_id)?)))
-        .ok_or_else(|| unknown(session_id))
+    let listed =
+        store.and_then(|store| Some((Arc::clone(store), store.previous_summary(session_id)?)));
+    let (store, kept) = listed.ok_or_else(|| unknown(session_id))?;
+    if !state.authz.belongs(principal, &kept.definition).await {
+        return Err(unknown(session_id));
+    }
+    Ok((store, kept))
 }
 
 pub(super) async fn list(
@@ -116,7 +125,7 @@ pub(super) async fn read(
     principal: AuthPrincipal,
     SessionId(id): SessionId,
 ) -> Result<Response, ApiError> {
-    let (store, kept) = listed(&state, &id)?;
+    let (store, kept) = listed(&state, &principal, &id).await?;
     let standing = Standing::of(&state, &principal).await;
     if !may_read(&state, &principal, &standing, &kept.definition).await {
         return Err(ApiError::insufficient());
@@ -136,7 +145,7 @@ pub(super) async fn read(
     // The unredacted screen is never the fallback.
     let mut texts = texts
         .await
-        .map_err(|error| policy_unavailable(&error))?
+        .map_err(|error| ApiError::policy_unavailable(&error))?
         .into_iter();
     let summary = serde_json::to_value(record.summary())
         .map_err(|error| ApiError::internal("encode_response", &error, SERVER_FAILED))?;
@@ -218,7 +227,7 @@ pub(super) async fn update(
     source: SourceIp,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (store, kept) = listed(&state, &id)?;
+    let (store, kept) = listed(&state, &principal, &id).await?;
     if !may_update(&state, &principal, &kept.definition).await {
         return Err(ApiError::forbidden("admin privileges required"));
     }
@@ -246,7 +255,9 @@ pub(super) async fn update(
     Audit {
         action: "previous_session.update",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: kept.definition.tenant_id.as_deref(),
         source: &source,
         detail: Value::Object(body),
     }

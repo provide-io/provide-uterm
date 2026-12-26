@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 from fastapi.middleware.cors import CORSMiddleware
 
 from provide.telemetry import TelemetryMiddleware, get_logger
+from provide.uterm.server.body_limit import RequestBodyLimit
+from provide.uterm.server.json_bodies import JsonBodyNesting
 from provide.uterm.server.security import SecurityHeadersMiddleware
 
 if TYPE_CHECKING:
@@ -180,8 +182,10 @@ def install_cors_security_telemetry(app: FastAPI, *, config: ServerConfig) -> No
     1. :class:`CORSMiddleware` — handles HTTP cross-origin headers.
     2. :class:`WebSocketOriginMiddleware` — enforces the same allowlist
        on the WS upgrade path that CORS won't see.
-    3. :class:`SecurityHeadersMiddleware` — emits CSP/HSTS/etc.
-    4. :class:`TelemetryMiddleware` — tracing + access logs.
+    3. :class:`JsonBodyNesting` — checks how deep a body nests before a route parses it.
+    4. :class:`RequestBodyLimit` — refuses a body that is too long.
+    5. :class:`SecurityHeadersMiddleware` — emits CSP/HSTS/etc.
+    6. :class:`TelemetryMiddleware` — tracing + access logs.
 
     Both CORS and WS-origin gate read from ``config.server.allowed_origins``
     so a single config knob controls cross-origin posture across both
@@ -200,5 +204,7 @@ def install_cors_security_telemetry(app: FastAPI, *, config: ServerConfig) -> No
     # is empty, and a real gate when the operator has set it.
     app.add_middleware(WebSocketOriginMiddleware, allowed_origins=tuple(config.server.allowed_origins))
 
+    app.add_middleware(JsonBodyNesting)
+    app.add_middleware(RequestBodyLimit)
     app.add_middleware(SecurityHeadersMiddleware, config=config.security)
     app.add_middleware(TelemetryMiddleware)

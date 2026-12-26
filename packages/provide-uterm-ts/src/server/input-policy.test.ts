@@ -55,6 +55,8 @@ const SECRET = "webhook-signing-secret"; // pragma: allowlist secret
 const ALICE: InputPolicyContext = {
   workerId: "w1",
   clientId: "alice",
+  tenantId: "acme",
+  sessionTenantId: "globex",
   role: "admin",
   action: "input",
   metadata: { principal: { subject_id: "alice", roles: ["admin"] } },
@@ -137,6 +139,8 @@ describe("what the policy engine is asked", () => {
     expect(JSON.parse(asked?.body as string)).toEqual({
       worker_id: "w1",
       client_id: "alice",
+      tenant_id: "acme",
+      session_tenant_id: "globex",
       role: "admin",
       action: "input",
       data: "mysql [PASSWORD_REDACTED] x\n",

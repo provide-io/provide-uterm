@@ -30,15 +30,14 @@ over HTTP and WebSockets, but for what is named below the table:
 | Session webhooks | `POST`, `GET` and `DELETE` under `/api/sessions/{id}/webhooks`; signed deliveries under [the egress rules](../conformance/EGRESS_GUARD.md) |
 | Connection profiles | the six routes under `/api/profiles`, kept in `profiles.directory` |
 | Graphical targets | the five routes under `/api/graphical-targets`, with those of `[[graphical_targets]]` |
-| Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB only |
+| Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB and litevirt |
 | Web interface | the six pages below `ui.app_path`; with `--frontend-dir`, the frontend's files below `ui.assets_path` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
 | Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; `WS /tunnel/{id}`, with the exchanges of a web server that is inspected or intercepted |
 | Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket`, `pty` and `ushell`
-connectors. It does not serve litevirt consoles, sessions kept across a restart,
-or PAM logins and their capture. It authenticates in every mode of the
+connectors. It does not serve sessions kept across a restart, or PAM logins and their capture. It authenticates in every mode of the
 reference, webhook included. It refuses to start with a setting whose protection
 it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
@@ -48,8 +47,7 @@ It is a server of the live matrix (`conformance/live`), and
 in the jobs `live-matrix` and `multi-backend-playwright`.
 
 `uterm-ts` has every command of `uterm`: `server`, `proxy`, `listen`, `share`,
-`tunnel`, `inspect`, `watch` and `audit`. Its `listen` has no SSH listener, whose
-login [is being rebuilt](./ard-ssh-gateway-login.md) for every language.
+`tunnel`, `inspect`, `watch`, `audit`, `gateway` and `ssh-key`.
 
 ## Multi-session fan-out
 
@@ -103,6 +101,23 @@ The richer cases that require mid-scenario authorization mutation, policy
 infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
 `scripts/run_fanout_security_scenarios.py`.
+
+## Logging in through an SSH gateway
+
+The design, and what every port is held to, is in
+[`docs/ard-ssh-gateway-login.md`](./ard-ssh-gateway-login.md). A server without
+`[[auth.gateways]]` has none of these routes.
+
+| Route | Credential | Answer |
+|---|---|---|
+| `POST /api/gateway/key` | pass, `act` `key` | `{"known": bool}` |
+| `GET /api/gateway/sessions` | pass, `act` `sessions` | `subject`, `role`, `sessions` |
+| `WS /ws/browser/{id}/term` | pass, `act` `open`, `sid` | the terminal; closed with 4403 when the key ends |
+| `GET`, `POST /api/ssh-keys`, `DELETE /api/ssh-keys/{fingerprint}` | an ordinary login | the registered keys |
+| `GET /app/ssh-keys` | any login | the page for one's own keys, or where it is with another `ui.app_path` |
+
+A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
+`sshkeys` and `gatewaylogin`.
 
 ## Hijack control
 
@@ -217,11 +232,12 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
-| Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket |
+| Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket in the Python Worker, a *tunnel* worker in the TypeScript one |
 | Browser endpoint | `WSS /ws/browser/{id}/term` | same |
 | `POST /api/tunnels` | served | served |
 | `DELETE /api/tunnels/{id}/tokens` | served (revocation) | served (revocation) |
 | `POST /api/tunnels/{id}/tokens/rotate` | served (rotation) | served (rotation) |
+| What is open when its right ends | closed: `4410 viewer access revoked` when a link gave it and nothing is left, else `4403 your access to this session has changed`; `4403 your access to this session cannot be checked` after 5 minutes without an answer of the policy engine. An event stream ends with `viewer_access_revoked` or `access_changed`, a request that waits with 401, 403 or 404 (corpus `withdrawn`; see [security considerations](./security-considerations.md#what-is-open-ends-with-the-right-to-it)). Not ported yet to Go, C#, Rust and TS | not served |
 | `POST /api/sessions/{id}/viewers/revoke` | served: refuses every `share:{id}:...` viewer token issued up to now and closes live share-viewer sockets with `4410 viewer access revoked` (also Go, C#, Rust, TS). An optional body `{"subject": "share:{id}:..."}` does the same for that one subject only: the session's other viewers keep watching and a token minted for the subject later is admitted. No body, a blank one, `null` or `{}` revokes the whole session, which also drops that session's subject cutoffs at or before it. Any other body, one past 4 KiB, or a subject that is not a string or spells a lone surrogate is `422 invalid request body`; a subject without the `share:{id}:` prefix, with nothing after it, or past 512 UTF-8 bytes is `422 subject must be a share subject of this session`. A new subject is refused with `429` when the session already holds 100 subject cutoffs or all sessions together hold 10 000. A subject revoke's answer adds `"subject"` (the subject applied); a whole-session answer has no `subject` key. Servers that support the body list `viewers.revoke.subject` in `/api/health` `features`; an older server ignores the body and revokes every viewer, so check before sending one. The browser elements treat 4410 as final and do not reconnect (`uterm:close` reports it) | not served (no share-viewer grants) |
 | `GET /api/previous-sessions` | served (also Go, Rust; not C#, TS): `{"sessions": [{"id", "display_name", "owner", "ended_at", "cols", "rows"}]}`, newest first (ties by id), only the ended PAM capture sessions the caller may read. History is read by fewer than the live session was: its owner, an admin, and an operator unless it was private, admin and operator being the caller's standing, asked of the authorization provider once a request rather than once a record (admin: the provider's `is_admin` with `session.control.hijack`, the take-over capability the live read's admin role requires, so a webhook provider decides it; an admin scoped to a session is admin of only that one; operator: the operator role, as the live read's role resolution reads it); nobody else, not even for a public session, and never a share viewer (a `share:` subject, a watch or a tunnel share), whatever its token: a grant is for the live stream, and its revocations are not kept across a restart. Each must also pass `can_read_session` on the definition it ended with. Empty when `session_persistence.previous_keep_days` is 0. Listed in `/api/health` `features` as `sessions.previous` when on, with `sessions.previous.owner` beside it (the same condition) for a client that needs to know the `PATCH` below is served | not served (no capture sessions) |
 | `GET /api/previous-sessions/{id}` | served (also Go, Rust): the listing's fields plus `"screen"` (the last `ansi_screen()`, rows joined with LF) and `"scrollback"` (plain-text rows that scrolled off above it, oldest first, at most `previous_scrollback_lines`), both through the output-redaction policy the live screen is redacted by, its rules fetched once a read; a policy that cannot answer: `503 output policy unavailable`, never the unredacted screen. Unknown, or its file gone since: `404 unknown previous session: {id}`; not readable by the caller (by the listing's rule): `403 insufficient privileges`, as the live session's read answers; a path-unsafe id: `422` | not served |
@@ -229,8 +245,8 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 | Share URL (`?invite=...`) | `/s/{id}` → set HttpOnly cookie, 302 clean redirect | `/s/{id}` → set HttpOnly cookie, 302 clean redirect |
 | Inspect view | `/app/inspect/{id}` | `/app/inspect/{id}` |
 
-The Cloudflare agent endpoint is mounted, but mounting it is not the same as
-serving the multiplexed transport above. `entry/registry.py` matches
+The Python Worker mounts the agent endpoint, but mounting it is not the same as
+serving the multiplexed transport above, which the TypeScript Worker does. `entry/registry.py` matches
 `/tunnel/{id}` and proxies it to the Durable Object, which upgrades it with the
 ordinary worker socket role (`do/session_runtime/fetch.py`). Inbound frames are
 decoded by `api/tunnel_routes.py`, which handles the control (`0x00`) and
@@ -250,7 +266,7 @@ and pinned as row 11 of
 | Agent auth | Global `worker_bearer_token` OR per-session `worker_token`; a `TermHub` that a program builds without a token admits no worker unless it passes `allow_workers_without_token=True` | same; the worker does not start without `WORKER_BEARER_TOKEN` |
 | Share token | `uterm_tunnel_{id}` cookie only after invite bootstrap | `uterm_tunnel_{id}` cookie only after invite bootstrap |
 | Control token | `uterm_tunnel_{id}` cookie only after invite bootstrap | `uterm_tunnel_{id}` cookie only after invite bootstrap |
-| Token TTL | Default 1h, configurable via `TunnelConfig.token_ttl_s` | Default 1h, configurable via `TUNNEL_TOKEN_TTL_S` env var |
+| Token TTL | Default 1h, configurable via `TunnelConfig.token_ttl_s`; `ttl_s` of a request up to 24 times that | Default 1h, configurable via `TUNNEL_TOKEN_TTL_S` env var; `ttl_s` likewise |
 | Token revocation | `DELETE /api/tunnels/{id}/tokens` | `DELETE /api/tunnels/{id}/tokens` |
 | Token rotation | `POST /api/tunnels/{id}/tokens/rotate` | `POST /api/tunnels/{id}/tokens/rotate` |
 | IP binding | Optional (`TunnelConfig.ip_binding`) | Optional (`TUNNEL_IP_BINDING` env var) |
@@ -425,9 +441,10 @@ and refuse the same files.
   `input_mode` `open`, `auto_start` true, `tags` `[]`, `recording_enabled`
   null, `created_at` now, `ephemeral` and `presence` false,
   `auto_transfer_idle_s` 30, `keystroke_queue` `display`). `session_id`,
-  `connector_type`, `connector_config`, `owner` and `visibility` are never
-  defaulted, since a default would change what the session connects to or who
-  reads it: without one, `bad session: <key>`.
+  `connector_type`, `connector_config`, `owner`, `tenant_id` and `visibility`
+  are never defaulted, since a default would change what the session connects to
+  or who reads it: without one, `bad session: <key>`. A `tenant_id` is null or
+  the id of a tenant as it is written.
 - Every key present is of its JSON type (`bad session: <key>`); `login` and
   `screen` have exactly their keys, with int64 numbers; `scrollback` is a list
   of strings; `saved_at` and `ended_at` are finite and not negative.
@@ -463,7 +480,7 @@ waited on.
   that scrolled off the top of the main screen (none from the alternate
   screen, or from a region that starts lower down). One that ended longer ago
   than its days (a login gone during a long downtime) is not written. Pruned
-  past its days at startup and hourly, and past 20 per owner, the newest kept;
+  past its days at startup and hourly, and past 20 per owner of a tenant, the newest kept;
   a definition with no owner counts against the PAM user its id names. With 0
   the file is deleted.
 - An admin can change a previous session's `owner` and `visibility` with
@@ -581,6 +598,11 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
 Real-time collaborative presence for terminal sessions. Enabled per session with `presence: true`.
 
+On the server, `user_id` is the tenant, a slash and the subject of whoever signed in
+(`acme/alice`; `/alice` for somebody without a tenant), and `name` is what to show. It
+is one person however many tabs they have. A browser without an identity gets an id of
+its own. The Worker names connections, not people.
+
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
 | Session config: `presence` | `SessionDefinition.presence` | KV session entry |
@@ -604,7 +626,7 @@ Real-time collaborative presence for terminal sessions. Enabled per session with
 | Browser -> Server | `queued_input` | `keys` (buffered keystrokes from non-owner) |
 | Browser -> Server | `control_request` | `target` (user to request control from) |
 | Server -> Browser | `presence_update` | `user_id`, `name`, `color`, `role`, scroll/selection/pin state |
-| Server -> Browser | `presence_sync` | `users` (full state array), `config` |
+| Server -> Browser | `presence_sync` | `users` (full state array), `config`; `your_id` (which of them the browser is) in the one it gets as it connects |
 | Server -> Browser | `presence_leave` | `user_id` |
 | Server -> Browser | `control_transfer` | `from_user_id`, `to_user_id`, `reason`, `queued_keys` |
 | Server -> Browser | `auto_transfer_warning` | `seconds_remaining` |
@@ -619,53 +641,6 @@ hijack lease system. `auto_transfer_warning` is the only idle-warning
 Server -> Browser message.
 
 All messages use the existing control channel (DLE+STX JSON framing). 200ms client-side debounce on presence updates. The deckmux module is part of the `provide-uterm` core package.
-
-### Identity frame signature
-
-The SSH gateway sends an `identity` control frame first on a connection whose
-public key it accepted: `version` (1), `subject`, `fingerprint`, `transport`,
-optional `claims`, and an optional `signature`. A hub configured with the shared
-secret refuses a frame whose signature is missing or wrong; a frame of an unknown
-version is ignored.
-
-`signature` is the lowercase hex HMAC-SHA256, keyed with the UTF-8 secret, of the
-ASCII text of this JSON array:
-
-```
-[version,subject,fingerprint,transport,claims]
-```
-
-The text is exactly what CPython writes for
-`json.dumps([version, subject, fingerprint, transport, claims], sort_keys=True, separators=(",", ":"), ensure_ascii=True)`:
-
-- no whitespace, and object keys sorted by code point at every depth;
-- `"` and `\` escaped with a backslash, the short escapes `\b \f \n \r \t`, and
-  every other character outside U+0020 to U+007E, DEL included, as `\uXXXX` in
-  lowercase hex, with a surrogate pair above U+FFFF;
-- `/`, `<`, `>` and `&` written as they are;
-- integers as decimal digits, and floats as Python's `repr`, so `3` and `3.0`
-  sign differently;
-- `version` keeps the JSON type it has in the frame: `1` signs as `1`, `1.0` as
-  `1.0`, and `true` (which Python reads as version 1) as `true`;
-- a field that is absent, or not of its type, counts as empty before signing: `""`
-  for `fingerprint` and `transport`, `{}` for `claims`.
-
-The quotes mark where each field ends, so moving text from one field to the next
-changes the signed text. A worked example:
-
-| | |
-|---|---|
-| secret | `proxy-secret` |
-| subject | `sre:alice` |
-| fingerprint | `SHA256:abc` |
-| transport | `ssh` |
-| claims | `{"role": "oncall", "n": 3.0, "name": "José"}` |
-| signed text | `[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\u00e9","role":"oncall"}]` |
-| signature | `4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776` |
-
-The Go, C#, TypeScript and Rust suites replay it from the shared corpora:
-`signature_corpus.json`, `ctrlmsg_golden.json`, `deckmux_identity_golden.json`
-and the deckmux `python_golden.json`.
 
 ## Accuracy note
 

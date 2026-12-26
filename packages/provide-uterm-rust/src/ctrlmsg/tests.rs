@@ -41,44 +41,7 @@ fn link(pattern: &str, action: &str) -> LinkPattern {
 }
 
 #[test]
-fn identity_default_shape() {
-    let msg = make_identity("user:alice", IdentityOptions::default()).unwrap();
-    assert_eq!(
-        encode_control_frame(&msg).split_at(11).1,
-        r#"{"type":"identity","version":1,"subject":"user:alice","fingerprint":"","transport":"ssh"}"#
-    );
-}
-
-#[test]
-fn identity_with_every_field_round_trips() {
-    let msg = make_identity(
-        "user:bob",
-        IdentityOptions {
-            claims: Some(obj(json!({"role": "admin", "org": "acme"}))),
-            fingerprint: "SHA256:abc123".to_owned(),
-            transport: "ws".to_owned(),
-            secret: Vec::new(),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        Value::Object(msg.clone()),
-        json!({
-            "type": "identity", "version": 1, "subject": "user:bob", "fingerprint": "SHA256:abc123",
-            "transport": "ws", "claims": {"role": "admin", "org": "acme"},
-        })
-    );
-    assert_round_trips(&msg);
-}
-
-#[test]
 fn empty_required_strings_are_errors() {
-    assert_eq!(
-        make_identity("", IdentityOptions::default())
-            .unwrap_err()
-            .to_string(),
-        "make_identity: 'subject' must be a non-empty string"
-    );
     assert_eq!(
         make_session_token("", None).unwrap_err().to_string(),
         "make_session_token: 'token' must be a non-empty string"
@@ -87,66 +50,6 @@ fn empty_required_strings_are_errors() {
         make_resume("", None).unwrap_err().to_string(),
         "make_resume: 'token' must be a non-empty string"
     );
-}
-
-#[test]
-fn empty_secret_leaves_the_message_unsigned() {
-    let sign = |secret: &[u8], claims| {
-        let options = IdentityOptions {
-            secret: secret.to_vec(),
-            claims,
-            ..IdentityOptions::default()
-        };
-        make_identity("user:x", options).unwrap()
-    };
-    assert!(!sign(b"", None).contains_key("signature"));
-    // Absent and empty claims sign the same bytes but differ in presence.
-    let (absent, empty) = (sign(b"k", None), sign(b"k", Some(Payload::new())));
-    assert!(!absent.contains_key("claims"));
-    assert_eq!(empty["claims"], json!({}));
-    assert_eq!(absent["signature"], empty["signature"]);
-}
-
-/// The worked example of `docs/protocol-matrix.md`.
-#[test]
-fn identity_signature_worked_example() {
-    let claims = r#"{"role": "oncall", "n": 3.0, "name": "José"}"#;
-    let claims = obj(crate::pycompat::loads(claims).unwrap());
-    let fields = SignedIdentity {
-        version: &json!(1),
-        subject: "sre:alice",
-        fingerprint: "SHA256:abc",
-        transport: "ssh",
-        claims_json: &canonical_json(&claims.clone().into()),
-    };
-    assert_eq!(
-        fields.payload(),
-        r#"[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\u00e9","role":"oncall"}]"#
-    );
-    let options = IdentityOptions {
-        claims: Some(claims),
-        fingerprint: "SHA256:abc".to_owned(),
-        secret: b"proxy-secret".to_vec(),
-        ..IdentityOptions::default()
-    };
-    assert_eq!(
-        make_identity("sre:alice", options).unwrap()["signature"],
-        "4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776" // pragma: allowlist secret
-    );
-}
-
-#[test]
-fn int_and_float_claims_sign_differently() {
-    let signature = |claims: &str| {
-        let options = IdentityOptions {
-            claims: Some(obj(crate::pycompat::loads(claims).unwrap())),
-            secret: b"k".to_vec(),
-            ..IdentityOptions::default()
-        };
-        make_identity("u", options).unwrap()["signature"].clone()
-    };
-    assert_ne!(signature(r#"{"n":1}"#), signature(r#"{"n":1.0}"#));
-    assert_eq!(signature(r#"{"n":1.0}"#), signature(r#"{"n":1.00}"#));
 }
 
 #[test]
@@ -354,17 +257,6 @@ fn registry_is_shareable_between_threads() {
     assert_eq!(registry.get_all().len(), 5);
 }
 
-#[test]
-fn debug_output_hides_the_secret() {
-    let options = IdentityOptions {
-        secret: b"hunter2".to_vec(),
-        ..IdentityOptions::default()
-    };
-    let shown = format!("{options:?}");
-    assert!(shown.contains("<redacted>"));
-    assert!(!shown.contains("104")); // b'h' in a derived byte-list Debug
-}
-
 /// A link-pattern entry: known keys with arbitrary, often valid, values.
 fn entry() -> impl Strategy<Value = Payload> {
     let key = prop::sample::select(vec![
@@ -386,28 +278,6 @@ fn entry() -> impl Strategy<Value = Payload> {
 }
 
 proptest! {
-    /// Signing depends on the claims' content, not their key order, and
-    /// survives a trip over the wire.
-    #[test]
-    fn signatures_ignore_key_order_and_transport(
-        subject in ".{1,8}",
-        claims in strategies::object(),
-        secret in prop::collection::vec(any::<u8>(), 1..200),
-    ) {
-        let sign = |claims: Payload| {
-            let options = IdentityOptions { claims: Some(claims), secret: secret.clone(), ..Default::default() };
-            make_identity(&subject, options).unwrap()
-        };
-        let msg = sign(claims.clone());
-        let reversed: Payload = claims.into_iter().rev().collect();
-        prop_assert_eq!(&sign(reversed)["signature"], &msg["signature"]);
-
-        let events = Decoder::default().feed(&encode_control_frame(&msg)).unwrap();
-        let Some(Chunk::Control(received)) = events.first() else { panic!("{events:?}") };
-        let received_claims = received["claims"].as_object().unwrap().clone();
-        prop_assert_eq!(&sign(received_claims)["signature"], &received["signature"]);
-    }
-
     #[test]
     fn accepted_link_patterns_are_a_fixed_point(entries in prop::collection::vec(entry(), 0..4)) {
         if let Ok(msg) = make_link_patterns(&entries) {

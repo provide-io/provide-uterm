@@ -182,8 +182,15 @@ public sealed class SecurityConfig
     public string? ReferrerPolicy { get; set; }
     public string? PermissionsPolicy { get; set; }
     public bool DevModeAcknowledged { get; set; }
-    public bool MetricsRequireAuth { get; set; }
     public bool BlockPrivateConnectorTargets { get; set; }
+
+    /// <summary>
+    /// Whether <c>fetch</c>, <c>render</c> and <c>cast</c> of a <c>ushell</c> session reach the
+    /// internet only. Off, they reach whatever the server does: switch it on in a cloud, where
+    /// the metadata address hands out the server's own credentials.
+    /// </summary>
+    public bool UshellBlockPrivateAddresses { get; set; }
+
     public string DefaultSessionVisibility { get; set; } = "public";
     public EgressProxy? EgressProxyUrl { get; set; }
 }
@@ -239,6 +246,12 @@ public sealed class SessionDefinition
 {
     /// <summary>What <see cref="Visibility"/> may be.</summary>
     public static readonly IReadOnlyList<string> Visibilities = ["public", "operator", "private"];
+
+    /// <summary>
+    /// The connectors whose commands work with the server's own rights: ushell fetches
+    /// whatever address it is told. A hosted <c>pty</c> is a ushell here until it starts a program.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AdminOnlyConnectorTypes = ["ushell", "pty"];
 
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
     public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];

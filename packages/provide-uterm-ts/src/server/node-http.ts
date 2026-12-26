@@ -23,6 +23,7 @@ import { type Duplex, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
+import { carriesPass } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { ServerApp } from "./app.ts";
 import { NodeSockets, type ReadMessage, refuseUpgrade } from "./node-socket.ts";
@@ -51,7 +52,10 @@ export interface ListenOptions {
 export type ServedApp = Pick<ServerApp, "start" | "handle" | "upgrade">;
 
 /** Longest request body that is read, in bytes. */
-export const MAX_BODY_BYTES = 1024 * 1024;
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/** How long a client may go on sending what is not read, in milliseconds. */
+export const LINGER_MS = 1000;
 
 /** A request whose body is longer than {@link MAX_BODY_BYTES}. */
 export class BodyTooLargeError extends Error {}
@@ -60,13 +64,18 @@ export class BodyTooLargeError extends Error {}
 export async function toRequest(message: IncomingMessage, baseUrl: string, signal?: AbortSignal): Promise<Request> {
   const headers = headersOf(message);
   const method = message.method ?? "GET";
+  // One that says it is too long is not waited for.
+  if (Number(message.headers["content-length"]) > MAX_BODY_BYTES) {
+    throw new BodyTooLargeError("request body too large");
+  }
   // A GET or a HEAD may not carry a body, and constructing a `Request` with
   // one throws — so the body is only read for the methods that can have it.
   const init: RequestInit = { method, headers, ...(signal && { signal }) };
   if (method !== "GET" && method !== "HEAD") {
     const chunks: Buffer[] = [];
     let size = 0;
-    for await (const chunk of message as AsyncIterable<Buffer>) {
+    // Whoever stops here still has an answer to give.
+    for await (const chunk of message.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
         throw new BodyTooLargeError("request body too large");
@@ -80,7 +89,11 @@ export async function toRequest(message: IncomingMessage, baseUrl: string, signa
 
 function headersOf(message: IncomingMessage): Headers {
   const headers = new Headers();
-  for (const [name, value] of Object.entries(message.headers)) {
+  // Of two of this name the platform keeps the first. A gateway's pass is good
+  // only alone, so what came beside one must not vanish.
+  const { authorization = [] } = message.headersDistinct;
+  const sent = carriesPass(authorization) ? { ...message.headers, authorization } : message.headers;
+  for (const [name, value] of Object.entries(sent)) {
     if (value === undefined) {
       continue;
     }
@@ -170,6 +183,32 @@ export async function serveApp(app: ServedApp, options: ListenOptions = {}): Pro
   });
 }
 
+/**
+ * Answer a request whose body is too long, and close its connection.
+ *
+ * Cutting it off at once would lose the answer for a client that is still
+ * sending. So what it sends goes nowhere, for as long as {@link LINGER_MS}.
+ */
+async function refuseBody(message: IncomingMessage, out: ServerResponse, said: string): Promise<void> {
+  const headers = {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(said),
+    connection: "close",
+  };
+  out.writeHead(413, headers);
+  out.write(said);
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, LINGER_MS);
+    message.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    message.resume();
+  });
+  out.end();
+  message.destroy();
+}
+
 /** One request, answered — or refused with a 500 nobody has to guess at. */
 async function handle(app: ServedApp, message: IncomingMessage, out: ServerResponse, base: string): Promise<void> {
   try {
@@ -182,9 +221,7 @@ async function handle(app: ServedApp, message: IncomingMessage, out: ServerRespo
     await writeResponse(await app.handle(request, message.socket.remoteAddress), out);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
-      // The rest of it is not read, so the connection is of no further use.
-      out.writeHead(413, { "content-type": "application/json", connection: "close" });
-      out.end(JSON.stringify({ detail: error.message }), () => message.destroy());
+      await refuseBody(message, out, JSON.stringify({ detail: error.message }));
       return;
     }
     // A handler that threw is this server's fault, and the connection must

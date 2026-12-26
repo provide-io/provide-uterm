@@ -207,7 +207,7 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
   );
   const driving = interval > 0 ? drive() : undefined;
   const watching = setInterval(() => {
-    if (held.anything && !mayInject(options)) {
+    if (!mayInject(options)) {
       void held.letGo();
     }
   }, LET_GO_WITHIN_S * 1000);
@@ -226,11 +226,9 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
     // session it was for is nobody's.
     over.abort();
     clearInterval(watching);
-    if (held.anything) {
-      const done = new AbortController();
-      void held.letGo().then(() => done.abort());
-      await pause(LET_GO_WAIT_S, done.signal);
-    }
+    const done = new AbortController();
+    void held.letGo().then(() => done.abort());
+    await pause(LET_GO_WAIT_S, done.signal);
     streams.closeUpstream();
     await driving;
     failed = await pumped;

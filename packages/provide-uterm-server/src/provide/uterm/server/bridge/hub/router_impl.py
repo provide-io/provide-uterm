@@ -74,7 +74,9 @@ from provide.uterm.server.bridge.hub.router_redaction import (
     _redact_frame_fields,
     _redact_value,
     redact_event,
+    without_people,
 )
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.rest_helpers import extract_prompt_id
 
 if TYPE_CHECKING:
@@ -636,13 +638,15 @@ class MessageRouter:
     async def redact_events_for_recipient(
         self, worker_id: str, events: list[dict[str, Any]], recipient: Any
     ) -> list[dict[str, Any]]:
-        """Return *events* as the output-redaction policy lets *recipient* read them.
+        """Return *events* as *recipient* may read them: by the output-redaction policy, and by whether they only watch.
 
         The ring holds one copy for every reader, redacted by the server's own
         rules only. The policy of the reader's role, which the live screen is
         redacted by, is applied here. The rules are asked for once for all of
         them; unchanged when no gate is configured or it yields no rules.
         """
+        if only_watches(recipient):
+            events = [seen for seen in map(without_people, events) if seen is not None]
         gate = self._hub._output_policy_gate
         if gate is None:
             return events
@@ -653,17 +657,18 @@ class MessageRouter:
         return [redact_event(event, redactor) for event in events]
 
     async def event_view(self, worker_id: str, recipient: Any, pattern: str | None = None) -> EventView | None:
-        """How *recipient* may see events as they happen; ``None`` when no policy applies.
+        """How *recipient* may see events as they happen; ``None`` when that is as they are.
 
         *pattern* is the reader's filter on the screen. It has to be given here,
         and not to the bus, when a policy applies: matching the stored event
         would tell the reader what its copy hides.
         """
+        watching = only_watches(recipient)
         gate = self._hub._output_policy_gate
         if gate is None:
-            return None
+            return EventView(None, pattern, only_watches=True) if watching else None
         context = await self._hub.prepare_policy_context(recipient, worker_id, action="output")
-        return EventView(gate, context, pattern)
+        return EventView((gate, context), pattern, only_watches=watching)
 
     async def get_recent_events(self, worker_id: str, limit: int, recipient: Any = None) -> list[dict[str, Any]]:
         """Return owned copies of recent events (up to *limit*, clamped to 1-500).

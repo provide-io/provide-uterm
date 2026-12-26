@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote
 
 from provide.telemetry import get_logger
+from provide.uterm.json_nesting import check_token
 from provide.uterm.server.api_keys import canonical_tenant_id
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.auth_roles import (
@@ -114,6 +115,21 @@ def extract_bearer_token(headers: Any) -> str | None:
     return token or None
 
 
+def _claim(claims: object, name: str) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``.
+
+    Cloudflare Access puts what an identity provider says below ``custom``. A
+    name may have dots of its own, as that of ``https://example.com/roles``: a
+    claim whose name is all that is left of the path comes first.
+    """
+    if not isinstance(claims, dict):
+        return None
+    if name in claims:
+        return claims[name]
+    first, dot, below = name.partition(".")
+    return _claim(claims.get(first), below) if dot else None
+
+
 class LocalIdentityProvider(IdentityProvider):
     """Standard AGPL RBAC implementation of IdentityProvider."""
 
@@ -172,7 +188,7 @@ class LocalIdentityProvider(IdentityProvider):
             audit_event("auth.failure", detail={"error": str(exc)})
             return self._anonymous_principal()
 
-        audit_event("auth.success", principal=principal.subject_id)
+        audit_event("auth.success", principal=principal.subject_id, tenant_id=principal.tenant_id)
         return principal
 
     @staticmethod
@@ -195,7 +211,7 @@ class LocalIdentityProvider(IdentityProvider):
         return text or None
 
     def _roles_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
-        raw = claims.get(self.auth.jwt_roles_claim)
+        raw = _claim(claims, self.auth.jwt_roles_claim)
         pieces: list[Any] = []
         if isinstance(raw, str):
             pieces = re.split(r"[,\s]+", raw)
@@ -210,7 +226,7 @@ class LocalIdentityProvider(IdentityProvider):
         return known or _filter_known_roles([self.auth.jwt_default_role])
 
     def _scopes_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
-        raw = claims.get(self.auth.jwt_scopes_claim)
+        raw = _claim(claims, self.auth.jwt_scopes_claim)
         if isinstance(raw, str):
             return frozenset(part.strip() for part in raw.split() if part.strip())
         if isinstance(raw, list):
@@ -239,6 +255,7 @@ class LocalIdentityProvider(IdentityProvider):
     def _principal_from_jwt_token(self, token: str) -> Principal:
         import jwt
 
+        check_token(token)
         key = self._resolve_jwt_key(token)
         claims = jwt.decode(
             token,
@@ -252,7 +269,7 @@ class LocalIdentityProvider(IdentityProvider):
         subject = str(claims["sub"]).strip()
         if not subject:
             raise ValueError("sub claim is required")
-        raw_tenant_claim = claims.get(self.auth.jwt_tenant_claim)
+        raw_tenant_claim = _claim(claims, self.auth.jwt_tenant_claim)
         raw_tenant = "" if raw_tenant_claim is None else str(raw_tenant_claim).strip()
         tenant = canonical_tenant_id(raw_tenant)
         if raw_tenant and tenant is None:
@@ -348,7 +365,7 @@ class LocalIdentityProvider(IdentityProvider):
                 },
             )
             return None
-        audit_event("auth.success", principal=record.key_id, detail={"method": "api_key"})
+        audit_event("auth.success", principal=record.key_id, tenant_id=tenant, detail={"method": "api_key"})
         return Principal(
             subject_id=f"apikey:{record.key_id}",
             tenant_id=tenant,

@@ -12,6 +12,7 @@
  * stands before them, and alternatives of one character each are a set.
  */
 
+import { pyRepr } from "../pycompat/index.ts";
 import type { Category, Member, Part, Place, Width } from "./parts.ts";
 import { ASCII, DOTALL, IGNORECASE, isSingle, MULTILINE, type Parsed, TYPE_FLAGS, UNICODE, VERBOSE } from "./parts.ts";
 
@@ -22,9 +23,10 @@ export class PatternSyntaxError extends Error {}
 const MAX_REPEAT = 4_294_967_295;
 const MAX_WIDTH = 2 ** 64;
 
-const DIGITS = "0123456789";
-const OCTAL_DIGITS = "01234567";
-const HEX_DIGITS = "0123456789abcdefABCDEF";
+type Characters = ReadonlySet<string | undefined>;
+const DIGITS: Characters = new Set("0123456789");
+const OCTAL_DIGITS: Characters = new Set("01234567");
+const HEX_DIGITS: Characters = new Set("0123456789abcdefABCDEF");
 const WHITE_SPACE = " \t\n\r\v\f";
 
 const ESCAPES: Readonly<Record<string, number>> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, "\\": 92 };
@@ -46,7 +48,7 @@ const FLAGS: Readonly<Record<string, number>> = {
 };
 
 const IDENTIFIER = /^[\p{ID_Start}_]\p{ID_Continue}*$/u;
-const isLetter = (character: string): boolean => /^[a-z]$/i.test(character);
+const isLetter = (character: string): boolean => /[a-z]/i.test(character);
 
 /** The pattern as the parser takes it: one character at a time, or a backslash and one. */
 class Tokens {
@@ -99,9 +101,9 @@ class Tokens {
     return true;
   }
 
-  getWhile(most: number, characters: string): string {
+  getWhile(most: number, characters: Characters): string {
     let found = "";
-    while (found.length < most && this.next !== undefined && characters.includes(this.next)) {
+    while (found.length < most && characters.has(this.next)) {
       found += this.get();
     }
     return found;
@@ -162,7 +164,7 @@ function widthOf(parts: readonly Part[], widths: readonly (Width | undefined)[])
         case "groupref":
           return widths[part.group] as Width;
         case "conditional":
-          return either([widthOf(part.yes, widths), part.no === undefined ? [0, 0] : widthOf(part.no, widths)]);
+          return either([widthOf(part.yes, widths), widthOf(part.no, widths)]);
         default:
           return isSingle(part) ? [1, 1] : [0, 0];
       }
@@ -234,13 +236,11 @@ class Parser {
     for (;;) {
       const [first] = ways[0] as Part[];
       const same = first && sameAs(first);
-      if (first === undefined || same === undefined || !ways.every(([one]) => one && sameAs(one) === same)) {
+      if (same === undefined || !ways.every(([one]) => one && sameAs(one) === same)) {
         break;
       }
-      for (const way of ways) {
-        way.shift();
-      }
-      parts.push(first);
+      const [shared] = ways.map((way) => way.shift());
+      parts.push(shared as Part);
     }
     const members = ways.map(([one, ...more]): Member[] | undefined => {
       if (one === undefined || more.length > 0) {
@@ -351,12 +351,12 @@ class Parser {
     if (kind === "0") {
       return { op: "literal", code: this.#octal(kind + this.#source.getWhile(2, OCTAL_DIGITS)) };
     }
-    if (!DIGITS.includes(kind)) {
+    if (!DIGITS.has(kind)) {
       return { op: "literal", code: this.#character(kind) };
     }
     // Three octal digits are a character, and anything else is a group.
     let digits = kind + this.#source.getWhile(1, DIGITS);
-    if (/^[0-7]{2}$/.test(digits)) {
+    if (/[0-7]{2}/.test(digits)) {
       digits += this.#source.getWhile(1, OCTAL_DIGITS);
       if (digits.length === 3) {
         return { op: "literal", code: this.#octal(digits) };
@@ -399,10 +399,10 @@ class Parser {
     if (category !== undefined) {
       return category;
     }
-    if (OCTAL_DIGITS.includes(kind)) {
+    if (OCTAL_DIGITS.has(kind)) {
       return { op: "literal", code: this.#octal(kind + this.#source.getWhile(2, OCTAL_DIGITS)) };
     }
-    if (DIGITS.includes(kind)) {
+    if (DIGITS.has(kind)) {
       throw this.#source.error(`bad escape ${token}`, 2);
     }
     return { op: "literal", code: this.#character(kind) };
@@ -517,9 +517,10 @@ class Parser {
       return this.#capture(begin, verbose);
     }
     const kind = source.get();
+    if (kind === undefined) {
+      throw source.error("unexpected end of pattern");
+    }
     switch (kind) {
-      case undefined:
-        throw source.error("unexpected end of pattern");
       case "P":
         return this.#named(begin, verbose);
       case ":":
@@ -591,7 +592,7 @@ class Parser {
 
   #checkName(name: string): void {
     if (!IDENTIFIER.test(name)) {
-      throw this.#source.error(`bad character in group name '${name}'`, Array.from(name).length + 1);
+      throw this.#source.error(`bad character in group name ${pyRepr(name)}`, Array.from(name).length + 1);
     }
   }
 
@@ -646,7 +647,7 @@ class Parser {
     }
     this.#refuseBehind(group);
     const yes = this.#row(verbose);
-    const no = source.match("|") ? this.#row(verbose) : undefined;
+    const no = source.match("|") ? this.#row(verbose) : [];
     if (source.next === "|") {
       throw source.error("conditional backref with more than two branches");
     }
@@ -666,7 +667,7 @@ class Parser {
         throw source.error(`missing ${missing}`);
       }
       if (!ends.includes(token) && token !== "L" && FLAGS[token] === undefined) {
-        throw source.error(/^\p{L}$/u.test(token) ? "unknown flag" : `missing ${missing}`, Array.from(token).length);
+        throw source.error(/^\p{L}/u.test(token) ? "unknown flag" : `missing ${missing}`, Array.from(token).length);
       }
       return token;
     };
@@ -744,7 +745,7 @@ function insideOf(part: Part): Part[][] {
     case "branch":
       return part.ways;
     case "conditional":
-      return [part.yes, part.no ?? []];
+      return [part.yes, part.no];
     case "assert":
     case "atomic":
     case "repeat":

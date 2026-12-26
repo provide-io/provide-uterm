@@ -4,13 +4,10 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { asPyFloat, pyJsonLoads } from "../pycompat/index.ts";
-import { loadGoCorpus, loadGolden } from "../testing/golden.ts";
+import { loadGolden } from "../testing/golden.ts";
 import {
-  identitySignaturePayload,
   LinkPattern,
   LinkPatternRegistry,
-  makeIdentity,
   makeLinkPatterns,
   makePresenceUpdate,
   makeResume,
@@ -20,16 +17,6 @@ import {
 } from "./index.ts";
 
 interface CtrlmsgGolden {
-  secret: string;
-  identity: Array<{
-    name: string;
-    subject: string;
-    claims: Record<string, unknown> | null;
-    fingerprint: string | null;
-    transport: string | null;
-    secret: string | null;
-    frame: Record<string, unknown>;
-  }>;
   session_token: Array<{ token: string; player_id: number | null; frame: Record<string, unknown> }>;
   resume: Array<{ token: string; player_id: number | null; frame: Record<string, unknown> }>;
   resume_ok: Record<string, unknown>;
@@ -46,126 +33,6 @@ interface CtrlmsgGolden {
 }
 
 const golden = loadGolden<CtrlmsgGolden>("ctrlmsg_golden.json");
-
-describe("makeIdentity", () => {
-  it("builds the base frame with the documented defaults", () => {
-    expect(makeIdentity("user:alice")).toStrictEqual({
-      type: "identity",
-      version: 1,
-      subject: "user:alice",
-      fingerprint: "",
-      transport: "ssh",
-    });
-  });
-
-  it("omits claims when none are supplied but keeps an empty mapping", () => {
-    expect(makeIdentity("u")).not.toHaveProperty("claims");
-    expect(makeIdentity("u", { claims: {} })).toHaveProperty("claims", {});
-  });
-
-  it("rejects an empty subject", () => {
-    expect(() => makeIdentity("")).toThrow("make_identity: 'subject' must be a non-empty string");
-  });
-
-  it("adds no signature without a secret", () => {
-    expect(makeIdentity("u")).not.toHaveProperty("signature");
-  });
-
-  it("treats an empty secret as no secret", () => {
-    expect(makeIdentity("u", { secret: "" })).not.toHaveProperty("signature");
-  });
-
-  it("signs with a hex-encoded HMAC-SHA256", () => {
-    const frame = makeIdentity("u", { secret: "s" });
-    expect(frame.signature).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it("accepts a byte secret and a string secret interchangeably", () => {
-    const fromString = makeIdentity("u", { secret: "s" });
-    const fromBytes = makeIdentity("u", { secret: new TextEncoder().encode("s") });
-    expect(fromBytes.signature).toBe(fromString.signature);
-  });
-
-  it("signs claims by canonical order, not insertion order", () => {
-    const forward = makeIdentity("u", { claims: { a: 1, z: 2 }, secret: "s" });
-    const reversed = makeIdentity("u", { claims: { z: 2, a: 1 }, secret: "s" });
-    expect(reversed.signature).toBe(forward.signature);
-  });
-
-  it("changes the signature when any signed field changes", () => {
-    const base = makeIdentity("u", { claims: { a: 1 }, secret: "s" }).signature;
-    expect(makeIdentity("u2", { claims: { a: 1 }, secret: "s" }).signature).not.toBe(base);
-    expect(makeIdentity("u", { claims: { a: 2 }, secret: "s" }).signature).not.toBe(base);
-    expect(makeIdentity("u", { claims: { a: 1 }, fingerprint: "f", secret: "s" }).signature).not.toBe(base);
-    expect(makeIdentity("u", { claims: { a: 1 }, transport: "websocket", secret: "s" }).signature).not.toBe(base);
-    expect(makeIdentity("u", { claims: { a: 1 }, secret: "s2" }).signature).not.toBe(base); // pragma: allowlist secret
-  });
-
-  it("signs an absent claims mapping as an empty object", () => {
-    expect(makeIdentity("u", { secret: "s" }).signature).toBe(makeIdentity("u", { claims: {}, secret: "s" }).signature);
-  });
-});
-
-describe("the text an identity signature covers", () => {
-  it("is the worked example of docs/protocol-matrix.md", () => {
-    const claims = { role: "oncall", n: asPyFloat(3), name: "Jos\u00e9" };
-    const fields = { version: 1, subject: "sre:alice", fingerprint: "SHA256:abc", transport: "ssh", claims };
-    expect(identitySignaturePayload(fields)).toBe(
-      '[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\\u00e9","role":"oncall"}]',
-    );
-    const frame = makeIdentity("sre:alice", { claims, fingerprint: "SHA256:abc", secret: "proxy-secret" }); // pragma: allowlist secret
-    expect(frame.signature).toBe("4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776"); // pragma: allowlist secret
-  });
-
-  it("tells the spellings of one apart", () => {
-    const rest = { subject: "a", fingerprint: "", transport: "", claims: {} };
-    const texts = [1, asPyFloat(1), true].map((version) => identitySignaturePayload({ version, ...rest }));
-    expect(texts).toStrictEqual(['[1,"a","","",{}]', '[1.0,"a","","",{}]', '[true,"a","","",{}]']);
-  });
-
-  it("escapes everything outside printable ASCII and nothing else", () => {
-    const fields = { version: 1, fingerprint: "", transport: "", claims: {} };
-    expect(identitySignaturePayload({ ...fields, subject: '"\\\b\f\n\r\t\x00\x1f\x7f\u{1f600}/<>& ~' })).toBe(
-      String.raw`[1,"\"\\\b\f\n\r\t\u0000\u001f\u007f\ud83d\ude00/<>& ~","","",{}]`,
-    );
-  });
-
-  it("matches every signature of the shared corpus", () => {
-    const corpus = loadGoCorpus<
-      Array<{
-        claims_json: string | null;
-        fingerprint: string;
-        secret: string;
-        signature: string;
-        subject: string;
-        transport: string;
-      }>
-    >("ctrlmsg/testdata/signature_corpus.json");
-    expect(corpus.length).toBeGreaterThan(500);
-    for (const { claims_json, fingerprint, secret, signature, subject, transport } of corpus) {
-      const claims = pyJsonLoads(claims_json ?? "{}") as Record<string, unknown>;
-      const frame = makeIdentity(subject, { claims, fingerprint, transport, secret });
-      expect({ subject, claims_json, signature: frame.signature }).toStrictEqual({ subject, claims_json, signature });
-    }
-  });
-});
-
-describe("the conformance vectors", () => {
-  it("builds every signed identity frame", () => {
-    const { identity_signature: vectors } = loadGoCorpus<{
-      identity_signature: Array<{
-        subject: string;
-        claims: Record<string, unknown>;
-        secret: string;
-        frame: Record<string, unknown>;
-      }>;
-    }>("conformance/testdata/vectors.json");
-    expect(vectors.length).toBeGreaterThan(0);
-    for (const { subject, claims, secret, frame } of vectors) {
-      expect(makeIdentity(subject, { claims, secret })).toStrictEqual(frame);
-    }
-  });
-});
 
 describe("makeSessionToken and makeResume", () => {
   it("builds the minimal frames", () => {
@@ -333,29 +200,6 @@ describe("LinkPatternRegistry", () => {
 });
 
 describe("differential parity with CPython", () => {
-  it("matches every identity frame, signatures included", () => {
-    for (const record of golden.identity) {
-      const options: Parameters<typeof makeIdentity>[1] = {};
-      if (record.claims !== null) {
-        options.claims = record.claims;
-      }
-      if (record.fingerprint !== null) {
-        options.fingerprint = record.fingerprint;
-      }
-      if (record.transport !== null) {
-        options.transport = record.transport;
-      }
-      if (record.secret !== null) {
-        options.secret = record.secret;
-      }
-      expect({ name: record.name, frame: makeIdentity(record.subject, options) }).toStrictEqual({
-        name: record.name,
-        frame: record.frame,
-      });
-    }
-    expect(golden.identity.length).toBeGreaterThan(20);
-  });
-
   it("matches every session-token frame", () => {
     for (const record of golden.session_token) {
       expect(makeSessionToken(record.token, record.player_id ?? undefined)).toStrictEqual(record.frame);

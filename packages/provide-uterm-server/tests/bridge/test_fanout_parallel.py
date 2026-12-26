@@ -41,7 +41,7 @@ def _make_group(worker_ids: list[str], **kwargs: object) -> FanOutGroup:
         group_id="g1",
         name="test-group",
         worker_ids=worker_ids,
-        created_by="admin",
+        created_by="/admin",
         created_at=time.time(),
         quiesce_ms=300,
         max_response_ms=5_000,
@@ -59,7 +59,7 @@ async def test_parallel_send_all_connected() -> None:
     hub = await _make_hub_with_workers("w1", "w2", "w3")
     ctrl = FanOutController(hub)
     group = _make_group(["w1", "w2", "w3"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     async def _emit_output() -> None:
         await asyncio.sleep(0.02)
@@ -225,7 +225,7 @@ async def test_parallel_send_group_not_found() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
 
-    result = await ctrl.send("nonexistent", "ls\n", principal="admin")
+    result = await ctrl.send("nonexistent", "ls\n", principal="/admin")
 
     assert result.group_id == "nonexistent"
     assert result.results == []
@@ -244,7 +244,7 @@ async def test_create_group_enforces_max_size() -> None:
     group = _make_group(["w1", "w2", "w3"])
 
     try:
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
         raise AssertionError("Expected ValueError")
     except ValueError as exc:
         assert "exceeds max" in str(exc)
@@ -260,10 +260,10 @@ async def test_create_group_and_list() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
     group = _make_group(["w1"])
-    gid = await ctrl.create_group(group, principal="admin")
+    gid = await ctrl.create_group(group, principal="/admin")
 
     assert gid == "g1"
-    groups = await ctrl.list_groups("admin")
+    groups = await ctrl.list_groups("/admin")
     assert len(groups) == 1
     assert groups[0].group_id == "g1"
 
@@ -278,11 +278,11 @@ async def test_delete_group() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
     group = _make_group(["w1"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
-    await ctrl.delete_group("g1", principal="admin")
-    assert await ctrl.get_group("g1", principal="admin") is None
-    assert await ctrl.list_groups("admin") == []
+    await ctrl.delete_group("g1", principal="/admin")
+    assert await ctrl.get_group("g1", principal="/admin") is None
+    assert await ctrl.list_groups("/admin") == []
 
 
 # ---------------------------------------------------------------------------
@@ -295,16 +295,16 @@ async def test_grant_access() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
     group = _make_group(["w1"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     # Before grant
-    assert await ctrl.list_groups("bob") == []
+    assert await ctrl.list_groups("/bob") == []
 
     # Grant
-    await ctrl.grant_access("g1", "bob", principal="admin")
+    await ctrl.grant_access("g1", "/bob", principal="/admin")
 
     # After grant
-    groups = await ctrl.list_groups("bob")
+    groups = await ctrl.list_groups("/bob")
     assert len(groups) == 1
     assert groups[0].group_id == "g1"
 
@@ -336,8 +336,13 @@ async def _answer(ctrl: FanOutController, group: FanOutGroup, reader: Principal,
 async def test_the_sender_reads_the_answers_by_the_output_policy(mode: str) -> None:
     """What a browser of the same principal would not be shown is not in the results either."""
     policy = _HidesTokens()
-    hub = TermHub(event_bus=EventBus(), output_policy_gate=policy, delegate_roles=True)
-    reader = Principal(subject_id="bob", roles=frozenset({"operator"}))
+    hub = TermHub(
+        event_bus=EventBus(),
+        output_policy_gate=policy,
+        delegate_roles=True,
+        session_tenant={"w1": "acme", "w2": None}.get,
+    )
+    reader = Principal(subject_id="bob", tenant_id="acme", roles=frozenset({"operator"}))
     group = _make_group(
         ["w1", "w2"], mode=mode, stop_on_first_error=True, error_pattern="tok-b", divergence_threshold=1
     )
@@ -351,11 +356,13 @@ async def test_the_sender_reads_the_answers_by_the_output_policy(mode: str) -> N
         {
             "worker_id": worker_id,
             "client_id": "bob",
+            "tenant_id": "acme",
+            "session_tenant_id": tenant,
             "role": "operator",
             "action": "output",
             "metadata": {"principal": {"subject_id": "bob", "roles": ["operator"]}},
         }
-        for worker_id in ("w1", "w2")
+        for worker_id, tenant in (("w1", "acme"), ("w2", None))
     ]
     shown = await _answer(FanOutController(hub), group, _ADMIN, w1="a tok-abc z", w2="a tok-xyz z")
     assert shown.results[0].output_delta == "a tok-abc z"

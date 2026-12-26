@@ -12,6 +12,7 @@ interface Recorded {
   method: string;
   headers: Record<string, string>;
   body: string | null;
+  redirect: string | undefined;
 }
 
 /** A fetch that answers with one response and writes down what it was asked. */
@@ -23,6 +24,7 @@ function recorder(status = 200, body = '{"ok":true}') {
       method: init?.method ?? "GET",
       headers: { ...(init?.headers as Record<string, string>) },
       body: typeof init?.body === "string" ? init.body : null,
+      redirect: init?.redirect,
     });
     return new Response(body, { status });
   }) as unknown as typeof fetch;
@@ -143,6 +145,13 @@ describe("the driver's transport", () => {
     expect(seen.seen[0]?.headers.Authorization).toBe(`Bearer ${BAD_TOKEN}`);
   });
 
+  it("goes where it was told to, and to no other place that one names", async () => {
+    const seen = recorder(302);
+    const response = await transportFor(seen).request("GET", "/api/health");
+    expect(response.status).toBe(302);
+    expect(seen.seen).toMatchObject([{ redirect: "manual" }]);
+  });
+
   it("records the status of a refusal, and hands the body over unchanged", async () => {
     const seen = recorder(401, '{"detail":"no"}');
     const transport = transportFor(seen);
@@ -152,6 +161,13 @@ describe("the driver's transport", () => {
     expect(response.status).toBe(401);
     expect(transport.attempt.status).toBe(401);
     expect(response.text).toBe('{"detail":"no"}');
+  });
+
+  it("takes its token nowhere else than it was told", async () => {
+    const seen = recorder(302, "");
+    const transport = transportFor(seen);
+    expect((await transport.request("GET", "/api/health")).status).toBe(302);
+    expect(seen.seen.map(({ redirect }) => redirect)).toEqual(["manual"]);
   });
 
   it("marks a body that is not JSON, and still throws for the client", async () => {

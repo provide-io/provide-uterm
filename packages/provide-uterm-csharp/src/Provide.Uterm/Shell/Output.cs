@@ -23,7 +23,7 @@ public static class ShellOutput
 
     public static readonly string Prompt = Green + "❯" + Reset + " ";
     public static readonly string Banner =
-        Bold + Cyan + "ushell" + Reset + " " + Dim + "— Python REPL inside your terminal" + Reset + "\r\n" +
+        Bold + Cyan + "ushell" + Reset + " " + Dim + "— a small command shell in your terminal" + Reset + "\r\n" +
         Dim + "Type " + Reset + "help" + Dim + " for available commands." + Reset + "\r\n\r\n";
 
     public static string ErrorMsg(string text) => Red + "error:" + Reset + " " + text + "\r\n";

@@ -32,7 +32,7 @@ async fn watch(
     upgrade: WsUpgrade,
 ) -> Response {
     upgrade.accept(move |sender, mut reader| async move {
-        let browser = state.admit_browser(sender.clone(), &principal);
+        let browser = state.admit_browser(&id, sender.clone(), &principal);
         let hub = &state.hub;
         let role = hub.resolve_role_for_browser(browser.conn(), &id).await;
         let Ok(role) = role else { return };

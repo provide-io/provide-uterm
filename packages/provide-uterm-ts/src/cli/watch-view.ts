@@ -15,6 +15,12 @@ const FRAME_LINES = 4;
 /** Cells of a request's URL that are shown in the list. */
 const URL_WIDTH = 40;
 
+/** Cells of the list when the details are beside it: half of them, and enough for a URL to be told from others. */
+const HALF_WIDTH = 50;
+
+/** Cells of the list that are not the URL's. */
+const OTHER_COLUMNS = 35;
+
 /** Everything that says how to show something, and is nothing to show: controls, marks of direction, ends of lines. */
 const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/gu;
 
@@ -49,17 +55,23 @@ function cell(text: string, width: number): string {
   return short + " ".repeat(width - cells);
 }
 
-function row(marker: string, method: string, url: string, [status, duration, size]: readonly string[]): string {
+function row(
+  marker: string,
+  method: string,
+  url: string,
+  [status, duration, size]: readonly string[],
+  urlWidth: number,
+): string {
   return [
     `${marker} ${cell(method, 7)}`,
-    cell(url, URL_WIDTH),
+    cell(url, urlWidth),
     cell(status as string, 6),
     cell(duration as string, 8),
     size,
   ].join(" ");
 }
 
-function rowOf(marker: string, { method, url, answer }: Exchange): string {
+function rowOf(marker: string, { method, url, answer }: Exchange, urlWidth: number): string {
   return row(
     marker,
     method,
@@ -67,6 +79,7 @@ function rowOf(marker: string, { method, url, answer }: Exchange): string {
     answer === undefined
       ? ["...", "-", "-"]
       : [String(answer.status), `${answer.durationMs.toFixed(0)}ms`, humanSize(answer.size)],
+    urlWidth,
   );
 }
 
@@ -107,26 +120,32 @@ function linesOf(model: WatchModel): string[] {
     return [...alone.slice(model.scroll, model.scroll + room), " [j] down [k] up [esc] back [q]uit"];
   }
   const details = model.layout === "modal" ? [] : (model.details() ?? ["(select a request)"]);
+  const beside = model.layout === "vertical";
+  const width = Math.max(HALF_WIDTH, model.columns >> 1);
+  const urlWidth = beside ? width - OTHER_COLUMNS : URL_WIDTH;
   // Half of the room is the list's, and whatever the details leave.
-  const room = Math.max(0, rows - FRAME_LINES);
-  const height = Math.max(1, room >> 1, room - details.length);
+  const room = Math.max(0, rows - FRAME_LINES + (beside ? 1 : 0));
+  const height = Math.max(1, beside ? room : Math.max(room >> 1, room - details.length));
   // The one that is looked at is never out of sight.
   const first = Math.max(0, cursor + 1 - height);
   const list = model
     .shown()
     .slice(first, first + height)
-    .map((exchange, at) => rowOf(first + at === cursor ? ">" : " ", exchange));
+    .map((exchange, at) => rowOf(first + at === cursor ? ">" : " ", exchange, urlWidth));
   if (list.length === 0) {
     list.push("  (no requests)");
   }
-  return [
-    `uterm watch — ${model.tunnelId}`,
-    row(" ", "Method", "URL", ["Status", "Dur", "Size"]),
-    ...list,
-    "",
-    ...details.slice(0, Math.max(0, room - list.length)),
-    statusBar(model),
-  ];
+  const title = `uterm watch — ${model.tunnelId}`;
+  const names = row(" ", "Method", "URL", ["Status", "Dur", "Size"], urlWidth);
+  if (beside) {
+    const lines = [names, ...list];
+    const shown = details.slice(0, height + 1);
+    while (lines.length < shown.length) {
+      lines.push("");
+    }
+    return [title, ...lines.map((line, at) => `${cell(line, width)} │ ${shown[at] ?? ""}`.trimEnd()), statusBar(model)];
+  }
+  return [title, names, ...list, "", ...details.slice(0, Math.max(0, room - list.length)), statusBar(model)];
 }
 
 /** The view as lines. None is wider than the terminal, and there are no more than it has. */

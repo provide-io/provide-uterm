@@ -6,14 +6,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
-import { Deployment, hijacked, hosted, stubWorkerd } from "../testing/cf-session.ts";
-import { BROWSER_FRAMES_PER_S, configFromEnv, Session } from "./index.ts";
+import { Deployment, hijacked, hosted, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { BROWSER_FRAMES_PER_S, BROWSER_IDLE_S, configFromEnv, Session } from "./index.ts";
 
 const START = 1_800_000_000;
 
 beforeEach(async () => {
   await stubWorkerd();
-  vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
+  // Not `setImmediate`, for waiting until a signature has been checked.
+  vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance", "setTimeout"] });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -372,17 +373,182 @@ describe("what else a browser says", () => {
     ]);
   });
 
+  it("asks what the worker makes of the screen, for whoever drives", async () => {
+    const { app, worker, admin } = await hijacked();
+    const other = await app.browser("admin", "admin-2");
+    other.take();
+    await app.say(other, { type: "analyze_req" });
+    expect([worker.take(), other.take()]).toEqual([[], []]);
+    await app.say(admin, { type: "analyze_req" });
+    expect(worker.take()).toEqual([{ type: "analyze_req", req_id: expect.any(String), ts: START }]);
+  });
+
   it("is refused when nobody here knows it", async () => {
     const { app, worker } = await hosted();
     const browser = await app.browser();
     browser.take();
-    await app.say(browser, { type: "analyze_req" });
-    expect(browser.take()).toEqual([error("unsupported frame type: analyze_req")]);
+    await app.say(browser, { type: "analyze" });
+    expect(browser.take()).toEqual([error("unsupported frame type: analyze")]);
     expect(worker.take()).toEqual([]);
   });
 });
 
 describe("a browser that does not keep up", () => {
+  /** With 2 KiB on their way at most, and somebody 2 KiB behind. */
+  async function behind(screen = true, settings: Record<string, string> = {}) {
+    const { app, worker } = await hosted({
+      BACKPRESSURE_HIGH_WATER_BYTES: "2048",
+      BACKPRESSURE_LOW_WATER_BYTES: "1024",
+      BACKPRESSURE_ACK_GRACE_S: "30",
+      ...settings,
+    });
+    if (screen) {
+      await app.say(worker, { type: "snapshot", screen: "$ ", cols: 80, ts: 1 });
+    }
+    const slow = await app.browser("viewer");
+    await app.say(slow, { type: "ack", bytes: 0 });
+    await app.say(worker, "x".repeat(2048));
+    slow.take();
+    return { app, worker, slow };
+  }
+  const flow = (action: string, ts = START) => ({ type: "control", action, ts });
+
+  it("holds nobody back while it says nothing about it", async () => {
+    const { app, worker } = await hosted({
+      BACKPRESSURE_HIGH_WATER_BYTES: "2048",
+      BACKPRESSURE_LOW_WATER_BYTES: "1024",
+    });
+    const silent = await app.browser("viewer");
+    silent.take();
+    for (let sent = 0; sent < 4; sent += 1) {
+      await app.say(worker, "x".repeat(1024));
+    }
+    expect(silent.take()).toHaveLength(4);
+    expect(worker.take()).toEqual([]);
+  });
+
+  it("is shown the screen and all that follows once it has fallen silent, which nobody has to say", async () => {
+    const { worker, slow } = await behind();
+    expect(worker.take()).toEqual([flow("flow_pause")]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(worker.take()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(worker.take()).toEqual([
+      flow("flow_resume", START + 60),
+      { type: "snapshot_req", req_id: expect.any(String), ts: START + 60 },
+    ]);
+    expect(slow.take()).toEqual([{ type: "snapshot", screen: "$ ", cols: 80, ts: 1 }]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("and has fallen silent for good", () => {
+    const LIMIT = 2048 + 4096;
+    const screen = { type: "snapshot", screen: "$ ", cols: 80, ts: 1 };
+    /** One that is sent as much as is ever sent to somebody who does not say that it arrived. */
+    async function full() {
+      const { app, worker, slow } = await behind(true, { MAX_BUFFER_BYTES: "4096" });
+      later(31);
+      const quick = await app.browser("viewer", "viewer-2");
+      let sent = 0;
+      for (; sent < 20; sent += 1) {
+        await app.say(worker, "y".repeat(500));
+      }
+      quick.take();
+      return { app, worker, slow, quick };
+    }
+
+    it("is sent no more output than it has room for, which nobody else notices", async () => {
+      const { app, worker, slow, quick } = await full();
+      const unread = Buffer.byteLength(slow.sent.join(""));
+      expect(unread).toBeGreaterThan(LIMIT - 2048 - 1000);
+      expect(unread).toBeLessThan(LIMIT);
+      slow.take();
+      await app.say(worker, "more");
+      await app.say(worker, screen);
+      await app.say(worker, { type: "analysis", formatted: "kept", ts: 1 });
+      expect(slow.take()).toMatchObject([{ type: "analysis" }]);
+      expect(quick.take()).toMatchObject([typed("more"), { type: "snapshot" }, { type: "analysis" }]);
+    });
+
+    it("is shown the screen first when it reads again", async () => {
+      const { app, worker, slow } = await full();
+      slow.take();
+      // Some of it is not enough.
+      await app.say(slow, { type: "ack", bytes: 4096 });
+      await app.say(worker, "left out");
+      expect(slow.take()).toEqual([]);
+      await app.say(slow, { type: "ack", bytes: 100_000 });
+      expect(slow.take()).toEqual([screen]);
+      await app.say(worker, "next");
+      expect(slow.take()).toEqual([typed("next")]);
+      later(100);
+      await app.say(worker, "and next");
+      expect(slow.take()).toEqual([typed("and next")]);
+    });
+
+    it("is hung up on when what cannot be left out is too much as well", async () => {
+      const { app, worker, slow, quick } = await full();
+      const note = { type: "analysis", formatted: "z".repeat(1000), ts: 1 };
+      for (let sent = 0; sent < 3; sent += 1) {
+        await app.say(worker, note);
+      }
+      expect(slow.closed).toEqual([]);
+      quick.take();
+      await app.say(worker, note);
+      await app.say(worker, note);
+      expect(slow.closed).toEqual([{ code: 1013, reason: "reading too slowly" }]);
+      expect(quick.take()).toHaveLength(2);
+      expect(quick.closed).toEqual([]);
+    });
+
+    it("is hung up on after as long as an idle connection lasts", async () => {
+      const { app, worker, slow } = await full();
+      later(BROWSER_IDLE_S - 1);
+      await app.say(worker, "y");
+      expect(slow.closed).toEqual([]);
+      later(2);
+      await app.say(worker, "y");
+      expect(slow.closed).toEqual([{ code: 1013, reason: "reading too slowly" }]);
+    });
+  });
+
+  it("is shown the screen before what comes next", async () => {
+    const { app, worker, slow } = await behind();
+    later(31);
+    await app.say(worker, "next");
+    expect(slow.take()).toEqual([{ type: "snapshot", screen: "$ ", cols: 80, ts: 1 }, typed("next")]);
+  });
+
+  it("is shown the screen once it has caught up, and nobody else is", async () => {
+    const { app, slow } = await behind();
+    const quick = await app.browser("viewer", "viewer-2");
+    quick.take();
+    await app.say(slow, { type: "ack", bytes: 2048 });
+    expect(slow.take()).toEqual([{ type: "snapshot", screen: "$ ", cols: 80, ts: 1 }]);
+    expect(quick.take()).toEqual([]);
+  });
+
+  it("is shown a screen as soon as there is one", async () => {
+    const { app, worker, slow } = await behind(false);
+    worker.take();
+    await app.say(slow, { type: "ack", bytes: 2048 });
+    expect(slow.take()).toEqual([]);
+    expect(worker.take()).toEqual([flow("flow_resume"), expect.objectContaining({ type: "snapshot_req" })]);
+  });
+
+  it("is waited for no longer when it leaves", async () => {
+    const { app, worker, slow } = await behind();
+    worker.take();
+    await app.hangUp(slow);
+    expect(worker.take()).toEqual([flow("flow_resume")]);
+  });
+
+  it("holds a worker back that comes meanwhile, and only while it does", async () => {
+    const { app } = await behind();
+    const second = await app.connect("/ws/worker/s1/term", { token: WORKER_TOKEN });
+    expect(second.take()).toEqual([flow("flow_pause")]);
+  });
+
   it("holds the worker back, and is shown the screen once it has caught up", async () => {
     const { app, worker } = await hosted({
       BACKPRESSURE_HIGH_WATER_BYTES: "2048",

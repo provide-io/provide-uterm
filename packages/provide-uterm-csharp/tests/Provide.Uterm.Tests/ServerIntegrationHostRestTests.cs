@@ -61,6 +61,7 @@ public sealed class ServerIntegrationHostRestTests
             TokenPath = Path.Combine(Path.GetTempPath(), "hostrest-" + Guid.NewGuid().ToString("N")),
             Subject = "admin",
             Roles = new[] { "admin" },
+            Tenant = "acme",
         });
         var hub = new TermHub(new TermHubConfig { RestAcquireRateLimitPerSec = 1000, RestSendRateLimitPerSec = 1000 });
         var apiKeys = new ApiKeyStore();
@@ -163,7 +164,8 @@ public sealed class ServerIntegrationHostRestTests
             Assert.True((await list.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength() >= 1);
 
             Assert.True((await http.DeleteAsync($"/api/keys/{kid}")).IsSuccessStatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await http.DeleteAsync($"/api/keys/{kid}")).StatusCode);
+            Assert.True((await http.DeleteAsync($"/api/keys/{kid}")).IsSuccessStatusCode); // and again, as in the reference
+            Assert.Equal(HttpStatusCode.NotFound, (await http.DeleteAsync("/api/keys/missing")).StatusCode);
         }
     }
 
@@ -303,7 +305,7 @@ public sealed class ServerIntegrationHostRestTests
             var connect = await http.PostAsync(
                 "/api/connect",
                 new StringContent(
-                    """{"connector_type":"shell","display_name":"ephem","shell":"/bin/sh"}""",
+                    """{"connector_type":"ushell","display_name":"ephem","shell":"/bin/sh"}""",
                     Encoding.UTF8,
                     "application/json"));
             connect.EnsureSuccessStatusCode();
@@ -311,13 +313,13 @@ public sealed class ServerIntegrationHostRestTests
             var connectSid = cbody.GetProperty("session_id").GetString()!;
             Assert.StartsWith("connect-", connectSid);
             Assert.Equal("/app/session/" + connectSid, cbody.GetProperty("url").GetString());
-            Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", cbody.GetProperty("connector_type").GetString());
             Assert.Equal("/bin/sh", Convert.ToString(DefinitionOf(server, cbody).ConnectorConfig["shell"]));
             // Listable after connect with connector_type + connected.
             var got = await http.GetAsync("/api/sessions/" + connectSid);
             got.EnsureSuccessStatusCode();
             var gbody = await got.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("shell", gbody.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", gbody.GetProperty("connector_type").GetString());
             Assert.True(gbody.GetProperty("connected").GetBoolean());
             Assert.Equal("running", gbody.GetProperty("lifecycle_state").GetString());
 
@@ -459,7 +461,7 @@ public sealed class ServerIntegrationHostRestTests
             var create = await http.PostAsync(
                 "/api/profiles",
                 new StringContent(
-                    """{"name":"shell-demo","connector_type":"shell","host":"local","port":0}""",
+                    """{"name":"shell-demo","connector_type":"ushell","host":"local","port":0}""",
                     Encoding.UTF8,
                     "application/json"));
             create.EnsureSuccessStatusCode();
@@ -470,7 +472,7 @@ public sealed class ServerIntegrationHostRestTests
                 new StringContent("""{}""", Encoding.UTF8, "application/json"));
             connect.EnsureSuccessStatusCode();
             var cbody = await connect.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", cbody.GetProperty("connector_type").GetString());
             Assert.Equal("local", Convert.ToString(DefinitionOf(server, cbody).ConnectorConfig["host"]));
             var sid = cbody.GetProperty("session_id").GetString()!;
             Assert.StartsWith("connect-", sid);
@@ -478,7 +480,7 @@ public sealed class ServerIntegrationHostRestTests
             var got = await http.GetAsync("/api/sessions/" + sid);
             got.EnsureSuccessStatusCode();
             var st = await got.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("shell", st.GetProperty("connector_type").GetString());
+            Assert.Equal("ushell", st.GetProperty("connector_type").GetString());
             Assert.True(st.GetProperty("connected").GetBoolean());
             Assert.Equal("running", st.GetProperty("lifecycle_state").GetString());
 
@@ -566,7 +568,7 @@ public sealed class ServerIntegrationHostRestTests
             var qc = await http.PostAsync(
                 "/api/connect",
                 new StringContent(
-                    """{"connector_type":"shell","display_name":"ncfg","connector_config":{"shell":"/bin/bash","port":1,"flag":true,"off":false}}""",
+                    """{"connector_type":"ushell","display_name":"ncfg","connector_config":{"shell":"/bin/bash","port":1,"flag":true,"off":false}}""",
                     Encoding.UTF8,
                     "application/json"));
             qc.EnsureSuccessStatusCode();
@@ -667,49 +669,5 @@ public sealed class ServerIntegrationHostRestTests
                 (await http.PostAsync("/api/connect",
                     new StringContent("""{"connector_type":"shell"}""", Encoding.UTF8, "application/json"))).StatusCode);
         }
-    }
-
-    [Fact]
-    public async Task Metrics_are_for_an_admin_when_they_require_auth()
-    {
-        var port = FreePort();
-        var cfg = UtermServerConfig.Default();
-        cfg.Server.Host = "127.0.0.1";
-        cfg.Server.Port = port;
-        cfg.Server.PublicBaseUrl = $"http://127.0.0.1:{port}";
-        cfg.Auth.Mode = "dev_token";
-        cfg.Auth.ApiKeysEnabled = true;
-        cfg.Security.MetricsRequireAuth = true;
-        cfg.Sessions.Add(new SessionDefinition
-        {
-            SessionId = "demo", DisplayName = "D", ConnectorType = "shell",
-            Visibility = "public", Owner = "admin",
-        });
-        var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
-        {
-            TokenPath = Path.Combine(Path.GetTempPath(), "spa-" + Guid.NewGuid().ToString("N")),
-            Subject = "admin",
-            Roles = new[] { "admin" },
-        });
-        await using var server = new UtermServer(new ServerDeps
-        {
-            Hub = new TermHub(new TermHubConfig()),
-            Auth = new LocalIdentityProvider(cfg.Auth, new ApiKeyStore()),
-            Authz = new AuthorizationService(),
-            Config = cfg,
-            Registry = new InMemorySessionRegistry(cfg.Sessions),
-            Profiles = new InMemoryProfileStore(),
-            ApiKeys = new ApiKeyStore(),
-            Version = "spa",
-        });
-        server.Build(new[] { $"http://127.0.0.1:{port}" });
-        await server.StartAsync();
-        using var anon = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/metrics")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/metrics/prometheus")).StatusCode);
-
-        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
-        http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + token);
-        Assert.True((await http.GetAsync("/api/metrics")).IsSuccessStatusCode);
     }
 }

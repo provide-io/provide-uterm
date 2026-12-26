@@ -16,11 +16,11 @@
 
 import { createHmac } from "node:crypto";
 import { displayUrl } from "../egress/display-url.ts";
-import { addressesInHost, classifyEgressAddress } from "../egress/egress.ts";
 import { compileBounded, type PatternError } from "../patterns/index.ts";
-import { type IpAddress, ipAddress } from "../pycompat/index.ts";
+import { leadsInside } from "./outbound.ts";
 import { MAX_INFLIGHT_WEBHOOKS } from "./session-io.ts";
-import type { SessionEvent, SqliteStateStore, WebhookRecord } from "./store.ts";
+import type { SqliteStateStore } from "./store.ts";
+import type { SessionEvent, WebhookRecord } from "./store-records.ts";
 import { decryptSecret, type WebhookCryptoEnv } from "./webhook-crypto.ts";
 import { wallNow } from "./workerd.ts";
 
@@ -30,19 +30,7 @@ export const WEBHOOK_TIMEOUT_MS = 10_000;
 /** The longest pattern that a screen has to match. */
 export const MAX_WEBHOOK_PATTERN_CHARS = 256;
 
-/** What `fetch` reads as a slash, and others as a part of the host. */
-const BACKSLASH_BEFORE_PATH = /^[^/?#]*(?:\/\/)?[^/?#]*\\/;
-
-/** The refusal of a host that is, or may be, inside a network. */
-const NOT_ALLOWED = "url host is not allowed";
-
-/**
- * Why nothing is sent to a URL, or nothing if it may be.
- *
- * The host is judged as `fetch` reads it, so an address in disguise is one
- * here too. What a name leads to is not looked up: Cloudflare connects a Worker
- * to no private address.
- */
+/** Why nothing is sent to a URL, or nothing if it may be. */
 export function webhookUrlProblem(url: string): string | undefined {
   const parsed = URL.parse(url);
   if (parsed === null) {
@@ -51,24 +39,7 @@ export function webhookUrlProblem(url: string): string | undefined {
   if (parsed.protocol !== "https:") {
     return "url must use https";
   }
-  if (BACKSLASH_BEFORE_PATH.test(url)) {
-    return NOT_ALLOWED;
-  }
-  // An IPv6 address is in brackets, and nothing else has any.
-  const host = parsed.hostname.replace(/[[\]]/g, "").replace(/\.$/, "");
-  let address: string | undefined;
-  try {
-    // Of several, which only this machine's own name has, one tells enough.
-    [address] = addressesInHost(host);
-  } catch {
-    return NOT_ALLOWED;
-  }
-  const isPublic =
-    address === undefined
-      ? // A name of a single part is one of the network that asks for it.
-        host.includes(".")
-      : classifyEgressAddress(ipAddress(address) as IpAddress) === "public";
-  return isPublic ? undefined : NOT_ALLOWED;
+  return leadsInside(url) ? "url host is not allowed" : undefined;
 }
 
 /** Whether a webhook asked for an event. */
@@ -83,7 +54,7 @@ function wants({ webhook_id, event_types: types, pattern }: WebhookRecord, { typ
     const filter = compileBounded(String(pattern), MAX_WEBHOOK_PATTERN_CHARS);
     return filter.isAtTheBeginningOf(String((data as { screen: unknown }).screen));
   } catch (error) {
-    // It may have been registered by the Python Worker, which reads some that are none here.
+    // It may have been registered by an older Worker, which took others.
     console.warn(`webhook pattern not used webhook=${webhook_id} reason=${(error as PatternError).message}`);
     return false;
   }

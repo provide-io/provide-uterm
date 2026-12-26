@@ -63,22 +63,19 @@ def jwt_app(tmp_path: Path) -> Any:
 @pytest.fixture()
 def admin_client(jwt_app: Any) -> TestClient:
     headers = {"Authorization": f"Bearer {_make_token(sub='admin-user', roles=['admin'])}"}
-    with TestClient(jwt_app, headers=headers) as client:
-        yield client  # type: ignore[misc]
+    return TestClient(jwt_app, headers=headers)
 
 
 @pytest.fixture()
 def operator_client(jwt_app: Any) -> TestClient:
     headers = {"Authorization": f"Bearer {_make_token(sub='operator-user', roles=['operator'])}"}
-    with TestClient(jwt_app, headers=headers) as client:
-        yield client  # type: ignore[misc]
+    return TestClient(jwt_app, headers=headers)
 
 
 @pytest.fixture()
 def viewer_client(jwt_app: Any) -> TestClient:
     headers = {"Authorization": f"Bearer {_make_token(sub='viewer-user', roles=['viewer'])}"}
-    with TestClient(jwt_app, headers=headers) as client:
-        yield client  # type: ignore[misc]
+    return TestClient(jwt_app, headers=headers)
 
 
 def _create_profile(client: TestClient, **kwargs: Any) -> dict[str, Any]:

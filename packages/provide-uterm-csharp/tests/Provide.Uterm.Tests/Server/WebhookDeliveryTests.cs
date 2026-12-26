@@ -280,10 +280,10 @@ public sealed partial class WebhookDeliveryTests
     public void APatternOfExactlyTheMaxLengthIsAccepted()
     {
         // The boundary itself, not just one side of it: a mutant that loosens
-        // `> 200` to `>= 200` still refuses 201 (tested elsewhere) but would
-        // wrongly refuse exactly 200 too.
+        // `> 256` to `>= 256` still refuses 257 (tested elsewhere) but would
+        // wrongly refuse exactly 256 too.
         var manager = new WebhookManager();
-        manager.ValidatePattern(new string('a', 200));
+        manager.ValidatePattern(new string('a', 256));
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public sealed partial class WebhookDeliveryTests
         var manager = new WebhookManager(allowLoopbackDestinations: true);
 
         Assert.Throws<ArgumentException>(() =>
-            manager.Register("s1", "http://127.0.0.1:9/hook", null, new string('a', 201), null));
+            manager.Register("s1", "http://127.0.0.1:9/hook", null, new string('a', 257), null));
     }
 
     [Fact]

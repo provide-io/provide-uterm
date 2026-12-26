@@ -405,7 +405,9 @@ async def _hijack_send_case(name: str, steps: list[tuple[str, str]]) -> dict[str
 
 
 def _unusable_case(client: Any, group: str, name: str, method: str, path: str, body: str | None) -> dict[str, Any]:
-    response = client.request(method, path.format(group=group), content=body, headers=ADMIN)
+    # A key belongs to its creator's tenant, and there is none for an admin without one.
+    headers = {**ADMIN, **({"x-uterm-tenant": "acme"} if path == "/api/keys" else {})}
+    response = client.request(method, path.format(group=group), content=body, headers=headers)
     return {
         "name": name,
         "method": method,
@@ -436,11 +438,9 @@ CLOUDFLARE_TUNNELS: list[tuple[str, str]] = [
 async def _cloudflare_tunnel_case(name: str, body: str) -> dict[str, Any]:
     from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
 
-    async def parse() -> Any:
-        return json.loads(body)
-
     kv = mock.Mock(put=mock.AsyncMock())
-    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, json=parse)
+    text = mock.AsyncMock(return_value=body)
+    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, text=text)
     response: Any = await handle_tunnels(request, mock.Mock(SESSION_REGISTRY=kv))
     return {
         "name": name,

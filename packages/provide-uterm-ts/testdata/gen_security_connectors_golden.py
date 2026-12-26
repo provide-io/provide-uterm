@@ -27,7 +27,8 @@ position and files.
 * ``gui_lease``: what a caller gets from each route that reads (``screenshot``)
   or drives (``click``, ``type``, ``key``, ``drag``) the console under a lease
   held by ``acquired_by``. A null ``acquired_by`` is a lease taken without a
-  principal; a null ``caller`` is a request without one.
+  principal, and otherwise the holder's tenant (empty for none), a slash and their
+  subject; a null ``caller`` is a request without one, and any other is of acme.
 * ``webhook_delivery``: which sockets one webhook delivery opens, in order. The
   host is resolved once, to ``resolved``; every address must pass the guard, and
   only those are dialled, the next one when a connection is refused
@@ -81,7 +82,7 @@ from fastapi.routing import APIRoute
 from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
 from provide.uterm.server import _http, egress, webhooks
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import TermHub, ext
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
@@ -242,7 +243,14 @@ GUI_ATTACHES: list[tuple[str, bool]] = [
     ("globex-public", False),
 ]
 # (acquired_by, caller).
-GUI_LEASES: list[tuple[str | None, str | None]] = [("alice", "alice"), ("alice", "bob"), ("alice", None), (None, "bob")]
+GUI_LEASES: list[tuple[str | None, str | None]] = [
+    ("acme/alice", "alice"),
+    ("acme/alice", "bob"),
+    ("acme/alice", None),
+    ("globex/alice", "alice"),
+    ("/alice", "alice"),
+    (None, "bob"),
+]
 
 
 async def _gui_lease_case(acquired_by: str | None, caller: str | None) -> dict[str, Any]:
@@ -250,7 +258,7 @@ async def _gui_lease_case(acquired_by: str | None, caller: str | None) -> dict[s
     hub.get_rest_session = mock.AsyncMock(return_value=mock.Mock(acquired_by=acquired_by, lease_expires_at=0.0))
     hub.registry.get.return_value.graphical_session = MemoryGraphicalSession(2, 2)
     request: Any = mock.Mock()
-    request.state.uterm_principal = None if caller is None else mock.Mock(subject_id=caller)
+    request.state.uterm_principal = None if caller is None else mock.Mock(subject_id=caller, tenant_id="acme")
     request.json = mock.AsyncMock(return_value={})
     status: dict[str, int] = {}
     for route in ("screenshot", "click", "type", "key", "drag"):

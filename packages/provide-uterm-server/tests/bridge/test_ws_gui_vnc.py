@@ -12,7 +12,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -38,6 +38,12 @@ from provide.uterm.server.bridge.routes.ws_gui_vnc import (
 WID = "vnc-worker"
 HID = "00000000-0000-0000-0000-0000000000ab"
 PATH = f"/worker/{WID}/hijack/{HID}/gui/vnc"
+
+
+def _vnc_threads() -> list[str]:
+    """What still works for a console. The thread that ends a hanging test is named after this file."""
+    names = (thread.name for thread in threading.enumerate())
+    return [name for name in names if "vnc" in name and not name.startswith("pytest_timeout")]
 
 
 class _FakeUpstreamR(io.RawIOBase):
@@ -112,29 +118,42 @@ def test_principal_role_name_ignores_non_improving_role() -> None:
 
 
 def test_authz_requires_principal() -> None:
-    assert check_vnc_relay_authz(principal=None, hijack_session=object(), hijack_id=HID) == "authentication required"
+    assert (
+        check_vnc_relay_authz(principal=None, hijack_session=object(), hijack_id=HID, may_attach=True)
+        == "authentication required"
+    )
 
 
 def test_authz_requires_operator() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
-    err = check_vnc_relay_authz(principal=_principal(roles=frozenset({"viewer"})), hijack_session=hs, hijack_id=HID)
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
+    err = check_vnc_relay_authz(
+        principal=_principal(roles=frozenset({"viewer"})), hijack_session=hs, hijack_id=HID, may_attach=True
+    )
     assert err == "insufficient privileges"
 
 
 def test_authz_requires_session() -> None:
-    err = check_vnc_relay_authz(principal=_principal(), hijack_session=None, hijack_id=HID)
+    err = check_vnc_relay_authz(principal=_principal(), hijack_session=None, hijack_id=HID, may_attach=True)
     assert err == "invalid or expired hijack session"
 
 
 def test_authz_principal_bind() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
-    err = check_vnc_relay_authz(principal=_principal(subject="bob"), hijack_session=hs, hijack_id=HID)
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
+    err = check_vnc_relay_authz(principal=_principal(subject="bob"), hijack_session=hs, hijack_id=HID, may_attach=True)
     assert err == "hijack lease not owned by caller"
 
 
+def test_authz_requires_the_right_to_attach() -> None:
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
+    err = check_vnc_relay_authz(principal=_principal(), hijack_session=hs, hijack_id=HID, may_attach=False)
+    assert err == "insufficient privileges"
+
+
 def test_authz_ok_owner() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
-    got = check_vnc_relay_authz(principal=_principal(subject="alice"), hijack_session=hs, hijack_id=HID)
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
+    got = check_vnc_relay_authz(
+        principal=_principal(subject="alice"), hijack_session=hs, hijack_id=HID, may_attach=True
+    )
     assert not isinstance(got, str)
     assert got.principal_id == "alice"
     assert got.principal_role == "operator"
@@ -143,7 +162,9 @@ def test_authz_ok_owner() -> None:
 
 def test_authz_legacy_unbound_lease() -> None:
     hs = SimpleNamespace(hijack_id=HID, acquired_by=None)
-    got = check_vnc_relay_authz(principal=_principal(subject="anyone"), hijack_session=hs, hijack_id=HID)
+    got = check_vnc_relay_authz(
+        principal=_principal(subject="anyone"), hijack_session=hs, hijack_id=HID, may_attach=True
+    )
     assert not isinstance(got, str)
 
 
@@ -169,12 +190,21 @@ class _PrincipalASGI:
         await self.app(scope, receive, send)
 
 
+def _app() -> FastAPI:
+    """An application that lets everybody through to a console (``test_vnc_door.py`` has the others)."""
+    app = FastAPI()
+    yes = AsyncMock(return_value=True)
+    app.state.uterm_authz = SimpleNamespace(has_capability=yes, can_drive_session=yes)
+    app.state.uterm_registry = SimpleNamespace(get_definition=AsyncMock())
+    return app
+
+
 def _client(*, rest_session: Any, principal: Any | None) -> TestClient:
     hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=rest_session)
     hub.vnc_upstream_factory = None
 
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(hub, router)
     app.include_router(router)
@@ -204,21 +234,21 @@ def _connect_close_code(client: TestClient, path: str = PATH) -> int | None:
 
 
 def test_ws_closes_upstream_unavailable_after_authz() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=_principal(subject="alice"))
     code = _connect_close_code(client)
     assert code == 1013
 
 
 def test_ws_policy_reject_viewer() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=_principal(subject="alice", roles=frozenset({"viewer"})))
     code = _connect_close_code(client)
     assert code == 1008
 
 
 def test_ws_policy_reject_non_owner() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=_principal(subject="bob"))
     code = _connect_close_code(client)
     assert code == 1008
@@ -231,7 +261,7 @@ def test_ws_policy_reject_missing_session() -> None:
 
 
 def test_ws_policy_reject_unauthenticated() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=None)
     code = _connect_close_code(client)
     assert code == 1008
@@ -247,10 +277,10 @@ def test_ws_upstream_factory_relays_bytes() -> None:
         return (up_r, up_w)  # type: ignore[return-value]
 
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     hub.vnc_upstream_factory = factory
 
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(hub, router)
     app.include_router(router)
@@ -268,13 +298,13 @@ def test_ws_upstream_factory_relays_bytes() -> None:
 
 def _relay_hub(factory: Any) -> Any:
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     hub.vnc_upstream_factory = factory
     return hub
 
 
 def _relay_client(hub: Any) -> TestClient:
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(hub, router)
     app.include_router(router)
@@ -311,6 +341,7 @@ _CTRL = bytes([4, 1, 0, 0, 0, 0, 0xFF, 0xE3])
 _CLICK = bytes([5, 1, 0, 9, 0, 9])
 _PASTE = bytes([6, 0, 0, 0, 0, 0, 0, 1]) + b"x"
 _ASK = bytes([3, 1]) + bytes(8)
+_HELLO = b"RFB 003.008\n" + bytes([1, 1])
 
 
 def _page(*sent: dict[str, Any]) -> MagicMock:
@@ -338,7 +369,7 @@ def _leased_console(*, start: bytes = b"") -> Iterator[tuple[Any, _FakeUpstreamW
             async def acquired() -> bool:
                 return (
                     await hub.try_acquire_rest_hijack(
-                        WID, owner="a", lease_s=60, hijack_id=hijack_id, now=time.monotonic(), acquired_by="alice"
+                        WID, owner="a", lease_s=60, hijack_id=hijack_id, now=time.monotonic(), acquired_by="lab/alice"
                     )
                 )[0]
 
@@ -451,7 +482,7 @@ def test_ws_factory_error_closes_connection() -> None:
 def test_ws_no_factory_configured_closes() -> None:
     """No upstream factory on the hub → upstream unavailable → clean close."""
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     # deliberately no vnc_upstream_factory attribute
     client = _relay_client(hub)
     code = _connect_close_code(client, PATH + "?target_id=lab-vnc")
@@ -461,9 +492,9 @@ def test_ws_no_factory_configured_closes() -> None:
 def test_ws_relay_with_explicit_upstream_factory() -> None:
     """upstream_factory passed to the route (not via hub) is used directly."""
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     hub.vnc_upstream_factory = None
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(
         hub,
@@ -599,4 +630,98 @@ async def test_a_closed_page_leaves_nothing_behind_at_a_console_that_says_nothin
         while piece := console.recv(100):
             got += piece
     assert got == b"RFB 003.008\n\x01\x01" + _CTRL + _CTRL_UP
-    assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]
+    assert not _vnc_threads()
+
+
+class _DrawingConsole:
+    """A VNC server that never stops sending, and reads what it was sent only after a while.
+
+    It closes once it has read the end of its client, unless it is *stubborn*.
+    """
+
+    def __init__(self, *, stubborn: bool = False) -> None:
+        self.got = b""
+        self.ended: BaseException | None = None
+        self.drawing, self.page_closed = threading.Event(), threading.Event()
+        self._stubborn = stubborn
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.client = socket.create_connection(listener.getsockname())
+        self._socket, _ = listener.accept()
+        listener.close()
+        self._socket.settimeout(20)
+        self._threads = [threading.Thread(target=target, daemon=True) for target in (self._draw, self._read)]
+        for thread in self._threads:
+            thread.start()
+
+    def _draw(self) -> None:
+        with suppress(OSError):
+            while True:
+                self._socket.sendall(bytes(65_536))
+                self.drawing.set()
+
+    def _read(self) -> None:
+        self.page_closed.wait(20)
+        time.sleep(0.2)
+        try:
+            while piece := self._socket.recv(100):
+                self.got += piece
+        except OSError as exc:
+            self.ended = exc
+        if not self._stubborn:
+            with suppress(OSError):
+                self._socket.shutdown(socket.SHUT_WR)
+
+    def join(self) -> None:
+        for thread in self._threads:
+            thread.join(20)
+            assert not thread.is_alive()
+        self._socket.close()
+
+
+async def _watch_and_close(console: _DrawingConsole) -> float:
+    """A page that sees something, holds a key and is closed; how long the relay takes to end after that."""
+    sent = [{"type": "websocket.receive", "bytes": _HELLO + _CTRL}]
+    closed_at = 0.0
+
+    async def receive() -> dict[str, Any]:
+        nonlocal closed_at
+        if sent:
+            return sent.pop()
+        await asyncio.to_thread(console.drawing.wait, 20)
+        await asyncio.sleep(0.2)
+        console.page_closed.set()
+        closed_at = time.monotonic()
+        return {"type": "websocket.disconnect"}
+
+    reader, writer = console.client.makefile("rb", buffering=0), console.client.makefile("wb", buffering=0)
+    console.client.close()
+    await _run_ws_relay(
+        MagicMock(receive=receive, close=AsyncMock(), send_bytes=AsyncMock()),
+        upstream_r=reader,  # type: ignore[arg-type]
+        upstream_w=writer,  # type: ignore[arg-type]
+        auth=VncRelayAuth("s", "l", "alice", "operator"),
+        worker_id=WID,
+        may_inject=lambda: True,
+        ended=asyncio.Event(),
+    )
+    return time.monotonic() - closed_at
+
+
+async def test_a_console_that_is_still_drawing_is_not_reset() -> None:
+    """A reset takes with it what was written last and not yet read: the key would stay down."""
+    console = _DrawingConsole()
+    took = await _watch_and_close(console)
+    await asyncio.to_thread(console.join)
+    assert console.ended is None
+    # Not cut off after a second, that is.
+    assert took < 0.9
+    assert console.got == _HELLO + _CTRL + _CTRL_UP
+
+
+async def test_a_console_that_does_not_end_is_cut_off() -> None:
+    console = _DrawingConsole(stubborn=True)
+    took = await _watch_and_close(console)
+    assert 0.9 < took < 5
+    await asyncio.to_thread(console.join)
+    assert console.got == _HELLO + _CTRL + _CTRL_UP
+    assert not _vnc_threads()

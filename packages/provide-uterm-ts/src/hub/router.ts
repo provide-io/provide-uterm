@@ -16,13 +16,17 @@
  * and cleaned up in one pass afterwards.
  */
 
-import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
-import { MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC } from "../deckmux/protocol.ts";
-import { makeHijackStateFrame } from "../frames/index.ts";
-import { monoToWall } from "./frames.ts";
+import {
+  encodeBrowserFrame,
+  HIJACK_STATE_FRAME_TYPE,
+  type HijackStanding,
+  hijackStateFrame,
+  isFor,
+} from "./browser-frames.ts";
 import type { BrowserRole, Connection, WorkerSocket, WorkerTermState } from "./models.ts";
 import { carriesOutput, type OutputRules, redactForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
+import { holdForStarting, type StartingBrowsers } from "./startup-backlog.ts";
 
 /**
  * How long one browser send may take before it counts as dead.
@@ -32,111 +36,19 @@ import type { WorkerRegistry } from "./registry.ts";
  */
 export const BROADCAST_SEND_TIMEOUT_S = 5;
 
-/**
- * How much one browser that never finishes its startup sequence may accumulate.
- *
- * At the cap the queue refuses rather than evicting its oldest: dropping the
- * newest loses the tail of a session, dropping the oldest loses its beginning
- * *and* renumbers everything the user already saw.
- */
-export const STARTUP_BUFFER_MAX_FRAMES = 256;
-
-/** The screen frame: held and coalesced rather than dropped. */
-export const SNAPSHOT_FRAME_TYPE = "snapshot";
-
-/** Held as the fact that there is one: it says something else to its owner than to the rest. */
-export const HIJACK_STATE_FRAME_TYPE = "hijack_state";
-
-/** Each says all there is to say, so only the newest is worth keeping. */
-const WHOLE_STATE_FRAME_TYPES: ReadonlySet<unknown> = new Set([SNAPSHOT_FRAME_TYPE, HIJACK_STATE_FRAME_TYPE]);
-
-/** What outlives the startup window besides the inspect channel. */
-const HELD_FRAME_TYPES: ReadonlySet<unknown> = new Set([
-  MSG_PRESENCE_SYNC,
-  MSG_PRESENCE_LEAVE,
-  MSG_CONTROL_TRANSFER,
-  SNAPSHOT_FRAME_TYPE,
-  "worker_connected",
-  "worker_disconnected",
-  "input_mode_changed",
-]);
-
-/**
- * Whether `message` must be held for browsers still inside their startup window.
- *
- * A browser mid-handshake is not in the broadcast set, so whatever is broadcast
- * meanwhile is lost. That is right for most frames and wrong for some, and the
- * difference is whether the startup sequence already carries the same thing.
- *
- * A `term` chunk is covered by the `initial_snapshot` the hello hands over, so
- * replaying it would print the screen twice. It is correctly dropped.
- *
- * `hijack_state` is sent directly during startup too, and so are the worker's
- * presence and the input mode, in the hello. But each says how things were when
- * it was sent: a hijack that begins between that and the activation was unknown
- * to the browser until the next change.
- *
- * `snapshot` was dropped on the reasoning that "a newer one supersedes it" —
- * which assumes there IS a newer one. A terminal that emits one burst and then
- * goes idle produces exactly one, and losing it leaves the browser on the
- * pre-burst screen forever. Snapshots are held but COALESCED: absolute screen
- * state, so only the newest is worth keeping.
- *
- * The inspect channel has no such replay — its rows are appended without
- * dedupe, so a dropped `http_req` is missing for the life of the session. The
- * DeckMux roster and control frames are the same: the startup `presence_sync`
- * is computed at THIS browser's join, so it cannot carry a user who arrives, a
- * user who leaves, or a handover that happens while it is still starting up.
- *
- * `presence_update` is deliberately excluded: transient per-user state the next
- * one supersedes, frequent enough to crowd out the cap above.
- */
-export function survivesStartupWindow(message: Record<string, unknown>): boolean {
-  return message._channel === "http" || HELD_FRAME_TYPES.has(message.type);
-}
-
 /** A browser connection the router can write to. */
 interface BrowserSocket extends Connection {
   sendText(payload: string): Promise<void>;
 }
 
 /** The hub surface the router reaches back through. */
-export interface RouterHubCallbacks {
+export interface RouterHubCallbacks extends StartingBrowsers, HijackStanding {
   /** The worker table broadcasts read. */
   registry: WorkerRegistry<WorkerTermState>;
-  /** Browsers that have connected but not finished their handshake. */
-  startupPendingBrowsers: Set<Connection>;
-  /** What each of those browsers has missed, in arrival order. */
-  startupPendingFrames: Map<Connection, Record<string, unknown>[]>;
   /** The output policy, where one is configured. */
   readonly outputRules?: OutputRules;
-  /** Whether any hijack is active on `state`. */
-  isHijacked(state: WorkerTermState): boolean;
-  /** Whether a dashboard hijack is active on `state`. */
-  isDashboardHijackActive(state: WorkerTermState): boolean;
-  /** Whether an unexpired REST lease is held on `state`. */
-  hasValidRestLease(state: WorkerTermState): boolean;
   /** Drop dead sockets, reporting whether the hijack state changed. */
   removeDeadBrowsers(workerId: string, dead: Set<Connection>): Promise<boolean>;
-}
-
-/** Who holds a worker, as `ws`, which is one of its browsers, is told. */
-export function hijackStateFrame(
-  hub: Pick<RouterHubCallbacks, "isHijacked" | "isDashboardHijackActive" | "hasValidRestLease">,
-  state: WorkerTermState,
-  ws: Connection,
-): Record<string, unknown> {
-  const isRest = hub.hasValidRestLease(state);
-  // A live REST lease is the one that governs the deadline shown; the
-  // dashboard expiry only applies when no REST lease is held.
-  const leaseExpiresAt =
-    isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
-  return makeHijackStateFrame({
-    hijacked: hub.isHijacked(state),
-    owner: hijackOwnerLabel(hub.isDashboardHijackActive(state), isRest, state.hijackOwner === ws) ?? null,
-    leaseExpiresAt: monoToWall(leaseExpiresAt) ?? null,
-    inputMode: state.inputMode,
-  }) as unknown as Record<string, unknown>;
 }
 
 /** Construction options for {@link MessageRouter}. */
@@ -145,42 +57,6 @@ export interface MessageRouterOptions {
   hub: RouterHubCallbacks;
   /** Per-send timeout; defaults to {@link BROADCAST_SEND_TIMEOUT_S}. */
   sendTimeoutS?: number;
-}
-
-/**
- * Encode a message for a browser socket.
- *
- * A `term` message is raw terminal data; everything else is a framed control
- * envelope. The mirror image of the worker-bound dispatch, with the same
- * consequence reversed — a control frame sent down the terminal path would
- * render its JSON onto the user's screen.
- */
-export function encodeBrowserFrame(message: Record<string, unknown>): string {
-  if (String(message.type ?? "") === "term") {
-    return encodeTerminalData(String(message.data ?? ""));
-  }
-  return encodeControlFrame(message);
-}
-
-/**
- * The owner label for a hijack-state frame, from one browser's point of view.
- *
- * Three values: `me` for the holder, `other` for anyone else, nothing for
- * nobody. It is per-recipient, so a single broadcast produces different
- * frames for different browsers.
- *
- * A REST lease is always `other`: no browser holds it, and a stale socket
- * left in the owner slot must not make that browser's UI believe it is in
- * control.
- */
-export function hijackOwnerLabel(isDashboard: boolean, isRest: boolean, holdsLease: boolean): string | undefined {
-  if (isDashboard && holdsLease) {
-    return "me";
-  }
-  if (isDashboard || isRest) {
-    return "other";
-  }
-  return undefined;
 }
 
 /** How long a worker may take to take in what it is sent. */
@@ -282,10 +158,8 @@ export class MessageRouter {
     state: WorkerTermState,
     isCurrent?: () => boolean,
   ): Promise<void> {
-    const recipients = this.#recipients(state);
-    if (survivesStartupWindow(message)) {
-      this.#holdForStarting(state, message);
-    }
+    const recipients = this.#recipients(state).filter((ws) => isFor(ws, message));
+    holdForStarting(this.#hub, state, message);
     const payload = encodeBrowserFrame(message);
     let payloadFor = (_ws: BrowserSocket): string => payload;
     if (this.#hub.outputRules !== undefined && carriesOutput(message)) {
@@ -385,32 +259,6 @@ export class MessageRouter {
     return [...state.browsers.keys()].filter((ws) => !this.#hub.startupPendingBrowsers.has(ws)) as BrowserSocket[];
   }
 
-  /** Hold a frame for the browsers of `state` still inside their startup window. */
-  #holdForStarting(state: WorkerTermState, message: Record<string, unknown>): void {
-    for (const ws of state.browsers.keys()) {
-      if (this.#hub.startupPendingBrowsers.has(ws)) {
-        this.#bufferStartupFrame(ws, message);
-      }
-    }
-  }
-
-  #bufferStartupFrame(ws: Connection, message: Record<string, unknown>): void {
-    const queued = this.#hub.startupPendingFrames.get(ws) ?? [];
-    if (WHOLE_STATE_FRAME_TYPES.has(message.type)) {
-      // Absolute state: keep the newest and drop the one it replaces, so
-      // a terminal busy through the whole window cannot spend the cap on
-      // screens nobody will ever see.
-      const others = queued.filter((frame) => frame.type !== message.type);
-      this.#hub.startupPendingFrames.set(ws, [...others, message]);
-      return;
-    }
-    if (queued.length >= STARTUP_BUFFER_MAX_FRAMES) {
-      return;
-    }
-    queued.push(message);
-    this.#hub.startupPendingFrames.set(ws, queued);
-  }
-
   /** Send to everyone concurrently, returning whoever failed. */
   async #sendAll(recipients: BrowserSocket[], payloadFor: (ws: BrowserSocket) => string): Promise<Set<Connection>> {
     const dead = new Set<Connection>();
@@ -437,7 +285,7 @@ export class MessageRouter {
     if (state === undefined) {
       return undefined;
     }
-    this.#holdForStarting(state, { type: HIJACK_STATE_FRAME_TYPE });
+    holdForStarting(this.#hub, state, { type: HIJACK_STATE_FRAME_TYPE });
     // Built for everybody before any of them is sent, so that one broadcast
     // tells one story.
     const payloads = new Map(

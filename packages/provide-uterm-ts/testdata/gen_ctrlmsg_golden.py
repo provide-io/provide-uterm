@@ -5,10 +5,7 @@
 #
 """Generate the differential golden corpus for the TypeScript ``ctrlmsg`` port.
 
-Covers the typed control-message builders and the link-pattern registry. The
-identity builder's HMAC is the sharp edge: it signs a canonical-JSON payload,
-so a byte of difference anywhere in claim serialisation produces a different
-signature and a rejected identity.
+Covers the typed control-message builders and the link-pattern registry.
 
 Usage (from the repository root)::
 
@@ -22,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from provide.uterm.control_channel_builders import (
-    make_identity,
     make_link_patterns,
     make_presence_update,
     make_resume,
@@ -33,46 +29,6 @@ from provide.uterm.control_channel_builders import (
 from provide.uterm.control_channel_patterns import LinkPattern, LinkPatternRegistry
 
 OUT = Path(__file__).with_name("ctrlmsg_golden.json")
-
-# A fixed secret: these are synthetic test vectors, not a credential.
-SECRET = "corpus-secret"  # noqa: S105
-
-# (name, kwargs) for make_identity.
-IDENTITY_CASES: list[tuple[str, dict[str, Any]]] = [
-    ("subject only", {"subject": "user:alice"}),
-    ("explicit empty fingerprint", {"subject": "u", "fingerprint": ""}),
-    ("fingerprint and transport", {"subject": "u", "fingerprint": "SHA256:abc", "transport": "ssh"}),
-    ("websocket transport", {"subject": "u", "transport": "websocket"}),
-    ("empty claims mapping is kept", {"subject": "u", "claims": {}}),
-    ("string claims", {"subject": "u", "claims": {"role": "operator"}}),
-    ("multiple claims out of order", {"subject": "u", "claims": {"z": 1, "a": 2, "m": 3}}),
-    ("integer and boolean claims", {"subject": "u", "claims": {"exp": 1735689600, "admin": True}}),
-    ("nested claims", {"subject": "u", "claims": {"scopes": ["read", "write"], "meta": {"b": 1, "a": 2}}}),
-    ("null claim", {"subject": "u", "claims": {"none": None}}),
-    ("non-ascii claim", {"subject": "u", "claims": {"name": "José"}}),
-    ("cjk claim", {"subject": "u", "claims": {"name": "你好"}}),
-    ("non-ascii subject", {"subject": "user:José"}),
-    # Signed variants: the same inputs plus a secret.
-    ("signed, no claims", {"subject": "user:alice", "secret": SECRET}),
-    ("signed, empty claims", {"subject": "u", "claims": {}, "secret": SECRET}),
-    ("signed, string claims", {"subject": "u", "claims": {"role": "operator"}, "secret": SECRET}),
-    ("signed, claims out of order", {"subject": "u", "claims": {"z": 1, "a": 2}, "secret": SECRET}),
-    ("signed, nested claims", {"subject": "u", "claims": {"m": {"b": 1, "a": 2}}, "secret": SECRET}),
-    ("signed, non-ascii claim", {"subject": "u", "claims": {"name": "José"}, "secret": SECRET}),
-    ("signed, cjk claim", {"subject": "u", "claims": {"name": "你好"}, "secret": SECRET}),
-    ("signed with fingerprint", {"subject": "u", "fingerprint": "SHA256:abc", "secret": SECRET}),
-    ("signed with transport", {"subject": "u", "transport": "websocket", "secret": SECRET}),
-    # Two frames whose fields read the same when run together: the signature
-    # covers where each field ends, so these two differ.
-    ("signed, colon in the subject", {"subject": "sre:alice", "fingerprint": "fp", "secret": SECRET}),
-    ("signed, colon in the fingerprint", {"subject": "sre", "fingerprint": "alice:fp", "secret": SECRET}),
-    ("signed, quotes in the subject", {"subject": 'a","b', "secret": SECRET}),
-    ("signed, non-ascii subject", {"subject": "user:José 😀", "secret": SECRET}),
-    ("signed, float claim", {"subject": "u", "claims": {"n": 1.5}, "secret": SECRET}),
-    ("signed with bytes secret", {"subject": "u", "secret": SECRET.encode()}),
-    # An empty secret is falsy, so no signature is added.
-    ("empty secret leaves the frame unsigned", {"subject": "u", "secret": ""}),
-]
 
 # Link-pattern entries accepted by make_link_patterns.
 LINK_PATTERN_CASES: list[tuple[str, list[dict[str, Any]]]] = [
@@ -116,25 +72,6 @@ LINK_PATTERN_REJECTS: list[tuple[str, list[dict[str, Any]]]] = [
     ("wrong type for flags", [{"pattern": "p", "action": "cmd", "flags": 1}]),
     ("second entry invalid", [{"pattern": "a", "action": "cmd"}, {"action": "cmd"}]),
 ]
-
-
-def _identity_records() -> list[dict[str, Any]]:
-    """Run every identity case and record the frame."""
-    records = []
-    for name, kwargs in IDENTITY_CASES:
-        secret = kwargs.get("secret")
-        records.append(
-            {
-                "name": name,
-                "subject": kwargs["subject"],
-                "claims": kwargs.get("claims"),
-                "fingerprint": kwargs.get("fingerprint"),
-                "transport": kwargs.get("transport"),
-                "secret": secret.decode() if isinstance(secret, bytes) else secret,
-                "frame": make_identity(**kwargs),
-            }
-        )
-    return records
 
 
 def _registry_record() -> dict[str, Any]:
@@ -211,8 +148,6 @@ def main() -> int:
 
     payload = {
         "generator": "packages/provide-uterm-ts/testdata/gen_ctrlmsg_golden.py",
-        "secret": SECRET,
-        "identity": _identity_records(),
         "session_token": [
             {"token": "t", "player_id": None, "frame": make_session_token("t")},
             {"token": "t", "player_id": 7, "frame": make_session_token("t", 7)},

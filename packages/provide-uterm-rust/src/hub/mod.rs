@@ -47,7 +47,6 @@ mod lease_acquire;
 mod lease_expiry;
 mod limiter;
 mod models;
-mod patternsafety;
 mod polling;
 mod registry;
 mod reservation;
@@ -65,6 +64,7 @@ mod store_policy;
 mod termhub;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 pub use approvals::{
     ApprovalAddError, ApprovalRequest, ApprovalStatus, InMemoryApprovalStore, InvalidFinalStatus,
@@ -83,8 +83,8 @@ pub use errors::{
 pub use event_reader::{EventReader, Unread, WatchError};
 pub use eventbus::{
     Delivery, Event, EventBus, EventBusError, EventBusOptions, MetricFn, PendingOverrideFn,
-    Subscription, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH,
-    DEFAULT_MAX_SUBSCRIBERS_PER_WORKER,
+    Subscription, Until, DEFAULT_MAX_MATCH_INPUT_CHARS, DEFAULT_MAX_PATTERN_LENGTH,
+    DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH, DEFAULT_MAX_SUBSCRIBERS_PER_WORKER,
 };
 pub use ext::{
     BehavioralAuditGate, BehavioralThresholds, ConnectionHeuristics, DefaultRulesOutputPolicyGate,
@@ -98,13 +98,9 @@ pub use limiter::{
     RateError, RateLimiter, TokenBucket, MIN_RATE_PER_SEC, REST_CLIENT_CACHE_MAX,
     REST_CLIENT_EVICT_COUNT,
 };
-pub use models::{parse_input_mode, HijackLease, HijackSession, WorkerTermState};
-pub use patternsafety::{
-    validate_pattern_safety, validate_watch_pattern, PatternError, DEFAULT_MAX_MATCH_INPUT_CHARS,
-    DEFAULT_MAX_PATTERN_LENGTH,
-};
+pub use models::{parse_input_mode, Arrival, HijackLease, HijackSession, WorkerTermState};
 pub use polling::GuardOutcome;
-pub use registry::WorkerRegistry;
+pub use registry::{SessionEnd, WorkerRegistry};
 pub use rest_input::{RestInputError, RestInputOutcome};
 pub use resthelpers::{
     compile_expect_regex, extract_prompt_id, snapshot_matches, MAX_EXPECT_REGEX_LEN,
@@ -114,6 +110,8 @@ pub use router_redaction::redact_frame_fields;
 pub use semantics::split_commands;
 pub use socket::{BrowserConn, BrowserSocket, SocketError, TunnelSender, WorkerConn, WorkerSocket};
 pub use store::clamp_lease;
+pub(crate) use waiting::{Waiting, MAX_WAITING_CHARS, TOO_SLOW, TOO_SLOW_REASON};
+
 pub use termhub::{
     HijackChangedFn, IdFn, TermHub, TermHubConfig, WorkerEmptyFn, WorkerFrameOnInvalid,
 };

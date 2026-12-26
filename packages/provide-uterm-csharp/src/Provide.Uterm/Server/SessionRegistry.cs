@@ -227,6 +227,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.Connected = true;
             st.ConfigPendingRestart = false;
             st.StoppedAt = null;
+            st.LastError = null;
             return CloneStatus(st);
         }
     }

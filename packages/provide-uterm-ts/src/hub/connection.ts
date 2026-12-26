@@ -15,11 +15,11 @@
  * exactly even when registration fails halfway through.
  */
 
+import { identityIn } from "../auth/tenancy.ts";
 import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/contracts.ts";
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
-import { type OutputRules, redactForRecipient } from "./output-redaction.ts";
-import type { WorkerRegistry } from "./registry.ts";
-import { encodeBrowserFrame, HIJACK_STATE_FRAME_TYPE, hijackStateFrame, SNAPSHOT_FRAME_TYPE } from "./router.ts";
+import { redactForRecipient } from "./output-redaction.ts";
+import { type GreetedHub, tellBacklog } from "./startup-backlog.ts";
 
 /** Raised when the hub is already holding as many workers as it will. */
 export class WorkerCapacityError extends Error {
@@ -75,25 +75,11 @@ const RESUME_ALREADY_SENT = new Set(["hijack_owner_expired", "hijack_lease_expir
 const RESUME_SCAN_STOPS = new Set(["hijack_acquired", "hijack_released"]);
 
 /** The hub surface the connection manager reaches back through. */
-export interface ConnectionHubCallbacks {
-  /** The worker table connections are registered into. */
-  registry: WorkerRegistry<WorkerTermState>;
-  /** Browsers that have connected but not finished their handshake. */
-  startupPendingBrowsers: Set<Connection>;
-  /** What each of those browsers has missed, in arrival order. */
-  startupPendingFrames: Map<Connection, Record<string, unknown>[]>;
+export interface ConnectionHubCallbacks extends GreetedHub {
   /** How many distinct workers the hub will hold. */
   maxWorkers: number;
   /** How many browsers one authenticated principal may hold. */
   maxConnectionsPerPrincipal: number;
-  /** The output policy, where one is configured. */
-  readonly outputRules?: OutputRules;
-  /** Whether any hijack is active on `state`. */
-  isHijacked(state: WorkerTermState): boolean;
-  /** Whether a dashboard hijack is active on `state`. */
-  isDashboardHijackActive(state: WorkerTermState): boolean;
-  /** Whether an unexpired REST lease is held on `state`. */
-  hasValidRestLease(state: WorkerTermState): boolean;
 }
 
 /** Construction options for {@link ConnectionManager}. */
@@ -170,16 +156,17 @@ export function scanEventsForResume(state: WorkerTermState): boolean {
   return true;
 }
 
-/** The subject id a browser should be counted against, if any. */
-function principalSubjectId(ws: Connection): string | undefined {
-  const principal = (ws as { state?: { utermPrincipal?: { subjectId?: unknown } } }).state?.utermPrincipal;
+/** Whom a browser is counted against, among the people of every tenant, if anybody. */
+function countedPerson(ws: Connection): string | undefined {
+  const principal = (ws as { state?: { utermPrincipal?: { subjectId?: unknown; tenantId?: string | null } } }).state
+    ?.utermPrincipal;
   const subjectId = principal?.subjectId;
   // Anonymous and unauthenticated connections are the auth layer's problem,
   // not the quota's.
   if (typeof subjectId !== "string" || subjectId === "" || subjectId === "anonymous") {
     return undefined;
   }
-  return subjectId;
+  return identityIn(principal?.tenantId, subjectId);
 }
 
 /** Worker and browser connection lifecycle. */
@@ -329,15 +316,15 @@ export class ConnectionManager {
     role: BrowserRole,
     options: RegisterBrowserOptions = {},
   ): Promise<BrowserRegistration> {
-    const subjectId = principalSubjectId(ws);
-    if (subjectId !== undefined) {
-      const held = this.#principalBrowsers.get(subjectId) ?? new Set<Connection>();
+    const person = countedPerson(ws);
+    if (person !== undefined) {
+      const held = this.#principalBrowsers.get(person) ?? new Set<Connection>();
       if (held.size >= this.#hub.maxConnectionsPerPrincipal) {
         throw new ConnectionQuotaError();
       }
       held.add(ws);
-      this.#principalBrowsers.set(subjectId, held);
-      this.#wsPrincipal.set(ws, subjectId);
+      this.#principalBrowsers.set(person, held);
+      this.#wsPrincipal.set(ws, person);
     }
 
     try {
@@ -365,7 +352,7 @@ export class ConnectionManager {
           this.#hub.outputRules,
           state.lastSnapshot,
           { workerId, ws, role },
-          SNAPSHOT_FRAME_TYPE,
+          "snapshot",
         );
       }
       return registration;
@@ -380,66 +367,12 @@ export class ConnectionManager {
   }
 
   /**
-   * Let broadcasts reach `ws` now that its startup frames have gone out,
-   * delivering whatever was broadcast while it was still starting up.
+   * Let broadcasts reach `ws` now that it was greeted, and tell it first what was broadcast meanwhile.
    *
-   * The socket stays pending until its queue drains. Releasing it first and
-   * then flushing would let a frame broadcast mid-flush overtake the ones
-   * already waiting, which reorders the very list this exists to keep intact.
-   *
-   * A socket whose flush fails is left pending: pending means the broadcast
-   * path skips it, which is the right resting state for a connection that just
-   * failed a write, and the disconnect handler clears both.
+   * @throws What {@link tellBacklog} does: the connection is then to end.
    */
-  async activateBrowserBroadcasts(workerId: string, ws: Connection): Promise<void> {
-    for (;;) {
-      const batch = this.#hub.startupPendingFrames.get(ws) ?? [];
-      if (batch.length === 0) {
-        this.#hub.startupPendingFrames.delete(ws);
-        const state = this.#hub.registry.get(workerId);
-        // The browser can disconnect between its startup frames and this call;
-        // one that did is left pending on purpose.
-        if (state?.browsers.has(ws) === true) {
-          this.#hub.startupPendingBrowsers.delete(ws);
-        }
-        return;
-      }
-      this.#hub.startupPendingFrames.set(ws, []);
-      // Cast rather than guard: the router already treats `state.browsers` as
-      // sockets that can be written to, and one that cannot is a dead socket
-      // either way -- calling through lands in the catch below, which is the
-      // resting state such a connection should be left in.
-      const sender = ws as { sendText: (payload: string) => Promise<void> };
-      for (let message of batch) {
-        if (message.type === HIJACK_STATE_FRAME_TYPE) {
-          // Made now, for this browser. A worker that has gone has no state to tell of.
-          const state = this.#hub.registry.get(workerId);
-          if (state === undefined) {
-            continue;
-          }
-          message = hijackStateFrame(this.#hub, state, ws);
-        }
-        // A held screen is the only held frame the output policy covers. It is
-        // redacted now rather than when it was held because the rules are this
-        // browser's, and outside the `try` so that a policy which fails ends
-        // the connection: the screen is never sent as it stands.
-        const frame =
-          message.type === SNAPSHOT_FRAME_TYPE
-            ? await redactForRecipient(this.#hub.outputRules, message, {
-                workerId,
-                ws,
-                role: this.#hub.registry.get(workerId)?.browsers.get(ws),
-              })
-            : message;
-        try {
-          await sender.sendText(encodeBrowserFrame(frame));
-        } catch {
-          // Left pending, backlog dropped: the socket just failed a write.
-          this.#hub.startupPendingFrames.delete(ws);
-          return;
-        }
-      }
-    }
+  activateBrowserBroadcasts(workerId: string, ws: Connection): Promise<void> {
+    return tellBacklog(this.#hub, workerId, ws);
   }
 
   /**
@@ -472,9 +405,9 @@ export class ConnectionManager {
     return { wasOwner, restStillActive, resumeWithoutOwner };
   }
 
-  /** How many browsers `subjectId` currently holds, for inspection. */
-  principalConnectionCount(subjectId: string): number {
-    return this.#principalBrowsers.get(subjectId)?.size ?? 0;
+  /** How many browsers `person`, which is a name within a tenant, currently holds, for inspection. */
+  principalConnectionCount(person: string): number {
+    return this.#principalBrowsers.get(person)?.size ?? 0;
   }
 
   /**
@@ -484,17 +417,17 @@ export class ConnectionManager {
    * and by a clean disconnect, so the two can never drift apart.
    */
   #releaseQuota(ws: Connection): void {
-    const subjectId = this.#wsPrincipal.get(ws);
-    if (subjectId === undefined) {
+    const person = this.#wsPrincipal.get(ws);
+    if (person === undefined) {
       return;
     }
     this.#wsPrincipal.delete(ws);
-    const held = this.#principalBrowsers.get(subjectId);
+    const held = this.#principalBrowsers.get(person);
     held?.delete(ws);
     if (held?.size === 0) {
       // Drop the empty set rather than leaving it: a hub that has seen many
       // principals would otherwise keep one entry each, forever.
-      this.#principalBrowsers.delete(subjectId);
+      this.#principalBrowsers.delete(person);
     }
   }
 }

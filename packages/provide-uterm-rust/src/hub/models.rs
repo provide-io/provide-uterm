@@ -134,6 +134,23 @@ fn next_generation() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The place of a worker's connection in the order in which they arrive.
+///
+/// Take it before answering the upgrade. The answer may take longer than the
+/// worker waits; it comes back then, and the connection it gave up is
+/// registered after the one it came back with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Arrival(u64);
+
+impl Arrival {
+    /// The next place.
+    #[must_use]
+    pub fn now() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// Everything the hub knows about one worker.
 ///
 /// The live state is only touched under the hub's lock; what the registry
@@ -142,6 +159,8 @@ fn next_generation() -> u64 {
 pub struct WorkerTermState {
     /// The connected worker.
     pub worker_ws: Option<WorkerConn>,
+    /// When it arrived.
+    pub worker_arrival: Arrival,
     /// Connected browsers and their roles.
     pub browsers: HashMap<BrowserConn, Role>,
     /// The browser holding the dashboard lease.
@@ -202,6 +221,7 @@ impl WorkerTermState {
     pub fn new(now: f64) -> Self {
         Self {
             worker_ws: None,
+            worker_arrival: Arrival::default(),
             browsers: HashMap::new(),
             hijack_owner: None,
             hijack_owner_expires_at: None,

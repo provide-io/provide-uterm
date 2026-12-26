@@ -7,8 +7,8 @@
 # (.github/workflows/ci.yml) runs this script, and developers run it locally
 # to verify a branch is CI-green before pushing. It exists to close the gap
 # where CI-only checks (max-LOC, SPDX headers, codegen-frames drift, event
-# literals, licenses, package artifacts, performance smoke, CF vendor tree)
-# were not reachable from run_all_tests.py / run_pytest_gate.py.
+# literals, licenses of Python and npm packages, package artifacts, performance
+# smoke, CF vendor tree) were not reachable from run_all_tests.py / run_pytest_gate.py.
 #
 # Unlike a fail-fast sequence of separate CI steps (where the first failure
 # hides every later one), this runs EVERY check and prints a per-check
@@ -61,7 +61,7 @@ step "mypy (strict)"      ci/typecheck.sh mypy
 step "ty"                 ci/typecheck.sh ty
 step "bandit"             uv run bandit -r packages/*/src/ -ll
 step "xenon"              uv run xenon --max-absolute D --max-modules D --max-average A packages/provide-uterm/src/
-step "vulture"            uv run vulture packages/provide-uterm/src/ packages/provide-uterm/tests/ --ignore-names "since,password,kw,exc_type,tb,interval_s,pubkey_blob,username"
+step "vulture"            uv run vulture packages/provide-uterm/src/ packages/provide-uterm/tests/ --ignore-names "since,password,kw,exc_type,tb,interval_s"
 # Ignored advisories (--ignore-vuln), the same list as in
 # scripts/release_governance_check.sh where the package is in both:
 # - CVE-2026-137940 (pillow): a crafted image crashes a program that divides
@@ -70,6 +70,7 @@ step "vulture"            uv run vulture packages/provide-uterm/src/ packages/pr
 #   Remove this once a fixed Pillow is out.
 step "pip-audit"          uv run python -m pip_audit --local --ignore-vuln CVE-2026-137940
 step "licenses"           uv run python scripts/check_licenses.py
+step "npm-licenses"       uv run python ci/check_npm_licenses.py
 step "performance-smoke"  uv run python scripts/run_performance_smoke.py --iterations 100000 --enforce
 step "cf-vendor-tree"     bash .ci/check_cf_vendor_tree.sh
 # Re-runs every port's differential generators against the CPython reference; a
@@ -96,8 +97,9 @@ fi
 # still matching what the CPython reference produces. Four ports replay it.
 step "fuzz-corpus"        bash ci/check_fuzz_corpus.sh
 # Wire-contract guardrails. The protocol-version triple is declared six times
-# (Go and C# each declare it twice, for bridge and shell), signature_corpus.json
-# is committed twice, and neither duplication had anything holding it together.
+# (Go and C# each declare it twice, for bridge and shell), corpora like
+# builder_golden.json are committed twice, and neither duplication had anything
+# holding it together.
 step "protocol-drift"     uv run python scripts/check_protocol_drift.py
 # The two cross-language behaviour contracts. --validate-only checks the
 # contract's own shape -- category cardinality, exact backend cells, truthful

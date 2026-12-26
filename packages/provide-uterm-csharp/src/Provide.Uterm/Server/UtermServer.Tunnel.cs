@@ -318,7 +318,7 @@ public sealed partial class UtermServer
 
         var arrival = Hub.ConnectionManager.NextArrival();
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        var conn = new BrowserWsConn(ws);
+        var conn = new TunnelAgentConn(ws);
         // Same as the worker WS route: a configured session's own mode, seeded
         // before registration creates the state with the unknown-worker
         // default, so attaching a tunnel does not silently arbitrate a session
@@ -474,12 +474,17 @@ public sealed partial class UtermServer
     /// <summary>
     /// The message of an HTTP frame, as it goes to the viewers. One that they could not
     /// read is refused: no object, a number that is not finite, half of a character, or
-    /// nested too deep or too long.
+    /// nested too deep or too long. So is one that is not about HTTP: browsers would take
+    /// it for a frame of the server's own, such as who has taken over the session.
     /// </summary>
     private static Dictionary<string, object?> HttpMessage(byte[] payload)
     {
         var message = TunnelCodec.DecodeControl(payload);
-        if (message.GetValueOrDefault("type", "http") is not string) throw new FormatException("not a message");
+        if (message.GetValueOrDefault("type", "http") is not string type || !type.StartsWith("http", StringComparison.Ordinal))
+        {
+            throw new FormatException("not a message about HTTP");
+        }
+
         message["_channel"] = "http";
         new ControlFrameDecoder().Feed(ControlChannelCodec.EncodeControlFrame(message));
         return message;

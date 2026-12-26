@@ -2344,6 +2344,7 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "asyncssh" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx2" },
     { name = "provide-uterm-annotation" },
@@ -2367,6 +2368,7 @@ cli = [
 ]
 dev = [
     { name = "asyncssh" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx2" },
     { name = "hypothesis" },
@@ -2389,9 +2391,12 @@ dev = [
 ]
 gateway = [
     { name = "asyncssh" },
+    { name = "cryptography" },
+    { name = "httpx2" },
     { name = "websockets" },
 ]
 server = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "pyjwt" },
     { name = "uvicorn" },
@@ -2409,6 +2414,10 @@ requires-dist = [
     { name = "asyncssh", marker = "extra == 'all'", specifier = ">=2.24.1" },
     { name = "asyncssh", marker = "extra == 'dev'", specifier = ">=2.24.1" },
     { name = "asyncssh", marker = "extra == 'gateway'", specifier = ">=2.24.1" },
+    { name = "cryptography", marker = "extra == 'all'", specifier = ">=44.0" },
+    { name = "cryptography", marker = "extra == 'dev'", specifier = ">=44.0" },
+    { name = "cryptography", marker = "extra == 'gateway'", specifier = ">=44.0" },
+    { name = "cryptography", marker = "extra == 'server'", specifier = ">=44.0" },
     { name = "fastapi", marker = "extra == 'all'", specifier = ">=0.143.3" },
     { name = "fastapi", marker = "extra == 'cli'", specifier = ">=0.143.3" },
     { name = "fastapi", marker = "extra == 'dev'", specifier = ">=0.143.3" },
@@ -2417,6 +2426,7 @@ requires-dist = [
     { name = "httpx2", marker = "extra == 'all'", specifier = ">=2.10" },
     { name = "httpx2", marker = "extra == 'cli'", specifier = ">=2.10" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = ">=2.10" },
+    { name = "httpx2", marker = "extra == 'gateway'", specifier = ">=2.10" },
     { name = "httpx2", marker = "extra == 'tunnel'", specifier = ">=2.10" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.151.9" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },

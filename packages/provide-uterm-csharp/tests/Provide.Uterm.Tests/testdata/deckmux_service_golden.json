@@ -211,7 +211,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     },
     "blank_display_name": {
       "config": {
@@ -221,7 +222,7 @@
       "type": "presence_sync",
       "users": [
         {
-          "color": "#3498db",
+          "color": "#8bc34a",
           "cols": 0,
           "initials": "SR",
           "is_owner": false,
@@ -238,9 +239,10 @@
           "selection": null,
           "total_lines": 0,
           "typing": false,
-          "user_id": "sre:carol"
+          "user_id": "acme/sre:carol"
         }
-      ]
+      ],
+      "your_id": "acme/sre:carol"
     },
     "named": {
       "config": {
@@ -250,7 +252,7 @@
       "type": "presence_sync",
       "users": [
         {
-          "color": "#607d8b",
+          "color": "#e74c3c",
           "cols": 0,
           "initials": "AL",
           "is_owner": false,
@@ -267,9 +269,10 @@
           "selection": null,
           "total_lines": 0,
           "typing": false,
-          "user_id": "sre:alice"
+          "user_id": "acme/sre:alice"
         }
-      ]
+      ],
+      "your_id": "acme/sre:alice"
     },
     "unnamed_principal": {
       "config": {
@@ -279,7 +282,7 @@
       "type": "presence_sync",
       "users": [
         {
-          "color": "#00bcd4",
+          "color": "#3498db",
           "cols": 0,
           "initials": "SR",
           "is_owner": false,
@@ -296,9 +299,10 @@
           "selection": null,
           "total_lines": 0,
           "typing": false,
-          "user_id": "sre:bob"
+          "user_id": "acme/sre:bob"
         }
-      ]
+      ],
+      "your_id": "acme/sre:bob"
     }
   },
   "idle": {
@@ -349,7 +353,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000002"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000002"
     }
   },
   "joining": {
@@ -445,7 +450,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     },
     "second_sync": {
       "config": {
@@ -494,7 +500,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000002"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000002"
     }
   },
   "last_one_out": {
@@ -504,7 +511,7 @@
           "from_user_id": "",
           "queued_keys": "",
           "reason": "handover",
-          "to_user_id": "sre:alice",
+          "to_user_id": "acme/sre:alice",
           "type": "control_transfer"
         },
         "worker_id": "w1"
@@ -514,7 +521,7 @@
       {
         "msg": {
           "type": "presence_leave",
-          "user_id": "sre:alice"
+          "user_id": "acme/sre:alice"
         },
         "worker_id": "w1"
       }
@@ -528,7 +535,7 @@
       "type": "presence_sync",
       "users": [
         {
-          "color": "#607d8b",
+          "color": "#e74c3c",
           "cols": 0,
           "initials": "AL",
           "is_owner": false,
@@ -545,7 +552,189 @@
           "selection": null,
           "total_lines": 0,
           "typing": false,
-          "user_id": "sre:alice"
+          "user_id": "acme/sre:alice"
+        }
+      ],
+      "your_id": "acme/sre:alice"
+    }
+  },
+  "namesakes": {
+    "broadcast_on_leave": [
+      {
+        "msg": {
+          "type": "presence_leave",
+          "user_id": "/alice"
+        },
+        "worker_id": "w1"
+      }
+    ],
+    "last_sync": {
+      "config": {
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display"
+      },
+      "type": "presence_sync",
+      "users": [
+        {
+          "color": "#3498db",
+          "cols": 0,
+          "initials": "AL",
+          "is_owner": false,
+          "name": "alice",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "acme/alice"
+        },
+        {
+          "color": "#607d8b",
+          "cols": 0,
+          "initials": "AL",
+          "is_owner": false,
+          "name": "alice",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "globex/alice"
+        },
+        {
+          "color": "#1abc9c",
+          "cols": 0,
+          "initials": "AL",
+          "is_owner": false,
+          "name": "alice",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "/alice"
+        },
+        {
+          "color": "#2ecc71",
+          "cols": 0,
+          "initials": "AC",
+          "is_owner": false,
+          "name": "acme/alice",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "/acme/alice"
+        }
+      ],
+      "your_id": "/acme/alice"
+    },
+    "steps": {
+      "a_namesake_asks": [],
+      "a_namesake_moves": [
+        {
+          "msg": {
+            "color": "#607d8b",
+            "cols": 0,
+            "initials": "AL",
+            "is_owner": false,
+            "name": "alice",
+            "pin": null,
+            "queued_keys": "",
+            "role": "viewer",
+            "rows": 0,
+            "scroll_line": 7,
+            "scroll_range": [
+              0,
+              0
+            ],
+            "selection": null,
+            "total_lines": 0,
+            "type": "presence_update",
+            "typing": false,
+            "user_id": "globex/alice"
+          },
+          "worker_id": "w1"
+        }
+      ],
+      "asks": [
+        {
+          "msg": {
+            "from_user_id": "",
+            "queued_keys": "",
+            "reason": "handover",
+            "to_user_id": "acme/alice",
+            "type": "control_transfer"
+          },
+          "worker_id": "w1"
+        }
+      ],
+      "gives_it_back": [
+        {
+          "msg": {
+            "from_user_id": "acme/alice",
+            "queued_keys": "",
+            "reason": "handover",
+            "to_user_id": "",
+            "type": "control_transfer"
+          },
+          "worker_id": "w1"
+        }
+      ],
+      "one_without_a_tenant_asks": [],
+      "types": [
+        {
+          "msg": {
+            "color": "#1abc9c",
+            "cols": 0,
+            "initials": "AL",
+            "is_owner": false,
+            "name": "alice",
+            "pin": null,
+            "queued_keys": "ls",
+            "role": "viewer",
+            "rows": 0,
+            "scroll_line": 0,
+            "scroll_range": [
+              0,
+              0
+            ],
+            "selection": null,
+            "total_lines": 0,
+            "type": "presence_update",
+            "typing": false,
+            "user_id": "/alice"
+          },
+          "worker_id": "w1"
         }
       ]
     }
@@ -723,7 +912,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     },
     "first": {
       "config": {
@@ -752,7 +942,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     }
   },
   "tabs": {
@@ -786,7 +977,7 @@
               "user_id": "00000000000000000000000000000001"
             },
             {
-              "color": "#607d8b",
+              "color": "#e74c3c",
               "cols": 0,
               "initials": "AL",
               "is_owner": true,
@@ -803,7 +994,7 @@
               "selection": null,
               "total_lines": 0,
               "typing": false,
-              "user_id": "sre:alice"
+              "user_id": "acme/sre:alice"
             }
           ]
         },
@@ -815,21 +1006,21 @@
         "broadcast": [],
         "users": [
           "00000000000000000000000000000001",
-          "sre:alice"
+          "acme/sre:alice"
         ]
       },
       "first_again": {
         "broadcast": [],
         "users": [
           "00000000000000000000000000000001",
-          "sre:alice"
+          "acme/sre:alice"
         ]
       },
       "never_joined": {
         "broadcast": [],
         "users": [
           "00000000000000000000000000000001",
-          "sre:alice"
+          "acme/sre:alice"
         ]
       },
       "second": {
@@ -837,7 +1028,7 @@
           {
             "msg": {
               "type": "presence_leave",
-              "user_id": "sre:alice"
+              "user_id": "acme/sre:alice"
             },
             "worker_id": "w1"
           }
@@ -875,7 +1066,7 @@
           "user_id": "00000000000000000000000000000001"
         },
         {
-          "color": "#607d8b",
+          "color": "#e74c3c",
           "cols": 0,
           "initials": "AL",
           "is_owner": true,
@@ -892,72 +1083,73 @@
           "selection": null,
           "total_lines": 0,
           "typing": false,
-          "user_id": "sre:alice"
+          "user_id": "acme/sre:alice"
         }
-      ]
+      ],
+      "your_id": "acme/sre:alice"
     }
   },
   "update_numbers": [
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3}",
       "sent": [
-        "\u0010\u0002000000ff:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000105:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.0}",
       "sent": [
-        "\u0010\u000200000101:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": -0.0}",
       "sent": [
-        "\u0010\u000200000102:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":-0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000108:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":-0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": -0}",
       "sent": [
-        "\u0010\u0002000000ff:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000105:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 0.0}",
       "sent": [
-        "\u0010\u000200000101:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 1e2}",
       "sent": [
-        "\u0010\u000200000103:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":100.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000109:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":100.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 1E22}",
       "sent": [
-        "\u0010\u000200000103:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":1e+22,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000109:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":1e+22,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 2.5}",
       "sent": [
-        "\u0010\u000200000101:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":2.5,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":2.5,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 9007199254740993}",
       "sent": [
-        "\u0010\u00020000010e:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":9007199254740993,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000114:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":9007199254740993,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
@@ -979,23 +1171,23 @@
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 0.0}",
       "sent": [
-        "\u0010\u0002000000fd:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000103:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": -0.0}",
       "sent": [
-        "\u0010\u0002000000fe:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":-0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000104:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":-0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 1.0}",
       "sent": [
-        "\u0010\u0002000000fd:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":1.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000103:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":1.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 1e400}",
@@ -1005,9 +1197,9 @@
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 18446744073709551616}",
       "sent": [
-        "\u0010\u00020000010e:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":18446744073709551616,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000114:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":18446744073709551616,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"selection\": {\"a\": {\"b\": [1.0, 12345678901234567890, 1e400, null]}}}",
@@ -1032,7 +1224,7 @@
     {
       "raw": "{\"type\": \"presence_update\", \"selection\": {\"a\": [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, \"xx\"]}}",
       "sent": [
-        "\u0010\u000200000763:{\"user_id\":\"u1\",\"name\":\"Alice\",\"color\":\"#3498db\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":{\"a\":[3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,\"xx\"]},\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
+        "\u0010\u000200000769:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":{\"a\":[3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,\"xx\"]},\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
@@ -1057,10 +1249,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1075,7 +1267,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1087,10 +1279,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1105,7 +1297,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1117,10 +1309,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1135,7 +1327,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1147,10 +1339,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1168,7 +1360,7 @@
             ],
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1180,10 +1372,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": true,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1198,7 +1390,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1210,10 +1402,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1230,7 +1422,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1242,10 +1434,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1260,22 +1452,22 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": 1,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": 1}",
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1290,7 +1482,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": 0,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1302,10 +1494,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1320,22 +1512,22 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": "yes",
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": \"yes\"}",
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1350,7 +1542,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": "",
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1362,10 +1554,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1380,7 +1572,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": null,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1392,10 +1584,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1410,7 +1602,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": [],
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1422,10 +1614,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1440,7 +1632,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": {},
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1452,10 +1644,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1472,22 +1664,22 @@
             "typing": [
               0
             ],
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": [0]}",
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1504,22 +1696,22 @@
             "typing": {
               "a": 1
             },
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": {\"a\": 1}}",
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1534,22 +1726,22 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": true,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": true}",
-      "warning_reset": true
+      "warning_reset": false
     },
     {
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1564,7 +1756,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1576,10 +1768,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1591,7 +1783,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1603,10 +1795,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1622,7 +1814,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1634,10 +1826,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1652,7 +1844,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }
@@ -1689,10 +1881,10 @@
       "broadcast": [
         {
           "msg": {
-            "color": "#3498db",
+            "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": true,
+            "is_owner": false,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1707,7 +1899,7 @@
             "total_lines": 0,
             "type": "presence_update",
             "typing": false,
-            "user_id": "u1"
+            "user_id": "acme/u1"
           },
           "worker_id": "w1"
         }

@@ -147,6 +147,39 @@ public class ClientDefaultsAuthConfigTests
         Assert.Equal(SshAuth.FingerprintFromOpenSshBlob(line), SshAuth.FingerprintFromOpenSshBlob(wire));
     }
 
+    /// <summary>The blobs of testdata/auth_golden.json: a fingerprint of each, or a refusal.</summary>
+    [Fact]
+    public void Auth_Fingerprint_Is_The_References()
+    {
+        using var golden = System.Text.Json.JsonDocument.Parse(File.ReadAllText(TestData.PathTo("auth_golden.json")));
+        var blobs = golden.RootElement.GetProperty("blobs").EnumerateArray().Concat(golden.RootElement.GetProperty("bad_blobs").EnumerateArray()).ToList();
+        Assert.True(blobs.Count >= 13);
+        foreach (var row in blobs)
+        {
+            var blob = row.GetProperty("blob").EnumerateArray().Select(one => one.GetByte()).ToArray();
+            var refused = Record.Exception(() => Assert.Equal(row.GetProperty("fingerprint").GetString(), SshAuth.FingerprintFromOpenSshBlob(blob)));
+            Assert.Equal((row.GetProperty("name").GetString(), row.GetProperty("ok").GetBoolean()), (row.GetProperty("name").GetString(), refused is null));
+        }
+    }
+
+    /// <summary>One Ed25519 key in 43 ends in a byte that reads as space. It is part of the key.</summary>
+    [Theory]
+    [InlineData('\t')]
+    [InlineData('\n')]
+    [InlineData('\v')]
+    [InlineData('\f')]
+    [InlineData('\r')]
+    [InlineData(' ')]
+    public void Auth_Fingerprint_Is_Of_Every_Byte_Of_A_Key_In_Wire_Format(char space)
+    {
+        byte[] wire = [0, 0, 0, 11, .. "ssh-ed25519"u8, 0, 0, 0, 32, .. Enumerable.Range(1, 31).Select(n => (byte)n), (byte)space];
+        var line = Encoding.ASCII.GetBytes("ssh-ed25519 " + Convert.ToBase64String(wire));
+        Assert.Equal(SshAuth.FingerprintFromWireKey(wire), SshAuth.FingerprintFromOpenSshBlob(wire));
+        Assert.Equal(SshAuth.FingerprintFromWireKey(wire), SshAuth.FingerprintFromOpenSshBlob(line));
+        byte[] shifted = [(byte)space, .. wire];
+        Assert.Equal(SshAuth.FingerprintFromWireKey(shifted), SshAuth.FingerprintFromOpenSshBlob(shifted));
+    }
+
     [Fact]
     public async Task Auth_AuthorizedKeysFileResolver()
     {
@@ -220,7 +253,6 @@ public class ClientDefaultsAuthConfigTests
 
                 [security]
                 mode = "strict"
-                metrics_require_auth = true
                 default_session_visibility = "private"
 
                 [[sessions]]
@@ -241,7 +273,6 @@ public class ClientDefaultsAuthConfigTests
             Assert.Equal("tenant", cfg.Auth.JWTTenantClaim);
             Assert.True(cfg.Auth.ApiKeysEnabled);
             Assert.Equal("memory", cfg.ControlPlane.Backend);
-            Assert.True(cfg.Security.MetricsRequireAuth);
             Assert.Single(cfg.Sessions);
             Assert.Equal("demo", cfg.Sessions[0].SessionId);
         }

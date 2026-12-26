@@ -27,19 +27,20 @@
  */
 
 import type { Duplex } from "node:stream";
-import { assertConnectorTargetAllowed, type Resolver } from "../egress/index.ts";
+import { identityIn } from "../auth/tenancy.ts";
+import type { Resolver } from "../egress/index.ts";
 import {
   type GraphicalTarget,
   type GraphicalTargetScope,
+  PROTOCOL_LITEVIRT,
   PROTOCOL_MEMORY,
-  PROTOCOL_RFB,
   scopeForTenant,
 } from "../graphical/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { RfbGraphicalSession } from "./rfb.ts";
-import { openRfb, type RfbDial, rfbDialOf } from "./rfb-dial.ts";
 import { encodeRgbaPng, type GraphicalSession, MemoryGraphicalSession } from "./session.ts";
+import { type ConsoleDial, consoleDialOf } from "./upstream.ts";
 
 /** The capability attaching a console needs. */
 export const CAP_GRAPHICAL_ATTACH = "graphical.session.attach";
@@ -54,6 +55,11 @@ export const CAP_GRAPHICAL_ATTACH = "graphical.session.attach";
  */
 export const ATTACH_EGRESS_REFUSED = "invalid endpoint: the target's host is not an allowed destination";
 export const ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept a session";
+export const ATTACH_LITEVIRT_FAILED = "litevirt connect failed: the console did not accept a session";
+export const ATTACH_HANDSHAKE_FAILED = "gui handshake failed: the console did not complete the handshake";
+
+/** How long a console may take over its handshake, once it is connected to. */
+export const HANDSHAKE_TIMEOUT_S = 15;
 
 /** Key name to X11 keysym, as the C# and Go ports spell it. */
 export const GUI_KEY_SYMS: Readonly<Record<string, number>> = {
@@ -105,12 +111,12 @@ export interface GuiDeps {
   authz: { hasCapability(principal: unknown, capability: string): Promise<boolean> };
   targets: { get(scope: GraphicalTargetScope, targetId: string): GraphicalTarget | null };
   clock?: () => Clocks;
-  /** Refuse private/loopback rfb endpoints. Off by default, as the references have it. */
+  /** Refuse consoles at private and loopback addresses. Off by default, as the references have it. */
   blockPrivateConnectorTargets?: boolean;
   /** Connect to one checked address, or reject. TCP unless a test says otherwise. */
-  dialRfb?: (address: string, port: number) => Promise<Duplex>;
+  connect?: (address: string, port: number) => Promise<Duplex>;
   /** Certificates a console over TLS is verified against. The platform's unless supplied. */
-  rfbCa?: string | undefined;
+  ca?: string | undefined;
   /** How a console's name is turned into addresses. The platform's unless a test says otherwise. */
   resolve?: Resolver;
   /** Where a refused or failed attach's detail goes. Defaults to the server logger. */
@@ -173,6 +179,73 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The console `target` describes, or the refusal. */
+async function openConsole(deps: GuiDeps, target: GraphicalTarget): Promise<GraphicalSession | RouteResponse> {
+  const protocol = target.protocol.trim().toLowerCase();
+  if (protocol === PROTOCOL_MEMORY) {
+    // Floored at one pixel: a size the framebuffer would refuse can only come
+    // from a store written behind the registry's back, and refusing to serve is
+    // worse than serving something small.
+    return new MemoryGraphicalSession(Math.max(1, target.width), Math.max(1, target.height));
+  }
+  let dial: ConsoleDial | undefined;
+  try {
+    dial = consoleDialOf(target);
+  } catch (error) {
+    return { status: 403, body: { error: `invalid endpoint: ${errorText(error)}` } };
+  }
+  if (dial === undefined) {
+    return { status: 501, body: { error: `graphical protocol not supported: ${protocol}` } };
+  }
+  let addresses: readonly string[];
+  try {
+    // Connector-grade egress before the dial, as the references do: a tenant
+    // who can name a target must not be able to name 169.254.169.254.
+    // blockPrivate stays off by default because reaching an internal console
+    // is the point; cloud-metadata is refused either way.
+    addresses = await dial.addresses({
+      blockPrivate: deps.blockPrivateConnectorTargets ?? false,
+      resolve: deps.resolve,
+    });
+  } catch (error) {
+    attachLogger(deps).info(
+      { target: target.targetId, host: dial.host, reason: errorText(error) },
+      "gui_attach_egress_blocked",
+    );
+    return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
+  }
+  // The registry entry is valid and the console is not answering, which is
+  // the gateway's failure and not that of the request. Go, which litevirt is
+  // from, tells one that is not reached from one that does not go on.
+  const isLitevirt = protocol === PROTOCOL_LITEVIRT;
+  let failure = isLitevirt
+    ? { status: 500, body: { error: ATTACH_LITEVIRT_FAILED } }
+    : { status: 502, body: { error: ATTACH_RFB_FAILED } };
+  try {
+    const stream = await dial.open(addresses, { connect: deps.connect, ca: deps.ca });
+    if (isLitevirt) {
+      failure = { status: 502, body: { error: ATTACH_HANDSHAKE_FAILED } };
+    }
+    return await shakeHands(stream);
+  } catch (error) {
+    attachLogger(deps).info({ target: target.targetId, error: errorText(error) }, `gui_attach_${protocol}_failed`);
+    return failure;
+  }
+}
+
+/** The console at the other end of `stream`, which may not take forever to say what it is. */
+async function shakeHands(stream: Duplex): Promise<GraphicalSession> {
+  const timer = setTimeout(
+    () => stream.destroy(new Error("the console did not complete the handshake in time")),
+    HANDSHAKE_TIMEOUT_S * 1000,
+  );
+  try {
+    return await RfbGraphicalSession.over(stream);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Attach a graphical session to a worker. */
 export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: string): Promise<RouteResponse> {
   // First, so a refusal says nothing about which targets exist.
@@ -199,50 +272,9 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     return { status: 404, body: { error: "target not found" } };
   }
 
-  const protocol = target.protocol.trim().toLowerCase();
-  if (protocol !== PROTOCOL_MEMORY && protocol !== PROTOCOL_RFB) {
-    return { status: 501, body: { error: `graphical protocol not supported: ${protocol}` } };
-  }
-
-  let session: GraphicalSession;
-  if (protocol === PROTOCOL_RFB) {
-    let dial: RfbDial;
-    try {
-      dial = rfbDialOf(target);
-    } catch (error) {
-      return { status: 403, body: { error: `invalid endpoint: ${errorText(error)}` } };
-    }
-    let addresses: readonly string[];
-    try {
-      // Connector-grade egress before the dial, as the references do: a tenant
-      // who can name a target must not be able to name 169.254.169.254.
-      // blockPrivate stays off by default because reaching an internal console
-      // is the point; cloud-metadata is refused either way.
-      addresses = await assertConnectorTargetAllowed(dial.host, {
-        blockPrivate: deps.blockPrivateConnectorTargets ?? false,
-        ...(deps.resolve === undefined ? {} : { resolve: deps.resolve }),
-      });
-    } catch (error) {
-      attachLogger(deps).info(
-        { target: target.targetId, host: dial.host, reason: errorText(error) },
-        "gui_attach_egress_blocked",
-      );
-      return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
-    }
-    try {
-      const stream = await openRfb(addresses, dial, { connect: deps.dialRfb, ca: deps.rfbCa });
-      session = await RfbGraphicalSession.connect("", dial.port, { dial: () => stream });
-    } catch (error) {
-      // The registry entry is valid and the console is not answering, which is
-      // a gateway failure rather than a bad request.
-      attachLogger(deps).info({ target: target.targetId, error: errorText(error) }, "gui_attach_rfb_failed");
-      return { status: 502, body: { error: ATTACH_RFB_FAILED } };
-    }
-  } else {
-    // Floored at one pixel: a size the framebuffer would refuse can only come
-    // from a store written behind the registry's back, and refusing to serve is
-    // worse than serving something small.
-    session = new MemoryGraphicalSession(Math.max(1, target.width), Math.max(1, target.height));
+  const session = await openConsole(deps, target);
+  if (isRefusal(session)) {
+    return session;
   }
   try {
     // Or its socket stays open for as long as this process runs.
@@ -320,18 +352,18 @@ async function requireSession(
 }
 
 /**
- * Who is asking, or nobody.
+ * Who is asking, among the people of every tenant, or nobody.
  *
  * A principal that never arrived and one carrying no subject are the same
  * thing here — neither may inherit somebody else's lease.
  */
 function principalSubject(request: GuiRequest): string | null {
-  const subject = request.principal?.subjectId ?? null;
-  return subject === null ? null : pyStr(subject);
+  const { subjectId = null, tenantId = null } = request.principal ?? {};
+  return subjectId === null ? null : identityIn(tenantId === null ? null : pyStr(tenantId), pyStr(subjectId));
 }
 
 /** Whether a resolution came back as a refusal. */
-function isRefusal(value: LeasedConsole | RouteResponse): value is RouteResponse {
+function isRefusal(value: object): value is RouteResponse {
   return "status" in value;
 }
 

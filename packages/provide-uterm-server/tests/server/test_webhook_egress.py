@@ -16,7 +16,8 @@ from httpx2 import Response
 # Tests that need to exercise the real caching logic restore the module attribute to
 # this reference before running.
 import provide.uterm.server.egress as _egress_mod_for_capture
-from tests.helpers import http_mock
+
+from ..helpers import http_mock  # noqa: TID252
 
 _REAL_RESOLVE_CACHED = _egress_mod_for_capture._resolve_cached
 
@@ -332,10 +333,10 @@ async def test_webhook_authz_check_metadata_url_returns_false() -> None:
     """WebhookAuthorizationProvider._check with metadata-IP URL must return False."""
     from unittest.mock import MagicMock
 
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     provider = WebhookAuthorizationProvider(url="https://169.254.169.254/authz")
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]
@@ -350,10 +351,10 @@ async def test_webhook_authz_capabilities_metadata_url_returns_empty() -> None:
     """WebhookAuthorizationProvider.capabilities_for with metadata-IP URL must return frozenset()."""
     from unittest.mock import MagicMock
 
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     provider = WebhookAuthorizationProvider(url="https://169.254.169.254/authz")
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
 
     result = await provider.capabilities_for(principal)
@@ -365,13 +366,13 @@ async def test_webhook_authz_resolve_browser_role_metadata_url_returns_viewer() 
     """WebhookAuthorizationProvider.resolve_browser_role with metadata-IP URL must return 'viewer'."""
     from unittest.mock import MagicMock
 
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     provider = WebhookAuthorizationProvider(url="https://169.254.169.254/authz")
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
-    session = MagicMock()
+    session = MagicMock(tenant_id=None)
     session.session_id = "sess1"
 
     result = await provider.resolve_browser_role(principal, session)
@@ -432,7 +433,7 @@ async def test_webhook_authz_benign_host_posts(monkeypatch: pytest.MonkeyPatch) 
     from unittest.mock import MagicMock
 
     from provide.uterm.server import egress as egress_mod
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     url = "https://authz.example.com/check"
     monkeypatch.setattr(egress_mod, "_resolve_cached", AsyncMock(return_value=("93.184.216.34",)))
@@ -440,7 +441,7 @@ async def test_webhook_authz_benign_host_posts(monkeypatch: pytest.MonkeyPatch) 
     route = http_mock.post(url).mock(return_value=Response(200, json={"allow": True}))
 
     provider = WebhookAuthorizationProvider(url=url)
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]
@@ -458,14 +459,14 @@ async def test_webhook_authz_rejects_unsigned_when_secret_set(monkeypatch: pytes
     from unittest.mock import MagicMock
 
     from provide.uterm.server import egress as egress_mod
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     url = "https://authz.example.com/check"
     monkeypatch.setattr(egress_mod, "_resolve_cached", AsyncMock(return_value=("93.184.216.34",)))
     http_mock.post(url).mock(return_value=Response(200, json={"allow": True}))  # no signature headers
 
     provider = WebhookAuthorizationProvider(url=url, secret="shared-authz-secret-32bytes!!")  # pragma: allowlist secret
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]

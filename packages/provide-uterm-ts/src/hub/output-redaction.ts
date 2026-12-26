@@ -16,6 +16,7 @@
 
 import { pyStr } from "../pycompat/index.ts";
 import { type RedactionRule, redactStructure, StreamRedactor } from "../redaction/index.ts";
+import { onlyWatches } from "./browser-frames.ts";
 import type { BrowserRole, Connection } from "./models.ts";
 
 /** Who a frame is about to be sent to. */
@@ -98,16 +99,33 @@ function redactEvent(event: Record<string, unknown>, rules: readonly RedactionRu
 }
 
 /**
+ * What waits for somebody's decision, and what became of it: for the people of
+ * the session, as the frames that say so are.
+ */
+const EVENTS_OF_THE_PEOPLE: ReadonlySet<unknown> = new Set(["terminal.fanout.hold", "approval_resolved"]);
+
+/** An event for somebody who only watches the session: without who did it, or none if it is not for them. */
+function withoutPeople(event: Record<string, unknown>): Record<string, unknown>[] {
+  if (EVENTS_OF_THE_PEOPLE.has(event.type)) {
+    return [];
+  }
+  const { owner: _holder, principal: _person, ...data } = event.data as Record<string, unknown>;
+  return [{ ...event, data }];
+}
+
+/**
  * Stored events as `recipient` may read them.
  *
  * The ring holds one copy for every reader. The policy a live screen is
- * redacted by for a role is applied here, asked for once for all of them.
+ * redacted by for a role is applied here, asked for once for all of them, and
+ * whoever only watches is not told of the people in the session.
  */
 export async function redactEventsForRecipient(
   outputRules: OutputRules | undefined,
   events: Record<string, unknown>[],
   recipient: OutputRecipient,
 ): Promise<Record<string, unknown>[]> {
+  const theirs = onlyWatches(recipient.ws) ? events.flatMap(withoutPeople) : events;
   const rules = (await outputRules?.(recipient)) ?? [];
-  return rules.length === 0 ? events : events.map((event) => redactEvent(event, rules));
+  return rules.length === 0 ? theirs : theirs.map((event) => redactEvent(event, rules));
 }

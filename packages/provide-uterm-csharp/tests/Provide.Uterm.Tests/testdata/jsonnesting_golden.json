@@ -1,0 +1,1295 @@
+{
+  "doors": [
+    {
+      "after": "}",
+      "before": "{\"type\":\"x\",\"x\":",
+      "depth": 32,
+      "door": "control_frame",
+      "limit": 32,
+      "lists": 31,
+      "malformed": {
+        "error": "invalid control json"
+      },
+      "result": {
+        "frames": 1
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"x\",\"x\":",
+      "depth": 33,
+      "door": "control_frame",
+      "limit": 32,
+      "lists": 32,
+      "malformed": {
+        "error": "invalid control json"
+      },
+      "result": {
+        "error": "control payload nests deeper than 32"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"x\",\"x\":",
+      "depth": 5001,
+      "door": "control_frame",
+      "limit": 32,
+      "lists": 5000,
+      "malformed": {
+        "error": "invalid control json"
+      },
+      "result": {
+        "error": "control payload nests deeper than 32"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"open\",\"x\":",
+      "depth": 64,
+      "door": "tunnel_control",
+      "limit": 64,
+      "lists": 63,
+      "malformed": {
+        "error": "invalid control payload"
+      },
+      "result": {
+        "type": "open"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"open\",\"x\":",
+      "depth": 65,
+      "door": "tunnel_control",
+      "limit": 64,
+      "lists": 64,
+      "malformed": {
+        "error": "invalid control payload"
+      },
+      "result": {
+        "error": "invalid control payload"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"open\",\"x\":",
+      "depth": 5001,
+      "door": "tunnel_control",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": {
+        "error": "invalid control payload"
+      },
+      "result": {
+        "error": "invalid control payload"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"http_req\",\"x\":",
+      "depth": 32,
+      "door": "tunnel_http",
+      "limit": 32,
+      "lists": 31,
+      "malformed": null,
+      "result": {
+        "type": "http_req"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"http_req\",\"x\":",
+      "depth": 33,
+      "door": "tunnel_http",
+      "limit": 32,
+      "lists": 32,
+      "malformed": null,
+      "result": null
+    },
+    {
+      "after": "}",
+      "before": "{\"type\":\"http_req\",\"x\":",
+      "depth": 5001,
+      "door": "tunnel_http",
+      "limit": 32,
+      "lists": 5000,
+      "malformed": null,
+      "result": null
+    },
+    {
+      "after": "}",
+      "before": "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"x\":",
+      "claims": "{\"sub\":\"alice\",\"iss\":\"provide-uterm\",\"aud\":\"provide-uterm-server\",\"exp\":4102444800,\"x\":0}",
+      "depth": 64,
+      "door": "token_header",
+      "limit": 64,
+      "lists": 63,
+      "malformed": null,
+      "result": "alice",
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"x\":",
+      "claims": "{\"sub\":\"alice\",\"iss\":\"provide-uterm\",\"aud\":\"provide-uterm-server\",\"exp\":4102444800,\"x\":0}",
+      "depth": 65,
+      "door": "token_header",
+      "limit": 64,
+      "lists": 64,
+      "malformed": null,
+      "result": null,
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"x\":",
+      "claims": "{\"sub\":\"alice\",\"iss\":\"provide-uterm\",\"aud\":\"provide-uterm-server\",\"exp\":4102444800,\"x\":0}",
+      "depth": 5001,
+      "door": "token_header",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": null,
+      "result": null,
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"sub\":\"alice\",\"iss\":\"provide-uterm\",\"aud\":\"provide-uterm-server\",\"exp\":4102444800,\"x\":",
+      "depth": 64,
+      "door": "token_claims",
+      "header": "{\"alg\":\"HS256\",\"typ\":\"JWT\"}",
+      "limit": 64,
+      "lists": 63,
+      "malformed": null,
+      "result": "alice",
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"sub\":\"alice\",\"iss\":\"provide-uterm\",\"aud\":\"provide-uterm-server\",\"exp\":4102444800,\"x\":",
+      "depth": 65,
+      "door": "token_claims",
+      "header": "{\"alg\":\"HS256\",\"typ\":\"JWT\"}",
+      "limit": 64,
+      "lists": 64,
+      "malformed": null,
+      "result": null,
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"sub\":\"alice\",\"iss\":\"provide-uterm\",\"aud\":\"provide-uterm-server\",\"exp\":4102444800,\"x\":",
+      "depth": 5001,
+      "door": "token_claims",
+      "header": "{\"alg\":\"HS256\",\"typ\":\"JWT\"}",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": null,
+      "result": null,
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"display_name\":\"d\",\"x\":",
+      "depth": 64,
+      "door": "body_session",
+      "limit": 64,
+      "lists": 63,
+      "malformed": 422,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "result": 200
+    },
+    {
+      "after": "}",
+      "before": "{\"display_name\":\"d\",\"x\":",
+      "depth": 65,
+      "door": "body_session",
+      "limit": 64,
+      "lists": 64,
+      "malformed": 422,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "result": 422
+    },
+    {
+      "after": "}",
+      "before": "{\"display_name\":\"d\",\"x\":",
+      "depth": 5001,
+      "door": "body_session",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": 422,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "result": 422
+    },
+    {
+      "after": "}",
+      "before": "{\"input_mode\":\"open\",\"x\":",
+      "depth": 64,
+      "door": "body_input_mode",
+      "limit": 64,
+      "lists": 63,
+      "malformed": 422,
+      "method": "POST",
+      "path": "/worker/s1/input_mode",
+      "result": 404
+    },
+    {
+      "after": "}",
+      "before": "{\"input_mode\":\"open\",\"x\":",
+      "depth": 65,
+      "door": "body_input_mode",
+      "limit": 64,
+      "lists": 64,
+      "malformed": 422,
+      "method": "POST",
+      "path": "/worker/s1/input_mode",
+      "result": 422
+    },
+    {
+      "after": "}",
+      "before": "{\"input_mode\":\"open\",\"x\":",
+      "depth": 5001,
+      "door": "body_input_mode",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": 422,
+      "method": "POST",
+      "path": "/worker/s1/input_mode",
+      "result": 422
+    },
+    {
+      "after": "}",
+      "before": "{\"event\":\"close\",\"username\":\"u\",\"x\":",
+      "depth": 64,
+      "door": "body_pam_event",
+      "limit": 64,
+      "lists": 63,
+      "malformed": 400,
+      "method": "POST",
+      "path": "/api/pam-events",
+      "result": 200
+    },
+    {
+      "after": "}",
+      "before": "{\"event\":\"close\",\"username\":\"u\",\"x\":",
+      "depth": 65,
+      "door": "body_pam_event",
+      "limit": 64,
+      "lists": 64,
+      "malformed": 400,
+      "method": "POST",
+      "path": "/api/pam-events",
+      "result": 400
+    },
+    {
+      "after": "}",
+      "before": "{\"event\":\"close\",\"username\":\"u\",\"x\":",
+      "depth": 5001,
+      "door": "body_pam_event",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": 400,
+      "method": "POST",
+      "path": "/api/pam-events",
+      "result": 400
+    },
+    {
+      "after": "}}",
+      "before": "{\"subject_id\":\"alice\",\"claims\":{\"x\":",
+      "depth": 64,
+      "door": "identity_webhook",
+      "limit": 64,
+      "lists": 62,
+      "malformed": null,
+      "result": "alice",
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}}",
+      "before": "{\"subject_id\":\"alice\",\"claims\":{\"x\":",
+      "depth": 65,
+      "door": "identity_webhook",
+      "limit": 64,
+      "lists": 63,
+      "malformed": null,
+      "result": null,
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}}",
+      "before": "{\"subject_id\":\"alice\",\"claims\":{\"x\":",
+      "depth": 5002,
+      "door": "identity_webhook",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": null,
+      "result": null,
+      "secret": "signing-secret-of-the-nesting-corpus"
+    },
+    {
+      "after": "}",
+      "before": "{\"allow\":true,\"x\":",
+      "depth": 64,
+      "door": "policy_webhook",
+      "limit": 64,
+      "lists": 63,
+      "malformed": false,
+      "result": true
+    },
+    {
+      "after": "}",
+      "before": "{\"allow\":true,\"x\":",
+      "depth": 65,
+      "door": "policy_webhook",
+      "limit": 64,
+      "lists": 64,
+      "malformed": false,
+      "result": false
+    },
+    {
+      "after": "}",
+      "before": "{\"allow\":true,\"x\":",
+      "depth": 5001,
+      "door": "policy_webhook",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": false,
+      "result": false
+    },
+    {
+      "after": "}",
+      "before": "{\"allow\":true,\"x\":",
+      "depth": 64,
+      "door": "spawn_policy_webhook",
+      "limit": 64,
+      "lists": 63,
+      "malformed": false,
+      "result": true
+    },
+    {
+      "after": "}",
+      "before": "{\"allow\":true,\"x\":",
+      "depth": 65,
+      "door": "spawn_policy_webhook",
+      "limit": 64,
+      "lists": 64,
+      "malformed": false,
+      "result": false
+    },
+    {
+      "after": "}",
+      "before": "{\"allow\":true,\"x\":",
+      "depth": 5001,
+      "door": "spawn_policy_webhook",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": false,
+      "result": false
+    },
+    {
+      "after": "}",
+      "before": "{\"nonce\":\"n\",\"owner\":\"alice\",\"x\":",
+      "depth": 64,
+      "door": "owner_hook",
+      "limit": 64,
+      "lists": 63,
+      "malformed": {
+        "error": "body_unparseable"
+      },
+      "result": {
+        "owner": "alice"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"nonce\":\"n\",\"owner\":\"alice\",\"x\":",
+      "depth": 65,
+      "door": "owner_hook",
+      "limit": 64,
+      "lists": 64,
+      "malformed": {
+        "error": "body_unparseable"
+      },
+      "result": {
+        "error": "body_unparseable"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"nonce\":\"n\",\"owner\":\"alice\",\"x\":",
+      "depth": 5001,
+      "door": "owner_hook",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": {
+        "error": "body_unparseable"
+      },
+      "result": {
+        "error": "body_unparseable"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"keys\":[{\"kty\":\"oct\",\"kid\":\"k\",\"k\":\"AAAA\",\"alg\":\"HS256\"}],\"x\":",
+      "depth": 64,
+      "door": "jwks",
+      "limit": 64,
+      "lists": 63,
+      "malformed": null,
+      "result": 1
+    },
+    {
+      "after": "}",
+      "before": "{\"keys\":[{\"kty\":\"oct\",\"kid\":\"k\",\"k\":\"AAAA\",\"alg\":\"HS256\"}],\"x\":",
+      "depth": 65,
+      "door": "jwks",
+      "limit": 64,
+      "lists": 64,
+      "malformed": null,
+      "result": null
+    },
+    {
+      "after": "}",
+      "before": "{\"keys\":[{\"kty\":\"oct\",\"kid\":\"k\",\"k\":\"AAAA\",\"alg\":\"HS256\"}],\"x\":",
+      "depth": 5001,
+      "door": "jwks",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": null,
+      "result": null
+    },
+    {
+      "after": "}",
+      "before": "{\"x\":",
+      "depth": 64,
+      "door": "capture_record",
+      "limit": 64,
+      "lists": 63,
+      "malformed": {
+        "error": "not an object"
+      },
+      "result": {
+        "error": "unknown format"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"x\":",
+      "depth": 65,
+      "door": "capture_record",
+      "limit": 64,
+      "lists": 64,
+      "malformed": {
+        "error": "not an object"
+      },
+      "result": {
+        "error": "not an object"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"x\":",
+      "depth": 5001,
+      "door": "capture_record",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": {
+        "error": "not an object"
+      },
+      "result": {
+        "error": "not an object"
+      }
+    },
+    {
+      "after": "}",
+      "before": "{\"event\":\"open\",\"username\":\"u\",\"x\":",
+      "depth": 64,
+      "door": "pam_notify_line",
+      "limit": 64,
+      "lists": 63,
+      "malformed": null,
+      "result": "u"
+    },
+    {
+      "after": "}",
+      "before": "{\"event\":\"open\",\"username\":\"u\",\"x\":",
+      "depth": 65,
+      "door": "pam_notify_line",
+      "limit": 64,
+      "lists": 64,
+      "malformed": null,
+      "result": null
+    },
+    {
+      "after": "}",
+      "before": "{\"event\":\"open\",\"username\":\"u\",\"x\":",
+      "depth": 5001,
+      "door": "pam_notify_line",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": null,
+      "result": null
+    },
+    {
+      "after": "}\n{\"event\":\"log_stop\",\"data\":{}}\n",
+      "before": "{\"event\":\"read\",\"data\":{}}\n{\"event\":\"screen\",\"data\":",
+      "depth": 64,
+      "door": "recording",
+      "limit": 64,
+      "lists": 63,
+      "malformed": [
+        "read",
+        "log_stop"
+      ],
+      "result": [
+        "read",
+        "screen",
+        "log_stop"
+      ]
+    },
+    {
+      "after": "}\n{\"event\":\"log_stop\",\"data\":{}}\n",
+      "before": "{\"event\":\"read\",\"data\":{}}\n{\"event\":\"screen\",\"data\":",
+      "depth": 65,
+      "door": "recording",
+      "limit": 64,
+      "lists": 64,
+      "malformed": [
+        "read",
+        "log_stop"
+      ],
+      "result": [
+        "read",
+        "log_stop"
+      ]
+    },
+    {
+      "after": "}\n{\"event\":\"log_stop\",\"data\":{}}\n",
+      "before": "{\"event\":\"read\",\"data\":{}}\n{\"event\":\"screen\",\"data\":",
+      "depth": 5001,
+      "door": "recording",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": [
+        "read",
+        "log_stop"
+      ],
+      "result": [
+        "read",
+        "log_stop"
+      ]
+    },
+    {
+      "after": "}\n[0,\"o\",\"a\"]\n",
+      "before": "{\"version\":2,\"x\":",
+      "depth": 64,
+      "door": "cast_header",
+      "limit": 64,
+      "lists": 63,
+      "malformed": {
+        "error": "invalid cast header"
+      },
+      "result": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a"
+        ]
+      }
+    },
+    {
+      "after": "}\n[0,\"o\",\"a\"]\n",
+      "before": "{\"version\":2,\"x\":",
+      "depth": 65,
+      "door": "cast_header",
+      "limit": 64,
+      "lists": 64,
+      "malformed": {
+        "error": "invalid cast header"
+      },
+      "result": {
+        "error": "invalid cast header"
+      }
+    },
+    {
+      "after": "}\n[0,\"o\",\"a\"]\n",
+      "before": "{\"version\":2,\"x\":",
+      "depth": 5001,
+      "door": "cast_header",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": {
+        "error": "invalid cast header"
+      },
+      "result": {
+        "error": "invalid cast header"
+      }
+    },
+    {
+      "after": "]\n[0,\"o\",\"c\"]\n",
+      "before": "{\"version\":2}\n[0,\"o\",\"a\"]\n[0,\"o\",\"b\",",
+      "depth": 64,
+      "door": "cast_event",
+      "limit": 64,
+      "lists": 63,
+      "malformed": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "ac"
+        ]
+      },
+      "result": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "abc"
+        ]
+      }
+    },
+    {
+      "after": "]\n[0,\"o\",\"c\"]\n",
+      "before": "{\"version\":2}\n[0,\"o\",\"a\"]\n[0,\"o\",\"b\",",
+      "depth": 65,
+      "door": "cast_event",
+      "limit": 64,
+      "lists": 64,
+      "malformed": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "ac"
+        ]
+      },
+      "result": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "ac"
+        ]
+      }
+    },
+    {
+      "after": "]\n[0,\"o\",\"c\"]\n",
+      "before": "{\"version\":2}\n[0,\"o\",\"a\"]\n[0,\"o\",\"b\",",
+      "depth": 5001,
+      "door": "cast_event",
+      "limit": 64,
+      "lists": 5000,
+      "malformed": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "ac"
+        ]
+      },
+      "result": {
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "ac"
+        ]
+      }
+    }
+  ],
+  "lengths": [
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 422,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 422,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": null
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": null
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 404,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 404,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": null
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": null
+    }
+  ],
+  "limits": {
+    "control_frame": 32,
+    "other": 64
+  },
+  "max_body_bytes": 2097152,
+  "texts": [
+    {
+      "limit": 64,
+      "name": "nothing",
+      "ok": true,
+      "text": "",
+      "valid": false
+    },
+    {
+      "limit": 1,
+      "name": "a number",
+      "ok": true,
+      "text": "1",
+      "valid": true
+    },
+    {
+      "limit": 1,
+      "name": "one level",
+      "ok": true,
+      "text": "[]",
+      "valid": true
+    },
+    {
+      "limit": 1,
+      "name": "two levels, one too many",
+      "ok": false,
+      "text": "[[]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "an object in a list",
+      "ok": true,
+      "text": "[{\"a\":1}]",
+      "valid": true
+    },
+    {
+      "limit": 1,
+      "name": "a list in an object, one too many",
+      "ok": false,
+      "text": "{\"a\":[1]}",
+      "valid": true
+    },
+    {
+      "limit": 32,
+      "name": "as deep as a control frame",
+      "ok": true,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 32,
+      "name": "deeper than a control frame",
+      "ok": false,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "as deep as may be",
+      "ok": true,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "one too deep",
+      "ok": false,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "objects, as deep as may be",
+      "ok": true,
+      "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "objects, one too deep",
+      "ok": false,
+      "text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "both in turn, as deep as may be",
+      "ok": true,
+      "text": "[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":1}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "both in turn, one too deep",
+      "ok": false,
+      "text": "[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[{\"a\":[]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "5000 levels",
+      "ok": false,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "many side by side",
+      "ok": true,
+      "text": "[[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "many side by side, and one deeper at the end",
+      "ok": false,
+      "text": "[[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[[]]]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "deep, up again and deep",
+      "ok": true,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "deep, up again and one too deep",
+      "ok": false,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "valid": true
+    },
+    {
+      "limit": 1,
+      "name": "brackets in a string",
+      "ok": true,
+      "text": "[\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"]",
+      "valid": true
+    },
+    {
+      "limit": 1,
+      "name": "brackets in a key",
+      "ok": true,
+      "text": "{\"{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[{[\":1}",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "closing brackets in a string do not count either",
+      "ok": false,
+      "text": "[\"]]]]\",[[]]]",
+      "valid": true
+    },
+    {
+      "limit": 1,
+      "name": "an escaped quote in a string",
+      "ok": true,
+      "text": "[\"\\\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "an escaped backslash ends no escape",
+      "ok": false,
+      "text": "[\"\\\\\",[[]]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "a backslash, a quote and a bracket",
+      "ok": true,
+      "text": "[\"\\\\\\\"[[[\",[]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "a quote by its number",
+      "ok": false,
+      "text": "[\"\\u0022\",[[]]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "a character of four bytes before them",
+      "ok": false,
+      "text": "[\"\ud83d\ude00\",[[]]]",
+      "valid": true
+    },
+    {
+      "limit": 2,
+      "name": "a line in between",
+      "ok": false,
+      "text": "[\n[\r\n[\t]\n]\n]",
+      "valid": true
+    },
+    {
+      "limit": 64,
+      "name": "nothing closed, as deep as may be",
+      "ok": true,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+      "valid": false
+    },
+    {
+      "limit": 64,
+      "name": "nothing closed, one too deep",
+      "ok": false,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+      "valid": false
+    },
+    {
+      "limit": 64,
+      "name": "nothing closed, 5000 levels",
+      "ok": false,
+      "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+      "valid": false
+    },
+    {
+      "limit": 1,
+      "name": "a string that does not end",
+      "ok": true,
+      "text": "[\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+      "valid": false
+    },
+    {
+      "limit": 1,
+      "name": "a string that ends in a backslash",
+      "ok": true,
+      "text": "[\"[[[\\",
+      "valid": false
+    },
+    {
+      "limit": 2,
+      "name": "the wrong brackets",
+      "ok": true,
+      "text": "[{]}",
+      "valid": false
+    },
+    {
+      "limit": 1,
+      "name": "something after the end",
+      "ok": false,
+      "text": "[] [[]]",
+      "valid": false
+    }
+  ]
+}

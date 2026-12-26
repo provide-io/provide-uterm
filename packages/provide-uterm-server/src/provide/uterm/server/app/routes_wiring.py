@@ -14,6 +14,7 @@ from fastapi import Depends
 from fastapi import Request as FastAPIRequest
 from starlette.staticfiles import StaticFiles
 
+from provide.uterm.server.app.open_doors import OpenDoors
 from provide.uterm.server.config_schema import mount_prefix
 from provide.uterm.server.graphical_routes import create_graphical_router
 from provide.uterm.server.routes.api import create_api_router
@@ -54,14 +55,21 @@ def install_routers(
     # through) because it reveals the effective security config.
     app.include_router(create_health_router(require_authenticated=require_authenticated))
     app.include_router(create_api_router(), dependencies=[Depends(require_authenticated)])
+    gateway_logins = getattr(app.state, "uterm_gateway_logins", None)
+    if gateway_logins is not None:
+        from provide.uterm.server.routes.gateway import create_gateway_router
+        from provide.uterm.server.routes.ssh_keys import create_ssh_keys_page_router, create_ssh_keys_router
+
+        app.include_router(create_gateway_router(), dependencies=[Depends(require_authenticated)])
+        app.include_router(create_ssh_keys_router(), dependencies=[Depends(require_authenticated)])
+        app.include_router(
+            create_ssh_keys_page_router(config.ui.app_path), dependencies=[Depends(require_authenticated)]
+        )
     app.include_router(create_approvals_router(), dependencies=[Depends(require_authenticated)])
     # Graphical-target CRUD is gated by capability + tenant scope inside each
     # handler; require_authenticated ensures a resolved principal is present.
     app.include_router(create_graphical_router(), dependencies=[Depends(require_authenticated)])
-    # A long-poll whose share viewer is revoked mid-wait answers 403, not events.
-    from provide.uterm.server.viewer_revocation import ShareViewerWatchGuard
-
-    app.add_middleware(ShareViewerWatchGuard)
+    app.add_middleware(OpenDoors, visits=app.state.uterm_visits)
     app.include_router(
         create_page_router(),
         prefix=mount_prefix(config.ui.app_path),

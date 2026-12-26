@@ -23,7 +23,6 @@ export type AnyFrame =
   | PongFrame
   | HelloFrame
   | ResumeFrame
-  | IdentityFrame
   | SessionTokenFrame
   | ResumeOkFrame
   | ResumeFailedFrame
@@ -125,21 +124,12 @@ export type WorkerOnline = boolean | null;
 export type PlayerId = number | null;
 export type Token1 = string;
 export type Type17 = "resume";
-export type Claims = {
-  [k: string]: unknown;
-} | null;
-export type Fingerprint = string;
-export type Signature = string | null;
-export type Subject = string;
-export type Transport = string;
-export type Type18 = "identity";
-export type Version = number;
 export type PlayerId1 = number | null;
 export type Token2 = string;
-export type Type19 = "session_token";
-export type Type20 = "resume_ok";
+export type Type18 = "session_token";
+export type Type19 = "resume_ok";
 export type Reason = string | null;
-export type Type21 = "resume_failed";
+export type Type20 = "resume_failed";
 export type Action1 = "cmd" | "url" | "key" | "focus";
 export type Class = string | null;
 export type Flags = string | null;
@@ -149,49 +139,50 @@ export type Id = string | null;
 export type LineContains = string | null;
 export type Pattern = string;
 export type Patterns = LinkPatternEntry[];
-export type Type22 = "link_patterns";
+export type Type21 = "link_patterns";
 export type Formatted = string;
 export type Ts16 = number | null;
-export type Type23 = "analysis";
+export type Type22 = "analysis";
 export type ClientMax = number | null;
 export type ClientMin = number | null;
 export type Message = string;
 export type Reason1 = string | null;
 export type ServerMax = number | null;
 export type ServerMin = number | null;
-export type Type24 = "error";
+export type Type23 = "error";
 export type Ts17 = number | null;
-export type Type25 = "status";
+export type Type24 = "status";
 export type InputMode2 = string;
 export type Ts18 = number | null;
-export type Type26 = "input_mode_changed";
+export type Type25 = "input_mode_changed";
 export type Command = string;
 export type ExpiresAt = number;
 export type RequestId = string;
-export type Type27 = "approval_pending";
+export type Type26 = "approval_pending";
 export type Outcome = string;
 export type RequestId1 = string;
-export type Type28 = "approval_resolved";
-export type Type29 = "presence_update";
+export type Type27 = "approval_resolved";
+export type Type28 = "presence_update";
 export type UserId = string | null;
 export type Config = {
   [k: string]: unknown;
 } | null;
 export type OwnerId = string | null;
-export type Type30 = "presence_sync";
+export type Type29 = "presence_sync";
 export type Users =
   | {
       [k: string]: unknown;
     }[]
   | null;
+export type YourId = string | null;
 export type Ts19 = number | null;
-export type Type31 = "presence_leave";
+export type Type30 = "presence_leave";
 export type UserId1 = string;
 export type FromUserId = string | null;
 export type QueuedKeys = string | null;
 export type Reason2 = string | null;
 export type ToUserId = string | null;
-export type Type32 = "control_transfer";
+export type Type31 = "control_transfer";
 
 /**
  * Raw terminal output bytes from the worker to subscribers.
@@ -348,34 +339,21 @@ export interface ResumeFrame {
   token: Token1;
   type: Type17;
 }
-/**
- * Inline control-channel identity frame.
- */
-export interface IdentityFrame {
-  claims?: Claims;
-  fingerprint?: Fingerprint;
-  signature?: Signature;
-  subject: Subject;
-  transport?: Transport;
-  type: Type18;
-  version?: Version;
-  [k: string]: unknown;
-}
 export interface SessionTokenFrame {
   player_id?: PlayerId1;
   token: Token2;
-  type: Type19;
+  type: Type18;
 }
 export interface ResumeOkFrame {
-  type: Type20;
+  type: Type19;
 }
 export interface ResumeFailedFrame {
   reason?: Reason;
-  type: Type21;
+  type: Type20;
 }
 export interface LinkPatternsFrame {
   patterns: Patterns;
-  type: Type22;
+  type: Type21;
 }
 export interface LinkPatternEntry {
   action: Action1;
@@ -392,7 +370,7 @@ export interface AnalysisFrame {
   formatted: Formatted;
   raw?: unknown;
   ts?: Ts16;
-  type: Type23;
+  type: Type22;
 }
 export interface ErrorFrame {
   client_max?: ClientMax;
@@ -401,7 +379,7 @@ export interface ErrorFrame {
   reason?: Reason1;
   server_max?: ServerMax;
   server_min?: ServerMin;
-  type: Type24;
+  type: Type23;
 }
 /**
  * Worker-originated status passthrough (``coerce_worker_status_frame``).
@@ -412,24 +390,24 @@ export interface ErrorFrame {
  */
 export interface StatusFrame {
   ts?: Ts17;
-  type: Type25;
+  type: Type24;
   [k: string]: unknown;
 }
 export interface InputModeChangedFrame {
   input_mode: InputMode2;
   ts?: Ts18;
-  type: Type26;
+  type: Type25;
 }
 export interface ApprovalPendingFrame {
   command: Command;
   expires_at: ExpiresAt;
   request_id: RequestId;
-  type: Type27;
+  type: Type26;
 }
 export interface ApprovalResolvedFrame {
   outcome: Outcome;
   request_id: RequestId1;
-  type: Type28;
+  type: Type27;
 }
 /**
  * DeckMux per-user presence update — schema is permissive because
@@ -437,7 +415,7 @@ export interface ApprovalResolvedFrame {
  * attached only when relevant.
  */
 export interface PresenceUpdateFrame {
-  type: Type29;
+  type: Type28;
   user_id?: UserId;
   [k: string]: unknown;
 }
@@ -447,13 +425,14 @@ export interface PresenceUpdateFrame {
 export interface PresenceSyncFrame {
   config?: Config;
   owner_id?: OwnerId;
-  type: Type30;
+  type: Type29;
   users?: Users;
+  your_id?: YourId;
   [k: string]: unknown;
 }
 export interface PresenceLeaveFrame {
   ts?: Ts19;
-  type: Type31;
+  type: Type30;
   user_id: UserId1;
 }
 /**
@@ -464,5 +443,5 @@ export interface ControlTransferFrame {
   queued_keys?: QueuedKeys;
   reason?: Reason2;
   to_user_id?: ToUserId;
-  type: Type32;
+  type: Type31;
 }

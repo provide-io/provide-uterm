@@ -19,13 +19,13 @@ fn a_record_of_any_length_is_read() {
     let text = "x".repeat(17 << 20);
     // The keys sorted, without the hash.
     let hashed = format!(
-        r#"{{"action":"a","detail":{{"text":"{text}"}},"mono_ns":1,"prev_hash":"{GENESIS_HASH}","principal":"p","seq":1,"session_id":"s","source_ip":"","ts":1.5}}"#
+        r#"{{"action":"a","detail":{{"text":"{text}"}},"mono_ns":1,"prev_hash":"{GENESIS_HASH}","principal":"p","seq":1,"session_id":"s","session_tenant_id":null,"source_ip":"","tenant_id":null,"ts":1.5}}"#
     );
     let hash = compute_record_hash(hashed.as_bytes());
     let mut log = tempfile::NamedTempFile::new().unwrap();
     writeln!(
         log,
-        r#"{{"seq":1,"ts":1.5,"mono_ns":1,"action":"a","principal":"p","session_id":"s","source_ip":"","detail":{{"text":"{text}"}},"prev_hash":"{GENESIS_HASH}","record_hash":"{hash}"}}"#
+        r#"{{"seq":1,"ts":1.5,"mono_ns":1,"action":"a","principal":"p","tenant_id":null,"session_id":"s","session_tenant_id":null,"source_ip":"","detail":{{"text":"{text}"}},"prev_hash":"{GENESIS_HASH}","record_hash":"{hash}"}}"#
     )
     .unwrap();
     let result = verify_audit_log(log.path(), None).unwrap();
@@ -62,4 +62,18 @@ fn a_repeated_name_is_found_behind_an_escaped_quote() {
     assert_eq!(parse_record(twice), None);
     let once = r#"{"x\\":1,"y":2}"#;
     assert_eq!(parse_record(once), Some(json!({"x\\": 1, "y": 2})));
+}
+
+/// A number no JSON number stands for is one wherever it is.
+#[test]
+fn an_infinite_number_is_found_at_any_depth() {
+    for text in [
+        r#"{"a":1e999}"#,
+        r#"{"a":[1e999]}"#,
+        r#"{"a":[[0,{"b":-1e999}]]}"#,
+    ] {
+        assert_eq!(parse_record(text), None, "{text}");
+    }
+    let finite = parse_record(r#"{"a":[1e30]}"#);
+    assert_eq!(finite, Some(json!({"a": [1e30]})));
 }

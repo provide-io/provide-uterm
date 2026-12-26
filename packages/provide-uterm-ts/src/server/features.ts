@@ -10,9 +10,11 @@ import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { AUDIT_CHAIN } from "./audit-log.ts";
 import { BEHAVIORAL_AUDIT } from "./behavioral-audit.ts";
+import { CONTROL_PLANE } from "./control-plane.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import { FANOUT } from "./fanout.ts";
 import type { ServerFeature } from "./feature.ts";
+import { GATEWAYS } from "./gateways.ts";
 import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
 import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
@@ -24,7 +26,9 @@ import { PROFILES } from "./profile-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
+import { SESSION_SWEEPS } from "./session-sweeps.ts";
 import { SESSION_WEBHOOKS } from "./session-webhooks.ts";
+import { SSH_KEYS } from "./ssh-key-routes.ts";
 import { TELEMETRY_WEBHOOK } from "./telemetry-webhook.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
 import { TUNNELS } from "./tunnel-routes.ts";
@@ -44,7 +48,10 @@ export const FEATURES: readonly ServerFeature[] = [
   TERMINAL_SOCKETS,
   APPROVALS,
   APPROVALS_SWEEP,
+  GATEWAYS,
+  SSH_KEYS,
   AUDIT_CHAIN,
+  CONTROL_PLANE,
   TUNNEL_TOKENS,
   TUNNELS,
   API_KEYS,
@@ -55,6 +62,7 @@ export const FEATURES: readonly ServerFeature[] = [
   FANOUT,
   PRESENCE,
   SESSION_WEBHOOKS,
+  SESSION_SWEEPS,
   PROFILES,
   GRAPHICAL_TARGETS,
   CONSOLES,

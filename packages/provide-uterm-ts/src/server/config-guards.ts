@@ -11,8 +11,10 @@
  * nothing.
  */
 
+import { databasePath } from "../controlplane/index.ts";
 import { pyRepr, pyStrip } from "../pycompat/index.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "../serverauth/public-key.ts";
+import { isSafeOrigin, passAudience } from "../sshlogin/index.ts";
 
 /** Secrets somebody meant to replace. */
 const PLACEHOLDER_VALUES: ReadonlySet<string> = new Set([
@@ -208,6 +210,55 @@ export function unsignedIdentityComplaint(
     "auth.webhook_idp_require_signed_response=true (with auth.webhook_idp_secret), or set " +
     "environment='dev' to intentionally accept the unverified-response behaviour."
   );
+}
+
+/** What a gateway's pass is held against. */
+export interface GatewayBounds {
+  auth: { gateways: readonly unknown[] };
+  server: { public_base_url: string };
+  control_plane: { backend: string; database_url: string | null };
+}
+
+/**
+ * What a server lacks to keep what it promises a gateway, in the reference's words.
+ *
+ * A pass names the server it is for, so the server has to know its own address
+ * for certain; and a key that is forgotten at a restart is one that could be
+ * registered again by somebody else.
+ *
+ * @param isWritten Whether the operator wrote the address out, and it is the one that is bound.
+ */
+export function gatewaysComplaint(
+  { auth, server, control_plane: plane }: GatewayBounds,
+  host: string,
+  isWritten: boolean,
+): string | undefined {
+  if (auth.gateways.length === 0) {
+    return undefined;
+  }
+  if (!isWritten) {
+    return (
+      "auth.gateways needs server.public_base_url written out: a gateway's pass names the server " +
+      "it is for (--host and --port replace the address by one that is made up)"
+    );
+  }
+  let origin: string;
+  try {
+    origin = passAudience(server.public_base_url);
+  } catch (error) {
+    return `auth.gateways: server.public_base_url ${(error as Error).message}`;
+  }
+  if (!isSafeOrigin(origin)) {
+    return "auth.gateways needs server.public_base_url to be https, unless its host is loopback";
+  }
+  if (LOOPBACK_HOSTS.has(host)) {
+    return undefined;
+  }
+  // The schema has seen to it that a database has a URL.
+  return plane.backend === "sqlite" && databasePath(plane.database_url as string) !== ":memory:"
+    ? undefined
+    : "auth.gateways on a non-loopback bind needs control_plane.backend='sqlite' with a " +
+        "control_plane.database_url on disk: registered keys must survive a restart";
 }
 
 /** What is wrong with serving the relaxed headers from `host`, in the reference's words. */

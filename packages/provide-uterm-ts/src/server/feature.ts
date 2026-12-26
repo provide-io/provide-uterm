@@ -14,11 +14,13 @@
  */
 
 import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
+import type { ControlPlane } from "../controlplane/index.ts";
 import type { OutboundWay } from "../egress/index.ts";
 import type { ApiKeyStore, ServerPrincipal } from "../serverauth/index.ts";
 import type { ServerAppOptions } from "./app.ts";
 import type { AuditLog } from "./audit-log.ts";
 import type { EventStreams } from "./event-streams.ts";
+import type { GatewayLogin } from "./gateway-login.ts";
 import type { IdentityProvider } from "./identity.ts";
 import { decodedPath, routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
@@ -26,6 +28,7 @@ import type { SocketHandler } from "./ws/connection.ts";
 
 /** What every handler may use. One per application. */
 export interface AppServices extends ServerAppOptions {
+  controlPlane: ControlPlane;
   /** Where it is written down who did what. */
   audit: AuditLog;
   /** The share viewers whose access was taken back. */
@@ -80,6 +83,8 @@ export interface RouteCall {
   clientAddress: string | undefined;
   /** The share link the caller came by, when that is what lets them in. */
   share?: { role: string; token: string } | undefined;
+  /** The login of a request that came with a gateway's pass; null for a key that opens nothing. */
+  gateway?: GatewayLogin | null | undefined;
 }
 
 /** A route, and what answers it. */

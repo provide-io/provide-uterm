@@ -151,6 +151,8 @@ impl PolicyGate for WebhookPolicyGate {
         let question = json!({
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role.map(Role::as_str),
             "action": context.action,
             "data": redact_credentials(data),
@@ -171,6 +173,8 @@ impl FanOutPolicyGate for WebhookPolicyGate {
         let question = json!({
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role.map(Role::as_str),
             "command": redact_credentials(command),
             "group_id": group_id,

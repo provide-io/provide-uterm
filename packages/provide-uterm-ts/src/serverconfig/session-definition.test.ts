@@ -295,6 +295,23 @@ describe("the connector type", () => {
   });
 });
 
+describe("the tenant of a session definition", () => {
+  const tenantOf = (tenant: unknown) =>
+    coerceSection("SessionDefinition", { session_id: "s", tenant_id: tenant }).tenant_id;
+
+  it("is none when nothing is said", () => {
+    expect([null, "", " \t"].map(tenantOf)).toEqual([null, null, null]);
+    expect(validateSection("SessionDefinition", { session_id: "s", tenant_id: null })).toEqual([]);
+  });
+
+  it("is one that there can be", () => {
+    expect(tenantOf(" acme ")).toBe("acme");
+    expect(validateSection("SessionDefinition", { session_id: "s", tenant_id: "a/b" })[0]?.msg).toContain(
+      "tenant_id must match",
+    );
+  });
+});
+
 describe("a session definition inside a document", () => {
   it("is checked where it sits", () => {
     expect(validateServerConfig({ sessions: [{ session_id: "ok" }, { session_id: "not ok" }] })[0]?.loc).toEqual([

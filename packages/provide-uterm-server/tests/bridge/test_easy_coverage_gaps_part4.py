@@ -50,36 +50,6 @@ async def test_worker_hello_logs_warning_for_legacy_protocol(caplog: pytest.LogC
 
 
 # ---------------------------------------------------------------------------
-# bridge/hub/semantics.py:16 — CommandSplitter.split("") -> []
-# ---------------------------------------------------------------------------
-
-
-def test_fingerprint_for_key_handles_none_missing_and_exception() -> None:
-    from provide.uterm.gateway._ssh_handler import _fingerprint_for_key
-
-    assert _fingerprint_for_key(None) is None  # line 188
-    assert _fingerprint_for_key(object()) is None  # no get_fingerprint
-
-    # get_fingerprint exists but isn't callable
-    class _NonCallable:
-        get_fingerprint = "not-callable"
-
-    assert _fingerprint_for_key(_NonCallable()) is None  # line 191
-
-    class _Raises:
-        def get_fingerprint(self, _algo: str) -> str:
-            raise RuntimeError("nope")
-
-    assert _fingerprint_for_key(_Raises()) is None  # lines 195-196
-
-    class _Returns:
-        def get_fingerprint(self, _algo: str) -> str:
-            return "SHA256:abc"
-
-    assert _fingerprint_for_key(_Returns()) == "SHA256:abc"
-
-
-# ---------------------------------------------------------------------------
 # bridge/hub/messaging.py:317-346 — _audit_all_browsers calls the behavioral
 # gate per browser and closes the ws when the decision is 'deny'.
 # ---------------------------------------------------------------------------
@@ -135,6 +105,7 @@ async def test_resolve_approval_deny_sends_rejection_with_reason() -> None:
             id="req-x",
             worker_id="w1",
             submitter_id="alice",
+            submitter_tenant_id=None,
             command="rm -rf /",
             status=ApprovalStatus.PENDING,
             created_at=_time.time(),
@@ -292,6 +263,7 @@ async def test_resolve_approval_fanout_allow_without_fan_out_controller() -> Non
             id="r-fo",
             worker_id="w1",
             submitter_id="a",
+            submitter_tenant_id=None,
             command="x",
             status=ApprovalStatus.PENDING,
             created_at=_time.time(),
@@ -319,6 +291,7 @@ async def test_resolve_approval_fanout_deny_without_fan_out_controller() -> None
             id="r-fd",
             worker_id="w1",
             submitter_id="a",
+            submitter_tenant_id=None,
             command="x",
             status=ApprovalStatus.PENDING,
             created_at=_time.time(),
@@ -345,6 +318,7 @@ async def test_resolve_approval_fanout_hold_decision_is_noop() -> None:
             id="r-fh",
             worker_id="w1",
             submitter_id="a",
+            submitter_tenant_id=None,
             command="x",
             status=ApprovalStatus.PENDING,
             created_at=_time.time(),
@@ -375,6 +349,7 @@ async def test_resolve_approval_non_fanout_hold_decision_is_noop_on_worker() -> 
             id="r-h",
             worker_id="w1",
             submitter_id="a",
+            submitter_tenant_id=None,
             command="x",
             status=ApprovalStatus.PENDING,
             created_at=_time.time(),

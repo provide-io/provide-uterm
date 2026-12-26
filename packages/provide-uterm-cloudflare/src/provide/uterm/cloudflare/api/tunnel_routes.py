@@ -15,9 +15,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from provide.uterm.cloudflare._json_nesting import MAX_FRAME_NESTING, loads
-
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, loads
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol

@@ -32,6 +32,7 @@ export class FrameProtocolError extends Error {}
 /** The types that carry nothing but their time. */
 const BARE_TYPES: ReadonlySet<string> = new Set([
   "snapshot_req",
+  "analyze_req",
   "error",
   "worker_connected",
   "worker_disconnected",
@@ -75,6 +76,13 @@ function optionalText(value: Record<string, unknown>, name: string): string | nu
   return value[name] === null || value[name] === undefined ? null : pyStr(value[name]);
 }
 
+/** Whether a value is a JSON object. A number that JSON writes otherwise than this engine is one of a class. */
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+
+/** Whether a value is a number of rows or columns. */
+const isSize = (value: unknown): boolean => Number.isInteger(value) && (value as number) > 0;
+
 /** The numbers of a protocol range that can be read as one. */
 function protocolRange(block: object): Record<string, number> {
   const range: Record<string, number> = {};
@@ -85,6 +93,21 @@ function protocolRange(block: object): Record<string, number> {
     }
   }
   return range;
+}
+
+/** What a snapshot says besides the text: the cursor, the size and the prompt, as far as they are given. */
+function aboutTheScreen(value: Record<string, unknown>): Record<string, unknown> {
+  const isGiven: Readonly<Record<string, (said: unknown) => boolean>> = {
+    cursor: isObject,
+    cols: isSize,
+    rows: isSize,
+    prompt_detected: isObject,
+  };
+  return Object.fromEntries(
+    Object.entries(isGiven)
+      .filter(([name, fits]) => fits(value[name]))
+      .map(([name]) => [name, value[name]]),
+  );
 }
 
 /** What a worker says it is, as far as it can be read. */
@@ -119,7 +142,7 @@ function fieldsOf(type: string, value: Record<string, unknown>, limits: MessageL
       return { data };
     }
     case "snapshot":
-      return { screen: text(value, "screen") };
+      return { screen: text(value, "screen"), ...aboutTheScreen(value) };
     case "term":
       return { data: text(value, "data") };
     case "control":

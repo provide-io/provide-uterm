@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from cf_reader_double import Reader
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes import route_http
@@ -66,6 +68,7 @@ class _CfRuntime(Reader):
         self.raw_sockets: dict[str, object] = {}
         self.hijack = HijackCoordinator()
         self._deleted_at = None
+        self._entry_lock = asyncio.Lock()
         self._role = "admin"
         self._subject = None
         self.last_snapshot = None
@@ -82,7 +85,7 @@ class _CfRuntime(Reader):
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
 
     def persist_lease(self, session: object) -> None:
@@ -108,6 +111,7 @@ def _route_req(path: str, *, method: str = "GET") -> SimpleNamespace:
     return SimpleNamespace(url=f"https://example.invalid{path}", method=method, headers={}, _body="{}")
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_share_token_is_not_exposed_in_html_bootstrap() -> None:
     kv = SimpleNamespace(
         get=AsyncMock(

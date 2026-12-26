@@ -2349,6 +2349,7 @@
             "shell",
             "reference"
           ],
+          "tenant_id": null,
           "visibility": "public"
         }
       ]
@@ -2381,6 +2382,7 @@
             "shell",
             "reference"
           ],
+          "tenant_id": null,
           "visibility": "public"
         }
       ]

@@ -16,9 +16,10 @@ from typing import Any
 
 import pytest
 from cf_session_doubles import Edge, Fleet, Registry, Text, bearer, signed_in
-from provide.uterm.cloudflare._json_nesting import MAX_FRAME_NESTING, MAX_NESTING, loads, nests_deeper
 from provide.uterm.cloudflare.auth import jwt as worker_jwt
 from provide.uterm.cloudflare.contracts import ProtocolError, parse_stream
+
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, MAX_NESTING
 
 SOURCES = Path(__file__).parents[1] / "src"
 _parse = json.loads
@@ -40,40 +41,6 @@ def _no_parser_sees_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("provide.uterm.control_channel._json_loads", parse)
 
 
-@pytest.mark.parametrize(
-    ("text", "levels", "deeper"),
-    [
-        ("1", 0, False),
-        ("[]", 0, True),
-        (_nested(32), 32, False),
-        (_nested(33), 32, True),
-        (_nested(64), 64, False),
-        (_nested(65), 64, True),
-        ("[" * 5000, 64, True),
-        ("[]" * 5000, 64, False),
-        ("[" + "[{}]," * 100 + "1]", 3, False),
-        ('["' + "[" * 100 + '"]', 1, False),
-        (r'["\"' + "[" * 100 + '"]', 1, False),
-        (r'["\\",' + "[" * 100, 64, True),
-        ('["' + "[" * 100, 1, False),
-        ("\\" + "x" + "[" * 100, 64, True),
-    ],
-)
-def test_levels_are_counted_outside_of_strings(text: str, levels: int, deeper: bool) -> None:
-    assert nests_deeper(text, levels) is deeper
-
-
-def test_one_that_is_too_deep_is_malformed() -> None:
-    assert loads(_nested(MAX_NESTING)) == _parse(_nested(MAX_NESTING))
-    for text in (
-        _nested(MAX_NESTING + 1),
-        _nested(MAX_NESTING + 1).encode(),
-        _nested(MAX_NESTING + 1).encode("utf-16"),
-    ):
-        with pytest.raises(json.JSONDecodeError, match="nests deeper than 64 levels"):
-            loads(text)
-
-
 def test_nothing_else_parses_in_the_worker() -> None:
     """But for the role map, which is the operator's."""
     named = {
@@ -82,7 +49,7 @@ def test_nothing_else_parses_in_the_worker() -> None:
         for line in path.read_text(encoding="utf-8").splitlines()
         if "json.loads(" in line or "await request.json(" in line
     }
-    assert named == {"_json_nesting.py", "config.py"}
+    assert named == {"config.py"}
 
 
 @pytest.mark.usefixtures("_no_parser_sees_it")
@@ -152,6 +119,58 @@ class TestDoors:
         listed = _parse((await fleet.ask("/api/sessions", signed_in())).body)
         assert [session["session_id"] for session in listed] == ["s2"]
         assert _parse((await fleet.ask("/api/profiles", signed_in())).body) == []
+
+
+@pytest.mark.usefixtures("_no_parser_sees_it")
+class TestWhatTheObjectPutAway:
+    """Read back by another runtime, which goes on without what it cannot read."""
+
+    @staticmethod
+    async def _edge() -> Edge:
+        """A session with a row in every table, each with JSON that nests deep."""
+        edge = Edge(registry=Registry({"s1": {"visibility": "public", "owner": "someone"}}))
+        worker = await edge.worker()
+        await edge.say(worker, {"type": "snapshot", "screen": "one"})
+        hook = {"url": "https://hooks.example/one", "event_types": ["snapshot"]}
+        assert (await edge.ask("/api/sessions/s1/webhooks", method="POST", body=hook, headers=signed_in()))[0] == 200
+        edge.runtime.store.save_tunnel_invite_state("s1", {"_credentials_at": 1.0})
+        for table, column in (
+            ("session_state", "last_snapshot_json"),
+            ("session_events", "payload_json"),
+            ("session_meta", "tags_json"),
+            ("tunnel_invite_state", "entry_json"),
+            ("webhooks", "event_types_json"),
+        ):
+            changed = edge.database.execute(f"UPDATE {table} SET {column} = ?", (_nested(5000),))  # noqa: S608
+            assert changed.rowcount > 0, table
+        return edge
+
+    async def test_a_row(self) -> None:
+        edge = await self._edge()
+        edge.wake()
+        for path in ("", "/snapshot", "/events", "/recording/entries"):
+            assert (await edge.ask(f"/api/sessions/s1{path}", headers=signed_in()))[0] == 200, path
+        fleet = Fleet()
+        fleet.registry, fleet.objects["s1"] = edge.registry, edge
+        download = await fleet.ask("/api/sessions/s1/recording/download", signed_in())
+        assert [_parse(line)["data"] for line in download.body.text().splitlines()][:1] == [{}]
+        # Nobody can say which events it is for.
+        hooks = (await edge.ask("/api/sessions/s1/webhooks", headers=signed_in()))[1]["webhooks"]
+        assert [hook["event_types"] for hook in hooks] == [[]]
+        worker, browser = await edge.worker(), await edge.browser()
+        browser.take()
+        await edge.say(worker, {"type": "snapshot", "screen": "two"})
+        assert [frame["screen"] for frame in browser.take() if frame["type"] == "snapshot"] == ["two"]
+
+    async def test_a_socket_s_attachment(self) -> None:
+        edge = Edge()
+        browser, other = await edge.browser(), await edge.browser()
+        browser.attachment = "uterm-v2:" + _nested(5000)
+        edge.wake()
+        await edge.say(browser, {"type": "ping"})
+        other.take()
+        await edge.say(other, {"type": "ping"})
+        assert [frame["type"] for frame in other.take()] == ["heartbeat"]
 
 
 def _shape(body: str) -> object:

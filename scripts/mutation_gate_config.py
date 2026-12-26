@@ -76,6 +76,8 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     "hypothesis_profiles.py",
     # Loaded by path from every conftest: it moves the dev token of a test run.
     "scripts/dev_token_isolation.py",
+    # And from those of the server, core and platform: it refuses a second event loop.
+    "scripts/one_loop_per_app.py",
     ".github/workflows/ci.yml",
     ".github/workflows/mutation-shards.yml",
     "ci/prepare_mutation_args.sh",
@@ -123,6 +125,113 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing_2.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_agent_limit.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_cancelled_batch.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_end_of_the_fleet.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_every_process_is_known.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_manager_stops.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_second_life.py",
+)
+
+# Which suites judge a file that is covered whole by its own: logging in through
+# an SSH gateway, what a browser is still to be sent, and how deep JSON from
+# outside may nest. One mutant then takes a second instead of ten.
+OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
+    "src/provide/uterm/server/config_schema_gateway.py": (
+        "packages/provide-uterm-server/tests/server/test_gateway_config.py",
+    ),
+    "src/provide/uterm/server/gateway_pass.py": ("packages/provide-uterm-server/tests/server/test_gateway_pass.py",),
+    "src/provide/uterm/server/ssh_key_text.py": ("packages/provide-uterm-server/tests/server/test_ssh_key_text.py",),
+    "src/provide/uterm/server/ssh_keys.py": (
+        "packages/provide-uterm-server/tests/server/test_ssh_keys.py",
+        "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+        "packages/provide-uterm-server/tests/server/test_gateway_login.py",
+    ),
+    "src/provide/uterm/server/gateway_login.py": (
+        "packages/provide-uterm-server/tests/server/test_gateway_login.py",
+        "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+    ),
+    "src/provide/uterm/server/app/gateways.py": (
+        "packages/provide-uterm-server/tests/server/test_gateway_config.py",
+        "packages/provide-uterm-server/tests/server/test_gateway_login.py",
+        "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+    ),
+    "src/provide/uterm/server/withdrawal.py": ("packages/provide-uterm-server/tests/server/test_withdrawal.py",),
+    "src/provide/uterm/server/withdrawal_judge.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawal_judge.py",
+    ),
+    "src/provide/uterm/server/app/open_doors.py": ("packages/provide-uterm-server/tests/server/test_open_doors.py",),
+    "src/provide/uterm/server/bridge/routes/lease_end.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawn_leases.py",
+        "packages/provide-uterm-server/tests/bridge/test_rest_hijack_release_mutation_killing.py",
+    ),
+    "src/provide/uterm/server/authorization_webhook.py": (
+        "packages/provide-uterm-server/tests/server/test_authorization_webhook.py",
+        "packages/provide-uterm-server/tests/server/test_auth_part2.py",
+        "packages/provide-uterm-server/tests/server/test_app_governance.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_browser_role_signature.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
+    ),
+    "src/provide/uterm/server/routes/gateway.py": ("packages/provide-uterm-server/tests/server/test_gateway_login.py",),
+    "src/provide/uterm/server/routes/ssh_keys.py": (
+        "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+        "packages/provide-uterm-server/tests/server/test_ssh_keys_page.py",
+        "packages/provide-uterm-server/tests/server/test_gateway_login.py",
+    ),
+    "src/provide/uterm/gateway/key_files.py": ("packages/provide-uterm-server/tests/gateway/test_key_files.py",),
+    "src/provide/uterm/gateway/server_client.py": (
+        "packages/provide-uterm-server/tests/gateway/test_server_client.py",
+        "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
+    ),
+    "src/provide/uterm/gateway/ssh_server.py": ("packages/provide-uterm-server/tests/gateway/test_ssh_login.py",),
+    "src/provide/uterm/server/bridge/browser_outbox.py": (
+        "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/connection.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_browser_disconnect.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_worker_admission.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_hijack_clearing.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_iter2.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_ratelimit_force.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_register_browser.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_lifecycle.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_state.py",
+        "packages/provide-uterm-server/tests/bridge/test_connections_coverage.py",
+        "packages/provide-uterm-server/tests/bridge/test_connections_fixes.py",
+        "packages/provide-uterm-server/tests/bridge/test_connections_fixes_2.py",
+        "packages/provide-uterm-server/tests/bridge/test_worker_arrivals.py",
+        "packages/provide-uterm-server/tests/bridge/test_browser_quota_leak_m5.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/router_impl.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_router.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_commit_drop_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_commit_store_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_event_ring_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_lifecycle_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_ownership_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_reads_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_redact_texts_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_behavioral_kill.py",
+        "packages/provide-uterm-server/tests/bridge/test_heuristics.py",
+        "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/startup_backlog.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_startup_kill.py",
+    ),
+    "src/provide/uterm/server/bridge/routes/departure.py": (
+        "packages/provide-uterm-server/tests/bridge/test_departure.py",
+    ),
+    "src/provide/uterm/json_nesting.py": ("packages/provide-uterm/tests/test_json_nesting.py",),
+    "src/provide/uterm/server/json_bodies.py": (
+        "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
+    ),
+    "src/provide/uterm/server/body_limit.py": ("packages/provide-uterm-server/tests/server/test_body_limit.py",),
+}
+OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
+    dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)
 )
 
 BRIDGE_COORDINATOR_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
@@ -156,6 +265,7 @@ BRIDGE_HUB_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
         "src/provide/uterm/server/bridge/hub/approvals.py",
         "src/provide/uterm/server/bridge/hub/router_broadcast.py",
         "src/provide/uterm/deckmux/_service.py",
+        "src/provide/uterm/identity.py",
         "src/provide/uterm/bridge/schemas.py",
         *BRIDGE_COORDINATOR_SOURCE_PATHS,
     }
@@ -220,6 +330,8 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/server/test_reads_that_cannot_be_answered.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_loop_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
+    "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_core_delegates_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_semantics_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_redaction_kill.py",
@@ -263,6 +375,8 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm/tests/deckmux/test_names.py",
     "packages/provide-uterm/tests/deckmux/test_edge.py",
     "packages/provide-uterm/tests/deckmux/test_service_mutants.py",
+    "packages/provide-uterm/tests/deckmux/test_connections.py",
+    "packages/provide-uterm/tests/test_identity.py",
     "packages/provide-uterm-server/tests/bridge/test_presence_protocol.py",
     "packages/provide-uterm/tests/bridge/test_coordinator_units.py",
     "packages/provide-uterm-server/tests/bridge/test_hub_polling_coverage.py",
@@ -379,6 +493,8 @@ def scoped_test_selection(source_paths: list[str] | None) -> tuple[str, ...] | N
     selected = set(source_paths)
     if selected and selected <= PROCESS_MANAGER_SOURCE_PATHS:
         return PROCESS_MANAGER_MUTATION_TESTS
+    if selected and selected <= OWN_SUITES.keys():
+        return tuple(dict.fromkeys(suite for path in source_paths for suite in OWN_SUITES[path]))
     if selected and selected <= BRIDGE_HUB_SOURCE_PATHS:
         return BRIDGE_HUB_MUTATION_TESTS
     return None

@@ -64,7 +64,7 @@ describe("the addresses a console is dialled at", () => {
     const answer = await guiAttach(
       deps({
         blockPrivateConnectorTargets: row.block_private,
-        dialRfb: async (address, port) => {
+        connect: async (address, port) => {
           dialled.push(`${address}:${port}`);
           throw new Error("refused");
         },
@@ -103,7 +103,7 @@ describe("the addresses a console is dialled at", () => {
 describe("whose lease a console is reached through", () => {
   const routes = { screenshot: guiScreenshot, click: guiClick, type: guiType, key: guiKey, drag: guiDrag };
 
-  it("replays every row", () => expect(golden.gui_lease).toHaveLength(4));
+  it("replays every row", () => expect(golden.gui_lease).toHaveLength(6));
 
   it.each(golden.gui_lease)("taken by $acquired_by, used by $caller", async (row) => {
     const served = deps({
@@ -112,7 +112,10 @@ describe("whose lease a console is reached through", () => {
       },
       consoles: new Map([[WORKER, new MemoryGraphicalSession(2, 2)]]),
     });
-    const request: GuiRequest = { principal: row.caller === null ? null : { subjectId: row.caller }, body: {} };
+    const request: GuiRequest = {
+      principal: row.caller === null ? null : { tenantId: "acme", subjectId: row.caller },
+      body: {},
+    };
     const status: Record<string, number> = {};
     for (const [name, route] of Object.entries(routes)) {
       status[name] = (await route(served, request, WORKER, HIJACK)).status;

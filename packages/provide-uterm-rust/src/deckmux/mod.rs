@@ -12,7 +12,6 @@
 //! Every exported type is safe for concurrent use.
 
 mod edge;
-mod identity;
 mod names;
 mod presence;
 mod protocol;
@@ -23,10 +22,6 @@ mod transfer;
 mod tests;
 
 pub use edge::{line_to_edge_position, scroll_center_line, viewport_to_edge_range};
-pub use identity::{
-    identity_as_principal, parse_identity_frame, presence_from_identity, IdentityPrincipal,
-    ResolvedIdentity, MAX_CLAIMS_BYTES,
-};
 pub use names::{generate_color, generate_initials, generate_name};
 pub use presence::{PresenceStore, UserPresence};
 pub use protocol::{

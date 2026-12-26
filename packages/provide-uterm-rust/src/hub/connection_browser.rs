@@ -12,18 +12,20 @@ use futures_util::future::join_all;
 use serde_json::{json, Value};
 use tokio::time::timeout;
 
-use super::encode::{encode_browser_frame, kind, object};
-use super::errors::{HubError, ResumeStoreError, WebSocketRejection};
+use super::encode::{encode_browser_frame, encode_typed, kind, object};
+use super::errors::{HubError, PolicyGateError, ResumeStoreError, WebSocketRejection};
 use super::eventbus::Event;
 use super::ext::{PrincipalRef, Role};
 use super::models::WorkerTermState;
 use super::registry::WorkerRegistry;
 use super::reservation::{Deadline, SlotKind, Step};
 use super::router_broadcast::send_to_browser;
-use super::router_redaction::is_content;
-use super::socket::BrowserConn;
+use super::router_redaction::{is_content, redact_frame_fields};
+use super::socket::{BrowserConn, SocketError};
 use super::termhub::TermHub;
+use super::waiting::{Backlog, HIJACK_STATE, TOO_SLOW, TOO_SLOW_REASON};
 use crate::bridge::InputMode;
+use crate::people::identity_in;
 
 /// Longest wait for a socket to close, and for a token to become ready.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -90,13 +92,24 @@ fn scan_events_for_resume(events: &VecDeque<Arc<Event>>) -> bool {
         .unwrap_or(true)
 }
 
-/// The subject whose connections are counted. Anonymous connections are not.
+/// Why a browser was not told what was held for it.
+#[derive(Debug, thiserror::Error)]
+enum Untold {
+    #[error("too much was held for it")]
+    TooMuch,
+    #[error(transparent)]
+    Policy(#[from] PolicyGateError),
+    #[error(transparent)]
+    Gone(#[from] SocketError),
+}
+
+/// The person whose connections are counted. Anonymous connections are not.
 fn quota_subject(ws: &BrowserConn) -> Option<String> {
     match ws.socket().principal() {
         Some(PrincipalRef::Principal(p))
             if !p.subject_id.is_empty() && p.subject_id != "anonymous" =>
         {
-            Some(p.subject_id)
+            Some(identity_in(p.tenant_id.as_deref(), &p.subject_id))
         }
         _ => None,
     }
@@ -174,7 +187,10 @@ impl TermHub {
                 state.bind_token(ws, token);
             }
             if defer_broadcast {
-                state.record(ws).startup.get_or_insert_with(VecDeque::new);
+                state
+                    .record(ws)
+                    .startup
+                    .get_or_insert_with(Backlog::default);
             }
             let st = state
                 .workers
@@ -248,67 +264,98 @@ impl TermHub {
             })
     }
 
-    /// Ends the startup window of `ws`: delivers what it missed, redacted for
-    /// it, then lets broadcasts through. Until its backlog is empty new frames
-    /// queue behind it, so none overtakes another. When the output policy
-    /// cannot say what `ws` may read, it is sent nothing more and closed.
+    /// Tells `ws` what was held for it while it was greeted, and lets it hear
+    /// the broadcasts from there on. It is held for until nothing is any more,
+    /// so that a frame that is broadcast meanwhile takes its place behind the
+    /// others.
+    ///
+    /// One for which too much is held is closed, and so is one of which the
+    /// output policy cannot say what it may read.
     pub async fn activate_browser_broadcasts(&self, worker_id: &str, ws: &BrowserConn) {
-        while let Some(frame) = self.next_startup_frame(worker_id, ws) {
-            let payload = self.payload_for(worker_id, &frame, ws).await;
-            let judged = payload.is_ok();
-            let sent = match payload {
-                Ok(payload) => send_to_browser(ws, &payload)
-                    .await
-                    .map_err(|e| e.to_string()),
-                Err(error) => Err(error.to_string()),
+        while let Some(backlog) = self.take_backlog(worker_id, ws) {
+            let Err(untold) = self.tell_backlog(worker_id, ws, backlog).await else {
+                continue;
             };
-            if let Err(error) = sent {
-                Self::log().warn(&format!(
-                    "startup_frame_flush_failed worker_id={worker_id} error={error}"
-                ));
-                // Still in its startup window, a dead socket is left alone by
-                // broadcasts until its disconnect is cleaned up.
-                if let Some(record) = self.registry.lock().browsers.get_mut(ws) {
-                    record.startup = Some(VecDeque::new());
-                }
-                if !judged {
+            Self::log().warn(&format!(
+                "startup_backlog_not_told worker_id={worker_id} error={untold}"
+            ));
+            // It is held for from here on too, so that no broadcast is sent to
+            // it; its disconnect clears that.
+            if let Some(record) = self.registry.lock().browsers.get_mut(ws) {
+                record.startup = Some(Backlog::default());
+            }
+            match untold {
+                Untold::TooMuch => self.close_browser(ws, TOO_SLOW, TOO_SLOW_REASON).await,
+                Untold::Policy(_) => {
                     self.close_browser(ws, CLOSE_INTERNAL_ERROR, "output policy failed")
                         .await;
                 }
-                return;
+                Untold::Gone(_) => {}
             }
+            return;
         }
     }
 
-    async fn payload_for(
-        &self,
-        worker_id: &str,
-        frame: &Event,
-        ws: &BrowserConn,
-    ) -> Result<String, HubError> {
-        if !is_content(kind(frame)) {
-            return Ok(encode_browser_frame(frame));
-        }
-        let redacted = self
-            .redact_frame_for_recipient(worker_id, frame, ws)
-            .await?;
-        Ok(encode_browser_frame(&redacted))
-    }
-
-    /// The next missed frame of `ws`. When there is none the startup window
-    /// ends, in the same step.
-    fn next_startup_frame(&self, worker_id: &str, ws: &BrowserConn) -> Option<Arc<Event>> {
+    /// What is held for `ws`. When there is nothing it is held for no more, in
+    /// the same step.
+    fn take_backlog(&self, worker_id: &str, ws: &BrowserConn) -> Option<Backlog> {
         let mut state = self.registry.lock();
-        let registered = state
+        let is_registered = state
             .workers
             .get(worker_id)
             .is_some_and(|st| st.browsers.contains_key(ws));
         let record = state.browsers.get_mut(ws)?;
-        let next = record.startup.as_mut()?.pop_front();
-        if next.is_none() && registered {
+        let backlog = std::mem::take(record.startup.as_mut()?);
+        if !backlog.is_empty() {
+            return Some(backlog);
+        }
+        if is_registered {
             record.startup = None;
         }
-        next
+        None
+    }
+
+    /// Sends a backlog as `ws` may see it now. The policy is asked once.
+    async fn tell_backlog(
+        &self,
+        worker_id: &str,
+        ws: &BrowserConn,
+        mut backlog: Backlog,
+    ) -> Result<(), Untold> {
+        if backlog.too_much {
+            return Err(Untold::TooMuch);
+        }
+        let has_missed = backlog.waiting.missed;
+        let screen = if has_missed {
+            self.get_last_snapshot(worker_id, None).await?
+        } else {
+            None
+        };
+        let screen = screen.map(|mut screen| {
+            screen.insert("type".to_owned(), "snapshot".into());
+            Arc::new(screen)
+        });
+        let held = std::iter::from_fn(|| backlog.waiting.take());
+        let frames: Vec<Arc<Event>> = screen.into_iter().chain(held).collect();
+        let redactor = if frames.iter().any(|frame| is_content(kind(frame))) {
+            self.redactor_for(worker_id, ws).await?
+        } else {
+            None
+        };
+        for frame in frames {
+            let payload = match &redactor {
+                _ if kind(&frame) == HIJACK_STATE => {
+                    encode_typed(&self.hijack_state_msg_for(worker_id, ws))
+                }
+                Some(redactor) => encode_browser_frame(&redact_frame_fields(&frame, redactor)),
+                None => encode_browser_frame(&frame),
+            };
+            send_to_browser(ws, &payload).await?;
+        }
+        if has_missed {
+            self.request_snapshot(worker_id).await;
+        }
+        Ok(())
     }
 
     /// Cleans up after `ws` disconnected. `owned_hijack` says whether its route

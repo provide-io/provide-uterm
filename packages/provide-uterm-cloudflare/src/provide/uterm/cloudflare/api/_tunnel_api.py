@@ -14,11 +14,13 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.cloudflare._invitations import seal
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
-from provide.uterm.cloudflare.api._body import read_json_or_default
+from provide.uterm.cloudflare.api._body import NAMES_A_TENANT, read_json_or_default
+from provide.uterm.cloudflare.auth import access
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.tunnel.token_hash import hash_token, verify_token
 
 if TYPE_CHECKING:
@@ -26,6 +28,8 @@ if TYPE_CHECKING:
 
     from provide.uterm.cloudflare.cf_types import Response, json_response
     from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
+
+    from provide.uterm.server.bridge.identity import Principal
 else:
     try:
         from provide.uterm.cloudflare.cf_types import Response, json_response
@@ -54,10 +58,10 @@ def _issue_tunnel_invites(
     entry.update(
         {
             "share_invite_hash": hash_token(share_invite),
-            "share_invite_token": share_token,
+            "share_invite_token": seal(share_token, share_invite),
             "share_invite_expires_at": expires_at,
             "control_invite_hash": hash_token(control_invite),
-            "control_invite_token": control_token,
+            "control_invite_token": seal(control_token, control_invite),
             "control_invite_expires_at": expires_at,
         }
     )
@@ -76,23 +80,22 @@ def _clear_tunnel_invites(entry: dict[str, Any]) -> None:
         entry.pop(key, None)
 
 
-def _clear_tunnel_invite(entry: dict[str, Any], role: str) -> None:
-    prefix = "control" if role == "operator" else "share"
-    for suffix in ("hash", "token", "expires_at"):
-        entry.pop(f"{prefix}_invite_{suffix}", None)
+def _lifetime(raw: Any, usual_ttl_s: int) -> int | None:
+    """How long a tunnel lasts whose create body asks for *raw*, or ``None`` when that cannot be read.
 
-
-def _requested_ttl(raw: Any) -> int | None:
-    """The lifetime a create body asks for, or ``None`` when it cannot be read."""
+    As on the hosted server a minute at least, and 24 times the usual at most.
+    """
     if raw is None:
-        return 3600
+        return usual_ttl_s
     try:
-        return None if isinstance(raw, bool) else int(raw)
+        return None if isinstance(raw, bool) else max(60, min(int(raw), usual_ttl_s * 24))
     except (TypeError, ValueError, OverflowError):
         return None
 
 
-async def handle_tunnels(request: object, env: object, principal: object | None = None) -> object:
+async def handle_tunnels(
+    request: object, env: object, principal: Principal | None = None, *, usual_ttl_s: int = 3600
+) -> object:
     """Handle POST /api/tunnels — create a tunnel session with share tokens.
 
     When ``principal`` is provided (JWT mode with authenticated caller),
@@ -105,14 +108,18 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
+    if principal is not None and not access.may_make_sessions(principal):
+        return json_response({"error": "forbidden"}, status=403)
     body = await read_json_or_default(request)
     if not isinstance(body, dict):
         return json_response({"error": "request body must be a JSON object"}, status=422)
+    if "tenant_id" in body:
+        return json_response({"error": NAMES_A_TENANT}, status=422)
     tags = body.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         return json_response({"error": "tags must be a list of strings"}, status=422)
-    requested_ttl = _requested_ttl(body.get("ttl_s"))
-    if requested_ttl is None:
+    ttl_s = _lifetime(body.get("ttl_s"), usual_ttl_s)
+    if ttl_s is None:
         return json_response({"error": "ttl_s must be a whole number"}, status=422)
     tunnel_type = str(body.get("tunnel_type", "terminal"))
     display_name = str(body.get("display_name") or "")
@@ -125,7 +132,6 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     control_token = secrets.token_urlsafe(32)
 
     now = time.time()
-    ttl_s = max(60, min(requested_ttl, 86400))
     expires_at = now + ttl_s
 
     owner = getattr(principal, "subject_id", None) if principal is not None else None
@@ -149,6 +155,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
         "recording_enabled": True,
         "recording_available": False,
         "owner": owner,
+        "tenant_id": getattr(principal, "tenant_id", None),
         "visibility": visibility,
         "last_error": None,
         "hijacked": False,
@@ -184,19 +191,16 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     )
 
 
-def _principal_can_manage_tunnel(principal: Any, tunnel_id: str, entry: dict[str, Any]) -> bool:
-    """Return True if ``principal`` is an admin of the tunnel or its owner.
+def _refusal_to_manage(principal: Any, tunnel_id: str, entry: dict[str, Any]) -> object | None:
+    """The answer to whoever may not change the tokens of a tunnel, or ``None`` for its owner and its admins.
 
-    ``principal=None`` (open-access / none/dev mode) is permitted so that
-    local development without JWT config keeps working.  In JWT mode a
-    non-None principal must pass ownership or admin-role check.
+    ``principal=None`` is a deployment where nobody signs in.
     """
-    if principal is None:
-        return True
-    if principal.is_admin_of(tunnel_id):
-        return True
-    owner = entry.get("owner")
-    return owner is not None and principal.subject_id == owner
+    if principal is None or access.may_manage(principal, entry, tunnel_id):
+        return None
+    if not access.is_there_for(principal, entry, tunnel_id):
+        return json_response({"error": "not found"}, status=404)
+    return json_response({"error": "forbidden"}, status=403)
 
 
 async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
@@ -242,8 +246,9 @@ async def handle_tunnel_revoke_tokens(
         entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
-        return json_response({"error": "forbidden"}, status=403)
+    refusal = _refusal_to_manage(principal, tunnel_id, entry)
+    if refusal is not None:
+        return refusal
     entry["worker_token_hash"] = None
     entry["share_token_hash"] = None
     entry["control_token_hash"] = None
@@ -278,8 +283,9 @@ async def handle_tunnel_rotate_tokens(
         entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
-        return json_response({"error": "forbidden"}, status=403)
+    refusal = _refusal_to_manage(principal, tunnel_id, entry)
+    if refusal is not None:
+        return refusal
 
     new_worker = secrets.token_urlsafe(32)
     new_share = secrets.token_urlsafe(32)

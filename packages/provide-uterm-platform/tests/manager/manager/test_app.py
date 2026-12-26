@@ -144,8 +144,7 @@ class TestMCPClientEndpoint:
 
         app, manager = create_manager_app(config)
 
-        client = TestClient(app)
-        with client.websocket_connect("/ws/mcp-client") as _:
+        with TestClient(app) as client, client.websocket_connect("/ws/mcp-client") as _:
             assert len(manager.mcp_clients) == 1
             with client.websocket_connect("/ws/mcp-client") as _:
                 assert len(manager.mcp_clients) == 2

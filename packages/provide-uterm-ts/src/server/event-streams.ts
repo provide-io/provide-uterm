@@ -8,6 +8,7 @@
  * which of them end when a share viewer's access is taken back.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { isShareViewer } from "./viewer-revocation.ts";
 
@@ -33,7 +34,7 @@ export class EventStreams {
 
   /** Count one more against its reader, or nothing when it has as many as it may. */
   open(principal: ServerPrincipal, sessionId: string, kind: Kind): OpenStream | undefined {
-    const held = [...this.#open].filter((one) => one.principal.subject_id === principal.subject_id);
+    const held = [...this.#open].filter((one) => identityOf(one.principal) === identityOf(principal));
     if (held.length >= this.#maxPerSubject) {
       return undefined;
     }

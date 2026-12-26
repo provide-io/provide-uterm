@@ -13,8 +13,8 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{json, Map, Value};
 
 use crate::fanout::{FanOutGroup, MAX_COLLECT_MS};
-use crate::redaction::redact_credentials;
-use crate::server::audit::{Audit, SourceIp};
+use crate::people::identity_in;
+use crate::server::audit::{record_fanout, Audit, SourceIp};
 use crate::server::body::{finite_number, whole_number};
 use crate::server::pathvalidate::path_params;
 use crate::server::{is_valid_id, json_response, ApiError, AppState, AuthPrincipal, JsonBody};
@@ -24,8 +24,6 @@ use crate::serverauth::Principal;
 const MAX_NAME_CHARS: usize = 200;
 /// Longest subject a group can be shared with, in characters.
 const MAX_GRANTEE_CHARS: usize = 1024;
-/// How much of a command the audit log keeps, in characters.
-const AUDITED_COMMAND_CHARS: usize = 120;
 
 /// The caller, who is an admin of the whole server. It is judged before the
 /// path, the body or any group is looked at.
@@ -175,7 +173,8 @@ impl Fields {
     }
 }
 
-/// Every member must exist, unless dormant ones are allowed, and be readable.
+/// Every member must exist, unless dormant ones are allowed, and be one of the
+/// caller's tenant that they may read.
 async fn judge_members(
     state: &AppState,
     principal: &Principal,
@@ -184,7 +183,8 @@ async fn judge_members(
     for worker_id in &group.worker_ids {
         // Resolved once: asked twice, a session could be unreadable the first
         // time and merely unknown, so admitted, the second.
-        let Some(session) = state.registry.definition(worker_id).await else {
+        // One of another tenant is not there, and a send refuses it.
+        let Ok(session) = state.known_session(principal, worker_id).await else {
             if state.fanout.allow_unknown_members() {
                 continue;
             }
@@ -193,7 +193,10 @@ async fn judge_members(
                 format!("unknown fan-out session: {worker_id}"),
             ));
         };
-        if !state.authz.can_read_session(principal, &session).await {
+        let authz = &state.authz;
+        let allowed = authz.belongs(principal, &session).await
+            && authz.can_read_session(principal, &session).await;
+        if !allowed {
             return Err(ApiError::error(
                 StatusCode::FORBIDDEN,
                 format!("forbidden: no read access to session {worker_id}"),
@@ -213,7 +216,9 @@ async fn audit(
     Audit {
         action,
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source,
         detail,
     }
@@ -236,7 +241,7 @@ pub(super) async fn create(
     }
     judge_members(&state, &principal, &group).await?;
     let (name, count) = (group.name.clone(), group.worker_ids.len());
-    let created = state.fanout.create_group(group, &principal.subject_id);
+    let created = state.fanout.create_group(group, &principal.person());
     let id =
         created.map_err(|error| ApiError::error(StatusCode::BAD_REQUEST, error.to_string()))?;
     let detail = json!({"group_id": id, "name": name});
@@ -246,7 +251,7 @@ pub(super) async fn create(
 }
 
 pub(super) async fn list(State(state): State<AppState>, principal: GlobalAdmin) -> Response {
-    let groups = state.fanout.list_groups(&principal.subject_id);
+    let groups = state.fanout.list_groups(&principal.person());
     let describe = |group: &FanOutGroup| {
         json!({
             "group_id": group.group_id,
@@ -261,7 +266,7 @@ pub(super) async fn list(State(state): State<AppState>, principal: GlobalAdmin) 
 
 /// A group the caller made or was granted.
 fn visible(state: &AppState, principal: &Principal, id: &str) -> Result<FanOutGroup, ApiError> {
-    let group = state.fanout.get_group(id, &principal.subject_id);
+    let group = state.fanout.get_group(id, &principal.person());
     group.ok_or_else(no_group)
 }
 
@@ -272,7 +277,7 @@ fn own(
     id: &str,
     refusal: &'static str,
 ) -> Result<(), ApiError> {
-    if visible(state, principal, id)?.created_by == principal.subject_id {
+    if visible(state, principal, id)?.created_by == principal.person() {
         Ok(())
     } else {
         Err(ApiError::error(StatusCode::FORBIDDEN, refusal))
@@ -287,7 +292,7 @@ pub(super) async fn delete(
 ) -> Result<Response, ApiError> {
     let refusal = "only the group creator can delete it";
     own(&state, &principal, &id, refusal)?;
-    state.fanout.delete_group(&id, &principal.subject_id);
+    state.fanout.delete_group(&id, &principal.person());
     let detail = json!({"group_id": id});
     audit(&state, &principal, &source, "fanout.delete_group", detail).await;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -312,12 +317,8 @@ pub(super) async fn send(
         result = sending => Some(result),
         () = state.stopping() => None,
     };
-    // Redacted whole: a cut could leave part of a secret that no rule knows.
-    let audited = redact_credentials(&command);
-    let audited: String = audited.chars().take(AUDITED_COMMAND_CHARS).collect();
     let send_id = result.as_ref().map(|result| result.send_id.as_str());
-    let detail = json!({"group_id": id, "send_id": send_id, "command": audited});
-    audit(&state, &principal, &source, "fanout.send", detail).await;
+    record_fanout(&state, &principal, &source, &id, send_id, &command).await;
     let result = result.ok_or_else(|| {
         ApiError::error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down")
     })?;
@@ -338,8 +339,10 @@ pub(super) async fn grant(
     own(&state, &principal, &id, refusal)?;
     let fields = Fields::read(request).await?;
     let grantee = fields.short_text("grantee", MAX_GRANTEE_CHARS)?;
-    let creator = &principal.subject_id;
-    if !state.fanout.grant_access(&id, &grantee, creator) {
+    // Somebody of the creator's own tenant: a name says nothing about another's.
+    let member = identity_in(principal.tenant_id.as_deref(), &grantee);
+    let creator = principal.person();
+    if !state.fanout.grant_access(&id, &member, &creator) {
         return Err(ApiError::error(
             StatusCode::CONFLICT,
             "group is shared with too many others",

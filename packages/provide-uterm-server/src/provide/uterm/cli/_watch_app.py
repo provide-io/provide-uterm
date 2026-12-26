@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import json
 from base64 import b64decode
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -14,12 +13,14 @@ from typing import Any, ClassVar
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.containers import Vertical
 from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
+from websockets.sync.client import connect
 
-_DLE = "\x10"
-_STX = "\x02"
+from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, ControlFrameProtocolError
+from provide.uterm.transports.ws_dial import NoRedirectSyncConnection
 
 
 @dataclass
@@ -64,31 +65,23 @@ def status_style(status: int | None) -> str:
     return "bold green"
 
 
-def parse_http_frames(raw: str) -> list[dict[str, Any]]:
-    """Extract HTTP channel frames from a control-channel-encoded WS message."""
-    frames: list[dict[str, Any]] = []
-    pos = 0
-    while pos < len(raw):
-        idx = raw.find(_DLE, pos)
-        if idx == -1:
-            break
-        if idx + 1 < len(raw) and raw[idx + 1] == _STX:
-            header = raw[idx + 2 : idx + 10]
-            # Incomplete DLE/STX header falls through (pos = idx+1).
-            if len(header) == 8 and idx + 10 < len(raw) and raw[idx + 10] == ":":  # pragma: no branch
-                length = int(header, 16)
-                payload = raw[idx + 11 : idx + 11 + length]
-                try:
-                    obj = json.loads(payload)
-                    if isinstance(obj, dict) and obj.get("_channel") == "http":
-                        frames.append(obj)
-                except (json.JSONDecodeError, ValueError):
-                    # Skip a malformed HTTP side-channel frame; the stream continues with the next one.
-                    pass
-                pos = idx + 11 + length
-                continue
-        pos = idx + 1
-    return frames
+class HttpFrames:
+    """What the messages to a viewer say about HTTP. One goes on where the last one ended."""
+
+    def __init__(self) -> None:
+        self._decoder = ControlFrameDecoder()
+
+    def read(self, message: str) -> list[dict[str, Any]]:
+        try:
+            chunks = self._decoder.feed(message)
+        except ControlFrameProtocolError:
+            # Nothing of a message that makes no sense is taken. The next may.
+            return []
+        return [
+            chunk.control
+            for chunk in chunks
+            if isinstance(chunk, ControlChunk) and chunk.control.get("_channel") == "http"
+        ]
 
 
 def _decode_body(b64: str | None, truncated: bool, binary: bool, size: int) -> str:
@@ -164,8 +157,12 @@ class WatchApp(App[None]):
         Binding("f", "cycle_method", "Method"),
     ]
 
+    # The requests above their details, beside them, or alone.
     CSS = """
-    #request-table { height: 1fr; }
+    #exchanges { height: 1fr; }
+    #exchanges.vertical { layout: horizontal; }
+    #exchanges.modal #detail-pane { display: none; }
+    #request-table { height: 1fr; width: 1fr; }
     #detail-pane { height: 1fr; width: 1fr; overflow-y: auto; padding: 0 1; }
     #status-bar { height: 1; background: $primary-background; padding: 0 1; }
     """
@@ -189,8 +186,9 @@ class WatchApp(App[None]):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield DataTable(id="request-table")
-        yield Static("", id="detail-pane")
+        with Vertical(id="exchanges", classes=self._layout_mode):
+            yield DataTable(id="request-table")
+            yield Static("", id="detail-pane")
         yield Static("", id="status-bar")
         yield Footer()
 
@@ -203,23 +201,20 @@ class WatchApp(App[None]):
 
     @work(thread=True)
     def _connect_ws(self) -> None:  # pragma: no cover — requires real WebSocket server
-        import websockets.sync.client as wsc
-
         try:
-            if self._headers:
-                ws = wsc.connect(self._ws_url, additional_headers=self._headers)
-            else:
-                ws = wsc.connect(self._ws_url)
+            ws = connect(
+                self._ws_url, additional_headers=self._headers or None, create_connection=NoRedirectSyncConnection
+            )
             self._connected = True
             self.call_from_thread(self._update_status)
+            frames = HttpFrames()
             while True:
                 try:
                     msg = ws.recv(timeout=1)
                 except TimeoutError:
                     continue
                 if isinstance(msg, str):
-                    frames = parse_http_frames(msg)
-                    for frame in frames:
+                    for frame in frames.read(msg):
                         self.call_from_thread(self._handle_frame, frame)
         except Exception:
             self._connected = False
@@ -299,6 +294,7 @@ class WatchApp(App[None]):
         modes = ["horizontal", "vertical", "modal"]
         idx = modes.index(self._layout_mode)
         self._layout_mode = modes[(idx + 1) % len(modes)]
+        self.query_one("#exchanges").set_classes(self._layout_mode)
         self._update_status()
 
     def action_cycle_method(self) -> None:

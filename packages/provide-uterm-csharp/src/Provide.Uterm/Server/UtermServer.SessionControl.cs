@@ -29,7 +29,7 @@ public sealed partial class UtermServer
     }
 
     private async Task<(Principal? P, SessionDefinition? Def, IResult? Error)> TryGatedSession(
-        HttpContext ctx, string sessionId, string cap)
+        HttpContext ctx, string sessionId, string cap, bool atTerminal = false)
     {
         if (!SafeId.IsMatch(sessionId))
         {
@@ -42,7 +42,7 @@ public sealed partial class UtermServer
             return (null, null, DetailError(404, "unknown session: " + sessionId));
         }
 
-        if (!_deps.Authz.CanMutateSession(p, def, cap))
+        if (!(atTerminal ? _deps.Authz.CanDriveSession(p, def, cap) : _deps.Authz.CanMutateSession(p, def, cap)))
         {
             TellDenied(p, sessionId, 403, "mutate_denied");
             return (null, null, DetailError(403, "insufficient privileges"));
@@ -56,7 +56,7 @@ public sealed partial class UtermServer
         "auth.denied", sessionId, principal: p.SubjectId, metadata: new() { ["status"] = status, ["reason"] = reason });
 
     private async Task<(Principal? P, IResult? Error)> TryReadableSession(
-        HttpContext ctx, string sessionId)
+        HttpContext ctx, string sessionId, bool byLink = true)
     {
         if (!SafeId.IsMatch(sessionId))
         {
@@ -69,7 +69,7 @@ public sealed partial class UtermServer
             return (null, DetailError(404, "unknown session: " + sessionId));
         }
 
-        if (!_deps.Authz.CanReadSession(p, def))
+        if (!_deps.Authz.CanReadSession(p, def, byLink))
         {
             TellDenied(p, sessionId, 403, "read_denied");
             return (null, DetailError(403, "insufficient privileges"));
@@ -130,7 +130,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleSessionMode(HttpContext ctx, string sessionId)
     {
-        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.mode").ConfigureAwait(false);
+        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.mode", atTerminal: true).ConfigureAwait(false);
         if (err is not null) return err;
         var body = await ReadJson(ctx).ConfigureAwait(false);
         var mode = Str(body, "input_mode").Trim();
@@ -180,7 +180,7 @@ public sealed partial class UtermServer
     /// </summary>
     private async Task<IResult> HandleAnalyzeSession(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (_, err) = await TryReadableSession(ctx, sessionId, byLink: false).ConfigureAwait(false);
         if (err is not null) return err;
         if (!_deps.Registry.TryGetStatus(sessionId, out _))
         {
@@ -188,7 +188,7 @@ public sealed partial class UtermServer
         }
 
         var analysis = _liveConnectors.TryGetValue(sessionId, out var connector)
-            ? connector.Analysis()
+            ? connector.GetAnalysis()
             : ConnectorOffline;
         return Results.Json(new { session_id = sessionId, analysis }, JsonOpts);
     }

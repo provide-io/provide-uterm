@@ -163,6 +163,8 @@ class _FakeRequest:
     def __init__(self, *, client_host: str | None = CLIENT_HOST, principal: _Principal | None = None) -> None:
         self.client = _Client(client_host) if client_host is not None else None
         self.state = _State(principal)
+        # No app: nobody has the lease end with the right to it.
+        self.scope: dict[str, Any] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -443,7 +445,7 @@ async def test_successful_acquire_returns_the_exact_body_and_side_effects() -> N
         (WID, "hijack_acquired", {"hijack_id": FIXED_HIJACK_ID, "owner": "dashboard", "lease_s": 42})
     ]
     assert hub.broadcast_calls == [WID]
-    assert hub.try_acquire_calls == [{**EXPECTED_TRY_ACQUIRE_CALL, "acquired_by": "alice-1"}]
+    assert hub.try_acquire_calls == [{**EXPECTED_TRY_ACQUIRE_CALL, "acquired_by": "/alice-1"}]
     assert hub.release_calls == []
 
 

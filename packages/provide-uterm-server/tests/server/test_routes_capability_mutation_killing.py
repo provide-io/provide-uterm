@@ -23,10 +23,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
+
+from .tenant_helpers import authz_in_tenant
 
 
 def _request(
@@ -96,25 +98,13 @@ class TestSseCapabilityHandler:
 
         gen = _gen()
         reg.stream_session_events = MagicMock(return_value=gen)
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=True)
 
-        wrapped = _gen()
-        wrap = MagicMock(return_value=wrapped)
-        streams = object()
-        with (
-            patch("provide.uterm.server.routes.sse.stream_until_revoked", wrap),
-            patch("provide.uterm.server.routes.sse.share_viewer_streams", MagicMock(return_value=streams)) as find,
-        ):
-            req = _sse_request(registry=reg, authz_obj=az, principal=principal)
-            resp = await ep(req, "s1")
+        resp = await ep(_sse_request(registry=reg, authz_obj=az, principal=principal), "s1")
         reg.get_definition.assert_awaited_once_with("s1")
         az.can_read_session.assert_awaited_once_with(principal, definition)
-        # The registry's stream is relayed through the revocation wrapper, which
-        # is told whose stream it is and for which session.
-        find.assert_called_once_with(req.app)
-        wrap.assert_called_once_with(gen, streams, az, principal, "s1")
-        assert resp.body_iterator is wrapped
+        assert resp.body_iterator is gen
 
     async def test_sets_the_proxy_buffering_headers(self) -> None:
         """These two headers are what stop a proxy buffering the stream shut.
@@ -122,13 +112,13 @@ class TestSseCapabilityHandler:
         mutants are equivalent and allowlisted; the VALUES are case-sensitive."""
         ep = _sse_handler()
         reg = MagicMock()
-        reg.get_definition = AsyncMock(return_value=SimpleNamespace(owner=None))
+        reg.get_definition = AsyncMock(return_value=SimpleNamespace(owner=None, tenant_id=None))
 
         async def _gen() -> Any:  # pragma: no cover
             yield "x"
 
         reg.stream_session_events = MagicMock(return_value=_gen())
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=True)
 
         resp = await ep(_sse_request(registry=reg, authz_obj=az, principal=object()), "s1")
@@ -235,7 +225,9 @@ def _session_request(*, registry: Any, authz_obj: Any, principal: Any = None) ->
             "uterm_authz": authz_obj,
             "uterm_tunnel_tokens": {},
         },
-        state={"uterm_principal": principal if principal is not None else SimpleNamespace(subject_id="u1")},
+        state={
+            "uterm_principal": principal if principal is not None else SimpleNamespace(tenant_id=None, subject_id="u1")
+        },
     )
 
 
@@ -246,7 +238,7 @@ def _registry_with(definition: Any) -> MagicMock:
 
 
 def _authz(route: _Route, *, allow: bool) -> MagicMock:
-    az = MagicMock()
+    az = authz_in_tenant()
     setattr(az, route.authz_method, AsyncMock(return_value=allow))
     az.is_admin = AsyncMock(return_value=True)
     return az
@@ -261,8 +253,8 @@ class TestSessionCapabilityHandlers:
 
     @pytest.mark.parametrize("route", _ROUTES, ids=_IDS)
     async def test_denied_is_403_with_the_exact_capability_consulted(self, route: _Route) -> None:
-        definition = SimpleNamespace(owner=None)
-        principal = SimpleNamespace(subject_id="u1")
+        definition = SimpleNamespace(owner=None, tenant_id=None)
+        principal = SimpleNamespace(tenant_id=None, subject_id="u1")
         az = _authz(route, allow=False)
         req = _session_request(registry=_registry_with(definition), authz_obj=az, principal=principal)
 
@@ -281,7 +273,7 @@ class TestSessionCapabilityHandlers:
 
     @pytest.mark.parametrize("route", _KEYERROR_ROUTES, ids=_KEYERROR_IDS)
     async def test_missing_session_is_404_naming_the_id(self, route: _Route) -> None:
-        reg = _registry_with(SimpleNamespace(owner=None))
+        reg = _registry_with(SimpleNamespace(owner=None, tenant_id=None))
         setattr(reg, route.registry_method, AsyncMock(side_effect=KeyError("gone")))
         req = _session_request(registry=reg, authz_obj=_authz(route, allow=True))
 
@@ -292,7 +284,7 @@ class TestSessionCapabilityHandlers:
 
     @pytest.mark.parametrize("route", _ROUTES, ids=_IDS)
     async def test_forwards_the_session_id_to_the_registry(self, route: _Route) -> None:
-        reg = _registry_with(SimpleNamespace(owner=None))
+        reg = _registry_with(SimpleNamespace(owner=None, tenant_id=None))
         setattr(reg, route.registry_method, AsyncMock(return_value=MagicMock()))
         req = _session_request(registry=reg, authz_obj=_authz(route, allow=True))
 

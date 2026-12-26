@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-import json
 import math
 from collections import defaultdict
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.shell import _http
 from provide.uterm.shell._output import CLEAR_SCREEN, PROMPT, error_msg
 from provide.uterm.shell.commands._flags import FlagError, off_the_loop, speed
@@ -67,11 +67,11 @@ async def cmd_cast(arg: str, *, send: _http.Send | None = None) -> list[str] | A
 def _output_event(line: str) -> tuple[float, str] | None:
     """The time and the text of a line that records output."""
     try:
-        event = json.loads(line)
+        event = loads(line)
         if isinstance(event, list) and len(event) >= 3 and event[1] == "o":
             at = float(event[0])
             return (at, str(event[2])) if math.isfinite(at) else None
-    except (ValueError, TypeError, OverflowError, RecursionError):
+    except (ValueError, TypeError, OverflowError):
         pass  # no event: skipped like any other line that is not output
     return None
 
@@ -84,8 +84,8 @@ def _frames(recording: bytes, fps: float) -> list[str]:
         raise CastError("empty cast file")
 
     try:
-        header = json.loads(lines[0])
-    except (ValueError, RecursionError) as exc:
+        header = loads(lines[0])
+    except ValueError as exc:
         raise CastError(f"invalid cast header: {exc}") from None
     if not isinstance(header, dict):
         raise CastError("invalid cast header: header is not an object")

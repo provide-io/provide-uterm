@@ -37,6 +37,8 @@ class ConnectionProfile(ServerBaseModel):
 
     profile_id: str
     owner: str
+    # The owner's tenant, set by the server. People of another do not reach the profile.
+    tenant_id: str | None = None
     name: str
     connector_type: Literal["ssh", "telnet", "websocket", "ushell", "shell"]
     host: str | None = None
@@ -46,7 +48,7 @@ class ConnectionProfile(ServerBaseModel):
     input_mode: Literal["open", "hijack"] = "open"
     recording_enabled: bool = False
     visibility: Literal["private", "shared"] = "private"
-    # Profile visibility: "private" = owner-only, "shared" = all authenticated users.
+    # Profile visibility: "private" = owner-only, "shared" = everybody of the owner's tenant.
     # Distinct from session Visibility which uses ("public", "operator", "private").
     created_at: float
     updated_at: float

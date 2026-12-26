@@ -1,0 +1,130 @@
+.content {
+  padding: 20px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.content h1,
+.content h2 {
+  font-weight: 500;
+}
+
+.lead {
+  color: var(--text-secondary);
+  margin-bottom: 20px;
+}
+
+.error {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-danger);
+  color: var(--text-danger);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.empty {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--border-primary);
+  border-radius: var(--radius-md);
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.refused {
+  font-size: 11px;
+  font-weight: 400;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-warning);
+  color: var(--text-warning);
+}
+
+.fingerprint {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.warning {
+  font-size: 12px;
+  color: var(--text-danger);
+  margin-top: 6px;
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.divider {
+  border-top: 0.5px solid var(--border-primary);
+  padding-top: 20px;
+  margin-top: 20px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.key {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 0.5px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
+
+.key:focus-visible {
+  outline: 1px solid var(--info);
+}
+
+@media (max-width: 560px) {
+  .row {
+    flex-direction: column;
+  }
+}

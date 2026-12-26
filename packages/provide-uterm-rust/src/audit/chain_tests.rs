@@ -84,7 +84,9 @@ fn event(detail: Value) -> AuditEvent {
     AuditEvent {
         action: "test.event".to_owned(),
         principal: "al\u{ef}ce\n\u{2028}".to_owned(),
+        tenant_id: None,
         session_id: "s1".to_owned(),
+        session_tenant_id: Some("acme".to_owned()),
         source_ip: "127.0.0.1".to_owned(),
         detail,
     }
@@ -247,7 +249,7 @@ fn as_deep_as_it_is(text: &str) -> Value {
 fn a_record_is_written_as_in_the_reference() {
     let golden = golden();
     let cases = golden["written"].as_array().unwrap();
-    assert_eq!(cases.len(), 7);
+    assert_eq!(cases.len(), 10);
     for case in cases {
         let log = Log::new();
         let clock = Arc::new(ManualClock::new(case["ts"].as_f64().unwrap()));
@@ -259,7 +261,9 @@ fn a_record_is_written_as_in_the_reference() {
                 .as_str()
                 .unwrap()
                 .to_owned(),
+            tenant_id: case["tenant_id"].as_str().map(str::to_owned),
             session_id: String::new(),
+            session_tenant_id: case["session_tenant_id"].as_str().map(str::to_owned),
             source_ip: String::new(),
             detail: as_deep_as_it_is(text("detail_json")),
         };
@@ -347,6 +351,21 @@ fn a_record_that_fails_is_taken_back() {
     file.length_is_fixed.set(false);
     assert_eq!(write("2\n"), said("", "one\n2\n"));
     assert_eq!(write("3\n"), said("", "one\n2\n3\n"));
+}
+
+/// The same on a disk: half of a line is taken out of the file itself.
+#[test]
+fn half_a_record_is_taken_out_of_the_file() {
+    let mut file = tempfile::tempfile().unwrap();
+    std::io::Write::write_all(&mut file, b"one\ntw").unwrap();
+    let mut torn_at = Some(4);
+    // What a chain appends to is open for appending.
+    std::io::Seek::seek(&mut file, io::SeekFrom::Start(4)).unwrap();
+    write_line(&file, &mut torn_at, "2\n").unwrap();
+    std::io::Seek::rewind(&mut file).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+    assert_eq!((text.as_str(), torn_at), ("one\n2\n", None));
 }
 
 /// Whoever put another file there meanwhile finds it as it was.

@@ -27,7 +27,6 @@ Callers should not import the underlying HTTP library directly.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -36,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 import httpcore2
 import httpx2
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.egress import assert_webhook_target_allowed
 
@@ -244,7 +244,7 @@ class Answer:
 
     def json(self) -> Any:
         """The answer's body, read as JSON."""
-        return json.loads(self.content)
+        return loads(self.content)
 
 
 async def send_checked(

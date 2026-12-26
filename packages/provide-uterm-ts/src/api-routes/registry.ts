@@ -47,18 +47,18 @@ const MADE_ID = "[A-Za-z0-9_-]{1,64}";
  * A session is named by a person, in any script. That is the `[\w-]` of the
  * reference, whose `\w` is Unicode-aware where this engine's is not.
  */
-const PARAMETER_PATTERNS: Readonly<Record<string, string>> = {
-  session_id: "[\\p{L}\\p{N}_-]{1,200}",
-  tunnel_id: MADE_ID,
-  profile_id: MADE_ID,
-  webhook_id: MADE_ID,
-};
+const PARAMETER_PATTERNS: ReadonlyMap<string, string> = new Map([
+  ["session_id", "[\\p{L}\\p{N}_-]{1,200}"],
+  ["tunnel_id", MADE_ID],
+  ["profile_id", MADE_ID],
+  ["webhook_id", MADE_ID],
+]);
 
 /** A static segment, which is written by hand and may hold more than a parameter. */
 const STATIC_SEGMENT = /^[A-Za-z0-9._~-]+$/;
 
 /** What the parameter that a segment in braces stands for may hold. */
-const patternOf = (segment: string): string => PARAMETER_PATTERNS[segment.slice(1, -1)] as string;
+const patternOf = (segment: string): string => PARAMETER_PATTERNS.get(segment.slice(1, -1)) as string;
 
 /** Whether a static segment could be what a parameter holds. */
 function couldBe(parameter: string, segment: string): boolean {
@@ -130,7 +130,7 @@ function templateParameters(template: string): readonly string[] {
       const name = segment.slice(1, -1);
       // Two groups of one name is a regex error in some engines and a silent
       // last-wins in others.
-      if (!Object.hasOwn(PARAMETER_PATTERNS, name) || parameters.includes(name)) {
+      if (!PARAMETER_PATTERNS.has(name) || parameters.includes(name)) {
         throw new RouteDefinitionError("invalid route template parameter");
       }
       parameters.push(name);
@@ -189,11 +189,12 @@ function templatesIntersect(first: string, second: string): boolean {
  * Of what {@link STATIC_SEGMENT} lets through, only the dot means anything
  * outside of a class. Written here rather than taken from `pycompat` so this module
  * needs nothing from the Node-facing runtime and can be imported by the
- * browser SPA, which builds its request paths from this same table. A test
+ * browser SPA, which builds its request paths from this same table, and by
+ * consumers whose target is ES2020: nothing newer is used here. A test
  * pins it against the reference's escaper across the whole allowed alphabet.
  */
 function escapeSegment(segment: string): string {
-  return segment.replaceAll(".", "\\.");
+  return segment.replace(/\./g, "\\.");
 }
 
 /**

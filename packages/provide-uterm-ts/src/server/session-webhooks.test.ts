@@ -5,12 +5,15 @@
 
 /** Who is told what happens in a session, asked for over HTTP and delivered to an endpoint on this machine. */
 
+import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { clearEgressCache } from "../egress/index.ts";
 import { verifyWebhookSignature } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
 import { type FakeSocket, joinWorker, WORKER_TOKEN } from "../testing/socket-harness.ts";
 import type { BootstrapOptions, BootstrappedServer } from "./bootstrap.ts";
@@ -117,6 +120,13 @@ describe("a webhook", () => {
     expect((await ask(server, "GET", HOOKS)).body).toEqual({ webhooks: [plain] });
   });
 
+  it("is ended once, however often that is asked for at once", async () => {
+    const { server } = await build();
+    const { webhook_id: id } = (await ask(server, "POST", HOOKS, { url })).body;
+    const ended = await Promise.all([1, 2].map(() => ask(server, "DELETE", `${HOOKS}/${id}`)));
+    expect(ended.map(({ status }) => status).sort()).toEqual([200, 404]);
+  });
+
   it.each([
     ["POST", HOOKS],
     ["GET", HOOKS],
@@ -209,6 +219,31 @@ describe("what a webhook is sent", () => {
     const [signature, timestamp] = [headers["x-uterm-signature"], headers["x-uterm-timestamp"]].map(String);
     expect(verifyWebhookSignature("s", Buffer.from(body), signature, timestamp, { now: NOW })).toBe(true);
     expect(verifyWebhookSignature("t", Buffer.from(body), signature, timestamp, { now: NOW })).toBe(false);
+  });
+
+  it.each([
+    ["127.0.0.1", 1],
+    ["0.0.0.0", 0],
+  ])("goes to this machine from a server on %s: %i", async (host, count) => {
+    const token = randomBytes(32).toString("hex");
+    const auth = { ...JWT_AUTH, worker_bearer_token: token };
+    const log = recording();
+    const { server } = await build(
+      { auth, server: { host, public_base_url: "https://uterm.example" } },
+      { logger: log.logger },
+    );
+    const worker = await joinWorker(server.hub, "s1", token);
+    sockets.push(worker);
+    lookup = async () => "93.184.216.34";
+    const target = url.replace("127.0.0.1", "hook.example");
+    expect((await ask(server, "POST", HOOKS, { url: target, event_types: ["snapshot"] })).status).toBe(200);
+    // The name has moved since.
+    lookup = async () => "127.0.0.1";
+    clearEgressCache();
+    await show(worker, "hello");
+    const blocked = () => log.events("webhook_delivery_blocked").map(({ reason }) => reason);
+    await vi.waitFor(() => expect(arrived.length + blocked().length).toBe(1));
+    expect(blocked()).toEqual(count === 0 ? ["unsafe_destination"] : []);
   });
 
   it("is not signed without a secret", async () => {
@@ -357,8 +392,11 @@ describe("the end of a webhook", () => {
       return "93.184.216.34";
     };
     const target = row.when === "during" ? "https://hook.example/in" : url;
-    const { status } = await ask(server, "POST", HOOKS, { url: target, event_types: ["snapshot"] });
+    const { status, body } = await ask(server, "POST", HOOKS, { url: target, event_types: ["snapshot"] });
     expect(status).toBe(row.registered);
+    if (status === 404) {
+      expect(body).toEqual({ detail: "unknown session: s1" });
+    }
     if (row.when === "after") {
       await happen();
     }

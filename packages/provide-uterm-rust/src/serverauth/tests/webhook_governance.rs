@@ -68,7 +68,7 @@ async fn an_audit_is_signed_and_its_answer_counts() {
     assert_eq!(decision.action, PolicyAction::Deny);
     assert_eq!(decision.reason.as_deref(), Some("a robot"));
     let question = concat!(
-        r#"{"worker_id":"w","client_id":"ann","#,
+        r#"{"worker_id":"w","client_id":"ann","tenant_id":null,"session_tenant_id":null,"#,
         r#""heuristics":{"cps":40.0,"jitter":0.0,"timestamp":12.5},"#,
         r#""thresholds":{"max_cps":20.0,"min_jitter":null},"#,
         r#""metadata":{"principal":{"subject_id":"ann","roles":["admin"]}}}"#

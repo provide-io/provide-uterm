@@ -12,12 +12,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.models import ServerConfig, TunnelConfig
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, encode_frame
+
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(30)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -94,13 +98,12 @@ class TestFullDataFlow:
     def test_agent_to_browser_data_flow(self) -> None:
         """POST /api/tunnels -> agent /tunnel/{id} -> browser /ws/browser/{id}/term."""
         _cfg, app = _make_app()
-        client = TestClient(app)
+        with TestClient(app) as client:
+            # Create tunnel
+            tunnel = _create_tunnel(client, display_name="flow-test")
+            self._flows(client, tunnel["tunnel_id"], tunnel["worker_token"])
 
-        # Create tunnel
-        tunnel = _create_tunnel(client, display_name="flow-test")
-        tunnel_id = tunnel["tunnel_id"]
-        worker_token = tunnel["worker_token"]
-
+    def _flows(self, client: TestClient, tunnel_id: str, worker_token: str) -> None:
         # Agent connects to /tunnel/{id} with worker_token
         with (
             client.websocket_connect(

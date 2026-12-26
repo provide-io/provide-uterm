@@ -288,7 +288,7 @@ fn a_configuration_is_validated() {
         ("worker_id", |c| c.worker_id = String::new()),
         ("worker_id", |c| c.worker_id = "..".into()),
         ("worker_id", |c| c.worker_id = "a/b".into()),
-        ("worker_id", |c| c.worker_id = "x".repeat(129)),
+        ("worker_id", |c| c.worker_id = "x".repeat(201)),
         ("manager_url", |c| c.manager_url = String::new()),
         ("manager_url", |c| c.manager_url = "ftp://nope".into()),
         ("manager_url", |c| c.manager_url = "http://".into()),

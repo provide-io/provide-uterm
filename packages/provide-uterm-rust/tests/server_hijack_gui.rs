@@ -114,7 +114,7 @@ async fn start(targets: Vec<Definition>) -> TestServer {
         .build(move |builder| builder.graphical(registry))
         .start()
         .await;
-    server.add_session(WORKER, Some("u1"), "public");
+    server.add_session_of(TENANT, WORKER, Some("u1"), "public");
     server
 }
 
@@ -147,10 +147,9 @@ async fn lease(server: &TestServer, acquired_by: Option<&str>) -> Peer {
 fn give(server: &TestServer, console: Arc<dyn GraphicalSession>) {
     let hub = hub(server);
     let _ = hub.get_or_create(WORKER);
-    assert!(hub
-        .registry()
-        .set_graphical_session(WORKER, Some(console))
-        .is_ok());
+    let end = hub.registry().session_end(WORKER);
+    let attached = hub.registry().attach_console(WORKER, console, &end);
+    assert!(attached.is_ok());
 }
 
 /// The reference's answers and what reached the console.
@@ -171,7 +170,8 @@ async fn recorded_requests() {
         .await;
         let mut peer = None;
         if case["path"].as_str().unwrap().contains("hijack_id") && case["has_lease"] != false {
-            let by = case.get("acquired_by").map_or(Some("u1"), Value::as_str);
+            let by = case.get("acquired_by");
+            let by = by.map_or(Some("acme/u1"), Value::as_str);
             peer = Some(lease(&server, by).await);
         } else if case["known_worker"] == true {
             peer = Some(worker(&server, WORKER).await);
@@ -243,14 +243,14 @@ async fn recorded_requests() {
         }
         replayed += 1;
     }
-    assert_eq!(replayed, 54);
+    assert_eq!(replayed, 55);
 }
 
 /// What went wrong with a console is for the log.
 #[tokio::test]
 async fn a_failing_console() {
     let server = start(Vec::new()).await;
-    let _peer = lease(&server, Some("u1")).await;
+    let _peer = lease(&server, Some("acme/u1")).await;
     let caller = admin(Some(TENANT));
     for (verb, body, good_for) in [
         ("screenshot", None, 0),
@@ -351,14 +351,14 @@ async fn consoles_that_do_not_answer() {
 async fn a_leased_console_is_its_holders() {
     let corpus = golden("security_connectors");
     let cases = corpus["gui_lease"].as_array().unwrap();
-    assert_eq!(cases.len(), 4);
+    assert_eq!(cases.len(), 6);
     for case in cases {
         let server = start(Vec::new()).await;
         let _peer = lease(&server, case["acquired_by"].as_str()).await;
         give(&server, Recorder::new());
         // Every caller has a name here, so one without is one nobody knows.
         let caller = case["caller"].as_str().unwrap_or("nobody");
-        let caller = token(caller, "admin", json!({}));
+        let caller = token(caller, "admin", json!({"tenant_id": TENANT}));
         let verbs = case["status"].as_object().unwrap();
         assert_eq!(verbs.len(), 5);
         for (verb, status) in verbs {

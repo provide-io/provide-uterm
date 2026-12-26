@@ -267,7 +267,7 @@ class HijackLeaseManager:
         concurrent acquires still see it as taken, the pause is sent lock-free, and the
         lease is finalised under the lock (the ``finally`` rolls a stuck reservation back).
 
-        ``acquired_by`` is the authenticated subject the lease belongs to. It is part of
+        ``acquired_by`` is the person the lease belongs to (``identity_of``). It is part of
         the lease from the moment the lease exists, so nobody else can release it in between.
         """
         with tracer.start_as_current_span(

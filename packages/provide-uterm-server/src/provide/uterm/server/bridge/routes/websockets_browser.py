@@ -26,8 +26,10 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.control_channel import DataChunk, encode_control_frame
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.fanout._routes import record_send
 from provide.uterm.server.bridge.frames import make_error_frame
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
 if TYPE_CHECKING:
@@ -88,7 +90,7 @@ async def dispatch_browser_event(
 
     if mtype in ("presence_update", "queued_input", "control_request"):
         _dm_handle: Any = getattr(hub, "deckmux_handle_message", None)
-        if _dm_handle is not None:
+        if _dm_handle is not None and not only_watches(websocket):
             import os as _os
 
             _dm_msg_principal = None
@@ -105,6 +107,8 @@ async def dispatch_browser_event(
             _fo_is_admin = (
                 _fo_principal is not None
                 and _fo_principal.subject_id != "anonymous"
+                # A gateway's pass is good for the session it names, not for a group.
+                and _fo_principal.gateway is None
                 and _fo_authz is not None
                 and await _fo_authz.is_admin(_fo_principal)
             )
@@ -123,9 +127,8 @@ async def dispatch_browser_event(
                     refusal = make_error_frame(f"{_fo_key} must be a string")
                     await websocket.send_text(encode_control_frame(refusal))
                     return role, can_hijack, owned_hijack
-            _fo_subj = _fo_principal.subject_id
             # Verify caller has access to the group
-            _fo_group = await _fo_ctrl.get_group(_fo_group_id, principal=_fo_subj)
+            _fo_group = await _fo_ctrl.get_group(_fo_group_id, principal=identity_of(_fo_principal))
             if _fo_group is None:
                 return role, can_hijack, owned_hijack  # caller doesn't own/have access
             _fo_result = await _fo_ctrl.send(
@@ -133,7 +136,7 @@ async def dispatch_browser_event(
                 _fo_data,
                 principal=_fo_principal,
             )
-            record_send(_fo_group_id, _fo_data, _fo_result, principal=_fo_subj)
+            record_send(_fo_group_id, _fo_data, _fo_result, principal=_fo_principal)
             await websocket.send_text(
                 encode_control_frame(
                     {

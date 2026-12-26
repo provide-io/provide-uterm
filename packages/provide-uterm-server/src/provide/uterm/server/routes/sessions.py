@@ -64,15 +64,19 @@ from provide.telemetry import get_tracer
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.models import model_dump
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
+    bulk_delete_filter,
     finite_number,
     principal,
+    refuse_tenant,
     registry,
     session_definition,
+    session_record,
     set_span_attrs,
     sid_not_found,
     source_ip,
@@ -102,7 +106,11 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         pairs = await registry(request).list_sessions_with_definitions()
-        results = [model_dump(status) for status, definition in pairs if await az.can_read_session(p, definition)]
+        results = [
+            session_record(model_dump(status), within=await az.reaches(p, definition))
+            for status, definition in pairs
+            if await az.can_read_session(p, definition)
+        ]
         if tag:
             results = [s for s in results if set(tag) & set(s.get("tags", []))]
         if connector_type:
@@ -133,21 +141,17 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         az = authz(request)
         if not await az.is_admin(p):
             raise HTTPException(status_code=403, detail="admin privileges required for bulk delete")
-        filt = payload.get("filter", {})
-        if not isinstance(filt, dict):
-            raise HTTPException(status_code=422, detail="filter must be an object")
-        filter_state = str(filt.get("state", "")).strip() or None
+        filt = bulk_delete_filter(payload)
+        filter_state = filt.get("state")
         older_than_s = finite_number(filt, "older_than_s")
         reg = registry(request)
         pairs = await reg.list_sessions_with_definitions()
 
         now = time.time()
-        to_delete: list[str] = []
+        to_delete: dict[str | None, list[str]] = {}
         for status, definition in pairs:
-            if not await az.can_mutate_session(
-                p, definition, "session.control.delete"
-            ):  # pragma: no cover -- admin always passes
-                continue
+            if not await az.can_mutate_session(p, definition, "session.control.delete"):
+                continue  # Another tenant's.
             dumped = model_dump(status)
             if filter_state and dumped.get("lifecycle_state") != filter_state:
                 continue
@@ -155,18 +159,20 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 stopped_at = dumped.get("stopped_at")
                 if stopped_at is None or (now - float(stopped_at)) < older_than_s:
                     continue
-            to_delete.append(definition.session_id)
-        for sid in to_delete:
-            await reg.delete_session(sid)
-        if to_delete:
+            to_delete.setdefault(definition.tenant_id, []).append(definition.session_id)
+        for tenant_id, session_ids in to_delete.items():
+            for sid in session_ids:
+                await reg.delete_session(sid)
             audit_event(
                 "session.bulk_delete",
                 principal=p.subject_id,
-                session_id=",".join(to_delete),
+                tenant_id=p.tenant_id,
+                session_id=",".join(session_ids),
+                session_tenant_id=tenant_id,
                 source_ip=source_ip(request),
-                detail={"count": len(to_delete), "filter": filt},
+                detail={"count": len(session_ids), "filter": filt},
             )
-        return {"deleted": len(to_delete)}
+        return {"deleted": sum(map(len, to_delete.values()))}
 
     async def create_session(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         p = principal(request)
@@ -174,7 +180,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         kind = str(payload.get("connector_type"))
         if not await az.can_create_session(p) or not await az.can_use_connector(p, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        mutable_payload = dict(payload)
+        refuse_tenant(payload)
+        mutable_payload = {**payload, "tenant_id": p.tenant_id}
         requested_owner = mutable_payload.get("owner")
         if not await az.is_admin(p):
             if requested_owner not in {None, p.subject_id}:
@@ -198,7 +205,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.create",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=str(mutable_payload.get("session_id", "")),
+            session_tenant_id=p.tenant_id,
             source_ip=source_ip(request),
         )
         return model_dump(session)
@@ -213,7 +222,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             session = await registry(request).get_session(session_id)
         except KeyError:
             raise sid_not_found(session_id) from None
-        return model_dump(session)
+        return session_record(model_dump(session), within=not only_watches(request))
 
     async def patch_session(
         request: Request,
@@ -227,6 +236,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_mutate_session(p, definition, "session.control.update"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        refuse_tenant(payload)
         owner_change = "owner" in payload
         if owner_change and not await az.is_admin(p):
             raise HTTPException(status_code=403, detail="admin privileges required to reassign owner")
@@ -247,7 +257,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 audit_event(
                     "session.owner_change",
                     principal=p.subject_id,
+                    tenant_id=p.tenant_id,
                     session_id=session_id,
+                    session_tenant_id=definition.tenant_id,
                     source_ip=source_ip(request),
                     detail={"from": previous_owner, "to": definition.owner},
                 )
@@ -277,7 +289,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.delete",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=session_id,
+            session_tenant_id=definition.tenant_id,
             source_ip=source_ip(request),
         )
         return {"ok": True}
@@ -389,7 +403,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.annotate",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=session_id,
+            session_tenant_id=definition.tenant_id,
             source_ip=source_ip(request),
             detail=evt["data"],
         )
@@ -399,7 +415,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         definition = await session_definition(request, session_id)
-        if not await az.can_read_session(p, definition, by_link=False):
+        # It gives the session's worker something to do, which is more than watching.
+        if not (await az.belongs(p, definition) and await az.can_read_session(p, definition, by_link=False)):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         try:
             analysis = await registry(request).analyze_session(session_id)

@@ -92,11 +92,48 @@ describe("a watch", () => {
     expect(await seqs("")).toEqual([1, 2, 3]);
     expect(await seqs("?event_types=term,other,")).toEqual([1, 2]);
     expect(await seqs("?event_types=,&pattern=")).toEqual([1, 2, 3]);
-    expect(await seqs("?pattern=err|well")).toEqual([1, 2, 3]);
-    expect(await seqs("?pattern=err&event_types=snapshot")).toEqual([3]);
-    // As the reference writes an event out.
-    expect(await seqs(`?pattern=${encodeURIComponent("'data': 'all")}`)).toEqual([2]);
-    expect(await seqs("?max_events=2")).toEqual([1, 2]);
+    // It is looked for on the screen, which output is not.
+    expect(await seqs("?pattern=err|well")).toEqual([3]);
+    expect(await seqs("?pattern=err&event_types=term")).toEqual([]);
+    expect(await seqs("?max_events=2")).toEqual([2, 3]);
+    app.store.appendEvent("s1", "snapshot", { type: "snapshot", screen: `${"x".repeat(8191)}yz` });
+    expect(await seqs("?pattern=y")).toEqual([4]);
+    expect(await seqs("?pattern=z")).toEqual([]);
+  });
+
+  it("goes back as far as there are events", async () => {
+    const app = await printed("first", ...many(120));
+    const said = (await (await ask(app, "events/watch?max_events=1&event_types=term")).json()) as {
+      events: unknown[];
+    };
+    expect(said.events).toEqual([event(121, many(120).at(-1) as string)]);
+    app.store.appendEvent("s1", "other", {});
+    for (const [index] of many(110).entries()) {
+      app.store.appendEvent("s1", "more", { index });
+    }
+    const found = (await (await ask(app, "events/watch?event_types=other")).json()) as typeof said;
+    expect(found.events).toMatchObject([{ seq: 122, type: "other" }]);
+  });
+
+  it("is no more at once than the object has room for", async () => {
+    const app = await printed();
+    const big = "x".repeat(MAX_EVENT_PAGE_CHARS / 2);
+    for (let index = 0; index < 3; index += 1) {
+      app.store.appendEvent("s1", "term", { data: big });
+    }
+    const seqs = async (): Promise<number[]> =>
+      ((await (await ask(app, "events/watch")).json()) as { events: Array<{ seq: number }> }).events.map(
+        ({ seq }) => seq,
+      );
+    expect(await seqs()).toEqual([3]);
+    app.store.appendEvent("s1", "term", { data: `${big}${big}` });
+    expect(await seqs()).toEqual([4]);
+    const wrapped = JSON.stringify({ data: "" }).length;
+    app.store.appendEvent("s1", "term", { data: "x" });
+    app.store.appendEvent("s1", "term", { data: "x".repeat(MAX_EVENT_PAGE_CHARS - 2 * wrapped - 1) });
+    expect(await seqs()).toEqual([5, 6]);
+    app.store.appendEvent("s1", "term", { data: "xx" });
+    expect(await seqs()).toEqual([7]);
   });
 
   it.each([
