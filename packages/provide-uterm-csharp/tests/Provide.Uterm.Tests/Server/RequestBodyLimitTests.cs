@@ -83,6 +83,13 @@ public sealed class RequestBodyLimitTests
         Assert.StartsWith("HTTP/1.1 413 ", got, StringComparison.Ordinal);
         Assert.Contains("Connection: close", got, StringComparison.OrdinalIgnoreCase);
         if (leaves) client.Client.Shutdown(SocketShutdown.Send);
-        Assert.Equal(0, await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        try
+        {
+            Assert.Equal(0, await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        catch (IOException error) when (leaves && error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+        {
+            // The web server may reset a connection whose request was broken off. The answer has been read by then.
+        }
     }
 }
