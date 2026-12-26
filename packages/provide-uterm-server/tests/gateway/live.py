@@ -78,8 +78,9 @@ class Live:
 
 
 @asynccontextmanager
-async def live(directory: Path, **auth: Any) -> AsyncGenerator[Live]:
-    keys = create_keys(directory / "office")
+async def live(directory: Path, *, keys: GatewayKeys | None = None, **auth: Any) -> AsyncGenerator[Live]:
+    """The gateway is *office*; its new keys are in the directory of that name unless there are *keys* already."""
+    keys = keys or create_keys(directory / "office")
     door = socket.create_server((LOOPBACK, 0))
     url = f"http://{LOOPBACK}:{door.getsockname()[1]}"
     config = config_from_mapping(
