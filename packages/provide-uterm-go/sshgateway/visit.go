@@ -23,6 +23,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sshkeytext"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 const (
@@ -285,7 +286,7 @@ func pieces(text string) func(func(string) bool) {
 func show(ctx context.Context, socket *websocket.Conn, view *view) closing {
 	decoder := controlchannel.NewDecoder(controlchannel.DecoderOptions{})
 	for {
-		_, message, err := socket.Read(ctx)
+		_, message, err := wsalive.Read(ctx, socket)
 		if err != nil {
 			var closed websocket.CloseError
 			if errors.As(err, &closed) {
