@@ -189,7 +189,7 @@ func (s *writeFailSource) Close() error { return nil }
 // A PTY that refuses inbound bytes ends the bridge instead of spinning.
 func TestBridgeShareEndsWhenThePTYRefusesInput(t *testing.T) {
 	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-		_ = c.Write(ctx, websocket.MessageBinary, []byte("typed"))
+		_ = c.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(tunnelclient.ChannelData, []byte("typed"), tunnelclient.FlagData))
 		for {
 			if _, _, err := c.Read(ctx); err != nil {
 				return
