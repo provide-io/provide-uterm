@@ -26,7 +26,6 @@ public class TermSessionTransportCloseVectorTests
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> NotPorted = new Dictionary<string, string>
     {
-        ["telnet/rx-buffer-cap"] = "the C# TelnetTransport strips IAC per chunk and keeps no receive buffer to cap",
         ["chaos/injected-disconnect"] = "the C# port has no chaos transport",
     };
 
@@ -150,6 +149,7 @@ public class TermSessionTransportCloseVectorTests
         {
             "eof" => await EndOfStreamClose(),
             // Receive and send both hand the stream's IOException to FromSocketError.
+            "rx_buffer_cap" => await NoEndClose(),
             "reset" => TransportClose.FromSocketError(StreamError(SocketError.ConnectionReset)),
             "broken_pipe" => TransportClose.FromSocketError(StreamError(SocketError.Shutdown)),
             var other => throw new InvalidDataException($"no telnet driver for {other}"),
@@ -159,6 +159,18 @@ public class TermSessionTransportCloseVectorTests
 
     private static IOException StreamError(SocketError error) =>
         new("stream failed", new SocketException((int)error));
+
+    private static async Task<TransportClose> NoEndClose()
+    {
+        var (transport, server) = await TermSessionTransportCloseLiveTests.ConnectTelnet(peer =>
+        {
+            peer.Send([255, 250]);
+            peer.Send(new byte[TelnetTransport.MaxUnread]);
+        });
+        var err = await Assert.ThrowsAsync<TransportClosedException>(() => transport.ReceiveAsync(4096, Wait));
+        await server;
+        return err.Close;
+    }
 
     private static async Task<TransportClose> EndOfStreamClose()
     {
