@@ -45,6 +45,14 @@ def _read_initial_browser_messages(browser: Any) -> tuple[dict[str, Any], dict[s
     return hello, hijack_state
 
 
+def _until_awaited(mock: AsyncMock) -> None:
+    for _ in range(500):
+        if mock.await_count:
+            return
+        time.sleep(0.01)
+    raise AssertionError("never awaited")
+
+
 def _read_worker_snapshot_req(worker: Any) -> dict[str, Any]:
     msg = worker.receive_json()
     assert msg["type"] == "snapshot_req"
@@ -318,7 +326,8 @@ def test_browser_term_test_mode_forces_admin_and_skips_deckmux_principal(
         hello, _ = _read_initial_browser_messages(browser)
         # admin hello advertises can_hijack / elevated role surface.
         assert hello["type"] == "hello"
-        assert connect_mock.await_count >= 1
+        # The browser is told both frames before the server gets there.
+        _until_awaited(connect_mock)
         # principal kw must be omitted/None so each tab gets a fresh DeckMux id.
         call_kwargs = connect_mock.await_args.kwargs if connect_mock.await_args else {}
         assert call_kwargs.get("principal") is None
@@ -332,8 +341,9 @@ def test_browser_term_test_mode_forces_admin_and_skips_deckmux_principal(
             browser.send_json({"type": "snapshot_req"})
             msg = worker.receive_json()
             assert msg["type"] == "snapshot_req"
+            # That may be the request made for the browser when it came.
+            _until_awaited(handle_mock)
 
-        assert handle_mock.await_count >= 1
         msg_kwargs = handle_mock.await_args.kwargs if handle_mock.await_args else {}
         assert msg_kwargs.get("principal") is None
 
