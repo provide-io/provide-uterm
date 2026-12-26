@@ -89,16 +89,23 @@ def _update_command_history(agent_status: AgentStatusBase, seq: int, **updates: 
 
 
 def _queue_manager_command(agent_status: AgentStatusBase, command_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Have a command wait for the agent, in place of one it has not taken.
+
+    Its number is one no command before it had: a worker says with each report
+    which one it has, and is given none with that number.
+    """
     replaced_seq = int(getattr(agent_status, "pending_command_seq", 0) or 0)
+    numbers = (int(row.get("seq") or 0) for row in _command_history_rows(agent_status))
+    seq = max(replaced_seq, *numbers, 0) + 1
     if replaced_seq > 0 and getattr(agent_status, "pending_command_type", None):
         _update_command_history(
             agent_status,
             replaced_seq,
             status="replaced",
-            replaced_by=replaced_seq + 1,
+            replaced_by=seq,
             updated_at=time.time(),
         )
-    agent_status.pending_command_seq = replaced_seq + 1
+    agent_status.pending_command_seq = seq
     agent_status.pending_command_type = command_type
     agent_status.pending_command_payload = dict(payload)
     queued = {
