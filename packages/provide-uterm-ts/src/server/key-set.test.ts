@@ -94,17 +94,17 @@ describe("when the keys are fetched", () => {
     expect(wire.arrived).toHaveLength(2);
   });
 
-  it("is again as soon as the keys have lived for five minutes", async () => {
+  it("is again for a key that is not there, as soon as thirty seconds have gone by", async () => {
     let at = 0;
     const keys = keySet({ mono: () => at });
     wire.answer = () => ({ body: published(["k1"]) });
     for (const [seconds, fetches] of [
       [0, 1],
-      [299.9, 1],
-      [300, 2],
+      [29.9, 1],
+      [30, 2],
     ] as const) {
       at = seconds;
-      expect(await has(keys, "k1")).toBe(true);
+      expect(await has(keys, "k2")).toBe(false);
       expect(wire.arrived).toHaveLength(fetches);
     }
   });
