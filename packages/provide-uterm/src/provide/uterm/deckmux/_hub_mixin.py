@@ -15,10 +15,9 @@ the DeckMux responsibility into :class:`DeckMuxPresence` (in
   ``test_websockets_coverage`` suite monkey-patches the same names on
   hub instances; both paths require the methods to live on the host
   class.
-* Several deckmux tests read ``hub._presence_stores`` /
-  ``hub._transfer_managers`` and call ``hub._get_presence_store(...)``
-  directly. The facade preserves those attributes by aliasing them to
-  the service's containers (same dict objects, not copies).
+* Several deckmux tests read ``hub._transfer_managers`` and call
+  ``hub._get_presence_store(...)`` directly. The facade aliases the first
+  to the service's container (the same dict object, not a copy).
 
 The service owns the state and logic; the mixin only forwards.
 """
@@ -42,8 +41,7 @@ class DeckMuxMixin:
     facade exists so that:
 
     * Existing call sites can keep using ``hub.deckmux_on_browser_*``
-      and the legacy ``hub._presence_stores`` / ``hub._get_presence_store``
-      patterns.
+      and ``hub._get_presence_store``.
     * Tests that monkey-patch ``hub.deckmux_on_browser_connect`` on a
       hub instance continue to work (instance attributes shadow these
       method bindings).
@@ -73,15 +71,9 @@ class DeckMuxMixin:
         """
         self._deckmux_init()
 
-    # -- Backward-compatible container aliases ----------------------------
-    # ``hub._presence_stores`` / ``hub._transfer_managers`` are read
-    # directly by tests (and an e2e ssh test). Expose them as properties
-    # backed by the service's containers — same dict objects, so
-    # mutations via either name stay in sync.
-
-    @property
-    def _presence_stores(self) -> dict[str, PresenceStore]:
-        return self.deckmux.presence_stores
+    # -- Container alias --------------------------------------------------
+    # ``hub._transfer_managers`` is read directly by tests: the service's own
+    # dict object, so a change through either name is seen through the other.
 
     @property
     def _transfer_managers(self) -> dict[str, TransferManager]:

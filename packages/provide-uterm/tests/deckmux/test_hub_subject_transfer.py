@@ -2,11 +2,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Gap #8: DeckMux owner/control-transfer via the SSH identity-frame path.
+"""Owner and control transfer among people who signed in.
 
-Verifies that PresenceStore keys and control-transfer payloads use real
-subjects (e.g. ``"sre:alice"``) rather than an anonymous per-connection id when users
-arrive through ``identity_as_principal(ResolvedIdentity(...))``.
+The presence store and the payloads of a transfer name the subject (``"sre:alice"``),
+not the id that a connection without one gets.
 """
 
 from __future__ import annotations
@@ -16,8 +15,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from provide.uterm.auth import ResolvedIdentity
-from provide.uterm.deckmux import identity_as_principal
 from provide.uterm.deckmux._hub_mixin import DeckMuxMixin
 
 pytestmark = pytest.mark.asyncio
@@ -58,8 +55,8 @@ async def test_identity_principals_have_real_subject_keys() -> None:
     ws_alice = _FakeWS()
     ws_bob = _FakeWS()
 
-    principal_alice = identity_as_principal(ResolvedIdentity(subject="sre:alice", claims={"display_name": "Alice"}))
-    principal_bob = identity_as_principal(ResolvedIdentity(subject="sre:bob", claims={"display_name": "Bob"}))
+    principal_alice = _FakePrincipal("sre:alice", "Alice")
+    principal_bob = _FakePrincipal("sre:bob", "Bob")
 
     await hub.deckmux_on_browser_connect("w1", ws_alice, "operator", principal=principal_alice)
     result = await hub.deckmux_on_browser_connect("w1", ws_bob, "viewer", principal=principal_bob)
@@ -100,8 +97,8 @@ async def test_control_request_grants_to_real_subject() -> None:
     ws_alice = _FakeWS()
     ws_bob = _FakeWS()
 
-    principal_alice = identity_as_principal(ResolvedIdentity(subject="sre:alice", claims={"display_name": "Alice"}))
-    principal_bob = identity_as_principal(ResolvedIdentity(subject="sre:bob", claims={"display_name": "Bob"}))
+    principal_alice = _FakePrincipal("sre:alice", "Alice")
+    principal_bob = _FakePrincipal("sre:bob", "Bob")
 
     await hub.deckmux_on_browser_connect("w1", ws_alice, "operator", principal=principal_alice)
     await hub.deckmux_on_browser_connect("w1", ws_bob, "viewer", principal=principal_bob)
@@ -142,8 +139,8 @@ async def test_disconnect_clears_owner_and_leaves_alice() -> None:
     ws_alice = _FakeWS()
     ws_bob = _FakeWS()
 
-    principal_alice = identity_as_principal(ResolvedIdentity(subject="sre:alice", claims={"display_name": "Alice"}))
-    principal_bob = identity_as_principal(ResolvedIdentity(subject="sre:bob", claims={"display_name": "Bob"}))
+    principal_alice = _FakePrincipal("sre:alice", "Alice")
+    principal_bob = _FakePrincipal("sre:bob", "Bob")
 
     await hub.deckmux_on_browser_connect("w1", ws_alice, "operator", principal=principal_alice)
     await hub.deckmux_on_browser_connect("w1", ws_bob, "viewer", principal=principal_bob)
@@ -180,7 +177,7 @@ async def test_disconnect_clears_owner_and_leaves_alice() -> None:
 
 async def test_control_transfer_works_with_anonymous_principal() -> None:
     """Same control-request flow with ``principal=None`` (anonymous) must
-    continue to function — confirming the identity-principal adapter doesn't
+    continue to function — confirming that a subject doesn't
     break the anonymous code path."""
     hub = _FakeHub()
     ws = _FakeWS()

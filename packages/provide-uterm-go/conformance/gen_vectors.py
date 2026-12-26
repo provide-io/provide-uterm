@@ -29,7 +29,6 @@ sys.path.insert(0, "packages/provide-uterm/src")
 from provide.uterm import ansi as _ansi
 from provide.uterm import screen as _screen
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
-from provide.uterm.control_channel_builders import make_identity
 from provide.uterm.deckmux._names import generate_color, generate_initials, generate_name
 from provide.uterm.emulator import TerminalEmulator
 
@@ -50,7 +49,7 @@ _CONTROL_PAYLOADS = [
     {"type": "hello", "worker_id": "w1", "capabilities": {"a": [1, 2, {"b": None}]}},
     {"type": "term", "data": "héllo → unicode 😀", "ts": 1234.5},
     {"type": "hijack_state", "hijacked": True, "owner": "op:alice", "lease_expires_at": 42.0},
-    {"type": "identity", "subject": "user:bob", "claims": {"role": "oncall", "n": 3}},
+    {"type": "resume", "token": "rtok", "player_id": 3},
 ]
 
 _TERMINAL_DATA = [
@@ -77,12 +76,6 @@ _HMAC_CASES = [
     ("secret-key-abc", "webhook body one"),
     ("another→secret", '{"json":true,"n":42}'),
     ("", "empty-secret-body"),  # must fail-closed on both sides
-]
-
-_IDENTITY_SIG_CASES = [
-    ("user:alice", {"role": "oncall"}, "hmac-secret-1"),
-    ("player:42", {"nested": {"a": [1, 2.5, "x"]}, "u": "→😀"}, "s2"),
-    ("svc:bot", {}, "s3"),
 ]
 
 
@@ -115,15 +108,6 @@ def main() -> None:
         "normalize_colors": [{"in": t, "out": _ansi.normalize_colors(t)} for t in _ANSI_TOKENS],
         "upgrade_256": [{"in": t, "out": _ansi.upgrade_to_256(t)} for t in _ANSI_TOKENS],
         "webhook_hmac": [{"secret": s, "body": b, "sig": _webhook_signature(s, b)} for s, b in _HMAC_CASES],
-        "identity_signature": [
-            {
-                "subject": subj,
-                "claims": claims,
-                "secret": secret,
-                "frame": make_identity(subj, claims=claims, secret=secret),
-            }
-            for subj, claims, secret in _IDENTITY_SIG_CASES
-        ],
         "deck_identity": [
             {
                 "user_id": uid,

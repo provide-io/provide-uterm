@@ -19,7 +19,6 @@ from provide.uterm.gateway._gateway import (
     _skip_subneg_sequence,
     _strip_iac,
 )
-from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 # ---------------------------------------------------------------------------
 # CRLF normalization
@@ -239,42 +238,3 @@ class TestHandleWsControl:
         result = await _handle_ws_control(msg, holder, write_fn)
         assert result is True
         write_fn.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
-# _make_no_auth_server_class
-# ---------------------------------------------------------------------------
-
-
-class TestMakeNoAuthServerClass:
-    def test_returns_class(self) -> None:
-        import asyncssh
-
-        cls = _make_no_auth_server_class()
-        assert issubclass(cls, asyncssh.SSHServer)
-
-    async def test_begin_auth_requires_auth_but_accepts_all(self) -> None:
-        """begin_auth returns True so asyncssh exercises the pubkey handler,
-        but validate_public_key / validate_password accept unconditionally so
-        the gate behaves no-auth to callers while making the offered pubkey
-        available for per-fingerprint token routing."""
-        cls = _make_no_auth_server_class()
-        server = cls()
-        assert server.begin_auth("anyuser") is True
-        assert await server.validate_public_key("anyuser", object()) is True
-        assert server.validate_password("anyuser", "anything") is True
-        assert server.public_key_auth_supported() is True
-        assert server.password_auth_supported() is True
-
-    def test_kbdint_offered_and_accepts(self) -> None:
-        """Without a resolver, kbdint is offered AND actually completes: the
-        empty challenge + accepting response replace the previously-advertised-
-        but-silently-failing method."""
-        server = _make_no_auth_server_class()()
-        assert server.kbdint_auth_supported() is True
-        assert server.get_kbdint_challenge("u", "", "") == ("", "", "", [])
-        assert server.validate_kbdint_response("u", []) is True
-
-    def test_kbdint_disabled_when_resolver_required(self) -> None:
-        server = _make_no_auth_server_class(require_resolver=True)()
-        assert server.kbdint_auth_supported() is False

@@ -13,13 +13,12 @@ Two complementary subcommands:
         uterm proxy bbs.example.com 23 --port 9000 --path /ws/term
         uterm proxy bbs.example.com 22 --transport ssh
 
-``listen``  (telnet/SSH client -> WebSocket server)
-    Accepts traditional telnet and/or SSH clients and proxies to a
-    remote WebSocket terminal endpoint.
+``listen``  (telnet client -> WebSocket server)
+    Accepts traditional telnet clients and proxies to a remote WebSocket
+    terminal endpoint. SSH clients come in through ``gateway``.
 
         uterm listen wss://warp.provide.io/ws/terminal
-        uterm listen wss://warp.provide.io/ws/terminal --port 2112 --ssh-port 2222
-        uterm listen wss://warp.provide.io/ws/terminal --server-key /etc/host_key
+        uterm listen wss://warp.provide.io/ws/terminal --port 2112
 
 ``share``  (PTY -> tunnel WebSocket -> shareable URL)
     Shares a terminal session via a remote tunnel server.
@@ -49,6 +48,7 @@ from provide.uterm.server.connector_secrets import display_url
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from provide.uterm.gateway import TelnetWsGateway
     from provide.uterm.transports.base import ConnectionTransport
 
 from provide.uterm.defaults import TerminalDefaults
@@ -128,14 +128,14 @@ def _cmd_proxy(args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Subcommand: listen  (TCP/SSH server -> outbound WebSocket)
+# Subcommand: listen  (TCP server -> outbound WebSocket)
 # ---------------------------------------------------------------------------
 
 
 def _cmd_listen(args: argparse.Namespace) -> None:
-    """Start the TelnetWsGateway and/or SshWsGateway."""
+    """Start the TelnetWsGateway."""
     try:
-        from provide.uterm.gateway import SshWsGateway, TelnetWsGateway
+        from provide.uterm.gateway import TelnetWsGateway
     except ImportError as exc:  # pragma: no cover
         print(
             f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
@@ -143,107 +143,27 @@ def _cmd_listen(args: argparse.Namespace) -> None:
         )
         sys.exit(1)
 
-    telnet_port: int = args.port
-    ssh_port: int = args.ssh_port
-
-    if telnet_port == 0 and ssh_port == 0:
-        print("error: at least one of --port or --ssh-port must be non-zero", file=sys.stderr)
+    if args.port == 0:
+        print("error: --port must be non-zero", file=sys.stderr)
         sys.exit(1)
 
-    if args.require_resolver and not args.authorized_keys:
-        print(
-            "error: --require-authorized-keys requires --authorized-keys to be set",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    asyncio.run(  # pragma: no cover
-        _run_listen(
-            args.ws_url,
-            args.bind,
-            telnet_port,
-            ssh_port,
-            args.server_key,
-            args.color_mode,
-            TelnetWsGateway,
-            SshWsGateway,
-            iac_negotiate=args.iac_negotiate,
-            text_encoding=args.text_encoding,
-            authorized_keys=args.authorized_keys,
-            require_resolver=args.require_resolver,
-            allow_unauthenticated_ssh=args.allow_unauthenticated_ssh,
-            allow_unauthenticated_telnet=args.allow_unauthenticated_telnet,
-        )
+    gateway = TelnetWsGateway(
+        args.ws_url,
+        color_mode=args.color_mode,
+        iac_negotiate=args.iac_negotiate,
+        allow_unauthenticated=args.allow_unauthenticated_telnet,
+        text_encoding=args.text_encoding,
     )
+    asyncio.run(_run_listen(gateway, args.ws_url, args.bind, args.port))
 
 
-async def _run_listen(
-    ws_url: str,
-    bind: str,
-    telnet_port: int,
-    ssh_port: int,
-    server_key: str | None,
-    color_mode: str,
-    TelnetWsGateway: type,  # noqa: N803
-    SshWsGateway: type,  # noqa: N803
-    *,
-    iac_negotiate: bool = True,
-    authorized_keys: str | None = None,
-    require_resolver: bool = False,
-    allow_unauthenticated_ssh: bool = False,
-    allow_unauthenticated_telnet: bool = False,
-    text_encoding: str = "latin-1",
-) -> None:
-    servers = []
-
-    if telnet_port:
-        gw = TelnetWsGateway(
-            ws_url,
-            color_mode=color_mode,
-            iac_negotiate=iac_negotiate,
-            allow_unauthenticated=allow_unauthenticated_telnet,
-            text_encoding=text_encoding,
-        )
-        srv = await gw.start(bind, telnet_port)
-        servers.append(srv)
-        print(f"uterm listen  telnet://{bind}:{telnet_port}  ->  {display_url(ws_url)}")
-
-    if ssh_port:
-        try:
-            key_resolver = None
-            if authorized_keys:
-                from provide.uterm.auth import AuthorizedKeysFileResolver
-
-                key_resolver = AuthorizedKeysFileResolver(authorized_keys)
-            gw_ssh = SshWsGateway(
-                ws_url,
-                server_key=server_key,
-                key_resolver=key_resolver,
-                require_resolver=require_resolver,
-                allow_unauthenticated=allow_unauthenticated_ssh,
-            )
-            srv_ssh = await gw_ssh.start(bind, ssh_port)
-            servers.append(srv_ssh)
-            suffix = ""
-            if authorized_keys:
-                mode = "required" if require_resolver else "optional"
-                suffix = f"   [pubkey: {authorized_keys} ({mode})]"
-            print(f"uterm listen  ssh://{bind}:{ssh_port}     ->  {display_url(ws_url)}{suffix}")
-        except ImportError as exc:
-            print(f"warning: SSH gateway disabled — {exc}", file=sys.stderr)
-
-    if not servers:
-        print("error: no servers started", file=sys.stderr)
-        return
-
+async def _run_listen(gateway: TelnetWsGateway, ws_url: str, bind: str, port: int) -> None:
+    server = await gateway.start(bind, port)
+    print(f"uterm listen  telnet://{bind}:{port}  ->  {display_url(ws_url)}")
     try:
-        await asyncio.gather(*(srv.serve_forever() for srv in servers))
-    except KeyboardInterrupt:  # pragma: no cover
-        pass
+        await server.serve_forever()
     finally:
-        # servers is non-empty here (empty case returned above).
-        for srv in servers:  # pragma: no branch
-            srv.close()
+        server.close()
 
 
 # ---------------------------------------------------------------------------
@@ -298,10 +218,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # ---- listen subcommand ----
     listen_p = sub.add_parser(
         "listen",
-        help="telnet/SSH client -> remote WS server (start a TCP/SSH listener)",
-        description=(
-            "Accept traditional telnet and/or SSH clients and proxy them to a remote WebSocket terminal server."
-        ),
+        help="telnet client -> remote WS server (start a TCP listener)",
+        description="Accept traditional telnet clients and proxy them to a remote WebSocket terminal server.",
     )
     listen_p.add_argument("ws_url", metavar="WS_URL", help="upstream WebSocket terminal URL")
     listen_p.add_argument(
@@ -310,26 +228,13 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="PORT",
         type=int,
         default=TerminalDefaults.GATEWAY_TELNET_PORT,
-        help=f"telnet TCP listen port (0 to disable, default: {TerminalDefaults.GATEWAY_TELNET_PORT})",
-    )
-    listen_p.add_argument(
-        "--ssh-port",
-        metavar="PORT",
-        type=int,
-        default=0,
-        help="SSH listen port (0 to disable, default: 0)",
+        help=f"telnet TCP listen port (default: {TerminalDefaults.GATEWAY_TELNET_PORT})",
     )
     listen_p.add_argument(
         "--bind",
         metavar="ADDR",
         default=TerminalDefaults.BIND_ALL,  # nosec B104
         help=f"bind address (default: {TerminalDefaults.BIND_ALL})",
-    )
-    listen_p.add_argument(
-        "--server-key",
-        metavar="FILE",
-        default=None,
-        help="SSH host private key file (ephemeral key used if omitted)",
     )
     listen_p.add_argument(
         "--color-mode",
@@ -361,40 +266,6 @@ def _build_parser() -> argparse.ArgumentParser:
             "and COLORTERM, derives a colour palette, and forwards it to the "
             "upstream WS as ?colormode=... — rarely needs turning off, but "
             "useful for clients that mishandle IAC DO options."
-        ),
-    )
-    listen_p.add_argument(
-        "--authorized-keys",
-        metavar="FILE",
-        default=None,
-        help=(
-            "Path to an OpenSSH authorized_keys file. When set, the SSH "
-            "listener calls the resolver during pubkey auth; matching keys "
-            "inject a ResolvedIdentity forwarded to the upstream as an "
-            "``identity`` control frame (first WS message). Lines support "
-            '``subject="..."`` + ``claim-<name>="..."`` options to populate '
-            "the identity's subject and claims. Unknown keys fall through "
-            "to password auth unless --require-authorized-keys is set."
-        ),
-    )
-    listen_p.add_argument(
-        "--require-authorized-keys",
-        dest="require_resolver",
-        action="store_true",
-        default=False,
-        help=(
-            "Reject SSH connections whose pubkey is not in --authorized-keys. "
-            "Disables password and keyboard-interactive fallback so unknown "
-            "keys can't sneak through. Requires --authorized-keys."
-        ),
-    )
-    listen_p.add_argument(
-        "--allow-unauthenticated-ssh",
-        action="store_true",
-        default=False,
-        help=(
-            "Explicitly allow an SSH listener without required public-key auth on a non-loopback bind address. "
-            "Only use this behind another access-control layer."
         ),
     )
     listen_p.add_argument(

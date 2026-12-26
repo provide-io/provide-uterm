@@ -142,13 +142,6 @@ module; the Go column names the sibling package for cross-checking.
 | `recording` | `recording` | `recording` | **done** |
 | `session-logger` | `session_logger` | `sessionlogger` | **done** |
 
-`ctrlmsg` carries the HMAC identity signature, which is taken over
-CPython-canonical JSON, so the float divergence recorded in the
-control-channel corpus is not acceptable there. `pycompat/json.ts` supplies
-the exact serialisation; the signed identity frames in the `ctrlmsg` corpus must
-match CPython byte for byte. The signed text is defined in
-[`docs/protocol-matrix.md`](./protocol-matrix.md#identity-frame-signature).
-
 ### Terminal
 
 | Module | Python | Go | Status |
@@ -157,7 +150,7 @@ match CPython byte for byte. The signed text is defined in
 | `emulator` | `emulator` | `emulator` | **done** |
 | `render` | `render` | `render` | **done** — SGR row rendering, the colour palettes with their quantisers, the structured segment stream, and image-to-terminal-art rendering. It reads PNG, APNG and GIF itself and scales them as Pillow does, pixel for pixel (`pictures_golden.json`); JPEG, WebP, BMP and TIFF, which the reference takes from Pillow, are refused as no picture |
 | `detection` | `detection` | `detection` | **done** — screen buffer, input-type heuristic, prompt detector (compilation, two-pass matching, exclusions, the cursor heuristic and its fallback, fingerprinting), rule schema, key-value extractor, flow controller, rule loader, engine and screen saver |
-| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry, SSH identity bridge and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._presence_stores` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` is exactly the same seven modules — so a hub composes `DeckMuxPresence` directly |
+| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry, SSH identity bridge and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._transfer_managers` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` is exactly the same seven modules — so a hub composes `DeckMuxPresence` directly |
 | `annotation` | `provide-uterm-annotation` | `annotation` | **done** — the 20 built-in rules, the detector and the streaming boundary carry |
 
 ### Session and transport
@@ -176,7 +169,7 @@ match CPython byte for byte. The signed text is defined in
 
 | Module | Python | Go | Status |
 |---|---|---|---|
-| `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints, the authorized_keys grammar, and both reference resolvers |
+| `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints |
 | `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **partial** — webhook signing, the RBAC allow-list, the API-key store, the tunnel token hash, and now the whole `jwt`-mode identity path: the HS256 verifier written out rather than taken from a library (because the *refusals* are the contract — expired, signed by somebody else, minted for another audience, carrying an algorithm the deployment did not allow, and each of the ways a segment can be malformed, in the order PyJWT reaches them), the bearer-header grammar, roles and scopes read off a claim set through the allow-list, and the `dev_token` stub IdP — which mints an HS256 secret and a real JWT and then rewrites the config to `jwt`, so a port cannot pass the live matrix by recognising its own token instead of verifying it. The `header`, `api_key` and `webhook` modes outstanding |
 | `serverconfig` | server `config*`, `profiles` | `serverconfig` | **partial** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold — **complete** apart from date-time parsing (see the divergences below) |
 | `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **partial** — the record types, the in-memory backend with its optimistic concurrency, the reaper, the audit head and the bootstrap; the SQLite backend outstanding |
@@ -373,16 +366,6 @@ documented default rather than ending a session over a cosmetic field. And a
 All are recorded in `detector_golden.json`. Fixing them means agreeing on one
 behaviour — most likely "record a compile failure and skip" — across all four
 ports at once.
-
-### Identity-frame version accepts a boolean in Python only
-
-`parse_identity_frame` tests `version in frozenset({1})`. Python's `True == 1`,
-so a frame carrying `"version": true` is read as version 1 and accepted. Go's
-`identityVersion` (`deckmux/identity.go`) accepts it too; the TypeScript port
-refuses a bool. Recorded in `deckmux_identity_golden.json` as
-`python_boolean_version` so the divergence stays visible. Fixing it means
-tightening the Python check, which is a behaviour change in the reference and
-should land across all four ports together.
 
 Found while porting. Neither is a missing feature; both are worth settling.
 

@@ -51,7 +51,7 @@ npx wrangler secret put WEBHOOK_SECRET_KEY            # base64 AES-256 key
 - **WebSocket proxy** — three WS endpoints per session:
   - `/ws/worker/{worker_id}/term` — runtime worker protocol (JSON frames)
   - `/ws/browser/{worker_id}/term` — browser/operator protocol (JSON frames)
-  - `/ws/raw/{worker_id}/term` — raw stream mode for `uterm listen` telnet/SSH gateways
+  - `/ws/raw/{worker_id}/term` — raw stream mode for `uterm listen`, the telnet gateway
 - **Hibernation-safe** — uses CF WebSocket Hibernation API; state survives DO sleep/wake cycles.
 - **WS session resumption** — browser reconnects reclaim their role and hijack ownership via one-time tokens stored in DO SQLite; see `docs/cf-do-architecture.md`.
 - **Quick-connect** — `POST /api/connect` creates sessions in KV; SPA serves the connect form at `/app/connect`. Supports shell, websocket, and ushell connector types.

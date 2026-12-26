@@ -238,20 +238,6 @@ class ResumeFrame(_FrameBase):
     player_id: int | None = None
 
 
-class IdentityFrame(_FrameBase):
-    """Inline control-channel identity frame."""
-
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal["identity"]
-    version: int = 1
-    subject: str
-    fingerprint: str = ""
-    transport: str = "ssh"
-    claims: dict[str, Any] | None = None
-    signature: str | None = None
-
-
 class SessionTokenFrame(_FrameBase):
     type: Literal["session_token"]
     token: str
@@ -416,7 +402,6 @@ AnyFrame = Annotated[
     | PongFrame
     | HelloFrame
     | ResumeFrame
-    | IdentityFrame
     | SessionTokenFrame
     | ResumeOkFrame
     | ResumeFailedFrame
@@ -450,7 +435,6 @@ __all__ = [
     "HijackRequestFrame",
     "HijackStateFrame",
     "HijackStepFrame",
-    "IdentityFrame",
     "InputFrame",
     "InputModeChangedFrame",
     "LinkPatternEntry",

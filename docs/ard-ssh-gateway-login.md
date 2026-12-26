@@ -313,7 +313,14 @@ chain all of it.
 - `AuthorizedKeysFileResolver`, `NullResolver`, `SSHKeyResolver`,
   `ResolvedIdentity`, and the options `--authorized-keys`,
   `--require-authorized-keys`, `--allow-unauthenticated-ssh`, `--ssh-port` and
-  `--server-key` of `uterm listen`.
+  `--server-key` of `uterm listen`, which is a telnet gateway alone and has to be
+  told where to listen (`--port`, not 0).
+- With them `SshWsGateway`, the class behind those options: without a resolver it
+  could only let everybody in. `uterm gateway` is the one way in over SSH.
+- What read the identity frame: `parse_identity_frame`, `presence_from_identity`,
+  `identity_as_principal` and `identity_signature_payload`.
+
+What stays is `fingerprint_from_openssh_blob`: a fingerprint is not an identity.
 
 ## How it is held together
 

@@ -9,7 +9,6 @@ Targets:
 - line 96: empty events list → return False
 - lines 112-113: AttributeError in _handle_ws_control_frame → return False
 - lines 236-237: ControlFrameProtocolError in _ws_to_tcp → continue
-- lines 318-319: ControlFrameProtocolError in _ws_to_ssh → continue
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ from provide.uterm.control_channel import encode_terminal_data
 from provide.uterm.gateway._gateway import (
     _handle_ws_control,
     _handle_ws_control_frame,
-    _ws_to_ssh,
     _ws_to_tcp,
 )
 
@@ -261,75 +259,3 @@ class TestWsToTcpProtocolError:
         # Binary data is written as-is (with CRLF normalization applied)
         combined = b"".join(writer.written)
         assert b"green" in combined
-
-
-# ---------------------------------------------------------------------------
-# _ws_to_ssh — lines 318-319: ControlFrameProtocolError → continue
-# ---------------------------------------------------------------------------
-
-
-class TestWsToSshProtocolError:
-    """Lines 318-319: ControlFrameProtocolError from decoder.feed in _ws_to_ssh → continue."""
-
-    async def test_protocol_error_skipped_next_forwarded(self) -> None:
-        """A corrupted control channel message is skipped; next data is forwarded to SSH stdout."""
-        stdout_writes: list[str] = []
-
-        class _MockProcess:
-            class Stdout:
-                @staticmethod
-                def write(data) -> None:
-                    stdout_writes.append(data if isinstance(data, str) else data.decode())
-
-            stdout = Stdout
-
-        from unittest.mock import patch
-
-        from provide.uterm.control_channel import (
-            ControlFrameDecoder,
-            ControlFrameProtocolError,
-        )
-
-        call_count = 0
-        original_feed = ControlFrameDecoder.feed
-
-        def patched_feed(self, data):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                raise ControlFrameProtocolError("bad")
-            return original_feed(self, data)
-
-        valid_msg = encode_terminal_data("world")
-
-        with patch.object(ControlFrameDecoder, "feed", patched_feed):
-            await _ws_to_ssh(
-                _async_iter(["corrupted", valid_msg]),
-                _MockProcess(),
-                token_holder=[None],
-            )
-
-        combined = "".join(stdout_writes)
-        assert "world" in combined
-
-    async def test_binary_message_forwarded_to_ssh(self) -> None:
-        """Lines 327-329: binary message in _ws_to_ssh goes to else branch, written to stdout."""
-        stdout_writes: list[str] = []
-
-        class _MockProcess:
-            class Stdout:
-                @staticmethod
-                def write(data) -> None:
-                    stdout_writes.append(data if isinstance(data, str) else data.decode())
-
-            stdout = Stdout
-
-        raw_bytes = b"ssh output"
-        await _ws_to_ssh(
-            _async_iter([raw_bytes]),
-            _MockProcess(),
-            token_holder=[None],
-        )
-
-        combined = "".join(stdout_writes)
-        assert "ssh output" in combined

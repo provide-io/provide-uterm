@@ -41,13 +41,7 @@ from provide.uterm.ansi import (
     upgrade_to_256,
     upgrade_to_truecolor,
 )
-from provide.uterm.auth import (
-    AuthorizedKeysFileResolver,
-    NullResolver,
-    ResolvedIdentity,
-    SSHKeyResolver,
-    fingerprint_from_openssh_blob,
-)
+from provide.uterm.auth import fingerprint_from_openssh_blob
 from provide.uterm.colors import (
     apply_color_mode,
     downgrade_to_16,
@@ -56,7 +50,6 @@ from provide.uterm.colors import (
     rgb_to_256,
 )
 from provide.uterm.control_channel_builders import (
-    make_identity,
     make_link_patterns,
     make_presence_update,
     make_resume,
@@ -138,7 +131,6 @@ __all__ = [
     "channel_str_to_bytes",
     "ws_frame_to_channel_str",
     # control_channel_builders — typed builders for ControlChannel protocol messages
-    "make_identity",
     "make_session_token",
     "make_resume",
     "make_resume_ok",
@@ -148,11 +140,6 @@ __all__ = [
     # control_channel_patterns — server-side link_patterns registry
     "LinkPattern",
     "LinkPatternRegistry",
-    # auth — pluggable SSH pubkey → identity
-    "AuthorizedKeysFileResolver",
-    "NullResolver",
-    "ResolvedIdentity",
-    "SSHKeyResolver",
     # terminal frame lifecycle
     "TerminalFrame",
     "TerminalFrameDisconnectedError",
