@@ -496,6 +496,11 @@ def create_server_app(
     capture_state = build_capture_state(config)
 
     detector = PatternDetector()
+
+    def _forget_session(session_id: str) -> None:
+        webhook_manager.forget_session(session_id)
+        hub.registry.end_session(session_id)
+
     registry = SessionRegistry(
         config.sessions,
         hub=hub,
@@ -511,7 +516,7 @@ def create_server_app(
         default_visibility=config.security.default_session_visibility,
         capture_state=capture_state,
         capture_socket_mode=config.pam.capture_socket_mode,
-        on_removed=webhook_manager.forget_session,
+        on_removed=_forget_session,
     )
     profile_store = FileProfileStore(config.profiles.directory)
     # Seed the tenant-scoped graphical-target registry from config. Enabled

@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, BinaryIO
 from provide.telemetry import get_logger
 from provide.uterm.server.gui_session import MAX_DIMENSION, RgbaImage
 from provide.uterm.server.vnc_upstream import dial_checked, dial_config_from_target
-from provide.uterm.vnc import MAX_CUT_TEXT
+from provide.uterm.vnc import MAX_CUT_TEXT, hang_up
 
 if TYPE_CHECKING:
     from provide.uterm.server.graphical_targets import GraphicalTargetDefinition
@@ -333,6 +333,7 @@ class RfbGraphicalSession:
     def close(self) -> None:
         """Stop the reader and release both stream ends."""
         self._closed.set()
+        hang_up(self._reader)
         for stream in (self._reader, self._writer):
             try:
                 stream.close()

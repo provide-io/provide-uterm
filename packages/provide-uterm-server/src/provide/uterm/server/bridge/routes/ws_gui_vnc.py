@@ -236,41 +236,44 @@ def register_gui_vnc_ws_routes(
             await _close_ws(websocket, code=_CLOSE_POLICY, reason=auth)
             return
 
-        factory = upstream_factory
-        if factory is None:
-            factory = getattr(hub, "vnc_upstream_factory", None)
-        streams: tuple[BinaryIO, BinaryIO] | None = None
-        if callable(factory):
-            try:
-                streams = await factory(worker_id, target_id, getattr(principal, "tenant_id", None))
-            except Exception as exc:
-                logger.warning(
-                    "gui_vnc_upstream_factory_error worker_id=%s target_id=%s error=%s",
+        ended = asyncio.Event()
+        with hub.registry.until_session_ends(worker_id, ended.set):
+            factory = upstream_factory
+            if factory is None:
+                factory = getattr(hub, "vnc_upstream_factory", None)
+            streams: tuple[BinaryIO, BinaryIO] | None = None
+            if callable(factory):
+                try:
+                    streams = await factory(worker_id, target_id, getattr(principal, "tenant_id", None))
+                except Exception as exc:
+                    logger.warning(
+                        "gui_vnc_upstream_factory_error worker_id=%s target_id=%s error=%s",
+                        worker_id,
+                        target_id,
+                        exc,
+                    )
+                    streams = None
+
+            if streams is None:
+                logger.info(
+                    "gui_vnc_upstream_unavailable worker_id=%s hijack_id=%s target_id=%s",
                     worker_id,
+                    hijack_id,
                     target_id,
-                    exc,
                 )
-                streams = None
+                await _close_ws(websocket, code=_CLOSE_UPSTREAM, reason="upstream unavailable")
+                return
 
-        if streams is None:
-            logger.info(
-                "gui_vnc_upstream_unavailable worker_id=%s hijack_id=%s target_id=%s",
-                worker_id,
-                hijack_id,
-                target_id,
+            upstream_r, upstream_w = streams
+            await _run_ws_relay(
+                websocket,
+                upstream_r=upstream_r,
+                upstream_w=upstream_w,
+                auth=auth,
+                worker_id=worker_id,
+                may_inject=lambda: _may_inject(hub, worker_id, auth),
+                ended=ended,
             )
-            await _close_ws(websocket, code=_CLOSE_UPSTREAM, reason="upstream unavailable")
-            return
-
-        upstream_r, upstream_w = streams
-        await _run_ws_relay(
-            websocket,
-            upstream_r=upstream_r,
-            upstream_w=upstream_w,
-            auth=auth,
-            worker_id=worker_id,
-            may_inject=lambda: _may_inject(hub, worker_id, auth),
-        )
 
 
 async def _run_ws_relay(
@@ -281,8 +284,9 @@ async def _run_ws_relay(
     auth: VncRelayAuth,
     worker_id: str,
     may_inject: Callable[[], bool],
+    ended: asyncio.Event,
 ) -> None:
-    """Bridge *websocket* ↔ upstream via :func:`run_human_relay_streams`."""
+    """Bridge *websocket* ↔ upstream via :func:`run_human_relay_streams`, until *ended* at the latest."""
     browser_sock, relay_sock = socket.socketpair()
     held_down = _HeldDown(upstream_w)
     relay_r: BinaryIO | None = None
@@ -390,15 +394,17 @@ async def _run_ws_relay(
                     await asyncio.to_thread(held_down.let_go)
 
         let_go_task = asyncio.ensure_future(_let_go_with_the_lease())
+        ended_task = asyncio.ensure_future(ended.wait())
         ws_task = asyncio.ensure_future(_ws_to_relay())
         relay_task = asyncio.ensure_future(_relay_to_ws())
         try:
             # Whichever pump finishes first (browser disconnect, upstream EOF, or a
-            # caught IO error) ends the relay. Without the teardown below an
-            # upstream EOF while the browser sits idle would leave _ws_to_relay
-            # blocked in websocket.receive() forever, hanging the coroutine and
-            # leaking the socketpair until the browser eventually disconnects.
-            await asyncio.wait({ws_task, relay_task}, return_when=asyncio.FIRST_COMPLETED)
+            # caught IO error) ends the relay, and so does the end of the session.
+            # Without the teardown below an upstream EOF while the browser sits
+            # idle would leave _ws_to_relay blocked in websocket.receive()
+            # forever, hanging the coroutine and leaking the socketpair until
+            # the browser eventually disconnects.
+            await asyncio.wait({ws_task, relay_task, ended_task}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             # Unblock the still-waiting pump WITHOUT cancelling it: shutting
             # browser_sock makes _relay_to_ws's sock_recv return EOF, and closing
@@ -406,9 +412,13 @@ async def _run_ws_relay(
             # Cancelling a task parked in starlette's receive() instead would
             # corrupt the ASGI receive stream and cancel the whole endpoint.
             _shutdown_quietly(browser_sock)
-            await _close_ws(websocket, code=_CLOSE_NORMAL, reason="eof")
+            await _close_ws(websocket, code=_CLOSE_NORMAL, reason="session ended" if ended.is_set() else "eof")
             let_go_task.cancel()
-            await asyncio.gather(ws_task, relay_task, let_go_task, return_exceptions=True)
+            ended_task.cancel()
+            # Not the two just cancelled: if this endpoint is cancelled as well, a
+            # gather that ends with one of them raises that one's cancellation
+            # and not its own, which whoever cancelled it does not recognise.
+            await asyncio.gather(ws_task, relay_task, return_exceptions=True)
             # Off the loop: whatever the console does, the server goes on.
             await asyncio.to_thread(relay_done.wait, 5.0)
             await asyncio.to_thread(thr.join, 2.0)

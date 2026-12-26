@@ -43,6 +43,7 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
@@ -185,15 +186,21 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                 logger.info("gui_attach_egress_blocked target=%s host=%s reason=%s", target.target_id, dial.host, exc)
                 return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
 
+            ended = asyncio.Event()
             try:
                 # To the addresses just checked, and off the loop: the console
                 # decides how long the handshake takes.
-                session = await asyncio.to_thread(RfbGraphicalSession.connect, target, addresses)
+                with hub.registry.until_session_ends(worker_id, ended.set):
+                    console = await asyncio.to_thread(RfbGraphicalSession.connect, target, addresses)
             except (ConnectionError, OSError) as exc:
                 # The registry entry is valid and the console is unreachable, so
                 # this is a bad gateway rather than a bad request.
                 logger.info("gui_attach_rfb_failed target=%s error=%s", target.target_id, exc)
                 return JSONResponse({"error": ATTACH_RFB_FAILED}, status_code=502)
+            if ended.is_set():
+                console.close()
+                return JSONResponse({"error": "session not found"}, status_code=404)
+            session = console
         else:
             return JSONResponse({"error": f"graphical protocol not supported: {protocol}"}, status_code=501)
 
@@ -202,13 +209,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
             st = WorkerTermState()
             hub.registry.put(worker_id, st)
         # Replacing a live session must not leak its socket and reader thread.
-        previous = getattr(st, "graphical_session", None)
-        closer = getattr(previous, "close", None)
-        if callable(closer) and previous is not session:
-            try:
-                closer()
-            except Exception:
-                logger.debug("gui_attach_previous_close_failed", exc_info=True)
+        close_console(st)
         st.graphical_session = session
         logger.info("gui_attach_ok worker_id=%s target_id=%s protocol=%s", worker_id, target_id, protocol)
         return {"ok": True, "target_id": target_id}

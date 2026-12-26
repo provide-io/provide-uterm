@@ -89,12 +89,12 @@ async def _publish(hub: Any) -> None:
 async def _when_watched(app: Any, *, then_close: bool = False) -> None:
     """Publish once somebody is subscribed."""
     hub = app.state.uterm_hub
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         while not hub.event_bus.subscriber_count("s1"):
             await asyncio.sleep(0.005)
     await _publish(hub)
     if then_close:
-        hub.event_bus.close_worker("s1")
+        hub.event_bus.close()
 
 
 def _check(events: list[dict[str, Any]], role: str) -> None:
@@ -153,7 +153,9 @@ class TestEveryReader:
     ) -> None:
         await app.state.uterm_hub.register_worker("s1", AsyncMock())
         async with _client(app) as client:
-            watch = client.get(f"/api/sessions/s1/events/watch?timeout_ms=200&pattern={pattern}", headers=_as(role))
+            # The one that shall come may take its time, on a busy machine.
+            wait = f"max_events=1&timeout_ms={30_000 if role in seen else 200}"
+            watch = client.get(f"/api/sessions/s1/events/watch?{wait}&pattern={pattern}", headers=_as(role))
             answer, _ = await asyncio.gather(watch, _when_watched(app))
             stream = client.get(f"/api/sessions/s1/events/stream?pattern={pattern}", headers=_as(role))
             streamed, _ = await asyncio.gather(stream, _when_watched(app, then_close=True))

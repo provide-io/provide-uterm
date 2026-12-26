@@ -387,7 +387,7 @@ class WebhookManager:
     async def _delivery_loop(
         self, cfg: WebhookConfig, event_bus: EventBus | None, view: EventView | None = None
     ) -> None:
-        """Background task: subscribe to EventBus and POST each event."""
+        """Background task: subscribe to EventBus and POST each event, of whichever worker."""
         if event_bus is None:
             return
 
@@ -396,13 +396,14 @@ class WebhookManager:
             cfg.session_id,
             event_types=event_types,
             pattern=cfg.pattern if view is None else None,
+            beyond_worker=True,
         ) as sub:
             while True:
                 try:
                     item = await sub.queue.get()
                 except asyncio.CancelledError:
                     return
-                if item is None:  # worker disconnected sentinel
+                if item is None:  # the bus is closed
                     return
                 if view is not None:
                     try:

@@ -97,6 +97,37 @@ class _BoundedReplayCache:
         return False
 
 
+def _strings(data: dict[str, Any], name: str, absent: list[str]) -> list[str]:
+    value = data.get(name, absent)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"webhook IdP response {name} must be a list of strings")
+    return value
+
+
+def _principal_in(data: dict[str, Any]) -> Principal:
+    """Who the answer says it is. What is not as described is refused, not guessed at.
+
+    A list of scopes that went missing would be a grant nobody meant.
+    """
+    subject = data.get("subject_id")
+    if not isinstance(subject, str) or not subject.strip():
+        raise ValueError("webhook IdP response subject_id must be a name")
+    claims = data.get("claims", {})
+    if not isinstance(claims, dict):
+        raise ValueError("webhook IdP response claims must be an object")
+    display_name = data.get("display_name")
+    if not isinstance(display_name, str | None):
+        raise ValueError("webhook IdP response display_name must be a string")
+    return Principal(
+        subject_id=subject,
+        # Only roles this server knows: another is no grant.
+        roles=_filter_known_roles(_strings(data, "roles", [_DEFAULT_ROLE])),
+        scopes=frozenset(_strings(data, "scopes", [])),
+        claims=claims,
+        display_name=display_name,
+    )
+
+
 class WebhookIdentityProvider(IdentityProvider):
     """IdentityProvider that delegates resolution to an external webhook."""
 
@@ -212,6 +243,8 @@ class WebhookIdentityProvider(IdentityProvider):
                     raise ValueError("webhook IdP response replay detected")
 
             data = json.loads(resp.content)
+            if not isinstance(data, dict):
+                raise ValueError("webhook IdP response is not a JSON object")
 
             # L9 layer 2/3: bind the response to this request via the nonce.
             # ``echoed`` is what the IdP returned in its signed body.
@@ -227,16 +260,7 @@ class WebhookIdentityProvider(IdentityProvider):
             elif echoed is not None and not hmac.compare_digest(str(echoed), nonce):
                 raise ValueError("webhook IdP response nonce mismatched")
 
-            # Filter roles to the known allow-list: a compromised or
-            # MITM'd IDP webhook must not be able to mint a privileged role
-            # (e.g. admin) outside the recognised set.
-            return Principal(
-                subject_id=data["subject_id"],
-                roles=_filter_known_roles(data.get("roles", [_DEFAULT_ROLE])),
-                scopes=frozenset(data.get("scopes", [])),
-                claims=data.get("claims", {}),
-                display_name=data.get("display_name"),
-            )
+            return _principal_in(data)
         except Exception as exc:
             shown, error = display_url(self.url), _http.error_text(exc)
             logger.warning(
