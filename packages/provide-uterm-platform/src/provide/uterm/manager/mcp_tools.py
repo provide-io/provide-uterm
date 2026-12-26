@@ -143,11 +143,12 @@ def register_manager_tools(
             # Local mode: enforce the spawn sandbox against the live config dir.
             # In HTTP mode the server owns the sandbox (it knows its own config
             # dir) and validates on receipt, so we do not pre-validate here.
-            for path in config_paths:
-                try:
+            try:
+                manager.refuse_oversized_batch(len(config_paths))
+                for path in config_paths:
                     _validate_config_path(path, config_dir_env=manager.config.spawn_config_dir)
-                except ValueError as e:
-                    return {"error": str(e)}
+            except ValueError as e:
+                return {"error": str(e)}
             total = len(config_paths)
             await manager.start_spawn_swarm(
                 config_paths,
@@ -157,8 +158,7 @@ def register_manager_tools(
                 name_style=name_style,
                 name_base=name_base,
             )
-            manager.desired_agents = total
-            manager.agent_process_manager.sync_next_agent_index()
+            manager.set_desired(total)
             groups = (total + group_size - 1) // group_size
             return {
                 "status": "spawning",
@@ -226,7 +226,10 @@ def register_manager_tools(
     async def swarm_set_desired(count: int) -> dict[str, Any]:
         """Set the desired agent count for auto-scaling enforcement."""
         if manager is not None:
-            manager.desired_agents = count
+            try:
+                manager.set_desired(count)
+            except ValueError as e:
+                return {"error": str(e)}
             await manager.broadcast_status()
             return {"desired_agents": count}
         ok, data = await _http("POST", "/swarm/desired", json={"count": count})

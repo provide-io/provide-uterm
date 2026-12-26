@@ -70,11 +70,22 @@ async def spawn_agent(self: AgentProcessManager, config_path: str, agent_id: str
     if not _AGENT_ID_RE.fullmatch(agent_id):
         raise RuntimeError(f"Invalid agent id: {agent_id!r}")
     self.note_agent_id(agent_id)
-    if agent_id not in self.manager.agents and len(self.manager.agents) >= self.manager.max_agents:
+    # Those that are being started have a place already, though nobody sees them yet.
+    taken = self.manager.agents.keys() | self._starting
+    if agent_id not in taken and len(taken) >= self.manager.max_agents:
         raise RuntimeError(f"Max agents ({self.manager.max_agents}) reached")
     if not Path(config_path).exists():
         raise RuntimeError(f"Config not found: {config_path}")
 
+    self._starting.add(agent_id)
+    try:
+        return await _start(self, config_path, agent_id)
+    finally:
+        self._starting.discard(agent_id)
+
+
+async def _start(self: AgentProcessManager, config_path: str, agent_id: str) -> str:
+    """Start an agent there is room for."""
     logger.info("spawning_agent", agent_id=agent_id, config_path=config_path)
 
     worker_type, raw = await self._load_worker_type(config_path)

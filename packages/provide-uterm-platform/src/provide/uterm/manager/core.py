@@ -141,6 +141,28 @@ class AgentManager:
 
     # --- Fleet operations ---
 
+    @property
+    def free_places(self) -> int:
+        """How many agents more there may be."""
+        return self.max_agents - len(self.agents)
+
+    def set_desired(self, count: int) -> None:
+        """Have the fleet be of *count* agents from now on, or raise ``ValueError`` with what to tell the caller."""
+        if count < 0:
+            raise ValueError("count must be >= 0")
+        if count > self.max_agents:
+            raise ValueError(f"count must be <= max agents ({self.max_agents})")
+        self.desired_agents = count
+        self.agent_process_manager.sync_next_agent_index()
+
+    def refuse_oversized_batch(self, size: int) -> None:
+        """Raise ``ValueError`` when *size* agents are more than there may be.
+
+        Told before the first is started: the others would only be missing later.
+        """
+        if size > self.max_agents:
+            raise ValueError(f"config_paths must not exceed max agents ({self.max_agents})")
+
     async def kill_all(self) -> dict[str, Any]:
         """Cancel pending spawns and kill all running agent processes."""
         await self.cancel_spawn()
@@ -348,7 +370,7 @@ class AgentManager:
             with Path(self.state_file).open() as f:
                 state = json.load(f)
                 if "desired_agents" in state:
-                    self.desired_agents = int(state["desired_agents"] or 0)
+                    self.desired_agents = min(max(int(state["desired_agents"] or 0), 0), self.max_agents)
                 if "swarm_paused" in state:
                     self.swarm_paused = bool(state["swarm_paused"])
                 if "bust_respawn" in state:

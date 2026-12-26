@@ -21,13 +21,91 @@ normal pytest, so real-spawn tests like ``test_process.py`` are untouched).
 from __future__ import annotations
 
 import asyncio
+import itertools
 import os
 import subprocess
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx2
 import pytest
 
 from provide.uterm.manager import process_impl_spawn
+from provide.uterm.manager.app import create_manager_app
+from provide.uterm.manager.config import ManagerConfig
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from fastapi import FastAPI
+
+    from provide.uterm.manager.core import AgentManager
+    from provide.uterm.manager.process import AgentProcessManager
+
+
+@dataclass
+class Fleet:
+    """A manager whose workers are no real processes, and somebody who asks it."""
+
+    app: FastAPI
+    manager: AgentManager
+    pm: AgentProcessManager
+    directory: Path
+    #: What was started, from what: ``(agent_id, config)``.
+    started: list[tuple[str, str]] = field(default_factory=list)
+
+    def config(self, name: str = "agent.yaml") -> str:
+        """The path of a configuration that may be started from."""
+        path = self.directory / "configs" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("worker_type: default\n")
+        return str(path)
+
+    async def ask(self, method: str, path: str, **more: Any) -> httpx2.Response:
+        """Ask as a program on this machine does."""
+        transport = httpx2.ASGITransport(app=self.app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            return await client.request(method, path, **more)
+
+    def states(self) -> dict[str, str]:
+        """How each agent is."""
+        return {agent_id: agent.state for agent_id, agent in self.manager.agents.items()}
+
+
+@pytest.fixture
+def fleet_of(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Fleet]:
+    """Make a manager by the settings given, with one kind of worker."""
+
+    def make(**settings: Any) -> Fleet:
+        kept = {
+            "state_file": str(tmp_path / "state.json"),
+            "log_dir": str(tmp_path / "logs"),
+            "timeseries_dir": str(tmp_path / "metrics"),
+            "spawn_config_dir": str(tmp_path.resolve() / "configs"),
+        }
+        worker = MagicMock(worker_module="a.worker")
+        app, manager = create_manager_app(ManagerConfig(**{**kept, **settings}), worker_registry={"default": worker})
+        pm = manager.agent_process_manager
+        fleet = Fleet(app, manager, pm, tmp_path.resolve())
+        pids = itertools.count(1_000_001)  # past the highest there is
+
+        def spawn(agent_id: str, cmd: list[str], _env: dict[str, str]) -> MagicMock:
+            fleet.started.append((agent_id, cmd[cmd.index("--config") + 1]))
+            process = MagicMock(pid=next(pids), returncode=None)
+            process.poll.side_effect = lambda: process.returncode
+            return process
+
+        async def stop(*, agent_id: str, process: Any, timeout_s: float = 0) -> None:
+            if process is not None:
+                process.returncode = -15
+
+        monkeypatch.setattr(pm, "_spawn_process", spawn)
+        monkeypatch.setattr(pm, "_stop_process_tree", stop)
+        return fleet
+
+    return make
 
 
 @pytest.fixture

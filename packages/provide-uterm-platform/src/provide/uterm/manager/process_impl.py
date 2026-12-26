@@ -142,6 +142,8 @@ class AgentProcessManager:
         self._worker_registry = worker_registry or {}
         self._log_dir = log_dir
         self._spawn_tasks: list[asyncio.Task[Any]] = []
+        #: The agents whose process is being started.
+        self._starting: set[str] = set()
         self._queued_since: dict[str, float] = {}
         self._queued_launch_delay: float = 30.0
         self._next_agent_index: int = 0
@@ -393,15 +395,16 @@ class AgentProcessManager:
         async with self.manager._state_lock:
             base_index = self.sync_next_agent_index()
             self._next_agent_index = base_index + total
-        for i, config in enumerate(config_paths):
-            agent_id = f"agent_{base_index + i:03d}"
-            if agent_id not in self.manager.agents:  # pragma: no branch
-                self.manager.agents[agent_id] = self.manager._agent_status_class(
-                    agent_id=agent_id,
-                    pid=0,
-                    config=config,
-                    state="queued",
-                )
+            # There may be room for the others by the time it is their turn.
+            for i, config in enumerate(config_paths[: max(self.manager.free_places, 0)]):
+                agent_id = f"agent_{base_index + i:03d}"
+                if agent_id not in self.manager.agents:  # pragma: no branch
+                    self.manager.agents[agent_id] = self.manager._agent_status_class(
+                        agent_id=agent_id,
+                        pid=0,
+                        config=config,
+                        state="queued",
+                    )
         await self.manager.broadcast_status()
 
         for group_start in range(0, total, group_size):

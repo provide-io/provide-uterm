@@ -109,6 +109,10 @@ async def spawn(config_path: str, agent_id: str = "", manager: AgentManager = De
 
 @router.post("/swarm/spawn-batch")
 async def spawn_batch(request: SpawnBatchRequest, manager: AgentManager = Depends(require_manager)) -> Any:  # noqa: B008
+    try:
+        manager.refuse_oversized_batch(len(request.config_paths))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=422)
     for path in request.config_paths:
         try:
             _validate_config_path(path, config_dir_env=manager.config.spawn_config_dir)
@@ -126,8 +130,7 @@ async def spawn_batch(request: SpawnBatchRequest, manager: AgentManager = Depend
         name_base=request.name_base,
     )
 
-    manager.desired_agents = total
-    manager.agent_process_manager.sync_next_agent_index()
+    manager.set_desired(total)
 
     return {
         "status": "spawning",
@@ -144,12 +147,12 @@ async def spawn_batch(request: SpawnBatchRequest, manager: AgentManager = Depend
 async def set_desired(request: dict[str, Any], manager: AgentManager = Depends(require_manager)) -> Any:  # noqa: B008
     try:
         count = int(request.get("count", 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return JSONResponse({"error": "count must be an integer"}, status_code=400)
-    if count < 0:
-        return JSONResponse({"error": "count must be >= 0"}, status_code=400)
-    manager.desired_agents = count
-    manager.agent_process_manager.sync_next_agent_index()
+    try:
+        manager.set_desired(count)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     return {"desired_agents": manager.desired_agents}
 
 

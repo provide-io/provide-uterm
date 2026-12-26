@@ -218,6 +218,11 @@ async def _spawn_to_desired(
     for _ in range(deficit):
         if not configs_available:
             break
+        if pm.manager.free_places <= 0:
+            logger.warning(
+                "desired_state_at_max_agents", desired=pm.manager.desired_agents, max_agents=pm.manager.max_agents
+            )
+            break
         config = configs_available[0]
         async with pm.manager._state_lock:
             new_agent_id = pm.allocate_agent_id()
