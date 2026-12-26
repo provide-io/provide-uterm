@@ -26,6 +26,7 @@ pub(super) enum Page {
     Operator,
     Replay,
     Inspect,
+    SshKeys,
 }
 
 impl Page {
@@ -37,6 +38,7 @@ impl Page {
             Self::Operator => "operator",
             Self::Replay => "replay",
             Self::Inspect => "inspect",
+            Self::SshKeys => "ssh-keys",
         }
     }
 
@@ -50,7 +52,7 @@ impl Page {
     }
 
     fn has_session(self) -> bool {
-        !matches!(self, Self::Dashboard | Self::Connect)
+        !matches!(self, Self::Dashboard | Self::Connect | Self::SshKeys)
     }
 }
 
@@ -176,6 +178,9 @@ pub(super) async fn page(
         title: &title,
         data,
         terminal: matches!(page, Page::Session | Page::Operator),
+        // What runs in this page can open the server to somebody else for good.
+        // It shows no terminal, and needs none of it.
+        elsewhere: page != Page::SshKeys,
     });
     let mut response = (StatusCode::OK, html).into_response();
     let headers = response.headers_mut();

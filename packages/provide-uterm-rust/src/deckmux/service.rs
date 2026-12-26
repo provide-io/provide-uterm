@@ -35,8 +35,11 @@ pub trait Conn {
 
 /// An authenticated identity.
 pub trait Principal {
-    /// Stable subject id.
+    /// Stable subject id. It means somebody within a tenant alone.
     fn subject_id(&self) -> &str;
+
+    /// Who this is among the people of every tenant.
+    fn person(&self) -> String;
 
     /// Display name, when known.
     fn display_name(&self) -> Option<&str> {
@@ -88,7 +91,7 @@ fn update_message(mut dict: Message) -> Message {
 }
 
 fn resolve_user_id(ws: &dyn Conn, principal: Option<&dyn Principal>) -> String {
-    principal.map_or_else(|| ws.deckmux_anon_id(), |p| p.subject_id().to_owned())
+    principal.map_or_else(|| ws.deckmux_anon_id(), Principal::person)
 }
 
 /// Owns the per-worker presence stores and transfer managers and routes the
@@ -168,7 +171,7 @@ impl DeckMuxPresence {
             Some(p) => p
                 .display_name()
                 .filter(|n| !n.is_empty())
-                .unwrap_or(&user_id)
+                .unwrap_or_else(|| p.subject_id())
                 .to_owned(),
             None => generate_name(&user_id),
         };

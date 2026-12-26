@@ -198,7 +198,7 @@ async fn slow_browsers_get_what_the_reference_sends_them() {
     let limits = json!({"waiting": MAX_WAITING_CHARS, "far_behind": FAR_BEHIND_CHARS});
     assert_eq!(corpus["limits"], limits);
     let rows = corpus["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.len(), 18);
     for row in rows {
         assert_eq!(&replay(row).await, row, "{}", row["name"]);
     }

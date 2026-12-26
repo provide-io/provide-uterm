@@ -15,6 +15,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::response::Response;
 use provide_uterm::hub::{ManualClock, RestHijackRequest};
+use provide_uterm::people::identity_in;
 use provide_uterm::serverauth::{
     AuthorizationProvider as _, Egress, Principal, Role, WebhookAuthorizationProvider,
     WebhookAuthzOptions,
@@ -65,29 +66,30 @@ async fn a_browser_role_is_taken_only_from_a_signed_answer() {
 async fn a_lease_is_given_back_only_by_those_it_concerns() {
     let corpus = golden("security_identity");
     let cases = corpus["hijack_lease"].as_array().unwrap();
-    assert_eq!(cases.len(), 5);
+    assert_eq!(cases.len(), 10);
     for case in cases {
         let server = Setup::new().start().await;
-        server.add_session("w1", case["session_owner"].as_str(), "public");
+        let owner = case["session_owner"].as_str();
+        let mut session = session("w1", owner, "public");
+        session.tenant_id = case["tenant"].as_str().map(str::to_owned);
+        server.registry.insert(session);
         let _worker = worker(&server, "w1").await;
         let request = RestHijackRequest {
             owner: "a label anybody can choose".to_owned(),
             lease_s: 60,
             hijack_id: "abc123".to_owned(),
-            acquired_by: case["acquired_by"].as_str().map(str::to_owned),
+            acquired_by: case["acquired_by"]
+                .as_str()
+                .map(|name| identity_in(case["tenant"].as_str(), name)),
         };
         let taken = hub(&server).try_acquire_rest_hijack("w1", request).await;
-        assert_eq!(
-            taken.unwrap().acquired_by.as_deref(),
-            case["acquired_by"].as_str()
-        );
+        taken.unwrap();
         // An admin of this one session may ask, which only its owner could
         // otherwise, and is no admin of the server.
-        let claims = if case["admin"] == true {
-            json!({})
-        } else {
-            json!({"admin_session_scope": "w1"})
-        };
+        let mut claims = json!({"tenant_id": case["requester_tenant"]});
+        if case["admin"] == false {
+            claims["admin_session_scope"] = "w1".into();
+        }
         let requester = token(case["requester"].as_str().unwrap(), "admin", claims);
         let path = "/worker/w1/hijack/abc123/release";
         let reply = server.send("POST", path, &requester, None).await;

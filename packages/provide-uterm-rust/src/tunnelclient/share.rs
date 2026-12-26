@@ -30,6 +30,9 @@ pub enum ShareError {
     /// The tunnel failed.
     #[error(transparent)]
     Client(#[from] ClientError),
+    /// The tunnel ended before the terminal did.
+    #[error("the server has ended the tunnel")]
+    Lost,
 }
 
 fn pump_out(mut reader: Box<dyn Read + Send>, chunks: &mpsc::Sender<Vec<u8>>) {
@@ -52,13 +55,9 @@ fn pump_out(mut reader: Box<dyn Read + Send>, chunks: &mpsc::Sender<Vec<u8>>) {
 
 fn pump_in(mut writer: Box<dyn Write + Send>, mut chunks: mpsc::Receiver<Vec<u8>>) {
     while let Some(chunk) = chunks.blocking_recv() {
-        if writer
-            .write_all(&chunk)
-            .and_then(|()| writer.flush())
-            .is_err()
-        {
-            break;
-        }
+        // A program that has ended takes nothing more, but its last output may
+        // still be on its way: the reading of that says when it is over.
+        let _ = writer.write_all(&chunk).and_then(|()| writer.flush());
     }
 }
 
@@ -67,8 +66,8 @@ fn pump_in(mut writer: Box<dyn Write + Send>, mut chunks: mpsc::Receiver<Vec<u8>
 ///
 /// # Errors
 ///
-/// [`ShareError`] if the pumps cannot be started. A tunnel or terminal that
-/// ends is a normal return.
+/// [`ShareError`] if the pumps cannot be started, and [`ShareError::Lost`] if it
+/// was the tunnel that ended. A terminal that ends is a normal return.
 pub async fn bridge_share(
     client: &Client,
     source: &dyn PtySource,
@@ -89,11 +88,12 @@ pub async fn bridge_share(
     let to_tunnel = async {
         while let Some(chunk) = out_rx.recv().await {
             if client.send_data(&chunk, CHANNEL_DATA).await.is_err() {
-                return;
+                return Err(ShareError::Lost);
             }
         }
         // The server may already be gone.
         let _ = client.send_eof(CHANNEL_DATA).await;
+        Ok(())
     };
     let from_tunnel = async {
         while let Ok(message) = client.recv_raw().await {
@@ -114,11 +114,11 @@ pub async fn bridge_share(
         }
     };
     tokio::select! {
-        () = to_tunnel => {}
-        () = from_tunnel => {}
+        ended = to_tunnel => ended,
+        () = from_tunnel => Err(ShareError::Lost),
         () = shutdown => {
             let _ = client.send_eof(CHANNEL_DATA).await;
+            Ok(())
         }
     }
-    Ok(())
 }

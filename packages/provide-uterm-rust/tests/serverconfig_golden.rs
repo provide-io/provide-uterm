@@ -11,10 +11,10 @@ use provide_uterm::hub::ManualClock;
 use provide_uterm::serverconfig::{
     config_from_mapping, is_loopback_host, require_secure_url, AuditConfig, AuthConfig,
     ConfigError, ConfigValue, ConnectionProfile, ConnectorTypes, ControlPlaneConfig,
-    FileProfileStore, GovernanceConfig, GraphicalTargetConfig, LoadOptions, Loc, PamConfig,
-    ProfileStoreConfig, RecordingConfig, SecurityConfig, ServerBindConfig, SessionDefinition,
-    SessionPersistenceConfig, Table, TunnelConfig, UiConfig, UtermServerConfig, WebhooksConfig,
-    BUILTIN_CONNECTOR_TYPES,
+    FileProfileStore, GatewayConfig, GovernanceConfig, GraphicalTargetConfig, LoadOptions, Loc,
+    PamConfig, ProfileStoreConfig, RecordingConfig, SecurityConfig, ServerBindConfig,
+    SessionDefinition, SessionPersistenceConfig, Table, TunnelConfig, UiConfig, UtermServerConfig,
+    WebhooksConfig, BUILTIN_CONNECTOR_TYPES,
 };
 use serde_json::{json, Map, Value};
 
@@ -64,6 +64,7 @@ fn read(model: &str, kwargs: &Value) -> Result<Value, ConfigError> {
         "AuditConfig" => AuditConfig::from_value(&value)?.to_value(),
         "AuthConfig" => AuthConfig::from_value(&value)?.to_value(),
         "ControlPlaneConfig" => ControlPlaneConfig::from_value(&value)?.to_value(),
+        "GatewayConfig" => GatewayConfig::from_value(&value)?.to_value(),
         "GovernanceConfig" => GovernanceConfig::from_value(&value)?.to_value(),
         "GraphicalTargetConfig" => GraphicalTargetConfig::from_value(&value)?.to_value(),
         "PamConfig" => PamConfig::from_value(&value)?.to_value(),
@@ -101,6 +102,15 @@ fn schema_cases() {
     }
 }
 
+/// The least a table needs.
+fn smallest(model: &str) -> Value {
+    if model != "GatewayConfig" {
+        return json!({});
+    }
+    let golden = golden("gatewaypass");
+    json!({"id": "office", "public_key": golden["keys"]["office"]["public_pem"]})
+}
+
 /// The same settings, in the same order, in every table.
 #[test]
 fn schema_fields() {
@@ -116,7 +126,7 @@ fn schema_fields() {
             let session = SessionDefinition::from_value(&value, &ConnectorTypes::default());
             session.unwrap().to_value().to_json().unwrap()
         } else {
-            read(model, &json!({})).unwrap()
+            read(model, &smallest(model)).unwrap()
         };
         let got: Vec<&String> = dumped.as_object().unwrap().keys().collect();
         let mut want: Vec<&String> = spec.as_object().unwrap().keys().collect();

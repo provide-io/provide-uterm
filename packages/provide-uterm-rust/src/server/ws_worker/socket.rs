@@ -12,6 +12,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::{json, Value};
 
+use super::departure::see_through;
 use super::frames::{build, WorkerFrame};
 use super::keepalive::{finish, housekeeping, Activity, Ending};
 use crate::bridge::{
@@ -68,7 +69,7 @@ fn message(frame: &dyn Frame) -> Event {
 }
 
 /// A registered worker. Dropped without [`Registered::leave`], which only a
-/// panic can cause, it leaves on a task of its own.
+/// panic can cause, it leaves all the same.
 pub(super) struct Registered {
     pub(super) hub: TermHub,
     pub(super) worker_id: String,
@@ -77,17 +78,19 @@ pub(super) struct Registered {
 }
 
 impl Registered {
+    /// Takes the worker off the hub, and has the browsers told. The future
+    /// waits for that, for a while.
     fn leave(&mut self) -> impl Future<Output = ()> + Send + 'static {
         self.left = true;
-        leave(self.hub.clone(), self.worker_id.clone(), self.conn.clone())
+        let leave = leave(self.hub.clone(), self.worker_id.clone(), self.conn.clone());
+        see_through(&self.hub, leave)
     }
 }
 
 impl Drop for Registered {
     fn drop(&mut self) {
         if !self.left && tokio::runtime::Handle::try_current().is_ok() {
-            let leave = self.leave();
-            self.hub.spawn_background(leave);
+            drop(self.leave());
         }
     }
 }
@@ -100,9 +103,11 @@ async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
             hub.metric("ws_disconnect_worker_total", 1);
             log_info(&format!("term_worker_disconnected worker_id={worker_id}"));
             let gone = make_worker_disconnected_frame(worker_id, Some(hub.clock().wall()));
-            broadcast(&hub, worker_id, &message(&gone)).await;
             if was_hijacked {
                 hub.notify_hijack_changed(worker_id, false, None);
+            }
+            broadcast(&hub, worker_id, &message(&gone)).await;
+            if was_hijacked {
                 hub.broadcast_hijack_state(worker_id).await;
             }
         }

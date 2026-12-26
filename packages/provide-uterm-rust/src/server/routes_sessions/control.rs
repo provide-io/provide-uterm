@@ -106,7 +106,7 @@ pub(super) async fn annotate(
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
     let update = Capability::SessionUpdate;
-    state.mutable_session(&principal, &id, update).await?;
+    let session = state.mutable_session(&principal, &id, update).await?;
     let text = |name: &str| body.get(name).map(str_value);
     let bad = |message: String| ApiError::detail(StatusCode::BAD_REQUEST, message);
     let label = text("label").unwrap_or_default();
@@ -133,7 +133,9 @@ pub(super) async fn annotate(
     Audit {
         action: "session.annotate",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: session.tenant_id.as_deref(),
         source: &source,
         detail: event.get("data").cloned().unwrap_or_default(),
     }
@@ -151,7 +153,11 @@ pub(super) async fn analyze(
     principal: AuthPrincipal,
     PathId(id): PathId,
 ) -> Result<Response, ApiError> {
-    state.readable_session_without_link(&principal, &id).await?;
+    let session = state.readable_session_without_link(&principal, &id).await?;
+    // It gives the session's worker something to do, which is more than watching.
+    if !state.authz.belongs(&principal, &session).await {
+        return Err(ApiError::insufficient());
+    }
     let analysis = state.registry.analyze(&id).await;
     let mut analysis = analysis.map_err(|error| ApiError::from_registry(&id, &error))?;
     // The registry says more; the answer is the connector's text alone.

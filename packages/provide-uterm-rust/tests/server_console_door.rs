@@ -17,13 +17,14 @@ use std::sync::Arc;
 
 use provide_uterm::graphical::InMemoryRegistry;
 use provide_uterm::hub::{new_real_clock, ManualClock, RestHijackRequest, SharedClock};
+use provide_uterm::people::identity_in;
 use provide_uterm::server::{seed_graphical_targets, MemoryRegistry, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{validate_startup, DevIdpOptions};
 use provide_uterm::serverconfig::{ConnectorConfig, GraphicalTargetConfig, Secret};
 use provide_uterm::tunnel::{hash_token, MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
 use server_admin_kit::{signed_by, Receiver};
-use server_support::{config, golden, object, token, TestServer, WORKER_TOKEN};
+use server_support::{config, golden, object, session, token, TestServer, WORKER_TOKEN};
 use server_ws_kit::Peer;
 use tokio::net::TcpListener;
 
@@ -103,7 +104,9 @@ async fn answer(case: &Value) -> Value {
         .build();
     let server = TestServer::run(server, registry).await;
     if case["session"] == true {
-        server.add_session("s1", Some("alice"), "private");
+        let mut session = session("s1", Some("alice"), "private");
+        session.tenant_id = case["session_tenant"].as_str().map(str::to_owned);
+        server.registry.insert(session);
     }
     let worker = server.websocket("/ws/worker/s1/term", WORKER_TOKEN).await;
     let _worker = worker.unwrap();
@@ -116,7 +119,9 @@ async fn answer(case: &Value) -> Value {
             owner: "page".to_owned(),
             lease_s: 60,
             hijack_id: LEASE.to_owned(),
-            acquired_by: case["lease_of"].as_str().map(str::to_owned),
+            acquired_by: case["lease_of"]
+                .as_str()
+                .map(|name| identity_in(case["lease_tenant"].as_str(), name)),
         };
         hub.try_acquire_rest_hijack("s1", request).await.unwrap();
         if case["lease"] == "expired" {
@@ -158,7 +163,7 @@ async fn answer(case: &Value) -> Value {
 async fn a_console_is_for_who_holds_the_lease_and_has_the_rights() {
     let golden = golden("vncdoor");
     let cases = golden["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 40);
+    assert_eq!(cases.len(), 52);
     let mut differ = Vec::new();
     for case in cases {
         let got = answer(case).await;

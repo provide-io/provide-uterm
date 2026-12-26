@@ -12,9 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use super::schema::{
-    AnalysisFrame, ErrorFrame, HeartbeatAckFrame, HelloFrame, HijackStateFrame, IdentityFrame,
-    PongFrame, SnapshotFrame, StatusFrame, TermFrame, WorkerConnectedFrame,
-    WorkerDisconnectedFrame,
+    AnalysisFrame, ErrorFrame, HeartbeatAckFrame, HelloFrame, HijackStateFrame, PongFrame,
+    SnapshotFrame, StatusFrame, TermFrame, WorkerConnectedFrame, WorkerDisconnectedFrame,
 };
 use super::Payload;
 
@@ -177,16 +176,6 @@ pub fn make_hello_frame_with_defaults() -> HelloFrame {
         mcp_supported: Some(true),
         vnc_supported: Some(true),
         ..HelloFrame::default()
-    }
-}
-
-/// Builds an `identity` frame with the default version, fingerprint and
-/// transport.
-#[must_use]
-pub fn new_identity_frame(subject: impl Into<String>) -> IdentityFrame {
-    IdentityFrame {
-        subject: subject.into(),
-        ..IdentityFrame::default()
     }
 }
 

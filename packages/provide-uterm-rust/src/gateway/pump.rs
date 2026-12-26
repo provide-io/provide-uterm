@@ -4,7 +4,6 @@
 //! One client's session: its input and output pumped through an upstream
 //! WebSocket, and the WebSocket replaced when it drops or redirects.
 
-use std::borrow::Cow;
 use std::future::{pending, Future};
 use std::io;
 use std::sync::{Mutex, PoisonError};
@@ -68,16 +67,10 @@ impl<T: AsyncWrite + Send + Unpin> ClientWriter for Bytestream<T> {
     }
 }
 
-/// How a client talks, telnet or raw as SSH carries it.
-pub(super) enum Protocol {
-    Raw,
-    Telnet(IacNegotiator),
-}
-
 /// The reading side, which outlives any one WebSocket.
 struct Input<R> {
     reader: R,
-    protocol: Protocol,
+    negotiator: IacNegotiator,
     /// Read while no WebSocket was there to take it.
     held: Option<Vec<u8>>,
     gone: bool,
@@ -113,7 +106,6 @@ impl<R: ClientReader> Input<R> {
 /// output is on its way.
 struct Output<W> {
     writer: AsyncMutex<W>,
-    telnet: bool,
     color_mode: ColorMode,
     timeout: Duration,
 }
@@ -133,11 +125,7 @@ impl<W: ClientWriter> Output<W> {
 
     /// Terminal output, as this client wants it.
     async fn write_terminal(&self, raw: &[u8]) -> Result<(), End> {
-        let raw = if self.telnet {
-            Cow::Owned(normalize_crlf(raw))
-        } else {
-            Cow::Borrowed(raw)
-        };
+        let raw = normalize_crlf(raw);
         self.write(apply_color_mode_bytes(&raw, self.color_mode).into_owned())
             .await
     }
@@ -242,8 +230,6 @@ pub(super) struct Session<R, W> {
     limits: GatewayLimits,
     /// Clean input waiting for the first WebSocket.
     early: Vec<u8>,
-    /// Sent first on every WebSocket.
-    identity: Option<String>,
     token: Option<ResumeToken>,
     token_file: Option<TokenFile>,
     activity: Activity,
@@ -253,27 +239,25 @@ impl<R: ClientReader, W: ClientWriter> Session<R, W> {
     pub(super) fn new(
         reader: R,
         writer: W,
-        protocol: Protocol,
+        negotiator: IacNegotiator,
         upstream: &UpstreamOptions,
         limits: &GatewayLimits,
     ) -> Self {
         Self {
             output: Output {
                 writer: AsyncMutex::new(writer),
-                telnet: matches!(protocol, Protocol::Telnet(_)),
                 color_mode: upstream.color_mode,
                 timeout: limits.write_timeout,
             },
             input: Input {
                 reader,
-                protocol,
+                negotiator,
                 held: None,
                 gone: false,
             },
             upstream: upstream.clone(),
             limits: limits.clone(),
             early: Vec::new(),
-            identity: None,
             token: None,
             token_file: None,
             activity: Activity::new(limits.idle_timeout),
@@ -283,11 +267,6 @@ impl<R: ClientReader, W: ClientWriter> Session<R, W> {
     /// Input read and cleaned before the session started.
     pub(super) fn with_early_input(mut self, data: Vec<u8>) -> Self {
         self.early = data;
-        self
-    }
-
-    pub(super) fn with_identity(mut self, frame: Option<String>) -> Self {
-        self.identity = frame;
         self
     }
 
@@ -305,12 +284,7 @@ impl<R: ClientReader, W: ClientWriter> Session<R, W> {
     fn opening_frames(&self) -> Vec<String> {
         let resume = self.token.as_ref().and_then(|t| t.resume_frame().ok());
         let hello = self.upstream.advertise_redirect.then(hello_frame);
-        self.identity
-            .clone()
-            .into_iter()
-            .chain(resume)
-            .chain(hello)
-            .collect()
+        resume.into_iter().chain(hello).collect()
     }
 }
 
@@ -402,19 +376,16 @@ where
     W: ClientWriter,
     S: Sink<Message, Error = WsError> + Unpin,
 {
-    while let Some(mut data) = input.next().await {
+    while let Some(data) = input.next().await {
         activity.touch();
-        if let Protocol::Telnet(negotiator) = &mut input.protocol {
-            let fed = negotiator.feed(&data);
-            if let Err(end) = output.write(fed.reply).await {
-                return end;
-            }
-            data = fed.cleaned;
+        let fed = input.negotiator.feed(&data);
+        if let Err(end) = output.write(fed.reply).await {
+            return end;
         }
-        if data.is_empty() {
+        if fed.cleaned.is_empty() {
             continue;
         }
-        if !send_text(sink, terminal_frame(&data), write_timeout).await {
+        if !send_text(sink, terminal_frame(&fed.cleaned), write_timeout).await {
             return give_up_writing().await;
         }
     }

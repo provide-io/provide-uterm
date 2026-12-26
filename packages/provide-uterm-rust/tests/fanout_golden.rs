@@ -260,6 +260,10 @@ struct Recorded {
 
 #[async_trait]
 impl FanOutHub for Recorded {
+    async fn session_tenant(&self, _: &str) -> Option<String> {
+        None
+    }
+
     async fn send_worker(&self, worker_id: &str, _: &Event) -> bool {
         let event = json!({"type": "term", "data": {"data": self.outputs[worker_id]}});
         let bus = self.hub.event_bus().unwrap();
@@ -303,7 +307,7 @@ impl FanOutAuthorizer for Anybody {
         true
     }
 
-    async fn can_read_member(&self, _: &Principal, _: &str) -> bool {
+    async fn can_type_in(&self, _: &Principal, _: &str) -> bool {
         true
     }
 }
@@ -344,7 +348,7 @@ async fn answers_are_read_as_the_output_policy_allows() {
         if let Some(threshold) = fields["divergence_threshold"].as_f64() {
             group.divergence_threshold = threshold;
         }
-        let id = controller.create_group(group, "bob").unwrap();
+        let id = controller.create_group(group, "/bob").unwrap();
         let role = Role::parse(case["role"].as_str().unwrap()).unwrap();
         let bob = Principal::new("bob", [role]);
         let sent = controller.send(&id, "id\r", &bob, None, None).await;

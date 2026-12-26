@@ -195,6 +195,36 @@ async fn characters_split_between_messages_survive() {
     assert_eq!(screen.text(), "h\u{e9}\u{1f600}!");
 }
 
+/// Each channel has its own unfinished character, which is broken once the
+/// channel or the connection has ended.
+#[tokio::test]
+async fn a_character_waits_for_the_rest_of_its_channel() {
+    let server = TestServer::start(config()).await;
+    let (screen, _) = Screen::watch(&server, "tun").await;
+    let mut agent = connect(&server, "tun").await;
+    let other = CHANNEL_DATA + 7;
+    for frame in [
+        encode_frame(CHANNEL_DATA, b"a\xe2\x82", FLAG_DATA),
+        encode_frame(other, b"b\xf0\x9f", FLAG_DATA),
+        encode_frame(CHANNEL_DATA, b"\xac", FLAG_DATA),
+        encode_frame(other, b"\x98\x80\x80c\xc3", FLAG_DATA),
+        encode_frame(CHANNEL_DATA, b"\xe2", FLAG_DATA),
+        encode_frame(other, b"", FLAG_EOF),
+        encode_frame(other, b"\xa9d", FLAG_DATA),
+    ] {
+        send(&mut agent, frame).await;
+    }
+    let told = "ab\u{20ac}\u{1f600}\u{fffd}c\u{fffd}\u{fffd}d";
+    until("the end arrives", || screen.text().ends_with('d')).await;
+    assert_eq!(screen.text(), told);
+    agent.close(None).await.unwrap();
+    until("disconnected is told", || {
+        !screen.frames("worker_disconnected").is_empty()
+    })
+    .await;
+    assert_eq!(screen.text(), format!("{told}\u{fffd}"));
+}
+
 #[tokio::test]
 async fn nonsense_is_skipped_and_forged_frames_do_not_pass() {
     let server = TestServer::start(config()).await;
@@ -306,7 +336,7 @@ async fn a_lease_outlives_a_change_of_agent() {
         owner: "test".to_owned(),
         lease_s: 60,
         hijack_id: "abc".to_owned(),
-        acquired_by: Some("admin1".to_owned()),
+        acquired_by: Some("/admin1".to_owned()),
     };
     assert!(hub.try_acquire_rest_hijack("tun", request).await.is_ok());
     let _agent = connect(&server, "tun").await;

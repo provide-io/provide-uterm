@@ -70,6 +70,8 @@ fn decode(sent: &[String]) -> Vec<Event> {
 pub(crate) struct Wire {
     pub(crate) sent: Mutex<Vec<String>>,
     pub(crate) fail: AtomicBool,
+    /// Whoever reads it is there to watch only.
+    pub(crate) only_watches: AtomicBool,
     pub(crate) closed: Mutex<Vec<(u16, String)>>,
     /// Writes wait for a permit while this is set.
     pub(crate) stall: Mutex<Option<Arc<Semaphore>>>,
@@ -174,6 +176,10 @@ impl BrowserSocket for FakeBrowser {
     fn principal(&self) -> Option<PrincipalRef> {
         self.principal.clone()
     }
+
+    fn only_watches(&self) -> bool {
+        self.wire.only_watches.load(Ordering::SeqCst)
+    }
 }
 
 pub(crate) struct FakeWorker {
@@ -233,6 +239,7 @@ pub(crate) fn principal(subject: &str, roles: &[&str]) -> PrincipalRef {
             .map(|r| (*r).to_owned())
             .collect::<BTreeSet<_>>(),
         claims: Map::new(),
+        tenant_id: None,
     })
 }
 

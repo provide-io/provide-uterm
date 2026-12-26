@@ -23,6 +23,7 @@ use super::route::Egress;
 use super::signing::{verify_webhook_signature, ReplayCache, REPLAY_CACHE_MAX_ENTRIES};
 use super::{object, warn};
 use crate::hub::SharedClock;
+use crate::people::canonical_tenant_id;
 use crate::pycompat::{display_url, dumps, loads, str_value, strip, DumpsOptions};
 use crate::serverconfig::Secret;
 
@@ -222,7 +223,19 @@ pub(super) fn principal_from_answer(
         Some(Value::String(name)) => Some(name),
         Some(_) => return refuse("webhook IdP response display_name must be a string"),
     };
+    let tenant_id = match data.remove("tenant_id") {
+        None | Some(Value::Null) => None,
+        Some(tenant) => {
+            // As it is written, or it is no id.
+            let tenant = tenant.as_str();
+            if tenant.is_none() || tenant.and_then(canonical_tenant_id) != tenant {
+                return refuse("webhook IdP response tenant_id must be the id of a tenant");
+            }
+            tenant.map(str::to_owned)
+        }
+    };
     Ok(Principal {
+        tenant_id,
         scopes,
         claims,
         display_name,
@@ -244,6 +257,7 @@ impl IdentityProvider for WebhookIdentityProvider {
             audit(AuditEvent {
                 action: "auth.webhook_idp_failure",
                 principal: None,
+                tenant_id: None,
                 detail: object(detail).unwrap_or_default(),
             });
         }

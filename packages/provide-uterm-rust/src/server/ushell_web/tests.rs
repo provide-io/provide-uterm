@@ -105,6 +105,8 @@ async fn typed(web: Web, line: &str) -> String {
     };
     let shell = UshellConnector::new("s1", config);
     shell.start();
+    // The greeting, which would come before what an animation shows.
+    shell.poll_messages().await;
     let mut frames = shell.handle_input(&format!("{line}\r")).await;
     frames.remove(0);
     let data = |frame: &Value| frame["data"].as_str().unwrap().to_owned();

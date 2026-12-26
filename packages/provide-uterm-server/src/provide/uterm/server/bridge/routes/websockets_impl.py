@@ -46,7 +46,12 @@ from provide.uterm.server.bridge.frames import (
     make_worker_disconnected_frame,
 )
 from provide.uterm.server.bridge.hub.approval_announcements import show_pending_approvals
-from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
+from provide.uterm.server.bridge.hub.connection import (
+    WorkerReplacedError,
+    close_inactive,
+    close_replaced,
+    worker_arrivals,
+)
 from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.models import VALID_ROLES
 from provide.uterm.server.bridge.ratelimit import TokenBucket
@@ -137,7 +142,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                 logger.warning("ws_worker_oversized worker_id=%s size=%d", worker_id, len(raw))
                 continue
             if not await hub.is_active_worker(worker_id, websocket):
-                await close_replaced(websocket)
+                await close_inactive(hub, worker_id, websocket)
                 logger.debug("ws_worker_closed_inactive worker_id=%s", worker_id)
                 break
             try:

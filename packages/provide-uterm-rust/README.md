@@ -226,8 +226,8 @@ use serde_json::{json, Value};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut record = json!({
         "seq": 1, "ts": 1.5, "mono_ns": 7, "action": "session.create",
-        "principal": "alice", "session_id": "s", "source_ip": "", "detail": {},
-        "prev_hash": GENESIS_HASH,
+        "principal": "alice", "tenant_id": null, "session_id": "s", "session_tenant_id": null,
+        "source_ip": "", "detail": {}, "prev_hash": GENESIS_HASH,
     });
     let hash = compute_record_hash(&canonical_payload(
         record.as_object().ok_or("not an object")?,
@@ -260,7 +260,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `annotation` | Built-in detection rules, the pattern detector and the streaming secret detector |
 | `ansi` | BBS colour-token dialects to ANSI, and 16-colour to 256-colour or truecolor upgrades |
 | `audit` | The tamper-evident audit log: writing it and verifying it |
-| `auth` | SSH-key resolvers for gateways |
+| `auth` | Fingerprints of SSH public keys |
 | `bridge` | The worker side of the terminal bridge: protocol negotiation, hijack coordination, `TermBridge` |
 | `capturestate` | Capture sessions that outlive a server restart, and the previous sessions they leave |
 | `channels` | Typed-channel negotiation over the inline control channel |
@@ -270,7 +270,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a local PTY shell, a capture socket, or a type of your own |
 | `controlchannel` | The DLE/STX codec for control messages inline with terminal data |
 | `controlplane` | Session, token, approval, lease and graphical-target records, in memory or `SQLite` |
-| `ctrlmsg` | Control-message builders, identity signing and the link-pattern registry |
+| `ctrlmsg` | Control-message builders and the link-pattern registry |
 | `deckmux` | Collaborative presence, control transfer, derived names and colours |
 | `defaults` | Shared default hosts, ports and limits |
 | `detection` | Prompt-detection rules, key/value extraction, flow execution, screen buffering |
@@ -280,7 +280,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `fileio` | Secure recording sinks, BBS screen files and colour palettes |
 | `filters` | Input filters that consume telnet and escape sequences |
 | `frames` | WebSocket frame schemas, builders and codec |
-| `gateway` | Telnet and SSH listeners that bridge to a remote terminal WebSocket |
+| `gateway` | The SSH gateway, which lets people in by their registered keys, and a telnet listener that bridges to a remote terminal WebSocket |
 | `graphical` | Graphical targets and their tenant-scoped registry |
 | `gui` | Graphical console sessions and the PNG encoder |
 | `hub` | `TermHub`: workers, browsers, leases, roles, resume tokens, approvals, routing |
@@ -288,6 +288,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `livedriver` | The driver behind `uterm-live-driver` |
 | `manager` | The External Management Tier: a supervised fleet of worker processes and its REST API |
 | `mcp` | The MCP tool server behind `uterm-mcp` |
+| `people` | Tenants, and the persons that quotas, leases, groups and presence tell apart |
 | `policy` | Pure role, lease and session gates shared with the other ports |
 | `pty` | The PTY connector, the capture socket and PAM login notifications (Unix) |
 | `pycompat` | CPython-exact JSON, `repr()` and `round()` |

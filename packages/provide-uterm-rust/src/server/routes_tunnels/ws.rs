@@ -3,6 +3,7 @@
 
 //! `/tunnel/{worker_id}`: the binary connection of a tunnel agent.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -18,6 +19,7 @@ use crate::frames::{
 };
 use crate::hub::{Arrival, Event, HubError, SocketError, TunnelSender, WorkerConn, WorkerSocket};
 use crate::pycompat::{dumps_map, DumpsOptions};
+use crate::server::ws_worker::see_through;
 use crate::server::{
     log_info, log_warn, AppState, WorkerId, WsMessage, WsReader, WsSender, WsUpgrade,
 };
@@ -119,7 +121,7 @@ async fn serve(
     if let Err(error) = ended {
         log_warn(&format!("tunnel_ws_error worker_id={id} error={error}"));
     }
-    retire(state, id, &worker).await;
+    see_through(hub, retire(state.clone(), id.to_owned(), worker)).await;
     let (code, reason) = if replaced {
         (WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
     } else {
@@ -166,10 +168,8 @@ async fn relay(
 ) -> Result<(), HubError> {
     let mut sweep = interval_at(Instant::now() + LEASE_SWEEP, LEASE_SWEEP);
     sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    // A character may be split between two messages; the reference decodes
-    // each on its own and shows two replacement characters.
-    let mut decoder = Utf8Decoder::default();
-    loop {
+    let mut output = Output::default();
+    let ended = loop {
         let message = tokio::select! {
             message = reader.next() => message,
             _ = sweep.tick() => {
@@ -180,7 +180,7 @@ async fn relay(
             }
         };
         let data = match message {
-            None => return Ok(()),
+            None => break Ok(()),
             Some(WsMessage::Binary(data)) => data,
             Some(WsMessage::Text(_)) => {
                 log_warn(&format!("tunnel_text_message worker_id={id}"));
@@ -191,8 +191,48 @@ async fn relay(
             return Ok(());
         }
         let message = TunnelMessage::parse(&data, state.clock.wall());
-        handle(state, id, worker, message, &mut decoder).await?;
+        if let Err(error) = handle(state, id, worker, message, &mut output).await {
+            break Err(error);
+        }
+    };
+    if state.hub.is_active_worker(id, worker) {
+        show(state, id, output.end()).await?;
     }
+    ended
+}
+
+/// The output of the data channels as text. A character may be split between
+/// two messages of one, so what is unfinished waits for the next.
+#[derive(Default)]
+struct Output(BTreeMap<u8, Utf8Decoder>);
+
+impl Output {
+    fn text(&mut self, channel: u8, data: &[u8]) -> String {
+        self.0.entry(channel).or_default().decode(data)
+    }
+
+    /// What is left of a channel that has ended.
+    fn end_of(&mut self, channel: u8) -> String {
+        let decoder = self.0.remove(&channel);
+        decoder.map_or_else(String::new, |mut decoder| decoder.finish())
+    }
+
+    /// What is left of all of them.
+    fn end(&mut self) -> String {
+        let left = std::mem::take(&mut self.0);
+        left.into_values()
+            .map(|mut decoder| decoder.finish())
+            .collect()
+    }
+}
+
+/// Tells the browsers what the terminal says.
+async fn show(state: &AppState, id: &str, text: String) -> Result<(), HubError> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    let frame = make_term_frame(text, Some(state.clock.wall()));
+    broadcast(state, id, &frame).await
 }
 
 async fn handle(
@@ -200,7 +240,7 @@ async fn handle(
     id: &str,
     worker: &WorkerConn,
     message: TunnelMessage,
-    decoder: &mut Utf8Decoder,
+    output: &mut Output,
 ) -> Result<(), HubError> {
     let hub = &state.hub;
     match message {
@@ -212,7 +252,9 @@ async fn handle(
                 } else {
                     InputMode::Open
                 };
-                hub.set_worker_hello(id, mode, None).await?;
+                if hub.set_worker_hello(id, mode, None).await? {
+                    hub.broadcast_hijack_state(id).await;
+                }
             }
         }
         TunnelMessage::Snapshot(snapshot) => {
@@ -226,15 +268,12 @@ async fn handle(
             let kind = kind.unwrap_or("http").to_owned();
             hub.append_event(id, &kind, message);
         }
-        TunnelMessage::Output(data) => {
-            let text = decoder.decode(&data);
-            if !text.is_empty() {
-                let frame = make_term_frame(text, Some(state.clock.wall()));
-                broadcast(state, id, &frame).await?;
-            }
+        TunnelMessage::Output { channel, data } => {
+            show(state, id, output.text(channel, &data)).await?;
         }
         TunnelMessage::End(channel) => {
             log_info(&format!("tunnel_eof worker_id={id} channel={channel}"));
+            show(state, id, output.end_of(channel)).await?;
         }
         TunnelMessage::Note(kind) => log_info(&format!("{kind} worker_id={id}")),
         TunnelMessage::Unusable(reason) => log_warn(&format!("{reason} worker_id={id}")),
@@ -244,9 +283,10 @@ async fn handle(
 
 /// Takes the agent's connection out of the hub and tells who is watching,
 /// unless another connection has taken its place.
-async fn retire(state: &AppState, id: &str, worker: &WorkerConn) {
+async fn retire(state: AppState, id: String, worker: WorkerConn) {
+    let (state, id) = (&state, id.as_str());
     let hub = &state.hub;
-    let removed = hub.deregister_worker(id, worker).await;
+    let removed = hub.deregister_worker(id, &worker).await;
     report(state, id).await;
     let result = match removed {
         Ok(None) => Ok(()),

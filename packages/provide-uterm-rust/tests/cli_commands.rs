@@ -21,13 +21,16 @@ use provide_uterm::serverauth::DevIdpOptions;
 use provide_uterm::serverconfig::{IdentityProvider, Secret, UtermServerConfig};
 use serde_json::Value;
 
-const COMMANDS: [&str; 8] = [
-    "proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "server",
+const COMMANDS: [&str; 10] = [
+    "proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "server", "gateway",
+    "ssh-key",
 ];
 
 fn long_options(name: &str) -> Vec<String> {
-    let command = command();
-    let command = command.find_subcommand(name).expect("subcommand");
+    let mut command = command();
+    for name in name.split(' ') {
+        command = command.find_subcommand(name).expect("subcommand").clone();
+    }
     let options = command.get_arguments().filter_map(clap::Arg::get_long);
     options.map(str::to_owned).collect()
 }
@@ -50,15 +53,10 @@ fn the_tree_is_sound_and_has_the_reference_commands_and_options() {
             "listen",
             &[
                 "port",
-                "ssh-port",
                 "bind",
-                "server-key",
                 "color-mode",
                 "text-encoding",
                 "no-iac-negotiate",
-                "authorized-keys",
-                "require-authorized-keys",
-                "allow-unauthenticated-ssh",
                 "allow-unauthenticated-telnet",
             ],
         ),
@@ -82,6 +80,29 @@ fn the_tree_is_sound_and_has_the_reference_commands_and_options() {
         ),
         ("watch", &["server", "layout", "token", "token-file"]),
         ("server", &["config", "host", "port", "frontend-dir"]),
+        ("gateway init", &[]),
+        (
+            "gateway run",
+            &["server", "id", "keys", "ca", "bind", "port"],
+        ),
+        (
+            "ssh-key add",
+            &[
+                "name",
+                "subject",
+                "role",
+                "days",
+                "server",
+                "ca",
+                "token",
+                "token-file",
+            ],
+        ),
+        (
+            "ssh-key list",
+            &["all", "server", "ca", "token", "token-file"],
+        ),
+        ("ssh-key remove", &["server", "ca", "token", "token-file"]),
     ] {
         assert_eq!(long_options(name), options, "{name}");
     }

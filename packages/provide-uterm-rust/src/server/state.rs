@@ -7,6 +7,7 @@ use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
@@ -14,6 +15,7 @@ use tokio::sync::watch;
 use super::authorizers::FanOutAccess;
 use super::core::{BrowserRoles, ServerCore};
 use super::error::ApiError;
+use super::gateways::{self, GatewayLogins};
 use super::metrics::Metrics;
 use super::presence::PresenceBroadcaster;
 use super::registry::{RegistryResult, SessionRegistry, WebhookManager};
@@ -23,10 +25,11 @@ use super::testmode;
 use super::ws_browser::Paces;
 use crate::audit::AuditChain;
 use crate::capturestate::CaptureStateStore;
-use crate::controlplane::Engine;
+use crate::controlplane::memory::MemoryEngine;
+use crate::controlplane::{Config as PlaneConfig, Engine};
 use crate::deckmux::DeckMuxPresence;
 use crate::fanout::{FanOutController, FanOutControllerConfig, FanOutPolicyGate};
-use crate::hub::{PrincipalRef, SharedClock, TermHub};
+use crate::hub::{BrowserConn, PrincipalRef, SharedClock, TermHub};
 use crate::serverauth::{
     identity_provider_from_config, operator_egress, policy_gate_from_config, ApiKeyStore,
     AuthorizationService, Capability, Egress, IdentityProvider, Principal, WebhookTelemetrySink,
@@ -96,6 +99,8 @@ pub struct ServerState {
     /// The tamper-evident audit log, with `audit.chain_enabled`. The routes
     /// write to it; nobody else should.
     pub audit: Option<Arc<AuditChain>>,
+    /// The people who come through SSH gateways, if there are gateways.
+    pub(super) gateways: Option<Arc<GatewayLogins>>,
     /// Fan-out groups and dispatch, already authorized against this server's
     /// sessions.
     pub fanout: FanOutController,
@@ -175,14 +180,14 @@ impl ServerState {
     ///
     /// # Errors
     ///
-    /// 404 when there is no such session, 403 when it is not the caller's to
-    /// see.
+    /// 404 when there is no such session or it is another tenant's, 403 when it
+    /// is not the caller's to see.
     pub async fn readable_session(
         &self,
         principal: &Principal,
         session_id: &str,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         if self.authz.can_read_session(principal, &definition).await {
             Ok(definition)
         } else {
@@ -202,7 +207,7 @@ impl ServerState {
         session_id: &str,
         capability: Capability,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         let authz = &self.authz;
         let allowed = authz.can_drive_session(principal, &definition, capability);
         if allowed.await {
@@ -223,7 +228,7 @@ impl ServerState {
         principal: &Principal,
         session_id: &str,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         let authz = &self.authz;
         let allowed = authz.can_read_session_without_link(principal, &definition);
         if allowed.await {
@@ -245,7 +250,7 @@ impl ServerState {
         session_id: &str,
         capability: Capability,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         let allowed = self
             .authz
             .can_mutate_session(principal, &definition, capability)
@@ -276,9 +281,33 @@ impl ServerState {
         Ok(())
     }
 
-    async fn session(&self, session_id: &str) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.registry.definition(session_id).await;
-        definition.ok_or_else(|| ApiError::unknown_session(session_id))
+    /// The definition of a session that is there for the caller. One that is not,
+    /// another tenant's say, is answered as one that does not exist.
+    pub(super) async fn known_session(
+        &self,
+        principal: &Principal,
+        session_id: &str,
+    ) -> Result<Arc<SessionDefinition>, ApiError> {
+        if let Some(definition) = self.registry.definition(session_id).await {
+            if self.authz.can_know_of(principal, &definition).await {
+                return Ok(definition);
+            }
+        }
+        Err(ApiError::unknown_session(session_id))
+    }
+
+    /// The caller as somebody the hub shows a session to.
+    pub(super) async fn reader(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> BrowserConn {
+        let who = Some(self.hub_principal(principal));
+        if self.authz.reaches(principal, session).await {
+            BrowserConn::recipient(who)
+        } else {
+            BrowserConn::onlooker(who)
+        }
     }
 
     /// A caller as the hub knows them, to redact a REST answer by
@@ -318,6 +347,7 @@ pub struct ServerBuilder {
     frontend_dir: Option<PathBuf>,
     on_started: Option<StartedHook>,
     test_mode: Option<bool>,
+    gateway_recheck: Duration,
     extra: Vec<RoutesFn>,
 }
 
@@ -369,6 +399,7 @@ impl ServerBuilder {
             frontend_dir: None,
             on_started: None,
             test_mode: None,
+            gateway_recheck: gateways::RECHECK_EVERY,
             extra: Vec::new(),
         }
     }
@@ -410,6 +441,13 @@ impl ServerBuilder {
         on_started: StartedHook,
         /// Overrides `UTERM_TEST_MODE`.
         test_mode: bool,
+    }
+
+    /// How often the SSH keys of open connections are looked up again.
+    #[cfg(test)]
+    pub(super) fn gateway_recheck(mut self, every: Duration) -> Self {
+        self.gateway_recheck = every;
+        self
     }
 
     /// Serves another group of routes beside the server's own, under the same
@@ -463,6 +501,12 @@ impl ServerBuilder {
             let engine = self.control_plane.clone();
             Arc::new(AuditChain::new(file, Arc::clone(&clock), engine))
         });
+        // Without a control plane the keys are forgotten at a restart, which
+        // startup validation allows on loopback only.
+        let plane = self.control_plane.clone();
+        let plane = plane.unwrap_or_else(|| Arc::new(MemoryEngine::new(PlaneConfig::default())));
+        let recheck = self.gateway_recheck;
+        let gateways = GatewayLogins::from_config(&self.config, plane, Arc::clone(&clock), recheck);
         let deckmux = DeckMuxPresence::new(Arc::new(PresenceBroadcaster::new(hub.clone())));
         let declared = self.declared_auth_mode;
         let state = AppState(Arc::new(ServerState {
@@ -490,6 +534,7 @@ impl ServerBuilder {
             capture_state: self.capture_state,
             control_plane: self.control_plane,
             audit,
+            gateways: gateways.map(Arc::new),
             fanout,
             deckmux,
             metrics,
