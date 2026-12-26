@@ -32,6 +32,7 @@ public sealed partial class UtermServer
         if (!_deps.Authz.CanCreateSession(p)) return DetailError(403, "insufficient privileges");
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         if (!_deps.Authz.CanUseConnector(p, Str(body, "connector_type"))) return DetailError(403, "insufficient privileges");
+        if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var owner = body.TryGetValue("owner", out var named) && named.ValueKind != JsonValueKind.Null ? Str(body, "owner") : null;
         if (!_deps.Authz.IsAdmin(p))
         {
@@ -72,6 +73,7 @@ public sealed partial class UtermServer
             Tags = body.TryGetValue("tags", out var tags) ? StringList(tags) : [],
             RecordingEnabled = Truthy(body, "recording_enabled"),
             Owner = owner,
+            TenantId = p.TenantId,
             Visibility = visibility,
             Ephemeral = Truthy(body, "ephemeral") ?? false,
         };
@@ -91,7 +93,7 @@ public sealed partial class UtermServer
             ReleaseId(id);
         }
 
-        Audit(ctx, "session.create", p, id);
+        Audit(ctx, "session.create", p, id, p.TenantId);
         if (def.AutoStart) await ActivateSessionAsync(id, def, ctx.RequestAborted).ConfigureAwait(false);
         return StatusOrNotFound(id, _deps.Registry.TryGetStatus(id, out var status) ? status : null);
     }
@@ -105,9 +107,10 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandlePatchSession(HttpContext ctx, string sessionId)
     {
-        var (p, _, refusal) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
+        var (p, session, refusal) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
         if (refusal is not null) return refusal;
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         if (body.ContainsKey("owner") && !_deps.Authz.IsAdmin(p!))
         {
             return DetailError(403, "admin privileges required to reassign owner");
@@ -134,7 +137,7 @@ public sealed partial class UtermServer
             // At once, for whatever fails after this does not bring the old owner back.
             if (newOwner != owner)
             {
-                Audit(ctx, "session.owner_change", p!, sessionId, new() { ["from"] = owner, ["to"] = newOwner });
+                Audit(ctx, "session.owner_change", p!, sessionId, session!.TenantId, new() { ["from"] = owner, ["to"] = newOwner });
             }
 
             return changed;

@@ -84,6 +84,7 @@ public sealed class VncUpstreamGoldenTests
                 var name = row.GetRawText();
                 s.Config.Security.BlockPrivateConnectorTargets = row.GetProperty("block_private").GetBoolean();
                 var id = row.GetProperty("target_id").GetString();
+                s.Deps.Registry.PatchSession(C100Server.Session, session => session.TenantId = row.GetProperty("tenant").GetString());
                 var token = s.TokenFor("admin", row.GetProperty("tenant").GetString(), "admin");
                 using var http = s.Http(token);
                 var expected = row.GetProperty("dialled").GetString() is { } address ? new[] { address } : [];
@@ -119,7 +120,7 @@ public sealed class VncUpstreamGoldenTests
         var cases = golden.RootElement.GetProperty("gui_attach").EnumerateArray().ToList();
         Assert.Equal(9, cases.Count);
 
-        await using var s = await C100Server.StartAsync();
+        await using var s = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].TenantId = "acme" });
         await AddTargetsAsync(s, section);
         var dialled = new List<string>();
         s.Server.RfbDialer = (addresses, port, _) =>
@@ -158,15 +159,15 @@ public sealed class VncUpstreamGoldenTests
         using var golden = JsonDocument.Parse(
             await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
         var cases = golden.RootElement.GetProperty("gui_lease").EnumerateArray().ToList();
-        Assert.Equal(4, cases.Count);
+        Assert.Equal(6, cases.Count);
         foreach (var row in cases)
         {
-            await using var s = await C100Server.StartAsync();
+            await using var s = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].TenantId = "acme" });
             var hijackId = Guid.NewGuid().ToString();
             await LeaseAsync(s, hijackId, row.GetProperty("acquired_by").GetString());
             s.Hub.Registry.Get(C100Server.Session)!.GraphicalSession = new MemoryGraphicalSession(2, 2);
             var caller = row.GetProperty("caller").GetString();
-            using var http = s.Http(caller is null ? null : s.Token(caller, "admin"));
+            using var http = s.Http(caller is null ? null : s.TokenFor(caller, "acme", "admin"));
             foreach (var route in row.GetProperty("status").EnumerateObject())
             {
                 var url = $"/worker/{C100Server.Session}/hijack/{hijackId}/gui/{route.Name}";

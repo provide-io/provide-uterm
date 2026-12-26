@@ -35,6 +35,7 @@ public sealed partial class UtermServer
             Environment.GetEnvironmentVariable("UTERM_TEST_MODE"), "1", StringComparison.Ordinal);
         Principal p;
         string? role;
+        var onlyWatches = false;
         if (testMode)
         {
             p = new Principal { SubjectId = "test-admin", Roles = StringSet.Of("admin") };
@@ -59,42 +60,36 @@ public sealed partial class UtermServer
             // could send input frames into the terminal.
             //
             // Before the lookup, not after, so an unauthenticated caller cannot
-            // tell a session that exists (403) from one that does not (404).
+            // tell a session that exists from one that does not.
             if (string.Equals(p.SubjectId, "anonymous", StringComparison.Ordinal))
             {
                 ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
 
-            if (_deps.Registry.TryGetDefinition(workerId, out var def) && !_deps.Authz.CanReadSession(p, def))
-            {
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
-            }
-
-            role = ResolvePrincipalRole(p, workerId);
+            (role, onlyWatches) = ResolvePrincipalRole(p, workerId);
         }
 
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         if (role is null)
         {
-            // Nobody registered the worker, and the caller may not watch such a one.
-            // Closed as the reference does; the answer is the same whether or not
-            // a worker of that name is connected.
+            // The caller may not see the session, or nobody registered the worker and he
+            // may not watch such a one. Closed as the reference does; the answer is the
+            // same for both, and whether or not a worker of that name is connected.
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, WebSocketCloseStatus.PolicyViolation, "insufficient privileges")
                 .ConfigureAwait(false);
             return;
         }
 
-        var conn = new BrowserWsConn(ws, p) { Role = role };
+        var conn = new BrowserWsConn(ws, p) { Role = role, OnlyWatches = onlyWatches };
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
         BrowserPreRegisterHook(workerId);
         try
         {
             state = _deps.Hub.Conn.RegisterBrowser(
-                workerId, conn, role, deferBroadcast: true, principalSubjectId: p.SubjectId);
+                workerId, conn, role, deferBroadcast: true, principal: IsStranger(p) ? null : p.Identity);
         }
         catch (BrowserRegistrationException ex)
         {
@@ -124,8 +119,9 @@ public sealed partial class UtermServer
 
             var resumeToken = _resumeTokens.Mint(workerId, role);
             BindResumeToken(conn, resumeToken);
-            var hello = ControlChannelCodec.EncodeControlFrame(BrowserHello(workerId, role, state, resumeToken));
-            await conn.SendTextAsync(hello, ctx.RequestAborted).ConfigureAwait(false);
+            var hello = BrowserHello(workerId, role, state, resumeToken);
+            if (!onlyWatches) hello["presence_enabled"] = true;
+            await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(hello), ctx.RequestAborted).ConfigureAwait(false);
             // Per-browser owner="me"/"other" — required for second-browser tests.
             var hijackState = _deps.Hub.Router.HijackStateMsgFor(workerId, conn);
             await conn.SendTextAsync(
@@ -133,13 +129,18 @@ public sealed partial class UtermServer
                 ctx.RequestAborted).ConfigureAwait(false);
 
             // DeckMux: presence_sync on join (+ fan-out when others present).
-            // In a browser test every tab is somebody of its own, though all have one login.
-            var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
-            var presenceSync = await _deckMux.OnBrowserConnectAsync(
-                workerId, conn, role, known ? p.SubjectId : null, p.DisplayName, ctx.RequestAborted).ConfigureAwait(false);
-            await conn.SendTextAsync(
-                ControlChannelCodec.EncodeControlFrame(presenceSync),
-                ctx.RequestAborted).ConfigureAwait(false);
+            // Whoever only watches is not one of the people, and is not told of them.
+            if (!onlyWatches)
+            {
+                // In a browser test every tab is somebody of its own, though all have one login.
+                var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
+                var presenceSync = await _deckMux.OnBrowserConnectAsync(
+                    workerId, conn, role, known ? p : null, ctx.RequestAborted).ConfigureAwait(false);
+                await conn.SendTextAsync(
+                    ControlChannelCodec.EncodeControlFrame(presenceSync),
+                    ctx.RequestAborted).ConfigureAwait(false);
+            }
+
             await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
                 .ConfigureAwait(false);
             await _deps.Hub.ShowPendingApprovalsAsync(workerId, conn, role, ctx.RequestAborted).ConfigureAwait(false);
@@ -360,6 +361,7 @@ public sealed partial class UtermServer
             case "presence_update":
             case "control_request":
             case "queued_input":
+                // Whoever only watches is not among the people there, and so is not heard.
                 await _deckMux.HandleMessageAsync(workerId, conn, message, ct)
                     .ConfigureAwait(false);
                 break;
@@ -537,6 +539,10 @@ public sealed partial class UtermServer
         public string Role { get; set; } = "viewer";
 
         public string SubjectId => Principal.SubjectId;
+
+        public string? TenantId => Principal.TenantId;
+
+        public bool OnlyWatches { get; init; }
 
         public IReadOnlyList<string> Roles => Principal.Roles.ToList();
 

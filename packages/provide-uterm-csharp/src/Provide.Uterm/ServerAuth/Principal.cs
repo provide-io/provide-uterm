@@ -73,6 +73,16 @@ public sealed class Principal
 
     public string Name => string.IsNullOrEmpty(DisplayName) ? SubjectId : DisplayName;
 
+    /// <summary>What tells the principal from everybody else. A name alone does not: two tenants may both have an alice.</summary>
+    public string Identity => IdentityIn(TenantId, SubjectId);
+
+    /// <summary>The <see cref="Identity"/> of whoever goes by a name in a tenant.</summary>
+    public static string IdentityIn(string? tenantId, string subjectId) => $"{tenantId}/{subjectId}";
+
+    /// <summary>Whether the grant is good for this one session, which it names.</summary>
+    public bool NamesSession(string sessionId) =>
+        AdminSessionScope == sessionId || SubjectId.StartsWith($"share:{sessionId}:", StringComparison.Ordinal);
+
     public static Principal Anonymous() => new()
     {
         SubjectId = "anonymous",

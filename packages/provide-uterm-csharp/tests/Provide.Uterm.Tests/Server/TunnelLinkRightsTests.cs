@@ -159,6 +159,8 @@ public sealed class TunnelLinkRightsTests
             return true;
         }
 
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => Ask(p, "profile");
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => Ask(p, "profile.mutate");
         public StringSet CapabilitiesFor(Principal p) => Ask(p, "capabilities") ? StringSet.Of("everything") : [];
         public bool HasCapability(Principal p, string capability) => Ask(p, capability);
         public bool IsAdmin(Principal p) => Ask(p, "admin") && admins;

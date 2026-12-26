@@ -43,14 +43,11 @@ public sealed partial class ConnectionManager
         object ws,
         string role,
         bool deferBroadcast = false,
-        string? principalSubjectId = null)
+        string? principal = null)
     {
         lock (_hub.SharedLock)
         {
-            var countedSubject = string.IsNullOrWhiteSpace(principalSubjectId)
-                || principalSubjectId == "anonymous"
-                ? null
-                : principalSubjectId;
+            var countedSubject = string.IsNullOrWhiteSpace(principal) || principal == "anonymous" ? null : principal;
             if (countedSubject is not null)
             {
                 var current = _hub.PrincipalBrowserCounts.GetValueOrDefault(countedSubject);
@@ -645,37 +642,39 @@ public sealed partial class ConnectionManager
     /// A policy that fails keeps the frame from everybody.
     /// </remarks>
     public async Task BroadcastToBrowsersAsync(
-        string workerId, Dictionary<string, object?> msg, CancellationToken ct = default)
+        string workerId, Dictionary<string, object?> msg, CancellationToken ct = default, bool forPeople = false)
     {
         List<(object Ws, string Role)> browsers = new();
         lock (_hub.SharedLock)
         {
             var st = _hub.Registry.Get(workerId);
             if (st is null) return;
-            browsers.AddRange(st.Browsers.Where(b => !_hub.StartupPendingBrowsers.Contains(b.Key))
+            forPeople |= TermHub.IsForPeople(msg);
+            browsers.AddRange(st.Browsers.Where(b => !_hub.StartupPendingBrowsers.Contains(b.Key) && TermHub.IsFor(b.Key, forPeople))
                 .Select(b => (b.Key, b.Value)));
             if (SurvivesStartupWindow(msg))
             {
-                foreach (var pending in st.Browsers.Keys.Where(_hub.StartupPendingBrowsers.Contains))
+                foreach (var pending in st.Browsers.Keys.Where(ws => _hub.StartupPendingBrowsers.Contains(ws) && TermHub.IsFor(ws, forPeople)))
                 {
                     BufferStartupFrame(pending, msg, workerId);
                 }
             }
         }
 
-        // The policy is asked once for each role and not for each browser.
+        // The policy is asked once for each role of a tenant and not for each browser.
         string? plain = null;
-        var encoded = new Dictionary<string, string>(StringComparer.Ordinal);
+        var encoded = new Dictionary<(string, string?), string>();
         foreach (var (ws, role) in browsers)
         {
-            if (encoded.ContainsKey(role)) continue;
+            var kind = (role, (ws as IPolicySubject)?.TenantId);
+            if (encoded.ContainsKey(kind)) continue;
             var frame = await ShownToAsync(workerId, ws, msg, ct).ConfigureAwait(false);
-            encoded[role] = ReferenceEquals(frame, msg)
+            encoded[kind] = ReferenceEquals(frame, msg)
                 ? plain ??= ControlChannelCodec.EncodeControlFrame(msg)
                 : ControlChannelCodec.EncodeControlFrame(frame);
         }
 
-        await DeliverToBrowsersAsync(workerId, browsers.Select(browser => (browser.Ws, encoded[browser.Role])), ct).ConfigureAwait(false);
+        await DeliverToBrowsersAsync(workerId, browsers.Select(browser => (browser.Ws, encoded[(browser.Role, (browser.Ws as IPolicySubject)?.TenantId)])), ct).ConfigureAwait(false);
     }
 
     /// <summary>Send browsers of a session a frame each, and forget those that are gone.</summary>

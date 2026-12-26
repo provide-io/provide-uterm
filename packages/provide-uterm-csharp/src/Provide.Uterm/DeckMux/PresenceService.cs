@@ -4,6 +4,7 @@
 //
 
 using System.Runtime.CompilerServices;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.DeckMux;
 
@@ -282,10 +283,13 @@ public sealed class DeckMuxPresence
         lock (_gate) return _sessions.GetValueOrDefault(workerId)?.Store;
     }
 
-    /// <param name="subjectId">Who logged in, null for a connection that nobody is known behind.</param>
-    /// <param name="displayName">What they are called, if they have a name.</param>
+    /// <param name="workerId">The session.</param>
+    /// <param name="ws">The connection.</param>
+    /// <param name="role">What it may do there.</param>
+    /// <param name="who">Who logged in, null for a connection that nobody is known behind.</param>
+    /// <param name="ct">Ends the wait for the others to be told.</param>
     public async Task<Dictionary<string, object?>> OnBrowserConnectAsync(
-        string workerId, object ws, string role, string? subjectId = null, string? displayName = null, CancellationToken ct = default)
+        string workerId, object ws, string role, Principal? who = null, CancellationToken ct = default)
     {
         Dictionary<string, object?> sync;
         bool company;
@@ -293,7 +297,7 @@ public sealed class DeckMuxPresence
         {
             if (!_sessions.TryGetValue(workerId, out var session)) _sessions[workerId] = session = new Session();
             var store = session.Store;
-            var userId = subjectId ?? _anonymous.GetValue(ws, _ => _mint());
+            var userId = who?.Identity ?? _anonymous.GetValue(ws, _ => _mint());
             session.Connections[ws] = userId;
             if (store.TryGet(userId, out var present))
             {
@@ -301,8 +305,7 @@ public sealed class DeckMuxPresence
             }
             else
             {
-                var name = subjectId is null ? IdentityNames.GenerateName(userId)
-                    : string.IsNullOrEmpty(displayName) ? subjectId : displayName;
+                var name = who?.Name ?? IdentityNames.GenerateName(userId);
                 store.Add(userId, name, IdentityNames.GenerateColor(userId, store.TakenColors()), role, IdentityNames.GenerateInitials(name));
             }
 

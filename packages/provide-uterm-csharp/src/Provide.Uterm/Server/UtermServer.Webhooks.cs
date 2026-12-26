@@ -23,10 +23,7 @@ public sealed partial class UtermServer
     {
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
@@ -89,10 +86,7 @@ public sealed partial class UtermServer
     {
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
@@ -115,10 +109,7 @@ public sealed partial class UtermServer
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
         if (!SafeId.IsMatch(webhookId)) return DetailError(422, "invalid webhook_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {

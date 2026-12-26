@@ -227,6 +227,7 @@ internal static class SettingTable
             ["recording_enabled"] = Applied(Flag),
             ["created_at"] = Warned(Moment, "a session is as old as the server's run"),
             ["owner"] = Applied(Text),
+            ["tenant_id"] = Applied(Text),
             ["visibility"] = Applied(Choice("public", "operator", "private")),
             ["ephemeral"] = Applied(Flag),
             ["presence"] = Warned(Flag, "presence is shown on every session", false),

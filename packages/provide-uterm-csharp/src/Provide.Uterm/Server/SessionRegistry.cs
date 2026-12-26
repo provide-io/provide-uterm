@@ -76,6 +76,9 @@ public sealed class SessionStatus
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Owner { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? TenantId { get; set; }
+
     public required string Visibility { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -107,6 +110,30 @@ public sealed class SessionStatus
     /// </summary>
     [JsonIgnore]
     public long RecordingGeneration { get; set; }
+
+    internal SessionStatus Clone() => new()
+    {
+        SessionId = SessionId,
+        DisplayName = DisplayName,
+        CreatedAt = CreatedAt,
+        ConnectorType = ConnectorType,
+        LifecycleState = LifecycleState,
+        InputMode = InputMode,
+        Connected = Connected,
+        AutoStart = AutoStart,
+        Tags = Tags.ToList(),
+        RecordingEnabled = RecordingEnabled,
+        RecordingAvailable = RecordingAvailable,
+        RecordingGeneration = RecordingGeneration,
+        Owner = Owner,
+        TenantId = TenantId,
+        Visibility = Visibility,
+        StoppedAt = StoppedAt,
+        LastError = LastError,
+        IsHijacked = IsHijacked,
+        ConnectorConfig = new Dictionary<string, object?>(ConnectorConfig),
+        ConfigPendingRestart = ConfigPendingRestart,
+    };
 }
 
 /// <summary>
@@ -228,7 +255,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.ConfigPendingRestart = false;
             st.StoppedAt = null;
             st.LastError = null;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -242,7 +269,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.ConfigPendingRestart = false; // The next connector is built from the stored definition.
             st.IsHijacked = false;
             st.StoppedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -256,7 +283,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.ConfigPendingRestart = false;
             st.IsHijacked = false;
             st.StoppedAt = null;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -267,7 +294,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             // Clear does not stop the session; marks a soft reset.
             st.IsHijacked = false;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -278,7 +305,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             st.InputMode = inputMode;
             if (_defs.TryGetValue(sessionId, out var def)) def.InputMode = inputMode;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -297,7 +324,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.InputMode = def.InputMode;
             // No connector here takes a new config while it runs.
             st.ConfigPendingRestart |= st.Connected && !ReferenceEquals(startedWith, def.ConnectorConfig);
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -309,35 +336,13 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
         st.ConnectorType = def.ConnectorType;
         st.Visibility = def.Visibility;
         st.Owner = def.Owner;
+        st.TenantId = def.TenantId;
         st.Tags = def.Tags.ToList();
         st.AutoStart = def.AutoStart;
         if (recording && !st.RecordingEnabled) st.RecordingGeneration++;
         st.RecordingEnabled = recording;
         st.RecordingAvailable = recording;
     }
-
-    private static SessionStatus CloneStatus(SessionStatus st) => new()
-    {
-        SessionId = st.SessionId,
-        DisplayName = st.DisplayName,
-        CreatedAt = st.CreatedAt,
-        ConnectorType = st.ConnectorType,
-        LifecycleState = st.LifecycleState,
-        InputMode = st.InputMode,
-        Connected = st.Connected,
-        AutoStart = st.AutoStart,
-        Tags = st.Tags.ToList(),
-        RecordingEnabled = st.RecordingEnabled,
-        RecordingAvailable = st.RecordingAvailable,
-        RecordingGeneration = st.RecordingGeneration,
-        Owner = st.Owner,
-        Visibility = st.Visibility,
-        StoppedAt = st.StoppedAt,
-        LastError = st.LastError,
-        IsHijacked = st.IsHijacked,
-        ConnectorConfig = new Dictionary<string, object?>(st.ConnectorConfig),
-        ConfigPendingRestart = st.ConfigPendingRestart,
-    };
 
     public SessionDefinition Upsert(SessionDefinition def)
     {
@@ -361,6 +366,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
                     RecordingAvailable = recording,
                     RecordingGeneration = recording ? 1 : 0,
                     Owner = def.Owner,
+                    TenantId = def.TenantId,
                     Visibility = def.Visibility,
                 };
             }

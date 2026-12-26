@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Bridge;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
+using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tunnel;
 using Provide.Uterm.TunnelClient;
@@ -68,6 +69,7 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var (requestedTtl, badTtl) = WholeNumber(body, "ttl_s");
         if (badTtl is not null) return badTtl;
         var tunnelType = Str(body, "tunnel_type", "terminal").Trim();
@@ -101,6 +103,7 @@ public sealed partial class UtermServer
             RecordingEnabled = true,
             Visibility = "private",
             Owner = p.SubjectId,
+            TenantId = p.TenantId,
         });
         if (full is not null)
         {
@@ -121,7 +124,7 @@ public sealed partial class UtermServer
         });
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
-        Audit(ctx, "tunnel.create", p, tunnelId, new() { ["tunnel_type"] = tunnelType, ["ttl_s"] = ttlS });
+        Audit(ctx, "tunnel.create", p, tunnelId, p.TenantId, new() { ["tunnel_type"] = tunnelType, ["ttl_s"] = ttlS });
 
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
@@ -137,21 +140,22 @@ public sealed partial class UtermServer
         }, JsonOpts);
     }
 
+    /// <summary>
+    /// Whether <paramref name="p"/> is the session's owner or an admin of its tenant, who take
+    /// back its links and anybody's lease on it.
+    /// </summary>
+    private bool ManagesSession(Principal p, SessionDefinition def) =>
+        _deps.Authz.Belongs(p, def) && (_deps.Authz.IsAdmin(p) || _deps.Authz.IsOwner(p, def));
+
     private async Task<IResult> HandleListTunnels(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        var isAdmin = _deps.Authz.IsAdmin(p);
+        var everything = _deps.Authz.IsSystemAdmin(p);
         var store = EnsureTunnelStore();
         var outList = new List<object>();
         foreach (var (id, rec) in store.ListTokens())
         {
-            if (!isAdmin)
-            {
-                if (!_deps.Registry.TryGetDefinition(id, out var def) || !_deps.Authz.IsOwner(p, def))
-                {
-                    continue;
-                }
-            }
+            if (!everything && !(_deps.Registry.TryGetDefinition(id, out var def) && ManagesSession(p, def))) continue;
 
             outList.Add(new
             {
@@ -169,29 +173,23 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleRevokeTunnelTokens(HttpContext ctx, string tunnelId)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (_deps.Registry.TryGetDefinition(tunnelId, out var def) &&
-            !(_deps.Authz.IsAdmin(p) || _deps.Authz.IsOwner(p, def)))
+        var there = _deps.Registry.TryGetDefinition(tunnelId, out var def);
+        // One of another tenant is answered as one that is gone, and keeps its tokens.
+        if (!there || _deps.Authz.CanKnowOf(p, def))
         {
-            return DetailError(403, "insufficient privileges");
+            if (there && !ManagesSession(p, def)) return DetailError(403, "insufficient privileges");
+            DropTunnelTokens(tunnelId);
+            Audit(ctx, "tunnel.tokens.revoke", p, tunnelId, def?.TenantId);
         }
 
-        DropTunnelTokens(tunnelId);
-        Audit(ctx, "tunnel.tokens.revoke", p, tunnelId);
         return Results.Json(new { ok = true, session_id = tunnelId }, JsonOpts);
     }
 
     private async Task<IResult> HandleRotateTunnelTokens(HttpContext ctx, string tunnelId)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(tunnelId, out var def))
-        {
-            return DetailError(404, "unknown session: " + tunnelId);
-        }
-
-        if (!(_deps.Authz.IsAdmin(p) || _deps.Authz.IsOwner(p, def)))
-        {
-            return DetailError(403, "insufficient privileges");
-        }
+        if (!TryKnownSession(p, tunnelId, out var def)) return UnknownSession(tunnelId);
+        if (!ManagesSession(p, def)) return DetailError(403, "insufficient privileges");
 
         var store = EnsureTunnelStore();
         var old = store.GetToken(tunnelId);
@@ -228,7 +226,7 @@ public sealed partial class UtermServer
         store.DiscardInvitesForSession(tunnelId);
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
-        Audit(ctx, "tunnel.tokens.rotate", p, tunnelId);
+        Audit(ctx, "tunnel.tokens.rotate", p, tunnelId, def.TenantId);
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
         {

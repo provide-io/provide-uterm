@@ -409,7 +409,7 @@ public sealed class ServerIntegrationApprovalFlowTests
         var browser = new RecordingWorkerWs();
         await using var fx = await StartAsync(
             sweepInterval: TimeSpan.FromMilliseconds(25), existingHub: hub);
-        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principalSubjectId: "submitter");
+        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principal: "submitter");
         await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
         Assert.True(hub.Lease.TryAcquireWs(WorkerId, browser).Ok);
         var parked = await hub.ParkBrowserForApprovalAsync(
@@ -435,7 +435,7 @@ public sealed class ServerIntegrationApprovalFlowTests
         var hub = new TermHub(new TermHubConfig { PolicyGate = new Hub.HoldGate() });
         var browser = new RecordingWorkerWs();
         await using var fx = await StartAsync(sweepInterval: TimeSpan.Zero, existingHub: hub);
-        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principalSubjectId: "submitter");
+        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principal: "submitter");
         await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
         Assert.True(hub.Lease.TryAcquireWs(WorkerId, browser).Ok);
         await hub.ParkBrowserForApprovalAsync(

@@ -203,7 +203,7 @@ public sealed partial class UtermServer
         lease = _deps.Hub.GetRestSession(workerId, hijackId);
         return role == "viewer" ? "insufficient privileges"
             : lease is null ? "invalid or expired hijack session"
-            : lease.AcquiredBy is not null && lease.AcquiredBy != p.SubjectId ? "hijack lease not owned by caller"
+            : lease.AcquiredBy is not null && lease.AcquiredBy != p.Identity ? "hijack lease not owned by caller"
             : mayAttach ? null
             : "insufficient privileges";
     }
@@ -293,25 +293,25 @@ public sealed partial class UtermServer
     }
 
     /// <summary>
-    /// The browser role a caller has on a worker, or null when it has none. One
-    /// nobody registered a session for has no visibility to consult, so it is open
-    /// only to a global admin (one whose grant names a session is not), or to
-    /// everybody when <c>auth.allow_adhoc_browser_observers</c> says so.
+    /// The browser role a caller has on a worker, or null when it has none, and whether he is
+    /// there to watch only. One nobody registered a session for has no visibility to consult
+    /// and is of no tenant, so it is open only to an admin of the whole server (one whose
+    /// grant names a session is not), or when
+    /// <c>auth.allow_adhoc_browser_observers</c> says so to everybody, of whom those with a
+    /// tenant at most watch.
     /// </summary>
-    internal string? ResolvePrincipalRole(Principal p, string workerId)
+    internal (string? Role, bool OnlyWatches) ResolvePrincipalRole(Principal p, string workerId)
     {
         if (_deps.Registry.TryGetDefinition(workerId, out var def))
         {
-            return _deps.Authz.ResolveBrowserRole(p, def);
+            return _deps.Authz.CanReadSession(p, def)
+                ? (_deps.Authz.ResolveBrowserRole(p, def), !_deps.Authz.Reaches(p, def))
+                : (null, false);
         }
 
-        if (_deps.Authz.IsAdmin(p))
-        {
-            return "admin";
-        }
-
-        return !_deps.Config.Auth.AllowAdhocBrowserObservers ? null
-            : p.Roles.Has("operator") ? "operator"
-            : "viewer";
+        if (_deps.Authz.IsSystemAdmin(p)) return ("admin", false);
+        if (!_deps.Config.Auth.AllowAdhocBrowserObservers) return (null, false);
+        return p.TenantId is not null ? ("viewer", true)
+            : (p.Roles.Has("operator") ? "operator" : "viewer", false);
     }
 }

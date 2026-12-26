@@ -72,7 +72,7 @@ public sealed class VncDoorTests
                 if (!row.GetProperty("session").GetBoolean()) return;
                 config.Sessions.Add(new SessionDefinition
                 {
-                    SessionId = "s1", ConnectorType = "shell", AutoStart = false, Owner = "alice", Visibility = "private",
+                    SessionId = "s1", ConnectorType = "shell", AutoStart = false, Owner = "alice", Visibility = "private", TenantId = Text(row, "session_tenant"),
                 });
             },
             Deps = (config, hub) => C100Server.Default(config, hub, tunnels: new MemoryTunnelStore(), authz: policy),
@@ -91,7 +91,7 @@ public sealed class VncDoorTests
             var now = server.Hub.Clock.Monotonic();
             server.Hub.Registry.Get("s1")!.HijackSession = new HijackSession
             {
-                HijackId = Lease, Owner = "page", AcquiredBy = Text(row, "lease_of"), AcquiredAt = now - 120,
+                HijackId = Lease, Owner = "page", AcquiredBy = Text(row, "lease_of") is { } holder ? Principal.IdentityIn(Text(row, "lease_tenant"), holder) : null, AcquiredAt = now - 120,
                 LeaseExpiresAt = now + (lease == "live" ? 600 : -60), LastHeartbeat = now - 60,
             };
         }
@@ -102,7 +102,7 @@ public sealed class VncDoorTests
     [Fact]
     public async Task The_screen_is_for_whoever_may_attach_to_it_and_holds_the_lease()
     {
-        foreach (var row in Rows(Corpus, "cases", 40))
+        foreach (var row in Rows(Corpus, "cases", 52))
         {
             using var service = new HttpClient(new PolicyService(row.GetProperty("policy")));
             await using var server = await ServerAsync(row, service);

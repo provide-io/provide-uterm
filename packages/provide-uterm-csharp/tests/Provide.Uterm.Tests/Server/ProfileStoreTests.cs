@@ -18,6 +18,7 @@ public sealed class ProfileStoreTests : IDisposable
           {
             "profile_id": "p1",
             "owner": "ops",
+            "tenant_id": null,
             "name": "R\u00e4ck \"1\"",
             "connector_type": "ssh",
             "host": "h.example",
@@ -104,6 +105,8 @@ public sealed class ProfileStoreTests : IDisposable
 
         Assert.Equal(["p1", "p2"], store.ListProfiles(null).Select(p => p.ProfileId));
         Assert.Equal(["p2"], store.ListProfiles("eve").Select(p => p.ProfileId));
+        store.UpdateProfile("p1", p => p.Visibility = "shared");
+        Assert.Equal(["p1", "p2"], store.ListProfiles("eve").Select(p => p.ProfileId));
         var changed = store.UpdateProfile("p2", p => p.Name = "two")!;
         Assert.True(changed.UpdatedAt > 0);
         Assert.Equal(("two", changed.UpdatedAt), (new FileProfileStore(_dir).GetProfile("p2")!.Name, store.GetProfile("p2")!.UpdatedAt));

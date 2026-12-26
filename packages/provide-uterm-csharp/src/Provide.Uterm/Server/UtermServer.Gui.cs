@@ -268,7 +268,7 @@ public sealed partial class UtermServer
             return (default, BridgeError(404, "Invalid or expired hijack session."));
         }
 
-        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId)
+        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.Identity)
         {
             return (default, BridgeError(403, "hijack lease not owned by caller"));
         }

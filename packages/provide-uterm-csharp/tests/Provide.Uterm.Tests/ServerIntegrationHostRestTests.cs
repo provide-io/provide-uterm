@@ -51,6 +51,7 @@ public sealed class ServerIntegrationHostRestTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            TenantId = "acme",
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",
@@ -183,7 +184,7 @@ public sealed class ServerIntegrationHostRestTests
             var worker = new CapturingWorkerWs();
             Assert.True(hub.Conn.RegisterWorker("demo", worker));
             var owner = new CapturingWorkerWs();
-            hub.Conn.RegisterBrowser("demo", owner, "admin", principalSubjectId: "other-user");
+            hub.Conn.RegisterBrowser("demo", owner, "admin", principal: "other-user");
             await hub.Conn.ActivateBrowserBroadcastsAsync("demo", owner);
             Assert.True(hub.Router.SetInputMode("demo", InputModes.Hijack).Ok);
             var (acquired, why) = hub.Lease.TryAcquireWs("demo", owner);
@@ -531,6 +532,7 @@ public sealed class ServerIntegrationHostRestTests
                 Id = "self",
                 WorkerId = "demo",
                 SubmitterId = "admin",
+                SubmitterTenantId = "acme",
                 Command = "x",
                 CreatedAt = 1,
                 ExpiresAt = 9e9,

@@ -261,6 +261,13 @@ public sealed class SessionDefinition
     public string ConnectorType { get; set; } = "shell";
     public string Visibility { get; set; } = "public";
     public string? Owner { get; set; }
+
+    /// <summary>
+    /// Whose the session is: people of another tenant do not reach it, and its owner is
+    /// somebody of this one. Without it, it belongs to no tenant.
+    /// </summary>
+    public string? TenantId { get; set; }
+
     public List<string> Tags { get; set; } = new();
 
     /// <summary>
