@@ -102,9 +102,14 @@ describe("the two cases a port gets wrong", () => {
     const scoped = CORPUS.principals.find((one) => one.name === "session_admin") as PrincipalCase;
     expect(scoped.roles).toContain("admin");
     expect(isAdmin(principalOf(scoped))).toBe(false);
-    expect(canReadSession(principalOf(scoped), { session_id: "other", owner: null, visibility: "private" })).toBe(
-      false,
-    );
+    expect(
+      canReadSession(principalOf(scoped), {
+        session_id: "other",
+        owner: null,
+        visibility: "private",
+        connector_type: "shell",
+      }),
+    ).toBe(false);
   });
 
   it("never lets a token's scopes widen what its roles allow", () => {
@@ -130,7 +135,9 @@ describe("the two cases a port gets wrong", () => {
 
   it("refuses a visibility nobody defined rather than falling open", () => {
     const principal = { subject_id: "x", roles: new Set(["operator"]), scopes: new Set<string>() };
-    expect(canReadSession(principal, { session_id: "s", owner: null, visibility: "brand-new" })).toBe(false);
+    expect(
+      canReadSession(principal, { session_id: "s", owner: null, visibility: "brand-new", connector_type: "shell" }),
+    ).toBe(false);
   });
 });
 
@@ -143,7 +150,7 @@ describe("who may change a session, as against who may watch it", () => {
   it("refuses a role that does not hold the action at all", () => {
     // An operator may change the mode and may not take the lease. The two are
     // separate capabilities precisely so that this is expressible.
-    const session = { session_id: "s", owner: "x", visibility: "public" };
+    const session = { session_id: "s", owner: "x", visibility: "public", connector_type: "shell" };
     expect(canMutateSession(principal(["operator"]), session, "session.control.mode")).toBe(true);
     expect(canMutateSession(principal(["operator"]), session, "session.control.hijack")).toBe(false);
   });
@@ -152,7 +159,7 @@ describe("who may change a session, as against who may watch it", () => {
     expect(
       canMutateSession(
         principal(["admin"]),
-        { session_id: "s", owner: null, visibility: "private" },
+        { session_id: "s", owner: null, visibility: "private", connector_type: "shell" },
         "session.control.hijack",
       ),
     ).toBe(true);
@@ -162,7 +169,7 @@ describe("who may change a session, as against who may watch it", () => {
     expect(
       canMutateSession(
         principal(["operator"], "owner"),
-        { session_id: "s", owner: "owner", visibility: "private" },
+        { session_id: "s", owner: "owner", visibility: "private", connector_type: "shell" },
         "session.control.mode",
       ),
     ).toBe(true);
@@ -174,7 +181,7 @@ describe("who may change a session, as against who may watch it", () => {
     expect(
       canMutateSession(
         principal(["operator"]),
-        { session_id: "s", owner: "someone-else", visibility: "public" },
+        { session_id: "s", owner: "someone-else", visibility: "public", connector_type: "shell" },
         "session.control.mode",
       ),
     ).toBe(false);
@@ -185,7 +192,7 @@ describe("who may change a session, as against who may watch it", () => {
     expect(
       canMutateSession(
         principal(["operator"]),
-        { session_id: "s", owner: null, visibility: "public" },
+        { session_id: "s", owner: null, visibility: "public", connector_type: "shell" },
         "session.control.mode",
       ),
     ).toBe(false);

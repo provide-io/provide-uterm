@@ -70,6 +70,9 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
   }
   const { connector_type = "ssh", input_mode = "open", display_name, tags, recording_enabled } = body;
   const connectorType = text(connector_type);
+  if (!(await app.hub.authorization.canUseConnector(call.principal, connectorType))) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
   const sessionId = newId("connect");
   const session = {
     session_id: sessionId,

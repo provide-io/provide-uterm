@@ -36,7 +36,7 @@ export const PROMPT = `${GREEN}❯${RESET} `;
 
 /** What it shows when it starts. */
 export const BANNER =
-  `${BOLD}${CYAN}ushell${RESET} ${DIM}— Python REPL inside your terminal${RESET}${CRLF}` +
+  `${BOLD}${CYAN}ushell${RESET} ${DIM}— a small command shell in your terminal${RESET}${CRLF}` +
   `${DIM}Type ${RESET}help${DIM} for available commands.${RESET}${CRLF}${CRLF}`;
 
 /** How wide a key-value line's key column is unless a caller says otherwise. */

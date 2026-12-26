@@ -102,6 +102,9 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
+  if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
   if (!(await app.hub.authorization.isAdmin(principal))) {
     if ((body.owner ?? principal.subject_id) !== principal.subject_id) {
       return refusal(403, "owner must match authenticated subject");
