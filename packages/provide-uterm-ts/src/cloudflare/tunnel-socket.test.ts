@@ -20,8 +20,13 @@ import {
 } from "../tunnel/protocol.ts";
 import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS, UNFINISHED_CHANNELS } from "./index.ts";
 
-/** What the reference passes on of what an agent says about requests. */
-const { tunnel_http: ABOUT_REQUESTS, tunnel_control: ABOUT_THE_TUNNEL } = loadGolden<{
+/** What the reference passes on of what an agent says about requests, and shows of what its terminal does. */
+const {
+  tunnel_http: ABOUT_REQUESTS,
+  tunnel_control: ABOUT_THE_TUNNEL,
+  tunnel_data: OUTPUT,
+} = loadGolden<{
+  tunnel_data: { name: string; frames: { channel: number; flags: number; hex: string }[]; shown: string }[];
   tunnel_control: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
   tunnel_http: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
 }>("workerframes_golden.json");
@@ -102,6 +107,17 @@ describe("the agent of a tunnel", () => {
     const screen = (await app.browser()).take().find(({ type }) => type === "snapshot")?.screen as string;
     expect(screen).toBe(`${"a".repeat(TUNNEL_SCREEN_CHARS - 1)}b`);
     expect(app.ctx.db.prepare("SELECT last_snapshot_json FROM session_state").get()?.last_snapshot_json).toBeNull();
+  });
+
+  it.each(OUTPUT)("has shown what the reference shows: $name", async ({ frames, shown }) => {
+    const { app, agent, browser } = await running();
+    for (const { channel, flags, hex } of frames) {
+      await send(app, agent, encodeFrame(channel, Buffer.from(hex, "hex"), flags));
+    }
+    // Whether the connection ends says something only of what is not complete, which no row leaves out.
+    await app.hangUp(agent);
+    const said = browser.take().filter(({ type }) => type === "term");
+    expect(said.map(({ data }) => data).join("")).toBe(shown);
   });
 
   it("may send a character in two frames, wherever it is split", async () => {
