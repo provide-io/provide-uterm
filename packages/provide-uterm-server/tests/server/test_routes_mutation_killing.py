@@ -203,9 +203,9 @@ class TestHelperAccessors:
     def test_session_record_says_whose_it_is_within_the_tenant(self) -> None:
         from provide.uterm.server.routes._helpers import session_record
 
-        record = {"session_id": "s1", "owner": "alice"}
-        assert session_record(record, within=True) == {"session_id": "s1", "owner": "alice"}
-        assert session_record(record, within=False) == {"session_id": "s1", "owner": None}
+        record = {"session_id": "s1", "owner": "alice", "tenant_id": "acme"}
+        assert session_record(record, within=True) == {"session_id": "s1", "owner": "alice", "tenant_id": "acme"}
+        assert session_record(record, within=False) == {"session_id": "s1", "owner": None, "tenant_id": None}
 
     async def test_session_definition_missing_raises_404(self) -> None:
         from provide.uterm.server.routes._helpers import session_definition
