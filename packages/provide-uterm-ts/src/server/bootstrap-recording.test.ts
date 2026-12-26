@@ -14,8 +14,10 @@
 import { describe, expect, it } from "vitest";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { InMemoryRecordingStore, LocalFileRecordingStore } from "../recording/index.ts";
+import { noopLogger } from "../telemetry/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
-import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
+import { OutboundWire } from "../testing/outbound-wire.ts";
+import { bootstrapServer } from "./bootstrap.ts";
 
 const SESSION = { session_id: "one", connector_type: "shell", auto_start: true };
 
@@ -68,11 +70,32 @@ describe("recording from the configuration", () => {
     await runtimes.stopAll();
   });
 
-  it("refuses to start with a webhook store it cannot deliver to", () => {
-    expect(() =>
-      bootstrapServer({
-        document: { auth: JWT_AUTH, recording: { store_type: "webhook", webhook_url: "https://hooks.example/r" } },
-      }),
-    ).toThrow(ServerBootstrapError);
+  it("hands them to a service when that is asked for, and the last of it before it ends", async () => {
+    const wire = new OutboundWire(["rec.example"]);
+    await wire.listen();
+    const { runtimes, metrics } = bootstrapServer({
+      document: {
+        auth: JWT_AUTH,
+        sessions: [SESSION],
+        recording: {
+          enabled_by_default: true,
+          store_type: "webhook",
+          webhook_url: "https://rec.example/in",
+          webhook_secret: "s3", // pragma: allowlist secret
+        },
+      },
+      outbound: { resolve: async () => ["10.0.0.1"], dial: wire.dialler(true), ca: wire.ca },
+      logger: noopLogger,
+    });
+    await runtimes.startAutoStart();
+    wire.answer = ({ body }) => ({ status: body.includes('"end"') ? 500 : 200 });
+    await runtimes.stopAll();
+    const written = wire.arrived.filter(({ method }) => method === "POST");
+    const actions = written.map(({ body }) => JSON.parse(body).action);
+    expect([actions[0], actions.at(-1)]).toEqual(["start", "end"]);
+    expect(actions).toContain("append");
+    expect(written[0]?.headers.authorization).toBe("Bearer s3");
+    expect(metrics.get("recording_webhook_writes_lost_total")).toBe(1);
+    await wire.close();
   });
 });

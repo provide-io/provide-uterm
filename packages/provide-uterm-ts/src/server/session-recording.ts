@@ -23,6 +23,7 @@ import { randomBytes } from "node:crypto";
 import { type Annotation, annotationToWire, type PatternDetector, StreamingDetector } from "../annotation/index.ts";
 import type { WorkerMessage } from "../connectors/index.ts";
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
+import type { OutboundWay } from "../egress/index.ts";
 import {
   InMemoryRecordingStore,
   LocalFileRecordingStore,
@@ -32,6 +33,7 @@ import {
 import { defaultRedactionRules, type Redactor, StreamRedactor } from "../redaction/index.ts";
 import { encodeCp437, MAX_ESCAPE_CARRY, splitIncompleteEscape, stripAnsi } from "../screen/index.ts";
 import { type ControlChannelMode, SessionLogger } from "../session-logger/index.ts";
+import { type RecordingWebhookOptions, WebhookRecordingStore } from "./recording-webhook.ts";
 
 /** The `[recording]` section, as the runtime reads it. */
 export interface RecordingSettings {
@@ -39,6 +41,8 @@ export interface RecordingSettings {
   storeType: string;
   directory: string;
   webhookUrl: string | null;
+  webhookSecret: string | null;
+  webhookTimeoutS: number;
   maxBytes: number;
   controlChannelMode: ControlChannelMode;
   redactSensitive: boolean;
@@ -60,6 +64,8 @@ export function recordingSettingsFrom(section: Readonly<Record<string, unknown>>
     storeType: String(section.store_type),
     directory: String(section.directory),
     webhookUrl: (section.webhook_url as string | null | undefined) ?? null,
+    webhookSecret: (section.webhook_secret as string | null | undefined) ?? null,
+    webhookTimeoutS: Number(section.webhook_timeout_s),
     maxBytes: Number(section.max_bytes),
     controlChannelMode: section.control_channel_mode as ControlChannelMode,
     redactSensitive: Boolean(section.redact_sensitive),
@@ -72,16 +78,16 @@ export function recordingSettingsFrom(section: Readonly<Record<string, unknown>>
 /**
  * The store the configuration asks for. The reference's `build_recording_store`.
  *
- * The reference's webhook store is not ported. A webhook store with nowhere to
- * deliver falls through to files exactly as it does there; one *with* an
- * address is refused, because recording into nothing while the session's
- * status says it records is the one outcome worse than not starting.
- *
- * @throws {Error} For a webhook store with a delivery address.
+ * A webhook store with nowhere to deliver falls through to files, exactly as
+ * it does there.
  */
-export function buildRecordingStore(settings: RecordingSettings): RecordingStore {
-  if (settings.storeType === "webhook" && settings.webhookUrl) {
-    throw new Error("recording.store_type='webhook' is not supported by this server; use 'local', 'memory' or 'null'");
+export function buildRecordingStore(
+  settings: RecordingSettings,
+  way: Pick<RecordingWebhookOptions, "logger" | "onMetric"> & OutboundWay,
+): RecordingStore {
+  const { storeType, webhookUrl: url, webhookSecret: secret, webhookTimeoutS: timeoutS } = settings;
+  if (storeType === "webhook" && url) {
+    return new WebhookRecordingStore({ ...way, url, secret, timeoutS });
   }
   if (settings.storeType === "memory") {
     return new InMemoryRecordingStore();

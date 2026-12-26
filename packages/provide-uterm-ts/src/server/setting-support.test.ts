@@ -136,15 +136,6 @@ describe("a setting that must not be ignored", () => {
     );
   });
 
-  it.each([[{ recording: { store_type: "webhook" } }, "recording.store_type", "local, memory, null"]])(
-    "is as much a value that is not served: %j",
-    (document, name, served) => {
-      expect(() => bootstrapServer({ document })).toThrow(
-        new ServerBootstrapError(`${name}: the TypeScript server does not implement this value: it serves ${served}`),
-      );
-    },
-  );
-
   it("is named with every other one, and none is warned about by then", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {

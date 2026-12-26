@@ -40,7 +40,7 @@ describe("a URL with credentials in it", () => {
     ["auth.jwt_jwks_url", { auth: { ...JWKS, jwt_jwks_url: `https://ops:${SECRET}/2@idp.example` } }],
     ["governance.policy_webhook_url", { governance: { policy_webhook_url: at("http") } }],
     ["governance.telemetry_webhook_url", { governance: { telemetry_webhook_url: at("http") } }],
-    ["recording.webhook_url", { recording: { webhook_url: at("https") } }],
+    ["recording.webhook_url", { recording: { webhook_url: at("http") } }],
     ["pam.relay_url", { pam: { relay_url: at("https") } }],
     ["pam.relay_url", { pam: { relay_url: at("http") } }],
     ["pam.capture_owner_hook_url", { pam: { capture_owner_hook_url: at("https") } }],

@@ -572,6 +572,7 @@ export class SessionRuntimes {
   async stopAll(): Promise<void> {
     const outcomes = await Promise.allSettled([...this.#running.keys()].map((sessionId) => this.stop(sessionId)));
     await within(Promise.all(this.#leaving), LEAVING_TIMEOUT_MS);
+    await this.#recordingStore.close?.();
     for (const outcome of outcomes) {
       if (outcome.status === "rejected") {
         throw outcome.reason;

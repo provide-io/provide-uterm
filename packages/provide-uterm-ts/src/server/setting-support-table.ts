@@ -10,8 +10,7 @@
  * reference. So that no setting is accepted and quietly ignored, each has one
  * of three answers here:
  *
- * * **applied**: the server acts on it, for the values in `values` when only
- *   some of them are served;
+ * * **applied**: the server acts on it;
  * * **refused**: ignoring it would leave a protection off or lose data that
  *   somebody believes is on or kept, so any value but the default stops the
  *   server;
@@ -30,15 +29,9 @@ export interface SettingSupport {
   handling: SettingHandling;
   /** What it does here, or why it does nothing. Read by an operator, after the setting's name. */
   reason: string;
-  /** The values that are served, when an applied setting takes others too. */
-  values?: readonly string[];
 }
 
-const applied = (reason: string, values?: readonly string[]): SettingSupport => ({
-  handling: "applied",
-  reason,
-  ...(values === undefined ? {} : { values }),
-});
+const applied = (reason: string): SettingSupport => ({ handling: "applied", reason });
 const refused = (reason: string): SettingSupport => ({ handling: "refused", reason });
 const warned = (reason: string): SettingSupport => ({ handling: "warned", reason });
 
@@ -122,10 +115,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "recording.retention_s": applied("how old a recording gets"),
   "recording.control_channel_mode": applied("whether raw frames are recorded"),
   "recording.redact_sensitive": applied("whether credentials are taken out of a recording"),
-  "recording.store_type": applied("where recordings go", ["local", "memory", "null"]),
-  "recording.webhook_url": warned("it does not serve recording.store_type='webhook'"),
-  "recording.webhook_secret": warned("it does not serve recording.store_type='webhook'"),
-  "recording.webhook_timeout_s": warned("it does not serve recording.store_type='webhook'"),
+  "recording.store_type": applied("where recordings go"),
+  "recording.webhook_url": applied("the service that keeps the recordings"),
+  "recording.webhook_secret": applied("the bearer token that service is shown"),
+  "recording.webhook_timeout_s": applied("how long that service has to answer"),
   "recording.flush_interval_s": applied("how long an event may wait to be written"),
   "recording.flush_batch_size": applied("how many events may wait to be written"),
   "recording.screen_interval_s": refused("it records the screens a session sends and samples none in between"),

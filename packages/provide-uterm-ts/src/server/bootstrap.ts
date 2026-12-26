@@ -337,6 +337,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const policyWebhook = policyWebhookOf(config, options.now);
   const controlPlane = controlPlaneOf(config);
+  const onMetric = (name: string, value: number) => {
+    metrics.set(name, (metrics.get(name) ?? 0) + value);
+  };
   const hub = new SessionHub({
     wallNow: options.now,
     // One in memory is no use for tokens: it would copy them all for each.
@@ -359,16 +362,18 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     sessionOf: (workerId) => registry.definition(workerId),
     mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
-    onMetric: (name, value) => {
-      metrics.set(name, (metrics.get(name) ?? 0) + value);
-    },
+    onMetric,
     onHijackChanged: options.onHijackChanged,
     onBrowsersGone: (sessionId) => sessions.browsersGone(sessionId),
   });
   // The runtimes record: the store the configuration chose, and its knobs.
   const runtimes = new SessionRuntimes(registry, hub, {
     now: options.now,
-    recordingStore: buildRecordingStore(recording),
+    recordingStore: buildRecordingStore(recording, {
+      ...outboundWay({ config, outbound: options.outbound }),
+      logger: options.logger ?? getLogger("provide.uterm.server.recording"),
+      onMetric,
+    }),
     recordingSettings: recording,
     // One detector for every session, as the reference's factory builds it:
     // it is stateless, and each recording wraps it in streams of its own.

@@ -44,8 +44,41 @@ const recorded =
     );
   };
 
-/** The probes, two of which record into `directories`. */
-export const recordingProbes = (directories: readonly [string, string]): Record<string, () => AuthProbe> => ({
+/** What both ends know. */
+const SHARED = "of-both-ends"; // pragma: allowlist secret
+
+/** What a service that keeps recordings answers: that there is one, to whoever holds the secret. */
+export const recordingAnswer = (authorization: string | undefined): string =>
+  JSON.stringify({ exists: authorization === `Bearer ${SHARED}` });
+
+const isThere: Question = async ({ runtimes }) => (await runtimes.recordingStore.recordingMeta("one")).exists;
+const service = (webhook_url: string): Document => ({
+  recording: { store_type: "webhook", webhook_url, webhook_secret: SHARED },
+});
+
+/** The probes, two of which record into `directories`, and some with the service at `url`. */
+export const recordingProbes = (
+  directories: readonly [string, string],
+  url: () => string,
+): Record<string, () => AuthProbe> => ({
+  "recording.webhook_url": () => ({
+    given: { recording: { store_type: "webhook" } },
+    set: { recording: { webhook_url: `${url()}/recording` } },
+    ask: ({ runtimes }) => runtimes.recordingStore.constructor.name,
+    answers: ["LocalFileRecordingStore", "WebhookRecordingStore"],
+  }),
+  "recording.webhook_secret": () => ({
+    given: over(service(`${url()}/recording`), { recording: { webhook_secret: null } }),
+    set: { recording: { webhook_secret: SHARED } },
+    ask: isThere,
+    answers: [false, true],
+  }),
+  "recording.webhook_timeout_s": () => ({
+    given: service(`${url()}/recording/slow`),
+    set: { recording: { webhook_timeout_s: 0.05 } },
+    ask: isThere,
+    answers: [true, false],
+  }),
   "recording.enabled_by_default": () => ({
     given: over(session({}), { recording: { store_type: "memory" } }),
     set: { recording: { enabled_by_default: true } },

@@ -30,7 +30,7 @@ import { governanceAnswer, governanceProbes } from "../testing/governance-settin
 import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { pageProbes } from "../testing/page-setting-probes.ts";
-import { over, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
+import { over, recordingAnswer, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
 import { sweepProbes } from "../testing/sweep-setting-probes.ts";
@@ -169,7 +169,7 @@ beforeAll(async () => {
   engine = createServer(async (request, response) => {
     const path = request.url as string;
     const question = await text(request);
-    if (path.endsWith("/slow")) {
+    if (path.includes("/slow")) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     if (path === "/jwks") {
@@ -177,6 +177,8 @@ beforeAll(async () => {
     } else if (path.startsWith("/idp")) {
       const { status: code, headers, body } = idpAnswer(path, question);
       response.writeHead(code, headers).end(body);
+    } else if (path.startsWith("/recording")) {
+      response.end(recordingAnswer(request.headers.authorization));
     } else if (path.startsWith("/governance")) {
       const { headers, body } = governanceAnswer(path, question, request.headers);
       response.writeHead(200, headers).end(body);
@@ -211,7 +213,7 @@ const headerProbe = (key: string, name: string, usual: string | RegExp): Probe =
 const PROBES: Readonly<Record<string, () => Probe>> = {
   ...tunnelProbes,
   ...pageProbes(JWT, bearer),
-  ...recordingProbes(directories),
+  ...recordingProbes(directories, () => engineUrl),
   ...sweepProbes(directories[0]),
   ...controlPlaneProbes(directories[0]),
   ...governanceProbes(() => engineUrl),

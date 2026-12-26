@@ -43,8 +43,7 @@ the package README lists the refused ones.
 Not served, whether or not a library for it is listed below:
 
 - PAM logins and their capture;
-- session persistence and previous sessions;
-- recordings delivered to a webhook.
+- session persistence and previous sessions.
 
 ## Runtime dependencies
 

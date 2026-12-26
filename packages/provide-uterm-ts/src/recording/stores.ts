@@ -82,6 +82,8 @@ export interface RecordingStore {
    * the contract and keeps only the `startSession` instance rule.
    */
   retireSession?(sessionId: string): Promise<void>;
+  /** Hand on what still waits, and hold nothing. Called when the server ends, after the last session has. */
+  close?(): Promise<void>;
 }
 
 /** Retire `sessionId`'s recording in `store` when the store can. Port of `retire_recording`. */
