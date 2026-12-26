@@ -283,9 +283,9 @@ public sealed partial class ResumeLifecycleIntegrationTests
             "publish-loss", "rest-owner", 1, "publish-lease", 0)).Ok);
         browser.Clear();
 
+        clock.SetMonotonic(2);
         if (transitionKind == "expiry")
         {
-            clock.SetMonotonic(2);
             _ = await hub.Lease.CleanupExpiredAsync("publish-loss");
         }
         else
@@ -445,10 +445,13 @@ public sealed partial class ResumeLifecycleIntegrationTests
     }
 
     [Fact]
-    public async Task ReplacementSurvivesResumeAndOwnershipPublicationFailures()
+    public async Task ReplacementSurvivesFailedPublicationOfAnExpiredLease()
     {
+        var clock = new ManualClock(100);
+        clock.SetMonotonic(0);
         var hub = new TermHub(new TermHubConfig
         {
+            Clock = clock,
             OnHijackChanged = (_, enabled, _) =>
             {
                 if (!enabled) throw new InvalidOperationException("publication failed");
@@ -459,6 +462,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.True(hub.Conn.RegisterWorker("replacement-failures", predecessor));
         Assert.True((await hub.Lease.TryAcquireRestAsync(
             "replacement-failures", "owner", 30, "lease", 0)).Ok);
+        clock.SetMonotonic(31);
 
         Assert.True(await hub.Conn.RegisterWorkerAsync("replacement-failures", replacement));
 

@@ -267,16 +267,18 @@ public sealed partial class UtermServer
         {
             ["type"] = "control",
             ["action"] = "step",
-            ["hijack_id"] = hijackId,
+            ["owner"] = _deps.Hub.GetRestSession(workerId, hijackId)?.Owner,
+            ["lease_s"] = 0,
             ["ts"] = _clock.Wall(),
         }, ctx.RequestAborted).ConfigureAwait(false);
         if (!sent)
         {
-            if (reason == "invalid_hijack")
+            return reason switch
             {
-                return BridgeError(404, "Invalid or expired hijack session.");
-            }
-            return BridgeError(409, "No worker connected for this session.");
+                "invalid_hijack" => BridgeError(404, "Invalid or expired hijack session."),
+                HijackLeaseManager.TunnelNotStepped => BridgeError(409, reason),
+                _ => BridgeError(409, "No worker connected for this session."),
+            };
         }
 
         CarryOver(ctx, workerId, hijackId);
