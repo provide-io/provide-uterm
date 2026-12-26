@@ -20,6 +20,7 @@ use super::registry::{RegistryResult, SessionRegistry, WebhookManager};
 use super::routes::RouteGroup;
 use super::serve::Server;
 use super::testmode;
+use super::ws_browser::Paces;
 use crate::audit::AuditChain;
 use crate::capturestate::CaptureStateStore;
 use crate::controlplane::Engine;
@@ -113,6 +114,8 @@ pub struct ServerState {
     /// `UTERM_TEST_MODE=1`: WebSocket connections need no credentials. For tests only.
     pub test_mode: bool,
     pub(super) roles: Arc<BrowserRoles>,
+    /// How the browsers of each session follow it.
+    pub(super) paces: Arc<Paces>,
     pub(super) telemetry: Option<Arc<WebhookTelemetrySink>>,
     pub(super) on_started: Option<StartedHook>,
     ready: AtomicBool,
@@ -255,8 +258,8 @@ impl ServerState {
     }
 
     /// Deletes a session with what is bound to its id: the tunnel credentials,
-    /// which would open a later session of the same name, and the webhooks,
-    /// which would be sent its output. The cutoffs of its share viewers stay
+    /// which would open a later session of the same name, the webhooks, which
+    /// would be sent its output, and its graphical consoles. The cutoffs of its share viewers stay
     /// for the same reason.
     ///
     /// # Errors
@@ -264,6 +267,7 @@ impl ServerState {
     /// The registry's refusal. What is bound to the session then stays.
     pub async fn remove_session(&self, session_id: &str) -> RegistryResult<()> {
         self.registry.delete(session_id).await?;
+        self.hub.registry().end_session(session_id);
         let _ = self.tunnels.delete_token(session_id);
         self.tunnels.discard_invites_for_session(session_id);
         if let Some(webhooks) = &self.webhooks {
@@ -494,6 +498,7 @@ impl ServerBuilder {
             frontend_dir: self.frontend_dir,
             test_mode: self.test_mode.unwrap_or_else(testmode::enabled),
             roles,
+            paces: Arc::default(),
             telemetry,
             on_started: self.on_started,
             ready: AtomicBool::new(false),

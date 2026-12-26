@@ -9,6 +9,7 @@
 mod hosted_kit;
 
 use hosted_kit::{until, Home, NO_SESSIONS};
+use percent_encoding::{utf8_percent_encode, CONTROLS};
 use provide_uterm::cli::wait_ready;
 use serde_json::{json, Value};
 
@@ -131,4 +132,44 @@ async fn a_tunnel_is_connected_while_its_agent_is() {
     let (_, status) = server.call("GET", &session, None).await;
     assert!(status["stopped_at"].is_number(), "{status}");
     server.stop().await;
+}
+
+/// A name in any script, as long as one may be, goes all the way: over the
+/// worker's socket, and through the routes of the terminal and of the session.
+#[tokio::test]
+async fn a_session_has_a_name_in_any_script() {
+    for id in ["sp\u{e4}her-\u{65e5}\u{672c}_1".to_owned(), "x".repeat(200)] {
+        let home = Home::new();
+        let config = format!(
+            "[[sessions]]\nsession_id = \"{id}\"\nconnector_type = \"shell\"\n\
+             input_mode = \"hijack\"\n"
+        );
+        let server = home.serve(&config).await;
+        hosted_kit::within(wait_ready(&server.sessions)).await;
+        let path = utf8_percent_encode(&id, CONTROLS);
+        let session = format!("/api/sessions/{path}");
+        until("it is connected", || async {
+            let (status, answer) = server.call("GET", &session, None).await;
+            assert_eq!(status, 200, "{answer}");
+            answer["session_id"] == id && answer["connected"] == true
+        })
+        .await;
+        let taken = json!({"owner": "robot", "lease_s": 60});
+        let acquire = format!("/worker/{path}/hijack/acquire");
+        let (status, taken) = server.call("POST", &acquire, Some(taken)).await;
+        assert_eq!(status, 200, "{taken}");
+        let lease = taken["hijack_id"].as_str().expect("a lease");
+        let send = format!("/worker/{path}/hijack/{lease}/send");
+        let keys = json!({"keys": "echo marmalade\r"});
+        let (status, sent) = server.call("POST", &send, Some(keys)).await;
+        assert_eq!(status, 200, "{sent}");
+        until("the output is there", || async {
+            let (_, screen) = server
+                .call("GET", &format!("{session}/snapshot"), None)
+                .await;
+            screen.to_string().contains("marmalade")
+        })
+        .await;
+        server.stop().await;
+    }
 }

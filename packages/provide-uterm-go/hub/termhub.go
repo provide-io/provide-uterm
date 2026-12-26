@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
@@ -302,6 +303,11 @@ func (h *TermHub) WorkerFrameOnInvalid() string { return h.workerFrameOnInvalid 
 
 // MaxWSMessageBytes returns the configured inbound WS frame cap.
 func (h *TermHub) MaxWSMessageBytes() int { return h.maxWSMessageBytes }
+
+// WSIdleTimeout is how long a WebSocket may be idle.
+func (h *TermHub) WSIdleTimeout() time.Duration {
+	return time.Duration(h.wsIdleTimeoutS * float64(time.Second))
+}
 
 // MaxInputChars returns the configured per-input-frame char cap.
 func (h *TermHub) MaxInputChars() int { return h.maxInputChars }

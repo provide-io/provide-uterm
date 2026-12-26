@@ -12,11 +12,11 @@ use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::frame::TunnelMessage;
 use super::share::{serves_tunnel, Credentials};
-use crate::bridge::InputMode;
+use crate::bridge::{InputMode, WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON};
 use crate::frames::{
     make_term_frame, make_worker_connected_frame, make_worker_disconnected_frame, Frame,
 };
-use crate::hub::{Event, HubError, SocketError, TunnelSender, WorkerConn, WorkerSocket};
+use crate::hub::{Arrival, Event, HubError, SocketError, TunnelSender, WorkerConn, WorkerSocket};
 use crate::pycompat::{dumps_map, DumpsOptions};
 use crate::server::{
     log_info, log_warn, AppState, WorkerId, WsMessage, WsReader, WsSender, WsUpgrade,
@@ -37,8 +37,8 @@ impl WorkerSocket for TunnelSocket {
         self.0.send_text(payload).await
     }
 
-    async fn close(&self) -> Result<(), SocketError> {
-        self.0.close(1000, "").await
+    async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
+        self.0.close(code, reason).await
     }
 
     fn tunnel(&self) -> Option<&dyn TunnelSender> {
@@ -69,19 +69,26 @@ pub(super) async fn connect(
     upgrade: WsUpgrade,
 ) -> Response {
     let allowed = serves_tunnel(&state, &id, &caller.0);
+    let arrival = Arrival::now();
     upgrade.accept(move |sender, reader| async move {
         if allowed {
-            serve(&state, &id, sender, reader).await;
+            serve(&state, &id, arrival, sender, reader).await;
         } else {
             reader.close(POLICY, "authentication required").await;
         }
     })
 }
 
-async fn serve(state: &AppState, id: &str, sender: WsSender, mut reader: WsReader) {
+async fn serve(
+    state: &AppState,
+    id: &str,
+    arrival: Arrival,
+    sender: WsSender,
+    mut reader: WsReader,
+) {
     let hub = &state.hub;
     let worker = WorkerConn::new(TunnelSocket(sender));
-    match hub.register_worker(id, &worker, true).await {
+    match hub.register_arrived(id, &worker, true, arrival).await {
         Ok(was_hijacked) => {
             log_info(&format!("tunnel_worker_connected worker_id={id}"));
             if was_hijacked {
@@ -91,11 +98,14 @@ async fn serve(state: &AppState, id: &str, sender: WsSender, mut reader: WsReade
         }
         Err(error) => {
             log_warn(&format!("tunnel_refused worker_id={id} error={error}"));
-            let code = match error {
-                HubError::Rejected(_) => POLICY,
-                _ => 1013,
+            let (code, reason) = match &error {
+                HubError::Rejected(refusal) if refusal.code == WORKER_REPLACED_CLOSE_CODE => {
+                    (refusal.code, refusal.reason.as_str())
+                }
+                HubError::Rejected(_) => (POLICY, "tunnel refused"),
+                _ => (1013, "tunnel refused"),
             };
-            reader.close(code, "tunnel refused").await;
+            reader.close(code, reason).await;
             return;
         }
     }
@@ -105,11 +115,17 @@ async fn serve(state: &AppState, id: &str, sender: WsSender, mut reader: WsReade
         Ok(()) => relay(state, id, &worker, &mut reader).await,
         Err(error) => Err(error),
     };
+    let replaced = hub.is_replaced(id, &worker);
     if let Err(error) = ended {
         log_warn(&format!("tunnel_ws_error worker_id={id} error={error}"));
     }
     retire(state, id, &worker).await;
-    reader.close(1000, "").await;
+    let (code, reason) = if replaced {
+        (WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
+    } else {
+        (1000, "")
+    };
+    reader.close(code, reason).await;
 }
 
 async fn broadcast(state: &AppState, id: &str, frame: &(dyn Frame + Sync)) -> Result<(), HubError> {

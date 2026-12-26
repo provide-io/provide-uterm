@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -19,6 +20,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/coder/websocket"
 	"github.com/spf13/cobra"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // urlTunnelRe extracts a tunnel ID from an app/inspect/session/operator/s URL.
@@ -46,7 +49,7 @@ func newWatchCmd() *cobra.Command {
 	f.StringP("server", "s", "", "tunnel server URL")
 	f.String("layout", "horizontal", "initial layout mode: horizontal, vertical, modal")
 	f.String("token", "", "bearer token for auth")
-	f.String("token-file", tokenFileDefault(), "path to token file")
+	f.String("token-file", "", fmt.Sprintf("path to token file (default: %s, but not for a link to another machine without --server)", tokenFileDefault()))
 	return cmd
 }
 
@@ -84,13 +87,33 @@ func watchWSURL(server, tunnelID string) string {
 	return fmt.Sprintf("%s/ws/browser/%s/term", base, tunnelID)
 }
 
-// readWatchToken resolves the bearer token from --token or the token file.
-func readWatchToken(token, tokenFile string) string {
+// onThisMachine reports whether server leads to this machine, by the name or an
+// address of its loopback. Port of _on_this_machine.
+func onThisMachine(server string) bool {
+	u, err := url.Parse(server)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(u.Hostname(), "localhost") {
+		return true
+	}
+	address, err := netip.ParseAddr(u.Hostname())
+	return err == nil && (address == netip.IPv6Loopback() || address.Is4() && address.IsLoopback())
+}
+
+// watchToken is the token for the server that is watched, "" for none. A link may
+// come from anybody. So the token of the default file is for a server that was
+// named with --server, or on this machine; another server that a link leads to gets
+// a token only if one was named. Port of _token_for.
+func watchToken(tunnelArg, server, token, tokenFile string) string {
 	if token != "" {
 		return token
 	}
 	if tokenFile == "" {
-		return ""
+		if server == "" && !onThisMachine(tunnelArg) {
+			return ""
+		}
+		tokenFile = tokenFileDefault()
 	}
 	data, err := os.ReadFile(tokenFile)
 	if err != nil {
@@ -99,13 +122,14 @@ func readWatchToken(token, tokenFile string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// watchHeader builds the WS dial headers: a bearer token when one resolves.
-func watchHeader(token, tokenFile string) http.Header {
-	header := http.Header{}
-	if tok := readWatchToken(token, tokenFile); tok != "" {
+// watchDial is what `uterm watch` connects to, and the headers it brings.
+func watchDial(tunnelArg, server, token, tokenFile string) (wsURL string, header http.Header, err error) {
+	header = http.Header{}
+	if tok := watchToken(tunnelArg, server, token, tokenFile); tok != "" {
 		header.Set("Authorization", "Bearer "+tok)
 	}
-	return header
+	server, err = resolveWatchServer(tunnelArg, server)
+	return watchWSURL(server, extractTunnelID(tunnelArg)), header, err
 }
 
 // runWatch wires the WS reader to the bubbletea program.
@@ -113,15 +137,12 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	tunnelID := extractTunnelID(tunnelArg)
-	server, err := resolveWatchServer(tunnelArg, server)
+	wsURL, header, err := watchDial(tunnelArg, server, token, tokenFile)
 	if err != nil {
 		return err
 	}
-	wsURL := watchWSURL(server, tunnelID)
-	header := watchHeader(token, tokenFile)
 
-	model := newWatchModel(tunnelID, layout)
+	model := newWatchModel(extractTunnelID(tunnelArg), layout)
 	program := tea.NewProgram(model, tea.WithContext(ctx), tea.WithAltScreen())
 	go watchWSLoop(ctx, wsURL, header, program)
 	_, err = program.Run()
@@ -130,9 +151,13 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 
 // watchWSLoop connects to the tunnel WebSocket and streams decoded HTTP frames
 // into the running bubbletea program. It reports connection-state changes and
-// retries are left to the operator (the process is interactive).
+// retries are left to the operator (the process is interactive). It follows no
+// redirect: the token is for the server that was asked.
 func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program *tea.Program) {
-	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: header,
+		HTTPClient: egress.NamedClient(),
+	})
 	if err != nil {
 		program.Send(connStateMsg{connected: false})
 		return

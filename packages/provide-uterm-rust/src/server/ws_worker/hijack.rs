@@ -294,7 +294,7 @@ pub(super) async fn snapshot(
             Some(
                 redacted
                     .await
-                    .map_err(|error| failed("redact_snapshot", &error))?,
+                    .map_err(|error| ApiError::policy_unavailable(&error))?,
             )
         }
     };
@@ -332,7 +332,7 @@ pub(super) async fn events(
     let rows = hub.redact_events_for_recipient(worker_id, rows, &reader);
     let rows = rows
         .await
-        .map_err(|error| failed("redact_events", &error))?;
+        .map_err(|error| ApiError::policy_unavailable(&error))?;
     Ok(ok(&json!({
         "ok": true,
         "worker_id": worker_id,

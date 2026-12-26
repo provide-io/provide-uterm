@@ -71,7 +71,7 @@ public sealed class WebhookSessionEndTests
         if (how == "deleted") (await admin.DeleteAsync("/api/sessions/ends")).EnsureSuccessStatusCode();
         if (how == "deleted with others")
         {
-            using var all = new HttpRequestMessage(HttpMethod.Delete, "/api/sessions") { Content = C100Server.Json(new { }) };
+            using var all = new HttpRequestMessage(HttpMethod.Delete, "/api/sessions") { Content = C100Server.Json(new { filter = new { } }) };
             (await admin.SendAsync(all)).EnsureSuccessStatusCode();
         }
 
@@ -140,7 +140,7 @@ public sealed class WebhookSessionEndTests
                         continue;
                     }
 
-                    using var end = new HttpRequestMessage(HttpMethod.Delete, step == "delete" ? "/api/sessions/ends" : "/api/sessions") { Content = C100Server.Json(new { }) };
+                    using var end = new HttpRequestMessage(HttpMethod.Delete, step == "delete" ? "/api/sessions/ends" : "/api/sessions") { Content = C100Server.Json(new { filter = new { } }) };
                     (await admin.SendAsync(end)).EnsureSuccessStatusCode();
                 }
             }

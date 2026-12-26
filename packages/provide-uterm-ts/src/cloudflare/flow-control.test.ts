@@ -63,7 +63,7 @@ const GRACE = golden.ack_grace_s;
 
 /** A controller with the corpus's own thresholds. */
 function controller(): FlowController {
-  return new FlowController({ highWater: HIGH, lowWater: LOW, ackGraceS: GRACE });
+  return new FlowController({ highWater: HIGH, lowWater: LOW, ackGraceS: GRACE, room: HIGH, idleS: 10 * GRACE });
 }
 
 /** Everything observable about a controller. */
@@ -395,5 +395,72 @@ describe("a browser that disconnects", () => {
   it("copes with one it never knew", () => {
     expect(() => controller().forget("never-seen")).not.toThrow();
     expect(golden.forget.forget_unknown_raises).toBe(false);
+  });
+});
+
+describe("a browser that there is no more room for", () => {
+  const IDLE = 10 * GRACE;
+  /** One that said once what it had read, and was sent as much since. */
+  const unread = (bytes: number): FlowController => {
+    const subject = controller();
+    subject.onAck("a", 0, 0);
+    subject.onSent("a", bytes);
+    return subject;
+  };
+
+  it("misses output past the room for it, not on it", () => {
+    const subject = unread(2 * HIGH);
+    expect(subject.misses("a", 1)).toBe(false);
+    subject.onSent("a", 1);
+    expect(subject.misses("a", 1)).toBe(true);
+    expect(subject.isLost("a", 1)).toBe(false);
+  });
+
+  it("goes on missing it until it has caught up, and is shown the screen then", () => {
+    const subject = unread(2 * HIGH + 1);
+    subject.misses("a", 1);
+    subject.onAck("a", 2 * HIGH + 1 - LOW, 2);
+    expect(subject.misses("a", 2)).toBe(true);
+    expect([...subject.takeRecovered()]).toEqual([]);
+    subject.onAck("a", 2 * HIGH + 2 - LOW, 3);
+    expect([...subject.takeRecovered()]).toEqual(["a"]);
+    expect(subject.misses("a", 3)).toBe(false);
+  });
+
+  it("is not shown the screen for falling silent", () => {
+    const subject = unread(2 * HIGH + 1);
+    subject.misses("a", 0);
+    subject.decide(GRACE + 1);
+    expect(subject.isCongested("a")).toBe(false);
+    expect([...subject.takeRecovered()]).toEqual([]);
+    expect(subject.misses("a", GRACE + 1)).toBe(true);
+    // But for having caught up after that.
+    subject.onAck("a", 2 * HIGH + 1, GRACE + 2);
+    expect([...subject.takeRecovered()]).toEqual(["a"]);
+  });
+
+  it("is lost once what it may not miss is too much as well", () => {
+    const subject = unread(3 * HIGH);
+    expect(subject.isLost("a", 0)).toBe(false);
+    subject.onSent("a", 1);
+    expect(subject.isLost("a", 0)).toBe(true);
+  });
+
+  it("is lost after so long, counted from when it began to miss output", () => {
+    const subject = unread(2 * HIGH + 1);
+    subject.misses("a", 5);
+    subject.misses("a", 6);
+    expect(subject.isLost("a", 5 + IDLE)).toBe(false);
+    expect(subject.isLost("a", 6 + IDLE)).toBe(true);
+    subject.forget("a");
+    expect(subject.isLost("a", 6 + IDLE)).toBe(false);
+    expect(subject.misses("a", 6)).toBe(false);
+  });
+
+  it("is not one that never said what it has read", () => {
+    const subject = controller();
+    subject.onSent("a", 10 * HIGH);
+    expect(subject.misses("a", 0)).toBe(false);
+    expect(subject.isLost("a", 0)).toBe(false);
   });
 });

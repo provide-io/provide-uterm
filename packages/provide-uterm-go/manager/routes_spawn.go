@@ -6,10 +6,14 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 // spawnFailedMessage is what a failed single spawn tells the caller, mirroring
@@ -51,7 +55,12 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSpawnBatch(w http.ResponseWriter, r *http.Request) {
 	req := SpawnBatchRequest{GroupSize: 1, GroupDelay: 12.0, NameStyle: "random"}
 	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil || !boundedjson.Within(raw, boundedjson.MaxDepth) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid request body"})
+			return
+		}
+		if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&req); err != nil && err.Error() != "EOF" {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid request body"})
 			return
 		}

@@ -30,6 +30,10 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 /// ones are dropped: losing the oldest would renumber what the user has seen.
 const STARTUP_BUFFER_MAX_FRAMES: usize = 256;
 
+/// Held without its content, which differs from browser to browser: it is made
+/// when it is sent.
+pub(super) const HIJACK_STATE: &str = "hijack_state";
+
 /// What became of a message for a worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkerSend {
@@ -40,19 +44,29 @@ pub(super) enum WorkerSend {
 }
 
 /// Whether `msg` must be kept for browsers still starting up, because nothing
-/// in the startup sequence or a later frame would make up for it.
+/// in the startup sequence or a later frame would make up for it. Who holds the
+/// session, whether its worker is there and its mode are in the startup
+/// sequence, but as they were when that began.
 fn survives_startup(msg: &Event) -> bool {
     msg.get("_channel").and_then(Value::as_str) == Some("http")
         || matches!(
             kind(msg),
-            "snapshot" | MSG_PRESENCE_SYNC | MSG_PRESENCE_LEAVE | MSG_CONTROL_TRANSFER
+            "snapshot"
+                | HIJACK_STATE
+                | "worker_connected"
+                | "worker_disconnected"
+                | "input_mode_changed"
+                | MSG_PRESENCE_SYNC
+                | MSG_PRESENCE_LEAVE
+                | MSG_CONTROL_TRANSFER
         )
 }
 
-/// Queues `msg`, keeping only the newest snapshot. Returns whether it fit.
+/// Queues `msg`, keeping only the newest of those that say all there is to say.
+/// Returns whether it fit.
 fn hold_startup_frame(queue: &mut VecDeque<Arc<Event>>, msg: &Arc<Event>) -> bool {
-    if kind(msg) == "snapshot" {
-        queue.retain(|held| kind(held) != "snapshot");
+    if let whole @ ("snapshot" | HIJACK_STATE) = kind(msg) {
+        queue.retain(|held| kind(held) != whole);
     } else if queue.len() >= STARTUP_BUFFER_MAX_FRAMES {
         return false;
     }
@@ -244,14 +258,23 @@ impl TermHub {
     }
 
     /// Sends every live browser its hijack state, returning the unreachable
-    /// ones.
+    /// ones. Those still starting up are told when they have.
     async fn send_hijack_state(&self, worker_id: &str) -> Vec<BrowserConn> {
         let now = self.monotonic();
+        let held = Event::from_iter([("type".to_owned(), HIJACK_STATE.into())]);
+        let held = Arc::new(held);
         let frames: Vec<(BrowserConn, String)> = {
-            let state = self.registry.lock();
+            let mut state = self.registry.lock();
+            let state = &mut *state;
             let Some(st) = state.workers.get(worker_id) else {
                 return Vec::new();
             };
+            for ws in st.browsers.keys() {
+                let record = state.browsers.get_mut(ws);
+                if let Some(queue) = record.and_then(|record| record.startup.as_mut()) {
+                    hold_startup_frame(queue, &held);
+                }
+            }
             state
                 .live_browsers(worker_id)
                 .into_iter()

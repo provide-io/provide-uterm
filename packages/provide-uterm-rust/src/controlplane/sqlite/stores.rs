@@ -11,7 +11,7 @@ use crate::controlplane::limits::{rows, time, MAX_GRAPHICAL_TARGETS, MAX_PENDING
 use crate::controlplane::{
     ApprovalRecord, ApprovalState, ApprovalStore, GraphicalTargetRecord, GraphicalTargetStore,
     LeaseRecord, LeaseStore, Result, ResumeTokenRecord, SessionRecord, SessionStore,
-    SessionTokenRecord, TokenStore,
+    SessionTokenRecord, SshKeyRecord, SshKeyStore, TokenStore,
 };
 
 const PENDING_TABLE: &str = "pending approval";
@@ -416,5 +416,84 @@ impl GraphicalTargetStore for SqliteTransaction {
             [target_id],
         )?;
         Ok(removed > 0)
+    }
+}
+
+impl SshKeyStore for SqliteTransaction {
+    fn add_ssh_key(&mut self, record: &SshKeyRecord) -> Result<bool> {
+        record.validate()?;
+        let added = self.execute(
+            "INSERT INTO cp_ssh_keys(
+                fingerprint, public_key, key_type, name, subject_id, tenant_id, role,
+                created_at, created_by, last_seen_at, last_used_at, expires_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(fingerprint) DO NOTHING",
+            params![
+                record.fingerprint,
+                record.public_key,
+                record.key_type,
+                record.name,
+                record.subject_id,
+                record.tenant_id,
+                record.role,
+                record.created_at,
+                record.created_by,
+                record.last_seen_at,
+                record.last_used_at,
+                record.expires_at,
+            ],
+        )?;
+        Ok(added > 0)
+    }
+
+    fn update_ssh_key(&mut self, record: &SshKeyRecord) -> Result<bool> {
+        record.validate()?;
+        let changed = self.execute(
+            "UPDATE cp_ssh_keys SET role = ?, last_seen_at = ?, last_used_at = ?
+            WHERE fingerprint = ?",
+            params![
+                record.role,
+                record.last_seen_at,
+                record.last_used_at,
+                record.fingerprint,
+            ],
+        )?;
+        Ok(changed > 0)
+    }
+
+    fn get_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>> {
+        self.fetch(
+            "SELECT fingerprint, public_key, key_type, name, subject_id, tenant_id, role,
+                created_at, created_by, last_seen_at, last_used_at, expires_at
+            FROM cp_ssh_keys WHERE fingerprint = ?",
+            [fingerprint],
+            decode::ssh_key,
+        )
+    }
+
+    fn list_ssh_keys(
+        &self,
+        tenant_id: Option<&str>,
+        subject_id: Option<&str>,
+    ) -> Result<Vec<SshKeyRecord>> {
+        // `IS` and not `=`: no tenant equals no tenant.
+        let mut statement = self.connection()?.prepare_cached(
+            "SELECT fingerprint, public_key, key_type, name, subject_id, tenant_id, role,
+                created_at, created_by, last_seen_at, last_used_at, expires_at
+            FROM cp_ssh_keys WHERE tenant_id IS ?1 AND (?2 IS NULL OR subject_id = ?2)
+            ORDER BY created_at, fingerprint",
+        )?;
+        let rows = statement.query_map([tenant_id, subject_id], decode::ssh_key)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn count_ssh_keys(&self) -> Result<u64> {
+        let sql = "SELECT COUNT(*) FROM cp_ssh_keys";
+        let count: Option<i64> = self.fetch(sql, [], |row| row.get(0))?;
+        Ok(count.map_or(0, i64::unsigned_abs))
+    }
+
+    fn delete_ssh_key(&mut self, fingerprint: &str) -> Result<bool> {
+        let sql = "DELETE FROM cp_ssh_keys WHERE fingerprint = ?";
+        Ok(self.execute(sql, [fingerprint])? > 0)
     }
 }

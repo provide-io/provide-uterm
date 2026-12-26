@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
@@ -29,7 +30,7 @@ public sealed class TunnelLinkRightsTests
         public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private static async Task<C100Server> TunnelledAsync()
+    private static async Task<C100Server> TunnelledAsync(string kind = "shell")
     {
         var server = await C100Server.StartAsync(new()
         {
@@ -39,7 +40,7 @@ public sealed class TunnelLinkRightsTests
                 [
                     .. new[] { "s1", "s2" }.Select(id => new SessionDefinition
                     {
-                        SessionId = id, ConnectorType = "shell", AutoStart = false, Owner = "alice", Visibility = "private",
+                        SessionId = id, ConnectorType = kind, AutoStart = false, Owner = "alice", Visibility = kind == "ushell" ? "public" : "private",
                     }),
                 ];
             },
@@ -57,6 +58,11 @@ public sealed class TunnelLinkRightsTests
             ExpiresAt = double.MaxValue,
         });
         Assert.True(server.Hub.Conn.RegisterWorker("s1", new Silent()));
+        if (kind == "ushell")
+        {
+            server.Deps.Profiles!.CreateProfile(new ConnectionProfile { ProfileId = "p1", Owner = "alice", Name = "hers", ConnectorType = kind, Visibility = "shared" });
+        }
+
         return server;
     }
 
@@ -85,14 +91,17 @@ public sealed class TunnelLinkRightsTests
     }
 
     [Theory]
-    [InlineData("share")]
-    [InlineData("control")]
-    [InlineData(null)]
-    public async Task A_link_stands_beside_who_signed_in(string? link)
+    [InlineData("shell", "share")]
+    [InlineData("shell", "control")]
+    [InlineData("shell", null)]
+    [InlineData("ushell", "share")]
+    [InlineData("ushell", "control")]
+    [InlineData("ushell", null)]
+    public async Task A_link_stands_beside_who_signed_in(string kind, string? link)
     {
-        var section = Golden(Corpus, "tunnel_links");
+        var section = Golden(Corpus, kind == "ushell" ? kind : "tunnel_links");
         var requests = section.GetProperty("requests").EnumerateArray().ToList();
-        Assert.Equal(23, requests.Count);
+        Assert.Equal(kind == "ushell" ? 39 : 23, requests.Count);
         var cases = section.GetProperty("cases").EnumerateArray().Where(one => Text(one, "link") == link).ToList();
         Assert.Equal(5, cases.Count);
         var wrong = new List<string>();
@@ -102,7 +111,7 @@ public sealed class TunnelLinkRightsTests
             if (link is not null) who["cookie"] = $"uterm_tunnel_s1={link}";
             for (var i = 0; i < requests.Count; i++)
             {
-                await using var server = await TunnelledAsync();
+                await using var server = await TunnelledAsync(kind);
                 var path = Text(requests[i], "path")!;
                 if (path.Contains("{lease}", StringComparison.Ordinal))
                 {
@@ -123,16 +132,24 @@ public sealed class TunnelLinkRightsTests
                 if ((int)answer.StatusCode != expected) wrong.Add($"{one.GetProperty("who")} {request.Method} {path}: {(int)answer.StatusCode}, not {expected}");
             }
 
-            await using var live = await TunnelledAsync();
+            await using var live = await TunnelledAsync(kind);
             var role = await RoleAsync(live, who);
             if (role != Text(one, "role")) wrong.Add($"{one.GetProperty("who")}: at the terminal {role}, not {Text(one, "role")}");
+            if (kind != "ushell") continue;
+            foreach (var (what, id, expected) in new[] { ("sessions", "session_id", "listed"), ("profiles", "profile_id", "profiles") })
+            {
+                using var http = Client(live, who);
+                var (status, listed) = await SendAsync(http, "GET", $"/api/{what}", null);
+                var told = status == 200 ? JsonSerializer.Serialize(listed.EnumerateArray().Select(item => item.GetProperty(id).GetString()).Order()) : "null";
+                if (told != JsonSerializer.Serialize(one.GetProperty(expected))) wrong.Add($"{one.GetProperty("who")}: {what} {told}, not {one.GetProperty(expected)}");
+            }
         }
 
         Assert.True(wrong.Count == 0, string.Join('\n', wrong));
     }
 
     /// <summary>A policy engine that allows everything and notes whom it is asked about.</summary>
-    private sealed class Lenient : IAuthorizationProvider
+    private sealed class Lenient(bool admins = true) : IAuthorizationProvider
     {
         public List<string> Asked { get; } = [];
 
@@ -144,13 +161,13 @@ public sealed class TunnelLinkRightsTests
 
         public StringSet CapabilitiesFor(Principal p) => Ask(p, "capabilities") ? StringSet.Of("everything") : [];
         public bool HasCapability(Principal p, string capability) => Ask(p, capability);
-        public bool IsAdmin(Principal p) => Ask(p, "admin");
+        public bool IsAdmin(Principal p) => Ask(p, "admin") && admins;
         public bool IsOwner(Principal p, SessionDefinition session) => Ask(p, "owner");
         public bool CanReadSession(Principal p, SessionDefinition session) => Ask(p, "read");
         public bool CanReadRecording(Principal p, SessionDefinition session) => Ask(p, "recording");
         public bool CanCreateSession(Principal p) => Ask(p, "create");
         public bool CanMutateSession(Principal p, SessionDefinition session, string action) => Ask(p, action);
-        public string ResolveBrowserRole(Principal p, SessionDefinition session) => Ask(p, "role") && p.TunnelShareRole is null ? "viewer" : "operator";
+        public string ResolveBrowserRole(Principal p, SessionDefinition session) => Ask(p, "role") && p.TunnelShareRole is null && admins ? "viewer" : "operator";
     }
 
     /// <summary>Who may manage a session is no question about somebody who only holds a link to its terminal.</summary>
@@ -190,5 +207,28 @@ public sealed class TunnelLinkRightsTests
         // The cutoff of a session's viewers is for those whom an embedder let in.
         Assert.False(AuthorizationService.IsShareViewer(new Principal { SubjectId = "share:s1:x" }.With(link), "s1"));
         Assert.True(AuthorizationService.IsShareViewer(new Principal { SubjectId = "share:s1:x" }, "s1"));
+    }
+
+    /// <summary>
+    /// A policy engine that lets everybody do everything opens no ushell to somebody it does
+    /// not call an admin. A hosted <c>pty</c> is one too, until it starts a program.
+    /// </summary>
+    [Theory]
+    [InlineData("ushell", false)]
+    [InlineData(" UShell ", false)]
+    [InlineData("pty", false)]
+    [InlineData("shell", true)]
+    [InlineData("ssh", true)]
+    public void No_policy_engine_opens_ushell_to_somebody_who_is_no_admin(string connector, bool allowed)
+    {
+        var authz = new AuthorizationService(new Lenient(admins: false));
+        var session = new SessionDefinition { SessionId = "s1", Owner = "alice", ConnectorType = connector };
+        var alice = new Principal { SubjectId = "alice", Roles = StringSet.Of("operator") };
+        Assert.Equal(Enumerable.Repeat(allowed, 7), new[]
+        {
+            authz.CanUseConnector(alice, connector), authz.IsOwner(alice, session), authz.CanReadSession(alice, session),
+            authz.CanReadRecording(alice, session), authz.CanMutateSession(alice, session, "session.control.delete"),
+            authz.CanDriveSession(alice, session, "session.control.hijack"), authz.ResolveBrowserRole(alice, session) == "operator",
+        });
     }
 }

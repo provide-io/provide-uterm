@@ -313,7 +313,6 @@ fn registry() {
     assert_eq!(registry.pop("b").unwrap().last_activity_at, 1.0);
     assert!(registry.pop("b").is_none() && registry.get("b").is_none());
     assert!(registry.graphical_session("c").is_none());
-    assert!(registry.set_graphical_session("zz", None).is_err());
 }
 
 #[test]

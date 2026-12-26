@@ -20,6 +20,7 @@ import (
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
@@ -292,7 +293,7 @@ func (c *HijackClient) requestAny(
 // a caller cannot tell a JSON body from a non-JSON one. Python's r.json() —
 // json.loads on the full text — rejects trailing bytes, and so does this.
 func decodeBody(raw []byte) any {
-	if !json.Valid(raw) {
+	if !boundedjson.Within(raw, boundedjson.MaxDepth) || !json.Valid(raw) {
 		return map[string]any{"raw": string(raw)}
 	}
 	var v any

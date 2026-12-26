@@ -14,6 +14,7 @@ use super::super::*;
 use super::{
     claims, clock, jwt_config, loopback, names, recorder, session_named, shared, token, NOW, NOW_S,
 };
+use crate::pycompat::loads;
 use crate::serverconfig::{AuthConfig, Secret};
 
 fn header_config() -> AuthConfig {
@@ -87,6 +88,27 @@ async fn headers_name_the_principal() {
         resolve(&provider, &from("127.0.0.1", &[])).await,
         anonymous()
     );
+}
+
+/// The name that a page left in its cookie.
+#[tokio::test]
+async fn a_cookie_names_the_principal_whatever_the_name() {
+    let provider = provider(header_config());
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/serverlogins_golden.json"
+    );
+    let golden = loads(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let rows = golden["principal_cookie"].as_array().unwrap();
+    assert_eq!(rows.len(), 19);
+    for row in rows {
+        let mut headers = HeaderMap::new();
+        let cookie = format!("uterm_principal={}", row["set"].as_str().unwrap());
+        headers.insert("cookie", cookie.parse().unwrap());
+        let request = AuthRequest::from_headers(&headers, Some("127.0.0.1".parse().unwrap()));
+        let principal = resolve(&provider, &request).await;
+        assert_eq!(principal.subject_id, row["read"], "{row}");
+    }
 }
 
 #[tokio::test]

@@ -13,8 +13,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{json, Map, Value};
 
 use crate::fanout::{FanOutGroup, MAX_COLLECT_MS};
-use crate::redaction::redact_credentials;
-use crate::server::audit::{Audit, SourceIp};
+use crate::server::audit::{record_fanout, Audit, SourceIp};
 use crate::server::body::{finite_number, whole_number};
 use crate::server::pathvalidate::path_params;
 use crate::server::{is_valid_id, json_response, ApiError, AppState, AuthPrincipal, JsonBody};
@@ -24,8 +23,6 @@ use crate::serverauth::Principal;
 const MAX_NAME_CHARS: usize = 200;
 /// Longest subject a group can be shared with, in characters.
 const MAX_GRANTEE_CHARS: usize = 1024;
-/// How much of a command the audit log keeps, in characters.
-const AUDITED_COMMAND_CHARS: usize = 120;
 
 /// The caller, who is an admin of the whole server. It is judged before the
 /// path, the body or any group is looked at.
@@ -312,12 +309,9 @@ pub(super) async fn send(
         result = sending => Some(result),
         () = state.stopping() => None,
     };
-    // Redacted whole: a cut could leave part of a secret that no rule knows.
-    let audited = redact_credentials(&command);
-    let audited: String = audited.chars().take(AUDITED_COMMAND_CHARS).collect();
     let send_id = result.as_ref().map(|result| result.send_id.as_str());
-    let detail = json!({"group_id": id, "send_id": send_id, "command": audited});
-    audit(&state, &principal, &source, "fanout.send", detail).await;
+    let by = &principal.subject_id;
+    record_fanout(&state, by, &source, &id, send_id, &command).await;
     let result = result.ok_or_else(|| {
         ApiError::error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down")
     })?;

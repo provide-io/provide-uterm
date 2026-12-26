@@ -305,6 +305,10 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// From before the session is looked at: one deleted while its console is dialled
+	// must not get it.
+	over, stop := s.deps.Hub.Registry.UntilSessionEnds(workerID)
+	defer stop()
 	if !s.authorizeConsole(w, r, workerID) {
 		return
 	}
@@ -343,15 +347,12 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st := s.deps.Hub.Registry.SetDefault(workerID, hub.NewWorkerTermState())
-	var mgr *GraphicalSessionManager
-	if m, ok := st.GraphicalSession.(*GraphicalSessionManager); ok {
-		mgr = m
-	} else {
-		mgr = NewGraphicalSessionManager()
-		st.GraphicalSession = mgr
+	console := NewGraphicalSessionManager()
+	console.Attach(session, closer, cancel)
+	if !s.deps.Hub.Registry.AttachConsole(workerID, console, over) {
+		bridgeError(w, http.StatusNotFound, "session not found")
+		return
 	}
-	mgr.Replace(session, closer, cancel)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target_id": targetID})
 }
 
@@ -539,12 +540,12 @@ func (s *Server) leasedGraphicalSession(
 		bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
 		return nil, nil, false
 	}
-	st, err := s.deps.Hub.Registry.Require(workerID)
-	if err != nil || st.GraphicalSession == nil {
+	console := s.deps.Hub.Registry.Console(workerID)
+	if console == nil {
 		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
 		return nil, nil, false
 	}
-	return hs, st.GraphicalSession, true
+	return hs, console, true
 }
 
 func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
@@ -697,20 +698,6 @@ func (m *GraphicalSessionManager) Attach(sess gui.GraphicalSession, closer io.Cl
 	m.sess = sess
 	m.closer = closer
 	m.cancel = cancel
-}
-
-func (m *GraphicalSessionManager) Replace(sess gui.GraphicalSession, closer io.Closer, cancel context.CancelFunc) {
-	_ = m.Close()
-	m.Attach(sess, closer, cancel)
-}
-
-func (m *GraphicalSessionManager) Detach() {
-	_ = m.Close()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sess = nil
-	m.closer = nil
-	m.cancel = nil
 }
 
 func (m *GraphicalSessionManager) Close() error {

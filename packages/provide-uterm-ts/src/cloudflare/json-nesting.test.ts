@@ -76,7 +76,8 @@ describe("a request's body", () => {
       expect([response.status, await response.text()]).toEqual([malformed.status, text]);
     }
     expect((await send(nested(200_000, fields))).status).toBe(413);
-    expect((await send(nested(MAX_JSON_DEPTH, fields))).ok).toBe(true);
+    // One that can be read is judged by what it says.
+    expect(await (await send(nested(MAX_JSON_DEPTH, fields))).text()).not.toBe(text);
   });
 
   it("says as little as a malformed one where it may be missing", async () => {

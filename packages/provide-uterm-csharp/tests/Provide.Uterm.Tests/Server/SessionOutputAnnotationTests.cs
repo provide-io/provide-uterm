@@ -120,7 +120,7 @@ public sealed class SessionOutputAnnotationTests
         {
             SessionId = "rec1",
             DisplayName = "rec1",
-            ConnectorType = "shell",
+            ConnectorType = "ushell",
             Visibility = "public",
             InputMode = InputModes.Open,
             AutoStart = true,

@@ -18,10 +18,11 @@ import { makeHeartbeatAckFrame } from "../frames/builders.ts";
 import type { HijackSession } from "../hub/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { type FrameProtocolError, parseStream, type SessionFrame } from "./frame-stream.ts";
-import { BROWSER_OWNER, RESUME_TOKEN_BYTES, type Session, tryClose } from "./session.ts";
+import { RESUME_TOKEN_BYTES, type Session } from "./session.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
+import { BROWSER_OWNER, tryClose } from "./wire.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, from the one that may do least. */
@@ -255,7 +256,7 @@ async function takeHijack(session: Session, socket: RuntimeSocket): Promise<Hija
   if (session.state.inputMode === "open") {
     return { refusal: "hijack_unavailable_in_open_mode" };
   }
-  if (session.worker === undefined) {
+  if (!session.online) {
     return { refusal: "no_worker" };
   }
   const lease = await holdWorker(session, session.ownerOf(socket));
@@ -385,7 +386,7 @@ function helloAgain(session: Session, role: BrowserRole, resumeToken: string): R
     browserRole: role,
     inputMode: session.state.inputMode,
     presence: session.entry.presence,
-    workerOnline: session.worker !== undefined,
+    workerOnline: session.online,
     resumeEnabled: true,
     resumeToken,
     now: wallNow(),

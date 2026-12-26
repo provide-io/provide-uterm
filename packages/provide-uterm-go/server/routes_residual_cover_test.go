@@ -339,3 +339,12 @@ func TestEventStreamEndsWhenEventWriteFails(t *testing.T) {
 	ts.hub.EventBus().Enqueue("s1", map[string]any{"type": "output"})
 	<-done // the failed write ends the stream without any cancellation
 }
+
+// A key without a tenant would log in nowhere, so an admin without one makes none.
+func TestAnAdminWithoutATenantMakesNoAPIKey(t *testing.T) {
+	ts := newTestServer(t, nil)
+	rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer"]}`, adminHeaders())
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "this login has no tenant") {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}

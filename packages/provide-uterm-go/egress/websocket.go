@@ -49,7 +49,7 @@ func (g *Guard) WebSocketClient(ctx context.Context, endpoint string) (*http.Cli
 				return DialFirst(ctx, dial, network, hostPort, route.Addresses, share)
 			},
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		CheckRedirect: takeRedirect,
 	}, nil
 }
 

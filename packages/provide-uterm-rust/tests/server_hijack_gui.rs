@@ -147,10 +147,9 @@ async fn lease(server: &TestServer, acquired_by: Option<&str>) -> Peer {
 fn give(server: &TestServer, console: Arc<dyn GraphicalSession>) {
     let hub = hub(server);
     let _ = hub.get_or_create(WORKER);
-    assert!(hub
-        .registry()
-        .set_graphical_session(WORKER, Some(console))
-        .is_ok());
+    let end = hub.registry().session_end(WORKER);
+    let attached = hub.registry().attach_console(WORKER, console, &end);
+    assert!(attached.is_ok());
 }
 
 /// The reference's answers and what reached the console.
