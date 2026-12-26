@@ -74,6 +74,7 @@ export default {
     "src/cloudflare/webhook-delivery.ts",
     "src/cloudflare/webhook-routes.ts",
     "src/cloudflare/worker.ts",
+    "src/control-channel/nesting.ts",
     "src/egress/egress.ts",
     "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",
