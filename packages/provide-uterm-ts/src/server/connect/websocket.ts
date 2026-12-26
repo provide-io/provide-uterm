@@ -11,6 +11,7 @@ import { WebSocket } from "ws";
 import { ConnectorRefusedError, type WsConnectorSocket, type WsFrame, WsReadTimeout } from "../../connectors/index.ts";
 import { WS_OPEN_TIMEOUT } from "../../defaults/index.ts";
 import { secure } from "../../egress/tls.ts";
+import { keepAlive } from "../../transports/keep-alive.ts";
 import { within } from "./byte-reader.ts";
 import { dialTarget, type TargetPolicy } from "./dial-target.ts";
 
@@ -119,6 +120,7 @@ export async function connectWebSocket(url: string, policy: TargetPolicy): Promi
     const socket = new WebSocket(url, { createConnection: () => connection, maxPayload: MAX_MESSAGE_BYTES });
     const inbox = new Inbox(socket);
     await opened(socket);
+    keepAlive(socket);
     return {
       receive: () => inbox.take(),
       send: (data) =>

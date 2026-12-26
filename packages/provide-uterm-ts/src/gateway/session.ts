@@ -18,6 +18,7 @@ import { applyColorModeBytes, type ColorMode } from "../colors/index.ts";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { getLogger } from "../telemetry/index.ts";
+import { keepAlive } from "../transports/keep-alive.ts";
 import { applyRedirect, openingFrames, type ResumeToken, type TextEncoding, UpstreamDecoder } from "./upstream.ts";
 import { DEFAULT_MAX_PAYLOAD_BYTES } from "./ws-server.ts";
 
@@ -222,6 +223,7 @@ class Session {
     });
     const talk = async (): Promise<End> => {
       await once(ws, "open");
+      keepAlive(ws);
       const said = () => idle?.refresh();
       return Promise.race([this.#sendTyped(ws, said), this.#showSent(messages, said, closed)]);
     };

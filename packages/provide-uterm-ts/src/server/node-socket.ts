@@ -14,6 +14,7 @@ import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { wsFrameToChannelStr } from "../control-channel/index.ts";
 import type { Logger } from "../telemetry/index.ts";
+import { keepAlive } from "../transports/keep-alive.ts";
 import { closeReason, MAX_WS_MESSAGE_BYTES, type SocketConnection, type SocketHandler } from "./ws/connection.ts";
 
 /** Bytes received and not yet asked for, from which on nothing more is read. */
@@ -21,9 +22,6 @@ const MAX_UNREAD_BYTES = MAX_WS_MESSAGE_BYTES;
 
 /** Bytes a peer may leave unread before its connection is given up. */
 export const MAX_UNSENT_BYTES = 16 * 1024 * 1024;
-
-/** How often a peer is asked whether it is still there, and how long it has to answer. */
-export const PING_INTERVAL_MS = 20_000;
 
 /** How long a peer has to answer a close, in milliseconds. A server that ends waits no longer for any. */
 export const CLOSE_TIMEOUT_MS = 5000;
@@ -39,13 +37,11 @@ export class NodeSocket implements SocketConnection {
   readonly #ws: WebSocket;
   readonly #read: ReadMessage;
   readonly #unread: (string | Uint8Array)[] = [];
-  readonly #ping: NodeJS.Timeout;
   #unreadBytes = 0;
   #over = false;
-  #answered = true;
   #wake: (() => void) | undefined;
 
-  constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS, read: ReadMessage = wsFrameToChannelStr) {
+  constructor(ws: WebSocket, read: ReadMessage = wsFrameToChannelStr) {
     this.#ws = ws;
     this.#read = read;
     ws.on("message", (data: Buffer, isBinary) => {
@@ -60,19 +56,14 @@ export class NodeSocket implements SocketConnection {
       }
       this.#wake?.();
     });
-    ws.on("pong", () => {
-      this.#answered = true;
-    });
     // Followed by a close, which is where the end is handled: without a
     // listener it would end the process.
     ws.on("error", () => undefined);
     ws.on("close", () => {
-      clearInterval(this.#ping);
       this.#over = true;
       this.#wake?.();
     });
-    this.#ping = setInterval(() => this.#lookAfterPeer(), pingIntervalMs);
-    this.#ping.unref();
+    keepAlive(ws);
   }
 
   async receive(idleS: number): Promise<string | undefined> {
@@ -88,8 +79,6 @@ export class NodeSocket implements SocketConnection {
     if (this.#unread.length === 0) {
       this.#unreadBytes = 0;
       if (this.#ws.isPaused) {
-        // Its answer to a ping is behind what was not read.
-        this.#answered = true;
         this.#ws.resume();
       }
     }
@@ -148,18 +137,6 @@ export class NodeSocket implements SocketConnection {
       };
     });
   }
-
-  #lookAfterPeer(): void {
-    if (this.#ws.isPaused) {
-      return;
-    }
-    if (!this.#answered) {
-      this.#ws.terminate();
-      return;
-    }
-    this.#answered = false;
-    this.#ws.ping(() => undefined);
-  }
 }
 
 /** The sockets of one server. */
@@ -183,7 +160,7 @@ export class NodeSockets {
   /** Complete an upgrade that was allowed, and have the conversation. */
   accept(message: IncomingMessage, raw: Duplex, head: Buffer, handler: SocketHandler): void {
     this.#server.handleUpgrade(message, raw, head, (ws) => {
-      const connection = new NodeSocket(ws, PING_INTERVAL_MS, this.#read);
+      const connection = new NodeSocket(ws, this.#read);
       if (this.#stopping) {
         connection.close(SERVICE_RESTART, "server shutting down");
         return;
