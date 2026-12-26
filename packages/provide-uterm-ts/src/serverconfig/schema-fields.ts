@@ -48,8 +48,6 @@ export const SECTION_FIELD_SPECS = {
     header_mode_acknowledged: "bool",
     require_jwt_in_production: "bool",
     trusted_proxy_ips: "str[]",
-    upstream_proxy_secret: "str?", // pragma: allowlist secret
-    require_upstream_proxy_secret: "bool", // pragma: allowlist secret
     identity_provider: ["local", "webhook"],
     delegate_roles: "bool",
     webhook_idp_url: "str?",
@@ -60,6 +58,13 @@ export const SECTION_FIELD_SPECS = {
     webhook_idp_forward_headers: "str[]",
     webhook_idp_forward_cookies: "str[]",
     allow_adhoc_browser_observers: "bool",
+    gateways: "model:GatewayConfig[]",
+    ssh_key_max_idle_days: "int",
+  },
+  GatewayConfig: {
+    id: "str!",
+    public_key: "str!",
+    allow_admin: "bool",
   },
   AuditConfig: {
     chain_enabled: "bool",

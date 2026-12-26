@@ -88,10 +88,6 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
     "holds the token secret to the reference's floor on a loopback address too",
   ),
   "auth.trusted_proxy_ips": applied("whose identity headers are believed, with auth.mode='header'"),
-  "auth.upstream_proxy_secret": warned("no server reads what a gateway signs with it"),
-  "auth.require_upstream_proxy_secret": refused(
-    "it checks no upstream proxy's signature, and neither does another server",
-  ),
   "auth.identity_provider": applied("who says who a caller is"),
   "auth.delegate_roles": applied("which role of a caller the policy webhook is told"),
   "auth.webhook_idp_url": applied("the service that says who a caller is"),
@@ -104,6 +100,8 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.allow_adhoc_browser_observers": applied(
     "whether others than a global admin may watch a worker that has no session",
   ),
+  "auth.gateways": refused("it lets nobody in through an SSH gateway"),
+  "auth.ssh_key_max_idle_days": warned("it lets nobody in through an SSH gateway"),
 
   "control_plane.backend": refused("it keeps its state in memory only, so nothing would be stored"),
   "control_plane.database_url": warned("it keeps its state in memory only"),

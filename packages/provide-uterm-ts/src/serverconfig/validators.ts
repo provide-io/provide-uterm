@@ -16,6 +16,7 @@
 import { CAPTURE_SOCKET_MODES } from "../pty/capture.ts";
 import { floatRepr, pyStrip } from "../pycompat/index.ts";
 import { AUTH_DEFAULTS, AUTH_FIELDS } from "./defaults.ts";
+import { checkGateways, checkKeyMaxIdleDays, type GatewayConfig } from "./gateways.ts";
 
 /**
  * A float as CPython's `repr` writes it, which is what these messages carry.
@@ -155,9 +156,8 @@ export interface AuthConfigInput {
  */
 export function validateAuthConfig(input: AuthConfigInput): void {
   rejectUnknownFields(input, AUTH_FIELDS);
-  if (input.require_upstream_proxy_secret === true && !present(input.upstream_proxy_secret)) {
-    throw new Error("auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True");
-  }
+  checkKeyMaxIdleDays((input.ssh_key_max_idle_days ?? AUTH_DEFAULTS.sshKeyMaxIdleDays) as number);
+  checkGateways((input.gateways ?? []) as GatewayConfig[]);
   requireSecureUrl(input.webhook_idp_url as string | null | undefined, "auth.webhook_idp_url");
   requireSecureUrl(input.jwt_jwks_url as string | null | undefined, "auth.jwt_jwks_url");
   const identityProvider = (input.identity_provider ?? AUTH_DEFAULTS.identityProvider) as string;

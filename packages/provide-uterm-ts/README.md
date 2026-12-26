@@ -159,7 +159,7 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
+| `auth.gateways` | lets nobody in through an SSH gateway |
 | `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
 | `recording.screen_interval_s` | samples no screens between those a session sends |
