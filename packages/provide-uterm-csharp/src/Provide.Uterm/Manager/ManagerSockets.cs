@@ -55,6 +55,11 @@ public sealed partial class ManagerServer
             else Interlocked.Decrement(ref _manager.Clients);
         }
 
+        if (socket.State == WebSocketState.CloseReceived)
+        {
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", context.RequestAborted).ConfigureAwait(false);
+        }
+
         async Task ReadAsync()
         {
             var buffer = new byte[4096];

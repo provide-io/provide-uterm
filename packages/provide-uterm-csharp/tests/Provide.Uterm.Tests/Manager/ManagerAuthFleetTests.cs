@@ -108,3 +108,52 @@ public sealed class ManagerAuthMoreTests
         finally { root.Delete(true); }
     }
 }
+
+public sealed class ManagerAuthRuntimeTests
+{
+    [Fact]
+    public async Task Full_capacity_is_a_refusal_for_every_entrypoint()
+    {
+        var config = new ManagerConfig { Port = 0, MaxAgents = 1 };
+        await using var server = new ManagerServer(new AgentManager(config));
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        using var admitted = await http.PostAsJsonAsync("/agent/a/register", new { state = "running" });
+        admitted.EnsureSuccessStatusCode();
+        using var refused = await http.PostAsJsonAsync("/swarm/agents", new { worker_type = "idle" });
+        Assert.Equal(429, (int)refused.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_status_change_arrives_on_a_socket_and_a_sample_is_saved()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var token = deadline.Token;
+            var config = new ManagerConfig { Port = 0, TimeseriesDir = root.FullName, TimeseriesIntervalS = 0.1 };
+            await using var server = new ManagerServer(new AgentManager(config));
+            await server.StartAsync(token);
+            using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+            using var ws = new System.Net.WebSockets.ClientWebSocket();
+            await ws.ConnectAsync(new UriBuilder(server.BaseAddress!) { Scheme = "ws", Path = "/ws/swarm" }.Uri, token);
+            using var admitted = await http.PostAsJsonAsync("/agent/a/register", new { state = "running" }, token);
+            admitted.EnsureSuccessStatusCode();
+            var bytes = new byte[8192];
+            var read = await ws.ReceiveAsync(bytes.AsMemory(), token);
+            Assert.Equal(1, JsonNode.Parse(bytes.AsSpan(0, read.Count))!["running"]!.GetValue<int>());
+            JsonNode? result;
+            do
+            {
+                await Task.Delay(50, token);
+                result = await http.GetFromJsonAsync<JsonNode>("/swarm/timeseries/recent", token);
+            } while (result!["rows"]!.AsArray().Count == 0);
+            Assert.True(File.Exists((string?)result["info"]!["path"]));
+            await ws.CloseOutputAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "", token);
+            var closed = await ws.ReceiveAsync(bytes.AsMemory(), token);
+            Assert.Equal(System.Net.WebSockets.WebSocketMessageType.Close, closed.MessageType);
+        }
+        finally { root.Delete(true); }
+    }
+}

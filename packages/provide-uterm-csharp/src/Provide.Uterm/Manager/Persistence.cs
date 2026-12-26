@@ -70,6 +70,8 @@ public sealed partial class AgentManager
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
     }
 
+    internal void RequestShutdown() => _closing.Cancel();
+
     internal async Task CloseAsync()
     {
         _closing.Cancel();

@@ -78,18 +78,23 @@ public sealed partial class AgentManager
             throw new ArgumentException($"Invalid agent id: {PyText.PyRepr(id)}", nameof(agentId));
         }
 
-        if (_agents.Count >= _cfg.MaxAgents || _agents.ContainsKey(id)) throw new InvalidOperationException("Agent unavailable");
-        var rec = new AgentRecord { AgentId = id, WorkerType = workerType, State = "running" };
-        _agents[id] = rec;
-        _timeseries.Enqueue(new Dictionary<string, object?>
+        _gate.Wait();
+        try
         {
-            ["ts"] = rec.CreatedAt,
-            ["event"] = "spawn",
-            ["agent_id"] = id,
-            ["worker_type"] = workerType,
-        });
-        Announce();
-        return rec;
+            if (_agents.Count >= _cfg.MaxAgents || _agents.ContainsKey(id)) throw new InvalidOperationException("Agent unavailable");
+            var rec = new AgentRecord { AgentId = id, WorkerType = workerType, State = "running", Updated = Now };
+            _agents[id] = rec;
+            _timeseries.Enqueue(new Dictionary<string, object?>
+            {
+                ["ts"] = rec.CreatedAt,
+                ["event"] = "spawn",
+                ["agent_id"] = id,
+                ["worker_type"] = workerType,
+            });
+            Announce();
+            return rec;
+        }
+        finally { _gate.Release(); }
     }
 
     public bool Stop(string agentId)
@@ -186,10 +191,11 @@ public sealed partial class ManagerServer : IAsyncDisposable
         app.UseWebSockets();
         app.UseMiddleware<RequestBodyLimit>();
         app.Run(HandleAsync);
-        await app.StartAsync(cancellationToken).ConfigureAwait(false);
-        BaseAddress = app.Urls.Single();
         _manager.Idle += app.Lifetime.StopApplication;
         _manager.Begin(Getenv, _workerToken);
+        app.Lifetime.ApplicationStopping.Register(_manager.RequestShutdown);
+        await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        BaseAddress = app.Urls.Single();
     }
 
     public async Task StopAsync()
@@ -287,7 +293,13 @@ public sealed partial class ManagerServer : IAsyncDisposable
             {
                 var body = await ReadBody(ctx).ConfigureAwait(false);
                 var workerType = body.TryGetValue("worker_type", out var wt) ? Convert.ToString(wt) ?? "default" : "default";
-                var rec = _manager.Spawn(workerType);
+                AgentRecord rec;
+                try { rec = _manager.Spawn(workerType); }
+                catch (InvalidOperationException)
+                {
+                    await WriteResponse(ctx, 429, new { detail = "Agent unavailable" }).ConfigureAwait(false);
+                    return;
+                }
                 await WriteResponse(ctx, 200, rec).ConfigureAwait(false);
                 return;
             }
