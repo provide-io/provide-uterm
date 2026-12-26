@@ -1289,7 +1289,7 @@
       "mode": "jwt",
       "share": null,
       "set": [
-        "uterm_principal=\"h\\351 ~\"; HttpOnly; Path=/; SameSite=lax",
+        "uterm_principal=\"h%C3%A9 ~\"; HttpOnly; Path=/; SameSite=lax",
         "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
       ]
     },
