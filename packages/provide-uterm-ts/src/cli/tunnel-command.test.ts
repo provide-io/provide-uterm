@@ -74,9 +74,9 @@ describe("uterm-ts tunnel", () => {
     const { port, command, far } = await tunnelled();
     const { socket } = await client(port);
     const closed = once(socket, "close");
-    far.ws.close();
+    far.ws.close(4410, "revoked");
     expect(await command.code).toBe(1);
-    expect(command.said).toEqual(["uterm-ts tunnel: the server has ended the tunnel"]);
+    expect(command.said).toEqual(["uterm-ts tunnel: the server has ended the tunnel: revoked"]);
     socket.end();
     await closed;
   });

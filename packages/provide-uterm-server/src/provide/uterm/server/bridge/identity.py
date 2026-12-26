@@ -58,6 +58,14 @@ class Principal:
         """Who this is, whichever sign-in they came with: who vouches for the name, the tenant and the name."""
         return self.claims.get("iss"), self.tenant_id, self.subject_id
 
+    def outlasts(self, other: Principal) -> bool:
+        """Whether this is a sign-in of the same person that ends later than *other*.
+
+        One whose end is not known is not compared: it is of another kind.
+        """
+        ends, before = self.signed_in_until, other.signed_in_until
+        return self.person == other.person and ends is not None and before is not None and ends > before
+
     @property
     def is_only_a_link(self) -> bool:
         """Whether the caller holds a tunnel link and did not sign in."""

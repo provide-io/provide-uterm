@@ -12,7 +12,7 @@
 
 import type { FeatureRoute, ServerFeature } from "./feature.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
-import { endWithTheRight } from "./lease-end.ts";
+import { carryOver, endWithTheRight } from "./lease-end.ts";
 import type { Door } from "./withdrawal.ts";
 
 /** One of them, answered to whoever the server knows. */
@@ -32,6 +32,7 @@ function route(method: FeatureRoute["method"], path: string, door?: Door): Featu
         authenticated: true,
         clientAddress,
         taken: (workerId, hijackId) => endWithTheRight(app, call, workerId, hijackId),
+        used: (hijackId) => carryOver(app, call, hijackId),
       })) as Response;
     },
   };

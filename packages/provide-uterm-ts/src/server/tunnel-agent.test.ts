@@ -7,6 +7,7 @@
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
+import { anonymousPrincipal } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { ask, converse, serve } from "../testing/served.ts";
 import { as, built, HEADER_AUTH } from "../testing/sharing.ts";
@@ -15,6 +16,7 @@ import { CHANNEL_DATA, CHANNEL_HTTP } from "../tunnel/index.ts";
 import { InterceptGate, parseActionMessage, TunnelClient, type TunnelSocket } from "../tunnelclient/index.ts";
 import type { AppServices, RouteCall } from "./feature.ts";
 import { serveApp } from "./node-http.ts";
+import { visitAt } from "./open-doors.ts";
 import { SessionHub } from "./session-hub.ts";
 import { TUNNELS } from "./tunnel-routes.ts";
 import { tunnelsOf } from "./tunnels.ts";
@@ -56,7 +58,9 @@ describe("who may share a session", () => {
       presented = presented === row.tunnel_token ? workerToken : presented;
     }
     const request = new Request("http://127.0.0.1/tunnel/w1", presented === null ? {} : { headers: agent(presented) });
-    const call = { params: { worker_id: "w1" }, request } as unknown as RouteCall;
+    const params = { worker_id: "w1" };
+    const visit = visitAt("agent", { params, principal: anonymousPrincipal() });
+    const call = { params, request, visit } as unknown as RouteCall;
     const socket = new FakeSocket().serve(TUNNELS.sockets?.[0]?.open(app, call) as SocketHandler);
     await settled();
     expect(hub.registry.get("w1")?.workerWs !== undefined).toBe(row.tunnel);

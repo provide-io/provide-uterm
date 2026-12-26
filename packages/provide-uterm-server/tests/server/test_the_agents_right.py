@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""The agent of a tunnel is there for as long as the token is good that it came with."""
+"""The agent of a tunnel comes with a token that is good, and is there until that is taken back."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import pytest
 from starlette.testclient import TestClient, WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
+from provide.uterm.server.app.factory_sweeps import sweep_tunnel_tokens
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, encode_control, encode_frame
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -103,11 +104,48 @@ def test_the_agent_with_the_new_token_stays(client: TestClient, agents: Any) -> 
     assert _is_open(client, new)
 
 
-def test_an_agent_ends_when_its_token_does(client: TestClient, agents: Any) -> None:
-    client.app.state.uterm_tunnel_tokens["t1"]["expires_at"] = time.time() + 1.5
-    agent, began = agents("run-it"), time.monotonic()
+@pytest.mark.parametrize("swept", [False, True], ids=["just ended", "long ended"])
+@pytest.mark.parametrize("how", ["revoked", "rotated"])
+def test_an_agent_outlives_the_end_of_its_token_and_not_its_withdrawal(
+    client: TestClient, agents: Any, how: str, swept: bool
+) -> None:
+    """A program that is being shared does not die after an hour; whoever wants it to can still say so."""
+    tokens = client.app.state.uterm_tunnel_tokens
+    agent = agents("run-it")
+    tokens["t1"]["expires_at"] = time.time() - 1
+    client.portal.call(client.app.state.uterm_visits.session_changed, "t1")
+    if swept:
+        client.portal.call(_sweep, client.app)
+    with pytest.raises(WebSocketDisconnect):
+        client.websocket_connect("/tunnel/t1", headers={"authorization": "Bearer run-it"}).__enter__()
+    with pytest.raises(WebSocketDisconnect):
+        client.websocket_connect("/ws/browser/t1/term", headers={"cookie": "uterm_tunnel_t1=drive-it"}).__enter__()
+    with client.websocket_connect("/ws/browser/t1/term", headers=ALICE) as alice:
+        assert heard(alice, is_type("hello"))[-1]["worker_online"] is True
+    if how == "revoked":
+        assert client.delete("/api/tunnels/t1/tokens", headers=ALICE).status_code == 200
+    else:
+        assert client.post("/api/tunnels/t1/tokens/rotate", headers=ALICE).status_code == 200
     assert _end_of(agent) == OVER
-    assert 0.5 < time.monotonic() - began < 8
+
+
+def test_the_tokens_are_forgotten_once_the_agent_has_gone(client: TestClient) -> None:
+    tokens = client.app.state.uterm_tunnel_tokens
+    with client.websocket_connect("/tunnel/t1", headers={"authorization": "Bearer run-it"}) as agent:
+        _is_heard(client, agent)
+        tokens["t1"]["expires_at"] = time.time() - 1
+        client.portal.call(_sweep, client.app)
+        assert "t1" in tokens
+    until = time.monotonic() + 10
+    while list(client.app.state.uterm_visits):
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    client.portal.call(_sweep, client.app)
+    assert "t1" not in tokens
+
+
+async def _sweep(app: Any) -> None:
+    sweep_tunnel_tokens(app.state.uterm_tunnel_tokens, app.state.uterm_visits, now=time.time())
 
 
 @pytest.mark.parametrize("who", [{}, ALICE], ids=["nobody", "somebody a proxy vouches for"])

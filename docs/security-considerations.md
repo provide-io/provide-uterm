@@ -153,7 +153,12 @@ of a tunnel's agent.
   is left, such as a link. A browser comes back by itself with the cookies it has
   then. When it is refused it stops and says that the sign-in has ended. The
   hijack of a terminal is kept for it like any that lost its connection, a lease
-  taken over HTTP is given back. A viewer whose tokens were revoked gets 4410
+  taken over HTTP is given back. Such a lease lasts as long as the newest sign-in of
+  the same person that used it, by a heartbeat or by sending something: the same
+  `iss`, tenant and `sub`, and an `exp` that is later. It is held with what that request
+  came with from then on, so a link that only the sign-in before had counts no more.
+  Somebody else who uses the lease carries nothing over, and a program that never
+  brings a newer sign-in loses it with the first. A viewer whose tokens were revoked gets 4410
   all the same. With an identity webhook the server knows of no end, for the
   webhook is asked at the door only.
 - An event stream says why in a last event, `viewer_access_revoked`,
@@ -173,10 +178,13 @@ of a tunnel's agent.
   them. When a session is made under the same id, they are closed: it is another
   session.
 - The **agent of a tunnel** (`/tunnel/{id}`) has one right, the tunnel's own token.
-  When that is revoked or rotated the socket ends at once, and else at the
-  moment when the token expires (`tunnel.token_ttl_s`, an hour unless set), with
-  **4410** `the token of this tunnel is no longer valid`. Nobody is asked, and
-  the viewers are told `worker_disconnected`. At the door a token that has
+  When that is revoked or rotated the socket ends at once with **4410** `the token of
+  this tunnel is no longer valid`, also long after the token has expired. Nobody is
+  asked, and the viewers are told `worker_disconnected`. That the token expires
+  (`tunnel.token_ttl_s`, an hour unless set) ends no agent that is there: a program
+  that is being shared does not die with it. It lets no other agent in, this one
+  neither if it has to connect again, and the links end at that time. `uterm share`
+  says at the start until when they let somebody stay. At the door a token that has
   expired, or that is bound to another address, is refused also when a proxy has
   a name for whoever brings it. An agent that came with the token for every
   worker (`auth.worker_bearer_token`) is not ended by any of this.

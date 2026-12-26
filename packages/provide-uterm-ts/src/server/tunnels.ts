@@ -76,6 +76,8 @@ export class Tunnels {
   readonly #app: AppServices;
   readonly #tunnels = new Map<string, Tunnel>();
   readonly #invites: InviteStore = new Map();
+  /** The digest of what the agent of each came with. It is kept when that has run out: the agent may stay. */
+  readonly #agents = new Map<string, string>();
   /** Told of a session whose tokens are not what they were. */
   readonly onChanged: ((sessionId: string) => void)[] = [];
 
@@ -97,6 +99,7 @@ export class Tunnels {
       issuedIp,
       type,
     });
+    this.#agents.set(sessionId, hashToken(worker));
     this.#tell(sessionId);
     const [shareInvite, controlInvite] = issueTunnelInvites(this.#invites, {
       sessionId,
@@ -112,6 +115,7 @@ export class Tunnels {
   /** Take a session's tokens and invites away, and say whether it had any. */
   end(sessionId: string): boolean {
     discardTunnelInvitesForSession(this.#invites, sessionId);
+    this.#agents.delete(sessionId);
     const had = this.#tunnels.delete(sessionId);
     this.#tell(sessionId);
     return had;
@@ -139,6 +143,19 @@ export class Tunnels {
     return tunnel !== undefined && verifyToken(token, tunnel.hashes[holder])
       ? tunnel.expiresAt
       : Number.NEGATIVE_INFINITY;
+  }
+
+  /** Whether an agent may come with `token` now. */
+  admitsAgent(sessionId: string, token: string, clientAddress: string | undefined): boolean {
+    return (
+      this.holderOf(sessionId, token, clientAddress) === "worker" &&
+      this.goodUntil(sessionId, "worker", token) > this.#app.clock()
+    );
+  }
+
+  /** Whether `token` is still what the agent of a session runs its tunnel with. Not whether it has run out. */
+  isAgents(sessionId: string, token: string): boolean {
+    return verifyToken(token, this.#agents.get(sessionId) ?? "");
   }
 
   /** Which of a session's tokens `token` is, for one that comes from `clientAddress` now. */

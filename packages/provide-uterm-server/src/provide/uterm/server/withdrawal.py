@@ -16,7 +16,7 @@ and longer pauses, and only when there was no answer at all for
 :data:`GIVE_UP_AFTER_S` does what it should have judged end (:class:`Patience`).
 
 Nothing here knows how a visit is ended: ``server.app.open_doors`` does that for
-sockets and requests, ``server.withdrawn_leases`` for leases.
+sockets and requests, ``server.bridge.routes.lease_end`` for leases.
 """
 
 from __future__ import annotations

@@ -41,6 +41,6 @@ port's `MIN`/`MAX`/`PREFERRED_PROTOCOL_VERSION` declaration.
 - [ ] **Cloudflare divergence recorded.** If the change lands differently on the
       edge runtime, `docs/cloudflare-divergence-matrix.md` gains or updates a
       row, with a test pinning the edge behaviour.
-- [ ] **No new parity claim without evidence.** TypeScript remains a partial
-      backend; do not mark a TS cell `served` without a mounted server surface.
+- [ ] **No new parity claim without evidence.** No cell is marked `served`
+      without a mounted server surface and a live test that drives it.
       See `docs/parity-labels.md` for what each label means.
