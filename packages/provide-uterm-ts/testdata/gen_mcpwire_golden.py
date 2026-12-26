@@ -3,10 +3,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Generate the wire-level golden corpus for the Rust MCP server.
+"""Generate the wire-level golden corpus for the MCP servers of the ports.
 
-The corpora beside the TypeScript port record what a tool asks the *client*.
-This one records both ends of the reference ``uterm-mcp`` as a peer sees them:
+The other corpora of the tools record what a tool asks the *client*. This one records both ends of the reference ``uterm-mcp`` as a peer sees them:
 the published tool list, the HTTP request a call turns into, and the MCP result
 it comes back as. The calls are the ones those corpora already make, plus the
 argument spellings a model gets wrong.
@@ -16,7 +15,7 @@ argument spellings a model gets wrong.
 Usage (from the repository root)::
 
     uv run --package provide-uterm-client python \\
-        packages/provide-uterm-rust/tests/testdata/gen_mcp_python_golden.py
+        packages/provide-uterm-ts/testdata/gen_mcpwire_golden.py
 """
 
 from __future__ import annotations
@@ -36,8 +35,7 @@ from provide.uterm.ai.server_validators import _is_internal_host, _validate_sess
 from pydantic import ValidationError
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "mcp_python_golden.json"
-CORPORA = HERE.parents[2] / "provide-uterm-ts" / "testdata"
+OUT = HERE / "mcpwire_golden.json"
 
 _IDS = {"worker_id": "w-1", "hijack_id": "h-1"}
 _CLICK = {**_IDS, "x": 1, "y": 2}
@@ -164,7 +162,7 @@ def _call(tool: str, args: dict[str, Any], ok: bool, data: Any) -> dict[str, Any
 def _shared_cases() -> list[tuple[Any, ...]]:
     cases: list[tuple[Any, ...]] = []
     for stem in ("gen_mcphijacktools_golden", "gen_mcpsessiontools_golden"):
-        spec = importlib.util.spec_from_file_location(stem, CORPORA / f"{stem}.py")
+        spec = importlib.util.spec_from_file_location(stem, HERE / f"{stem}.py")
         assert spec is not None
         assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)

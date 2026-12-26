@@ -173,14 +173,20 @@ func (s *inspectSession) nextRID() string {
 	return "r" + strconv.Itoa(s.reqCounter)
 }
 
-// sendHTTP frames a JSON object on ChannelHTTP (best-effort, like Python's
-// suppressed sends).
+// sendHTTP frames a JSON object on ChannelHTTP.
 func (s *inspectSession) sendHTTP(ctx context.Context, obj map[string]any) {
 	payload, err := json.Marshal(obj)
 	if err != nil {
 		return
 	}
-	_ = s.client.SendData(ctx, payload, tunnelclient.ChannelHTTP)
+	s.send(ctx, payload, tunnelclient.ChannelHTTP)
+}
+
+// send is best-effort, like Python's suppressed sends. What it sends is sent to its end,
+// also when whoever made the request that it is about has given up: half of it would end
+// the tunnel.
+func (s *inspectSession) send(ctx context.Context, payload []byte, channel byte) {
+	_ = s.client.SendData(context.WithoutCancel(ctx), payload, channel)
 }
 
 // broadcastState emits the current intercept state on ChannelHTTP.
@@ -196,15 +202,22 @@ func (s *inspectSession) broadcastState(ctx context.Context) {
 
 // serve starts the action receiver and runs the reverse-proxy HTTP server on ln until ctx
 // is cancelled, or the server ends the tunnel, which is an error: whoever looks at the
-// traffic is there no more, and this is for them. Exposed for tests binding :0.
+// traffic is there no more, and this is for them. When ctx is cancelled, the requests that
+// are open have lastWordTimeout to be told of, and then the tunnel is closed: a server that
+// takes nothing would hold them up. Exposed for tests binding :0.
 func (s *inspectSession) serve(ctx context.Context, ln net.Listener) error {
 	watched, end := context.WithCancel(ctx)
 	defer end()
 	tunnelEnded := make(chan error, 1)
 	go func() {
 		defer end()
-		tunnelEnded <- s.receiveActions(ctx)
+		tunnelEnded <- s.receiveActions(context.WithoutCancel(ctx))
 	}()
+	defer context.AfterFunc(ctx, func() {
+		s.gate.CancelAll("forward")
+		time.Sleep(lastWordTimeout)
+		_ = s.client.Close()
+	})()
 	server := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second}
 	if err := webserver.Serve(watched, server, ln); err != nil || ctx.Err() != nil {
 		return err

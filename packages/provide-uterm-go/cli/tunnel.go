@@ -121,9 +121,12 @@ func serveTunnel(ctx context.Context, ln net.Listener, client *tunnelclient.Clie
 	forward := newTCPForward(func(message []byte) error { return client.SendRaw(uncut, message) })
 	defer forward.end()
 	stopped := make(chan error, 2)
+	arrived := make(chan []byte)
 	go func() {
-		stopped <- endedByServer(forward.run(func() ([]byte, error) { return client.RecvRaw(uncut) }))
+		defer close(arrived)
+		stopped <- endedByServer(client.RecvInto(uncut, arrived))
 	}()
+	go forward.run(arrived)
 	go func() {
 		for {
 			conn, err := ln.Accept()

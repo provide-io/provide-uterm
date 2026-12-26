@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! An HTTP server on an ephemeral port that answers to script and records
-//! what it was asked, in the shape of `mcp_python_golden.json`.
+//! what it was asked, in the shape of `mcpwire_golden.json`.
 
 // Reason: each test binary uses a part of this module.
 #![allow(dead_code)]

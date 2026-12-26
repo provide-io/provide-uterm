@@ -183,6 +183,7 @@ func (s *writeFailSource) Write(p []byte) (int, error) {
 	return 0, errResidual
 }
 
+func (s *writeFailSource) HangUp() bool { return true }
 func (s *writeFailSource) Close() error { return nil }
 
 // A PTY that refuses inbound bytes says itself when it is over.

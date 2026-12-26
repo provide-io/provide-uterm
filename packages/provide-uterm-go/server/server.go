@@ -173,7 +173,7 @@ type Server struct {
 	allowedOrigins map[string]struct{}
 	originWildcard bool
 
-	httpSrv *http.Server
+	httpSrv *webserver.Server
 	sockets webserver.Sockets
 	// shutdownLimit is how long Shutdown waits for what is open; a test makes it shorter.
 	shutdownLimit time.Duration
@@ -389,10 +389,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.StartSweeps(ctx)
 	s.MarkReady()
 	s.runOnStarted(ctx, OnStartedTimeout)
-	s.httpSrv = &http.Server{
+	s.httpSrv = webserver.New(&http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: 30 * time.Second,
-	}
+	})
+
 	errCh := make(chan error, 1)
 	go func() { errCh <- s.httpSrv.Serve(ln) }()
 	s.logger.Info("uterm_server_listening", "addr", ln.Addr().String())
@@ -447,7 +448,7 @@ func (s *Server) Shutdown() {
 	left := make(chan bool, 1)
 	go func() { left <- s.sockets.End(s.shutdownLimit) }()
 	if s.httpSrv != nil {
-		webserver.Shutdown(s.httpSrv, s.shutdownLimit)
+		s.httpSrv.Shutdown(s.shutdownLimit)
 	}
 	if !<-left {
 		s.logger.Warn("uterm_server_sockets_do_not_end")
