@@ -181,7 +181,7 @@ Pluggable connectors behind a unified session model:
 | `ssh` | Remote SSH (asyncssh) |
 | `websocket` | WebSocket upstream |
 | `ushell` | Built-in command shell (shell module in `provide-uterm`), for admins alone: nobody else sees or makes such a session, whoever owns it, and no link opens it |
-| `pty` | Local PTY with PAM auth and LD_PRELOAD capture; its program gets no secrets of the server's environment, only what the session's `env` names |
+| `pty` | Local PTY with PAM auth and LD_PRELOAD capture; its program gets no secrets of the server's environment, only what the session's `env` names; an admin of the server makes such a session |
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.
 

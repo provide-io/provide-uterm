@@ -44,6 +44,7 @@ from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
     principal,
+    refuse_programs,
     refuse_tenant,
     registry,
     session_definition,
@@ -75,6 +76,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         connector_type = str(payload.get("connector_type", "ssh")).strip()
+        await refuse_programs(request, connector_type)
         if not await az.can_create_session(p) or not await az.can_use_connector(p, connector_type):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         refuse_tenant(payload)
