@@ -93,7 +93,7 @@ func numberedFrame(t *testing.T, number int, kind string, characters int) string
 	t.Helper()
 	head := strconv.Itoa(number) + "|"
 	if kind == "term" {
-		return head + strings.Repeat(".", characters-len(head))
+		return head + strings.Repeat(".", max(0, characters-len(head)))
 	}
 	encode := func(text string) string {
 		frame, err := controlchannel.EncodeControlFrame(map[string]any{"type": kind, "x": text})
