@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,6 +120,15 @@ func TestWorkerFramesCorpus(t *testing.T) {
 				for len(viewer.frames) > 0 {
 					seen = append(seen, <-viewer.frames)
 				}
+				for _, frame := range seen {
+					if frame["type"] == "hijack_state" { // which leaves out what is null; see frames
+						for _, name := range []string{"owner", "lease_expires_at"} {
+							if _, given := frame[name]; !given {
+								frame[name] = nil
+							}
+						}
+					}
+				}
 				raw, _ := json.Marshal(seen)
 				var got []map[string]any
 				if err := json.Unmarshal(raw, &got); err != nil || !reflect.DeepEqual(got, row.Viewer) {
@@ -126,6 +136,63 @@ func TestWorkerFramesCorpus(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestTunnelDataCorpus replays workerframes_golden § tunnel_data: a character may be
+// cut into two frames of its channel.
+func TestTunnelDataCorpus(t *testing.T) {
+	var rows []struct {
+		Name   string
+		Ends   bool
+		Frames []struct {
+			Channel, Flags byte
+			Hex            string
+		}
+		Shown string
+	}
+	decodeCorpus(t, "workerframes", "tunnel_data", &rows)
+	for _, row := range rows {
+		t.Run(row.Name, func(t *testing.T) {
+			ts := newTestServer(t, nil)
+			ts.reg.add("w1", "admin1", "public")
+			base, stop := wsServer(t, ts)
+			defer stop()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			agent, _, err := websocket.Dial(ctx, base+"/tunnel/w1", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = agent.CloseNow() }()
+			viewer := dialBrowser(t, ctx, base+"/ws/browser/w1/term", "ann", "operator")
+			defer func() { _ = viewer.conn.CloseNow() }()
+			viewer.joined(t, ctx)
+			send := func(channel, flags byte, payload []byte) {
+				if err := agent.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(channel, payload, flags)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, frame := range row.Frames {
+				payload, _ := hex.DecodeString(frame.Hex)
+				send(frame.Channel, frame.Flags, payload)
+			}
+			end := "worker_disconnected"
+			if row.Ends {
+				_ = agent.Close(websocket.StatusNormalClosure, "")
+			} else {
+				send(tunnelclient.ChannelControl, tunnelclient.FlagData, []byte(`{"type":"open","input_mode":"open"}`))
+				end = "hijack_state"
+			}
+			viewer.waitFrame(t, end, 5*time.Second)
+			shown := ""
+			for len(viewer.data) > 0 {
+				shown += <-viewer.data
+			}
+			if shown != row.Shown {
+				t.Errorf("shown %q, want %q", shown, row.Shown)
+			}
+		})
 	}
 }
 

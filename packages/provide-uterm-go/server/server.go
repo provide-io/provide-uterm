@@ -23,6 +23,7 @@ import (
 
 	uterm "github.com/provide-io/provide-uterm/packages/provide-uterm-go"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bodylimit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
@@ -300,7 +301,7 @@ func (s *Server) computeAllowedOrigins() {
 
 // buildHandler registers every route on a ServeMux and wraps it in the
 // middleware chain (outermost → innermost: request-logging/metrics, security
-// headers, CORS/origin).
+// headers, the length of a body, CORS/origin).
 func (s *Server) buildHandler() http.Handler {
 	mux := routetable.New()
 	s.routes = mux
@@ -319,7 +320,7 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerFanoutRoutes(mux)
 	s.registerWSRoutes(mux)
 	s.registerPageRoutes(mux)
-	return s.requestLogging(s.securityHeaders(s.corsAndOrigin(routeFallback(mux.ServeMux))))
+	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(routeFallback(mux.ServeMux)))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via

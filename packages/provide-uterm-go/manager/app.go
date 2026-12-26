@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bodylimit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
@@ -92,7 +93,7 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 	if auth != nil {
 		handler = auth.Wrap(handler)
 	}
-	handler = corsMiddleware(origins, handler)
+	handler = bodylimit.Wrap(corsMiddleware(origins, handler))
 
 	m.LoadState()
 	return s, handler, nil
