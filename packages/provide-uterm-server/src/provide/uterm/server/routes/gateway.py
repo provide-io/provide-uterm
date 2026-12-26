@@ -10,7 +10,7 @@ request comes here. A server without gateways does not have them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -23,8 +23,10 @@ if TYPE_CHECKING:
 def create_gateway_router() -> APIRouter:
     """Return the router of ``/api/gateway``."""
     router = APIRouter(prefix="/api/gateway")
-    router.add_api_route("/key", gateway_key, methods=["POST"])
-    router.add_api_route("/sessions", gateway_sessions, methods=["GET"])
+    # Not methods=[...]: Starlette upper-cases those, and GET is the default, so
+    # that a mutant of either could not be told from it.
+    router.post("/key")(gateway_key)
+    router.get("/sessions")(gateway_sessions)
     return router
 
 
@@ -35,7 +37,7 @@ async def gateway_key(request: Request) -> dict[str, bool]:
 
 async def gateway_sessions(request: Request) -> dict[str, Any]:
     """Who the person is, and the sessions they may open."""
-    login = cast("GatewayLogin", _login(request))
+    login: GatewayLogin = _login(request)
     judge, principal = authz(request), login.principal
     sessions = [
         {"session_id": definition.session_id, "display_name": definition.display_name}
@@ -49,9 +51,12 @@ async def gateway_sessions(request: Request) -> dict[str, Any]:
     }
 
 
-def _login(request: Request) -> GatewayLogin | None:
-    """The login of a request that came with a pass; anybody else is refused, signed in or not."""
+def _login(request: Request) -> Any:
+    """The login of a request that came with a pass; anybody else is refused, signed in or not.
+
+    A key that opens nothing has none, and is let in to ``/key`` only.
+    """
     state = request.scope["state"]
     if "uterm_gateway_login" not in state:
         raise HTTPException(status_code=401, detail="authentication required")
-    return cast("GatewayLogin | None", state["uterm_gateway_login"])
+    return state["uterm_gateway_login"]

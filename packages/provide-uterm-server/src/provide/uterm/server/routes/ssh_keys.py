@@ -11,7 +11,7 @@ gateways does not have these routes.
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -54,10 +54,12 @@ _MAX_SUBJECT_CHARS = 256
 def create_ssh_keys_router() -> APIRouter:
     """Return the router of ``/api/ssh-keys``."""
     router = APIRouter(prefix="/api/ssh-keys")
-    router.add_api_route("", list_ssh_keys, methods=["GET"])
-    router.add_api_route("", add_ssh_key, methods=["POST"])
+    # Not methods=[...]: Starlette upper-cases those, and GET is the default, so
+    # that a mutant of either could not be told from it.
+    router.get("")(list_ssh_keys)
+    router.post("")(add_ssh_key)
     # A fingerprint may hold a slash.
-    router.add_api_route("/{fingerprint:path}", remove_ssh_key, methods=["DELETE"])
+    router.delete("/{fingerprint:path}")(remove_ssh_key)
     return router
 
 
@@ -65,13 +67,13 @@ def create_ssh_keys_page_router(app_path: str) -> APIRouter:
     """The page for SSH keys among the other pages, and where every gateway says it is."""
     router = APIRouter()
     page = f"{mount_prefix(app_path)}/ssh-keys"
-    router.add_api_route(page, ssh_keys_view, methods=["GET"], response_class=HTMLResponse)
+    router.get(page, response_class=HTMLResponse)(ssh_keys_view)
     if page != KEYS_PAGE:
         # Relative, so that it holds behind a proxy that serves this below a path.
         async def moved() -> RedirectResponse:
             return RedirectResponse(f"..{page}")
 
-        router.add_api_route(KEYS_PAGE, moved, methods=["GET"], response_class=RedirectResponse)
+        router.get(KEYS_PAGE, response_class=RedirectResponse)(moved)
     return router
 
 
@@ -133,7 +135,8 @@ async def remove_ssh_key(request: Request, fingerprint: str) -> dict[str, Any]:
 
 
 def _logins(request: Request) -> GatewayLogins:
-    return cast("GatewayLogins", request.app.state.uterm_gateway_logins)
+    logins: GatewayLogins = request.app.state.uterm_gateway_logins
+    return logins
 
 
 def _keys(request: Request) -> SshKeys:
@@ -169,13 +172,13 @@ def _owner(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="subject must name the person or the program")
     if role not in _ROLES:
         raise HTTPException(status_code=422, detail="role must be viewer, operator or admin")
-    seconds = payload.get("expires_in_s")
+    seconds: Any = payload.get("expires_in_s")
     if not _is_lifetime(seconds):
         raise HTTPException(
             status_code=422,
             detail=f"expires_in_s must be a whole number from {MIN_KEY_LIFETIME_S} to {MAX_KEY_LIFETIME_S}",
         )
-    return {"subject_id": subject, "role": role, "expires_in_s": int(cast("float", seconds))}
+    return {"subject_id": subject, "role": role, "expires_in_s": int(seconds)}
 
 
 def _is_lifetime(seconds: object) -> bool:
