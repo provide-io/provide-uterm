@@ -168,9 +168,7 @@ func readPrivate(path string) ([]byte, error) {
 	// Asked of the open file, so that it is the one that is read.
 	found, err := file.Stat()
 	switch {
-	case err != nil:
-		return nil, err
-	case !found.Mode().IsRegular():
+	case err != nil || !found.Mode().IsRegular():
 		return nil, fmt.Errorf("%s is not a file", path)
 	case runtime.GOOS != "windows" && found.Mode().Perm()&0o077 != 0:
 		return nil, fmt.Errorf("%s can be read by others: chmod 600 %s", path, path)

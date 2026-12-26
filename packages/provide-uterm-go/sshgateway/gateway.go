@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -307,25 +308,7 @@ func (c *connection) visit(ctx context.Context, channel ssh.Channel, mode colors
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	typed := make(chan []byte)
-	go func() {
-		// One read at a time: who types faster than the server takes it is slowed down
-		// by the window of the channel.
-		defer close(typed)
-		chunk := make([]byte, typedChunkBytes)
-		for {
-			count, err := channel.Read(chunk)
-			if count > 0 {
-				select {
-				case typed <- bytes.Clone(chunk[:count]):
-				case <-ctx.Done():
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
+	go readInto(ctx, channel, typed)
 	v := &visit{
 		server: c.gateway.server, visitor: c.visitor, patience: c.gateway.patience,
 		terminal: &terminal{typed: typed, rows: rows, colorMode: mode, write: func(data []byte) error {
@@ -336,4 +319,24 @@ func (c *connection) visit(ctx context.Context, channel ssh.Channel, mode colors
 	status := v.run(ctx, c.client.User())
 	_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
 	_ = channel.Close()
+}
+
+// readInto passes on what comes, and closes typed at its end. It is one read at a time:
+// who types faster than the server takes it is slowed down by the window of the channel.
+func readInto(ctx context.Context, from io.Reader, typed chan<- []byte) {
+	defer close(typed)
+	chunk := make([]byte, typedChunkBytes)
+	for {
+		count, err := from.Read(chunk)
+		if count > 0 {
+			select {
+			case typed <- bytes.Clone(chunk[:count]):
+			case <-ctx.Done():
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
 }

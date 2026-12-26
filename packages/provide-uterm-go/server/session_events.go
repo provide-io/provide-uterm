@@ -55,15 +55,24 @@ func (e *eventSource) show(ctx context.Context, event map[string]any) (map[strin
 	return e.view.Show(ctx, event)
 }
 
+// viewFor is how the caller of r may see a session's events, nil when that is as they
+// are; or the refusal is written, and ok is false.
+func (s *Server) viewFor(w http.ResponseWriter, r *http.Request, id string, pattern *string) (view *hub.EventView, ok bool) {
+	view, err := s.deps.Hub.Router.EventView(r.Context(), id, s.readerOf(r, id), pattern)
+	if err != nil {
+		s.withholdEvents(w, id, err)
+	}
+	return view, err == nil
+}
+
 // openEvents subscribes the caller of r to a session's events, or writes the
 // refusal and returns ok=false. The pattern goes to the view when a policy
 // applies: the bus would match what the policy hides.
 func (s *Server) openEvents(
 	w http.ResponseWriter, r *http.Request, bus *hub.EventBus, id string, pattern *string,
 ) (*eventSource, bool) {
-	view, err := s.deps.Hub.Router.EventView(r.Context(), id, s.readerOf(r, id), pattern)
-	if err != nil {
-		s.withholdEvents(w, id, err)
+	view, ok := s.viewFor(w, r, id, pattern)
+	if !ok {
 		return nil, false
 	}
 	if view != nil {

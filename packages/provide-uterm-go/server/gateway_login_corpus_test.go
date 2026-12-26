@@ -171,6 +171,11 @@ func TestGatewayLoginCorpus(t *testing.T) {
 					if _, said := event["session_tenant_id"]; !said {
 						event["session_tenant_id"] = nil // which there is no session for
 					}
+					// The log has the whole of no fingerprint.
+					detail, _ := event["detail"].(map[string]any)
+					if whole, ok := detail["fingerprint"].(string); ok {
+						detail["fingerprint"] = audit.LegibleFingerprints(whole)
+					}
 				}
 				if events := auditLines(t, log.Bytes()); !reflect.DeepEqual(events, step.Audit) {
 					t.Errorf("%d, %s: wrote %v\nwant %v", number, step.What, events, step.Audit)
