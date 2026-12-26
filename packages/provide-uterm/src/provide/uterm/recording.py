@@ -22,9 +22,8 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from provide.uterm.json_nesting import loads
-
 from provide.uterm.file_io import secure_open_append
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from io import TextIOWrapper

@@ -10,7 +10,6 @@ import math
 from collections import defaultdict
 
 from provide.uterm.json_nesting import loads
-
 from provide.uterm.shell import _http
 from provide.uterm.shell._output import CLEAR_SCREEN, PROMPT, error_msg
 from provide.uterm.shell.commands._flags import FlagError, off_the_loop, speed

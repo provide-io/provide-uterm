@@ -17,9 +17,8 @@ from dataclasses import dataclass
 from string import hexdigits
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.uterm.json_nesting import MAX_FRAME_NESTING, nests_deeper
-
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, nests_deeper
 
 try:
     import orjson  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]

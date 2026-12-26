@@ -79,3 +79,9 @@ def test_a_selected_suite_names_its_helpers_from_where_it_is() -> None:
         and re.search(r"^from tests\b", (REPOSITORY_ROOT / suite).read_text(encoding="utf-8"), re.MULTILINE)
     }
     assert said == set()
+
+
+def test_every_file_of_the_perimeter_is_there() -> None:
+    """mutmut makes no mutants of a path that leads nowhere, and the list still names it."""
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    assert [path for path in config["source_paths"] if not (REPOSITORY_ROOT / path).exists()] == []

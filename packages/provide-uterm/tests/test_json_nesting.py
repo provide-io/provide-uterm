@@ -15,9 +15,9 @@ from typing import Any
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from provide.uterm.json_nesting import MAX_NESTING, NestingCount, check_token, loads, nests_deeper
 
 from provide.uterm.control_channel import ControlFrameDecoder, ControlFrameProtocolError
+from provide.uterm.json_nesting import MAX_NESTING, NestingCount, check_token, loads, nests_deeper
 from provide.uterm.recording import LocalFileRecordingStore
 from provide.uterm.replay.raw import rebuild_raw_stream
 from provide.uterm.replay.viewer import replay_log
