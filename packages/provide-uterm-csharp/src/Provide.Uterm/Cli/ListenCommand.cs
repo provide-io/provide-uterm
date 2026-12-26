@@ -62,7 +62,6 @@ internal static class ListenCommand
             Encoding = encoding,
             Negotiate = !given.Has("--no-iac-negotiate"),
         };
-        var stopped = Root.StoppedAsync();
         await using var telnet = new TelnetGateway
         {
             AllowUnauthenticated = given.Has("--allow-unauthenticated-telnet"),
@@ -71,7 +70,7 @@ internal static class ListenCommand
         await telnet.StartAsync(bind, port).ConfigureAwait(false);
         o.WriteLine($"uterm listen  telnet://{bind}:{telnet.Port}  ->  {ConnectorSecrets.DisplayUrl(url)}");
         o.Flush();
-        await stopped.ConfigureAwait(false);
+        await Root.StoppedAsync().ConfigureAwait(false);
         return 0;
     }
 }
