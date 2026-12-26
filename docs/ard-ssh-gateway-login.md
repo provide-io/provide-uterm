@@ -174,6 +174,14 @@ role, when it was added and by whom, when it was last used, an optional expiry.
 - Accepted: `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, their `sk-` forms, and
   RSA from 3072 bits with SHA-2. Refused: DSA, shorter RSA, certificates, any
   line with options, more than one line, more than 16 KiB.
+- The corpus `sshkeys` holds the reading of a line, and what the person is told.
+  Also refused are RSA beyond 16,384 bits or with an exponent that is even, below
+  3 or from 2^24, a blob or a base64 text that is not the one spelling of its key,
+  and control characters anywhere in the line. A private key is refused by name.
+  Whether a point is on its curve is not asked: with one that is not, nobody can
+  log in. Type and blob are kept, the comment is not.
+- A key needs a name: 1 to 64 characters without controls, line separators or
+  marks of direction. The spaces around it are dropped.
 
 | Route | Who | |
 |---|---|---|
