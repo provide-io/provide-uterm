@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { TurnInput } from "./turn-input.js";
 import { LitElement, html, css, } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import type { AnyFrame } from "./generated/frames.js";
@@ -380,6 +381,7 @@ export class UtermSessionElement extends LitElement {
   /** Public `uterm:connection` / `uterm:close` events; see connection-events.ts. */
   private readonly _events = new ConnectionEvents(this);
   private _resolvedConfig!: ResolvedConfig;
+  private readonly _turn = new TurnInput();
   private _hijackState!: HijackState;
   private _handlers!: HijackHandlers;
 
@@ -624,7 +626,7 @@ export class UtermSessionElement extends LitElement {
       if (this._hijackState.inputMode !== "open" && !this._hijackState.hijackedByMe) return;
       // Show activity indicator (no local echo — let server echo drive the display).
       this._showActivityIndicator();
-      wsSend(this._hijackState, { type: "input", data });
+      this._turn.send(this._hijackState, data);
     });
 
     return term;
@@ -644,6 +646,10 @@ export class UtermSessionElement extends LitElement {
   }
 
   private _handleMessage(rawMsg: Record<string, unknown>): void {
+    if (rawMsg.type === "auto_transfer_warning") {
+      this._resolvedConfig.onPresenceMessage?.(rawMsg);
+      return;
+    }
     const msg = rawMsg as AnyFrame;
     const state = this._hijackState;
     switch (msg.type) {
@@ -711,6 +717,7 @@ export class UtermSessionElement extends LitElement {
         const hello = validateHelloFrame(rawMsg);
         if (!hello) break;
         const msg = hello;
+        if (!msg.resumed) this._turn.reset();
         state.canHijack = !!msg.can_hijack;
         state.hijacked = !!msg.hijacked;
         state.hijackedByMe = !!msg.hijacked_by_me;
@@ -746,6 +753,7 @@ export class UtermSessionElement extends LitElement {
       }
 
       case "worker_connected":
+        this._turn.workerChanged();
         if (state.wakingTimer) {
           clearTimeout(state.wakingTimer);
           state.wakingTimer = null;
@@ -775,6 +783,7 @@ export class UtermSessionElement extends LitElement {
       }
 
       case "worker_disconnected":
+        this._turn.workerChanged();
         if (state.wakingTimer) {
           clearTimeout(state.wakingTimer);
           state.wakingTimer = null;
@@ -830,6 +839,7 @@ export class UtermSessionElement extends LitElement {
       case "presence_update":
       case "presence_leave":
       case "control_transfer":
+        this._turn.receive(state, rawMsg);
         this._resolvedConfig.onPresenceMessage?.(rawMsg);
         break;
     }
@@ -974,7 +984,7 @@ export class UtermSessionElement extends LitElement {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
     const data = unescapeSendKeys(raw);
     this._showActivityIndicator();
-    wsSend(state, { type: "input", data });
+    this._turn.send(state, data);
     this.inputField.value = "";
     try {
       this._ensureTerm().focus();
@@ -995,7 +1005,7 @@ export class UtermSessionElement extends LitElement {
     if (state.inputMode !== "open" && !state.hijackedByMe) return;
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
     this._showActivityIndicator();
-    wsSend(state, { type: "input", data });
+    this._turn.send(state, data);
   }
 
   override render() {
