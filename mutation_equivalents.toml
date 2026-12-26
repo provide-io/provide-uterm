@@ -1921,10 +1921,10 @@ mutant = "provide.uterm.server.gateway_pass.x__object__mutmut_18"
 reason = "json.dumps(value, ensure_ascii=False->None); json only asks whether ensure_ascii is true, so None and False choose the same encoder and write the same text. Unobservable."
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.browser_outbox.xǁBrowserOutboxǁ_write__mutmut_5"
+mutant = "provide.uterm.server.bridge.browser_outbox.xǁBrowserOutboxǁ_write__mutmut_4"
 reason = """\
 Falsy for falsy: `self._waiting.missed = False` -> `= None`. The attribute is only read \
-as a condition (`output and self.missed`, `stuck or ...missed or ...`, `frames or missed`, \
+as a condition (`output and self.missed`, `stuck or ...missed or ...`, `missed or bool(frames)`, \
 `if ...missed`), and None and False are the same there. `reading` negates the whole of it, \
 so no None gets out. The mutant that sets it to True is killed."""
 
