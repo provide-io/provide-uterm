@@ -29,6 +29,7 @@ const golden = loadGolden<RedactionGolden>("redaction_golden.json");
 describe("makeRedactor", () => {
   it("returns the identity redactor when no patterns are configured", () => {
     const redactor = makeRedactor([]);
+    expect(redactor).toBe(makeRedactor());
     expect(redactor("the secret value")).toBe("the secret value");
   });
 
@@ -275,9 +276,11 @@ describe("redactStructure", () => {
     "token_type",
     "password_required",
     "secret_hash",
+    "client_secret_hash",
     "session_id",
     "api",
     "keyApi",
+    "public_key",
     "TOKEN_TTL",
     "token2",
   ])("treats %s as ordinary", (key) => {
@@ -294,6 +297,13 @@ describe("redactStructure", () => {
     ["aB", ["a", "b"]],
     ["AB", ["ab"]],
     ["ABc", ["a", "bc"]],
+    ["aZXa", ["a", "z", "xa"]],
+    ["ABz", ["a", "bz"]],
+    ["zA0B9C", ["z", "a0", "b9", "c"]],
+    ["{XYZ{", ["{xyz{"]],
+    ["x0@9", ["x0@9"]],
+    ["!AA", ["!aa"]],
+    ["x🙂QFoo", ["x🙂q", "foo"]],
     ["", []],
   ])("splits %s into segments", (key, segments) => {
     expect(keySegments(key as string)).toStrictEqual(segments);
