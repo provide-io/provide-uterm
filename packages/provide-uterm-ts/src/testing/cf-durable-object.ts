@@ -81,15 +81,20 @@ export class FakeContext implements DurableObjectContext {
   alarmAt: number | undefined;
   readonly #pending = new Set<Promise<unknown>>();
   readonly storage: DurableObjectContext["storage"];
+  /** What the object put away under names. */
+  readonly named: Map<string, unknown>;
 
   constructor(name?: string, before?: FakeContext) {
     this.id = name === undefined ? {} : { name };
     this.db = before?.db ?? new DatabaseSync(":memory:");
     this.alarmAt = before?.alarmAt;
+    this.named = before?.named ?? new Map();
     this.storage = {
       sql: {
         exec: (query, ...bindings) => this.db.prepare(query).all(...(bindings as SQLInputValue[])),
       },
+      get: async (key) => this.named.get(key),
+      list: async () => new Map(this.named),
       getAlarm: async () => this.alarmAt ?? null,
       setAlarm: async (at) => {
         this.alarmAt = at;

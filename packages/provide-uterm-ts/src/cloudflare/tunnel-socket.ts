@@ -67,7 +67,7 @@ async function handleFrame(session: Session, message: Uint8Array): Promise<void>
   } else if (frame.channel === CHANNEL_HTTP) {
     session.publish(httpMessage(frame.payload));
   } else {
-    show(session, Buffer.from(frame.payload).toString("utf-8"));
+    showOutput(session, Buffer.from(frame.payload).toString("utf-8"));
   }
 }
 
@@ -120,12 +120,12 @@ function httpMessage(payload: Uint8Array): Record<string, unknown> {
   return shown;
 }
 
-/** Show what came out of the tunnel, and keep the last of it. */
-function show(session: Session, data: string): void {
+/** Show what came out of a tunnel, or a shell, and keep the last of it. */
+export function showOutput(session: Session, data: string, kept = TUNNEL_SCREEN_CHARS): void {
   const ts = wallNow();
   session.publish({ type: "term", data, ts });
   const before = String(session.state.snapshot?.screen ?? "");
-  session.state.showing({ type: "snapshot", screen: (before + data).slice(-TUNNEL_SCREEN_CHARS), ts });
+  session.state.showing({ type: "snapshot", screen: (before + data).slice(-kept), ts });
 }
 
 /** How the agent of a tunnel is sent a frame, or nothing for one that it has no use for. */

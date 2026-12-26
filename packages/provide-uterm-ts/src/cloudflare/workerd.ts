@@ -25,10 +25,16 @@ export interface RuntimeSocket {
 /** A row, by column. */
 type Row = Record<string, unknown>;
 
+/** What an object's storage holds under names, beside its tables. */
+export interface NamedValues {
+  get(key: string): Promise<unknown>;
+  list(): Promise<Map<string, unknown>>;
+}
+
 /** What a Durable Object is handed when it is started. */
 export interface DurableObjectContext {
   id: { readonly name?: string | undefined };
-  storage: {
+  storage: NamedValues & {
     /** Absent from a class that was not migrated to SQLite. */
     sql?: { exec(query: string, ...bindings: unknown[]): Iterable<Row> };
     getAlarm(): Promise<number | null>;

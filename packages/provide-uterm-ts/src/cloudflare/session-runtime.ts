@@ -20,7 +20,7 @@ import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from 
 import { isAdmin } from "./jwt.ts";
 import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
-import { Session, tryClose } from "./session.ts";
+import { Session } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
 import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
 import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
@@ -29,6 +29,7 @@ import { handleInternalRequest } from "./session-internal.ts";
 import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
 import { handleTunnelMessage } from "./tunnel-socket.ts";
+import { tryClose } from "./wire.ts";
 import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
 
 /** The status of an answer that turns a request into a WebSocket. */
@@ -192,7 +193,7 @@ export class SessionRuntime {
     if (active !== undefined) {
       state.wakeAt(wallAt(active.leaseExpiresAt));
     }
-    const connected = session.worker !== undefined;
+    const connected = session.online;
     if (connected) {
       state.wakeAt(wallNow() + KV_REFRESH_S);
     }
