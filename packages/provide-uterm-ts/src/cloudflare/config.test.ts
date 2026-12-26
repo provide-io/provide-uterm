@@ -35,8 +35,11 @@ function envWith(overrides: Record<string, string>): Record<string, string> {
   return { WORKER_BEARER_TOKEN: golden.good_token, ...overrides };
 }
 
+/** What the reference still takes for no, and this Worker refuses. */
+const TAKEN_FOR_NO = "a boolean read from anything else is false";
+
 describe("reading a configuration", () => {
-  it.each(golden.valid)("$name", (record) => {
+  it.each(golden.valid.filter(({ name }) => name !== TAKEN_FOR_NO))("$name", (record) => {
     expect(configFromEnv(record.env)).toStrictEqual(record.config);
   });
 
@@ -310,9 +313,22 @@ describe("booleans", () => {
     }
   });
 
-  it("reads anything else as no", () => {
-    for (const value of ["0", "false", "no", "maybe", ""]) {
+  it("reads the words that mean no", () => {
+    for (const value of ["0", "false", "no", "n", "off", "FALSE", "No", "OFF"]) {
       expect(configFromEnv(envWith({ TUNNEL_IP_BINDING: value })).tunnel_ip_binding).toBe(false);
+    }
+  });
+
+  it.each([
+    "JWT_SERVICE_TOKEN_ADMIN",
+    "TUNNEL_IP_BINDING",
+    "RESUME_ENABLED",
+    "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
+  ])("refuses any other word, and says for which: %s", (name) => {
+    for (const value of ["maybe", "yess", "2", "", " "]) {
+      expect(() => configFromEnv(envWith({ [name]: value }))).toThrow(
+        new CloudflareConfigError(`${name} must be true or false`),
+      );
     }
   });
 

@@ -207,8 +207,9 @@ take over a deployment of that. What it deliberately does otherwise is in
 A session with the `ushell` connector is a small command shell in its object,
 for admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`, `cast`.
 It evaluates no code and shows no secret. As a Worker has 128 MB, a picture or a
-recording may be of 8 MiB, and a picture of 2,097,152 pixels a frame. It runs as long as somebody is
-connected, and what it shows is recorded like the output of a worker.
+recording may be of 8 MiB, and a picture of 2,097,152 pixels a frame. It runs as
+long as somebody is connected, and what it shows is recorded like the output of
+a worker.
 
 To deploy it:
 

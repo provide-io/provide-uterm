@@ -266,14 +266,9 @@ function readFloat(raw: string | null, fallback: string, floor: number, name: st
   return Math.max(floor, parsed);
 }
 
-/** Read a flag, defaulting per-variable rather than globally. */
-function readBoolean(raw: string | null, fallback: boolean): boolean {
-  return TRUTHY.has((raw ?? (fallback ? "1" : "0")).trim().toLowerCase());
-}
-
-/** Read a guard, off by default. A word that is neither would leave it off, so that is refused. */
-function readYesOrNo(raw: string | null, name: string): boolean {
-  const word = (raw ?? "false").trim().toLowerCase();
+/** Read a switch. A word that is neither yes nor no would leave a guard off, or a feature on, so it is refused. */
+function readSwitch(raw: string | null, fallback: boolean, name: string): boolean {
+  const word = (raw ?? String(fallback)).trim().toLowerCase();
   if (!TRUTHY.has(word) && !FALSY.has(word)) {
     throw new CloudflareConfigError(`${name} must be true or false`);
   }
@@ -349,7 +344,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     jwt_scopes_claim: orElse("JWT_SCOPES_CLAIM", defaults.jwt.jwt_scopes_claim),
     jwt_default_role: orElse("JWT_DEFAULT_ROLE", defaults.jwt.jwt_default_role),
     jwt_role_map: readRoleMap(get("JWT_ROLE_MAP")),
-    jwt_service_token_admin: readBoolean(get("JWT_SERVICE_TOKEN_ADMIN"), false),
+    jwt_service_token_admin: readSwitch(get("JWT_SERVICE_TOKEN_ADMIN"), false, "JWT_SERVICE_TOKEN_ADMIN"),
   };
   rejectUnverifiableJwtSettings(jwt);
 
@@ -397,7 +392,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     worker_bearer_token: workerBearerToken,
     tunnel_token_ttl_s: readInt(get("TUNNEL_TOKEN_TTL_S"), "3600", 60, "TUNNEL_TOKEN_TTL_S"),
     tunnel_token_transport: orElse("TUNNEL_TOKEN_TRANSPORT", defaults.tunnel_token_transport),
-    tunnel_ip_binding: readBoolean(get("TUNNEL_IP_BINDING"), false),
+    tunnel_ip_binding: readSwitch(get("TUNNEL_IP_BINDING"), false, "TUNNEL_IP_BINDING"),
     security_mode: securityMode,
     // Present-but-empty is kept: an operator writing an empty header is
     // switching it off deliberately, and defaulting it back would override
@@ -408,8 +403,9 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     security_x_content_type_options: get("SECURITY_X_CONTENT_TYPE_OPTIONS"),
     security_referrer_policy: get("SECURITY_REFERRER_POLICY"),
     security_permissions_policy: get("SECURITY_PERMISSIONS_POLICY"),
-    security_ushell_block_private_addresses: readYesOrNo(
+    security_ushell_block_private_addresses: readSwitch(
       get("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES"),
+      false,
       "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
     ),
     deckmux_auto_transfer_idle_s: readInt(
@@ -423,6 +419,6 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     // Clamped from both ends: a zero-second lease disables hijacking, and an
     // hour-plus one holds a session hostage past any plausible use.
     hijack_lease_s: Math.min(3600, readInt(get("HIJACK_LEASE_S"), "60", 1, "HIJACK_LEASE_S")),
-    resume_enabled: readBoolean(get("RESUME_ENABLED"), true),
+    resume_enabled: readSwitch(get("RESUME_ENABLED"), true, "RESUME_ENABLED"),
   };
 }
