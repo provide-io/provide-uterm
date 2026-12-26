@@ -282,7 +282,7 @@ async def _api_tunnels(request: object, env: object, config: CloudflareConfig) -
             from api._tunnel_api import handle_tunnels
 
     principal = await _decode_jwt_principal(request, config)
-    return await handle_tunnels(request, env, principal, usual_ttl_s=config.tunnel_token_ttl_s)
+    return await handle_tunnels(request, env, principal, usual_ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[unresolved-attribute]
 
 
 async def _api_tunnel_revoke(request: object, env: object, config: CloudflareConfig, tunnel_id: str) -> Response:

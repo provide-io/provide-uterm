@@ -82,7 +82,7 @@ async def delete_sessions(request: object, env: Any, principal: Any = None) -> R
     try:
         body = await read_json(request)
     except Exception:
-        body = None
+        return json_response({"error": NOT_AN_OBJECT}, status=422)
     problem = _problem(body)
     if problem is not None:
         return json_response({"error": problem}, status=422)
