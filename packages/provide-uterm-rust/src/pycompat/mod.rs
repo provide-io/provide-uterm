@@ -8,8 +8,10 @@
 //! output, `repr()` of floats and strings, and `round()` tie-breaking.
 
 mod json;
+mod number;
 mod repr;
 mod rounding;
+mod statistics;
 mod text;
 mod url;
 mod value;
@@ -20,6 +22,8 @@ pub(crate) mod nestingcorpus;
 pub(crate) mod strategies;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_corpora;
 
 pub use json::{
     dumps, dumps_bounded, dumps_map, dumps_map_bounded, json_float, loads, DumpsLimits,
@@ -29,8 +33,10 @@ pub(crate) use json::{
     has_lone_surrogate, json_number, loads_deep, loads_strict, nesting, replace_lone_surrogates,
     spelled_out, PARSER_MAX_NESTING,
 };
+pub(crate) use number::{int_text, lax_int, lax_int_text, parse_float, parse_int};
 pub use repr::{float_repr, str_repr};
 pub use rounding::{round, round_to};
+pub(crate) use statistics::variance;
 pub(crate) use text::{is_py_space, split_word, strip, words};
 pub(crate) use url::{bare_url, display_url, split_scheme};
 pub(crate) use value::{repr_value, str_value, truthy};

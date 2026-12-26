@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use super::TerminalSize;
-use crate::pycompat::str_repr;
+use crate::pycompat::{parse_int, str_repr};
 
 /// The largest uid or gid. The one after it is -1 to the kernel, "leave this id
 /// alone", which in a privilege drop means "stay root".
@@ -244,20 +244,6 @@ pub(super) fn int(value: &Value) -> Option<i64> {
         Value::String(text) => parse_int(text),
         _ => None,
     }
-}
-
-/// Python's `int(text)`: surrounding space, a sign, and single underscores
-/// between digits.
-pub(super) fn parse_int(text: &str) -> Option<i64> {
-    let text = text.trim();
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let grouped = digits
-        .split('_')
-        .all(|group| !group.is_empty() && group.bytes().all(|b| b.is_ascii_digit()));
-    if !grouped {
-        return None;
-    }
-    text.replace('_', "").parse().ok()
 }
 
 /// Python's truth value.

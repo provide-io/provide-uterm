@@ -3,12 +3,9 @@
 
 //! Reading decoded JSON the way the Python reference does.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use crate::pycompat::strip;
+use crate::pycompat::parse_int;
 
 /// `CPython`'s `int()` with a fallback: booleans count as 0 and 1, floats
 /// truncate, and strings may carry whitespace, a sign, digit separators and
@@ -29,73 +26,6 @@ pub(crate) fn safe_int(value: Option<&Value>, default: i64, min: Option<i64>) ->
 #[allow(clippy::cast_possible_truncation)] // truncation is `int(float)`; the cast saturates.
 fn truncate(number: f64) -> Option<i64> {
     number.is_finite().then_some(number as i64)
-}
-
-/// `int(text)`: a base-ten literal, or `None` where `CPython` raises.
-fn parse_int(text: &str) -> Option<i64> {
-    let text = strip(text);
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let mut magnitude = 0i64;
-    let mut after_digit = false;
-    for c in digits.chars() {
-        if c == '_' && after_digit {
-            after_digit = false;
-            continue;
-        }
-        // Built as a negative number, whose range is the wider one.
-        magnitude = magnitude.saturating_mul(10).saturating_sub(digit(c)?);
-        after_digit = true;
-    }
-    if !after_digit {
-        return None;
-    }
-    Some(if text.starts_with('-') {
-        magnitude
-    } else {
-        magnitude.saturating_neg()
-    })
-}
-
-/// `float(text)`, or `None` where `CPython` raises. Infinities and what is no
-/// number are floats too.
-pub(crate) fn parse_float(text: &str) -> Option<f64> {
-    let mut plain = String::with_capacity(text.len());
-    let mut separated = false;
-    for c in strip(text).chars() {
-        let digit = digit(c);
-        let after_digit = plain.ends_with(|c: char| c.is_ascii_digit());
-        if separated && digit.is_none() || c == '_' && !after_digit {
-            return None;
-        }
-        separated = c == '_';
-        if let Some(digit) = digit {
-            plain.push_str(&digit.to_string());
-        } else if !separated {
-            plain.push(c);
-        }
-    }
-    (!separated).then(|| plain.parse().ok()).flatten()
-}
-
-/// The value of one Unicode decimal digit. They come in contiguous runs of ten
-/// starting at zero, so it is the distance from the start of the run.
-fn digit(c: char) -> Option<i64> {
-    static DIGIT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\d$").ok());
-    if let Some(value) = c.to_digit(10) {
-        return Some(value.into());
-    }
-    let is_digit = |c: char| {
-        let pattern = DIGIT.as_ref();
-        pattern.is_some_and(|re| re.is_match(c.encode_utf8(&mut [0; 4])))
-    };
-    if !is_digit(c) {
-        return None;
-    }
-    let run = (0..u32::from(c)).rev();
-    let before = run
-        .take_while(|&code| char::from_u32(code).is_some_and(is_digit))
-        .count();
-    i64::try_from(before % 10).ok()
 }
 
 /// Python's `bool()` of a decoded value.

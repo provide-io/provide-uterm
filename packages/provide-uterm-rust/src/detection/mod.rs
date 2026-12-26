@@ -61,6 +61,8 @@ mod test_support;
 #[cfg(test)]
 mod tests_buffer_compat;
 #[cfg(test)]
+mod tests_corpora;
+#[cfg(test)]
 mod tests_detector;
 #[cfg(test)]
 mod tests_engine;

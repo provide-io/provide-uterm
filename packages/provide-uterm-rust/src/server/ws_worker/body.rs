@@ -5,6 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::pycompat::lax_int;
 use crate::server::{ApiError, BodyShape, Invalid, JsonBody};
 
 const INPUT_MODE_PATTERN: &str = "^(hijack|open)$";
@@ -37,7 +38,7 @@ fn read_int(value: &Value) -> Result<i64, Fault> {
             (None, Some(number)) => Ok(number as i64),
             (None, None) => Ok(i64::MAX),
         },
-        Value::String(text) => text.trim().parse().map_err(|_| {
+        Value::String(text) => lax_int(text).ok_or_else(|| {
             fault(
                 "int_parsing",
                 "Input should be a valid integer, unable to parse string as an integer",

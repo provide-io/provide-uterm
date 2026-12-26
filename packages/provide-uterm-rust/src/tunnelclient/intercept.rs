@@ -15,7 +15,7 @@ use base64::{alphabet, Engine as _};
 use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 
-use super::pystr::py_str;
+use crate::pycompat::str_value;
 
 /// Headers an operator's browser may not inject into a forwarded request:
 /// hop-by-hop, framing (request smuggling) and identity (impersonation).
@@ -143,7 +143,8 @@ pub fn parse_action_message(msg: &Map<String, Value>) -> Decision {
         return decision;
     }
     if let Some(Value::Object(raw)) = msg.get("headers") {
-        let (cleaned, dropped) = sanitize_headers(raw.iter().map(|(k, v)| (k.clone(), py_str(v))));
+        let (cleaned, dropped) =
+            sanitize_headers(raw.iter().map(|(k, v)| (k.clone(), str_value(v))));
         if !dropped.is_empty() {
             warn(&format!("intercept_headers_denylisted dropped={dropped:?}"));
         }

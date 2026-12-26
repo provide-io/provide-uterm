@@ -8,11 +8,12 @@ use std::sync::Arc;
 use blake2::{Blake2s256, Digest};
 use serde_json::{json, Map, Value};
 
-use super::compat::{bool_default_true, py_int_or_0, py_strip, py_truthy, str_or};
+use super::compat::{bool_default_true, py_int_or_0, py_truthy, str_or};
 use super::detector_compile::{CompiledPattern, DetectorPatternCompileError};
 use super::limits::MAX_SCREEN_BYTES;
 use super::models::{Pattern, PromptDetectionDiagnostics, PromptMatch, Snapshot};
 use super::pattern::py_regex_escape;
+use crate::pycompat::strip;
 
 /// Lines of the bottom-of-content region searched first.
 pub const DEFAULT_PROMPT_REGION_TAIL_LINES: usize = 12;
@@ -79,7 +80,7 @@ pub fn prompt_region(snapshot: &Snapshot, tail_lines: usize) -> (String, bool) {
     let lines: Vec<&str> = screen.split('\n').collect();
     let last = lines
         .iter()
-        .rposition(|line| !py_strip(line).is_empty())
+        .rposition(|line| !strip(line).is_empty())
         .unwrap_or(0);
     let start = (last + 1).saturating_sub(tail_lines.max(1));
     let cursor_y = snapshot

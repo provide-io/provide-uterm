@@ -21,7 +21,6 @@ mod protocol;
 mod proxy_server;
 #[cfg(unix)]
 mod ptycapture;
-mod pystr;
 mod register;
 #[cfg(unix)]
 mod share;
