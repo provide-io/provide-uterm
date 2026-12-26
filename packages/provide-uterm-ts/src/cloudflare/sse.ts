@@ -15,7 +15,9 @@
  * `Last-Event-ID`, so the client carries its own position across the gap.
  */
 
-import { pyInt, pyJsonDumps } from "../pycompat/index.ts";
+import { pyJsonDumps } from "../pycompat/index.ts";
+import { intOr } from "./numbers.ts";
+import { unquote } from "./session-id.ts";
 
 /** How long the browser waits before reconnecting, in milliseconds. */
 export const SSE_RETRY_MS = 3000;
@@ -103,12 +105,12 @@ function queryValue(url: string, name: string): string | undefined {
       continue;
     }
     const value = pair.slice(split + 1);
-    if (value === "" || decodeURIComponent(pair.slice(0, split).replaceAll("+", " ")) !== name) {
+    if (value === "" || unquote(pair.slice(0, split).replaceAll("+", " ")) !== name) {
       continue;
     }
     // The first wins: a repeated parameter is one client sending two
     // positions, and the earlier one is the one it has certainly seen.
-    return decodeURIComponent(value.replaceAll("+", " "));
+    return unquote(value.replaceAll("+", " "));
   }
   return undefined;
 }
@@ -130,7 +132,7 @@ function readPosition(request: SseRequest, url: string): number {
   // Clamped rather than passed through: the store's `seq > ?` would accept a
   // negative and return everything, which is the same answer, but only by
   // accident of the comparison.
-  return Math.max(0, pyInt(raw) ?? 0);
+  return intOr(0, raw, { min: 0 });
 }
 
 /**

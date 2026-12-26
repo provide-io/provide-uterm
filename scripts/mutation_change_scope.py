@@ -76,9 +76,10 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
     ),
     Irrelevant(
         "packages/provide-uterm-ts/",
-        "The TypeScript port. StrykerJS gates it, and no Python test imports it. The corpora of the SSH gateway"
-        " login, which the bound Python suites replay, are excluded.",
+        "The TypeScript port. StrykerJS gates it, and no Python test imports it. The corpora of bulk"
+        " deletion and of the SSH gateway login, which the bound Python suites replay, are excluded.",
         excluded=(
+            "packages/provide-uterm-ts/testdata/bulkdelete_golden.json",
             "packages/provide-uterm-ts/testdata/gatewaylogin_golden.json",
             "packages/provide-uterm-ts/testdata/gatewaypass_golden.json",
             "packages/provide-uterm-ts/testdata/sshkeys_golden.json",

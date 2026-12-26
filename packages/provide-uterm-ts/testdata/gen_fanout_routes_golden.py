@@ -193,7 +193,7 @@ async def _call(handler: Any, request: FakeRequest, **kwargs: Any) -> dict[str, 
 
 async def _send_over_socket(hub: Any, group_id: str, data: str) -> None:
     """Send to a group as a browser does, by a `fanout_send` frame."""
-    state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=PRINCIPAL))
+    state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=PRINCIPAL, gateway=None))
     app = SimpleNamespace(state=SimpleNamespace(uterm_authz=SimpleNamespace(is_admin=AsyncMock(return_value=True))))
     browser = SimpleNamespace(state=state, app=app, send_text=AsyncMock())
     frame = SimpleNamespace(control={"type": "fanout_send", "group_id": group_id, "data": data})

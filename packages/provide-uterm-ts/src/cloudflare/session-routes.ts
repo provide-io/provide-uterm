@@ -11,6 +11,7 @@
 
 import { API_ROUTE_REGISTRY } from "../api-routes/index.ts";
 import { extractPromptId } from "../hub/rest-helpers.ts";
+import { pyStr } from "../pycompat/index.ts";
 import { defaultRedactionRules, redactStructure, StreamRedactor } from "../redaction/index.ts";
 import { dispatchApiRoute } from "./api-dispatch.ts";
 import { downloadRecording, events, recording, recordingEntries, streamEvents, watchEvents } from "./event-routes.ts";
@@ -26,7 +27,6 @@ import {
   requireChange,
   type SessionHandler,
   type SessionRequest,
-  textField,
 } from "./session-access.ts";
 import { createWebhook, deleteWebhook, listWebhooks } from "./webhook-routes.ts";
 import { pollUntil, wallNow } from "./workerd.ts";
@@ -173,26 +173,29 @@ const analyze: SessionHandler = async (asked) => {
   const { session } = asked;
   const { state } = session;
   state.analysis = undefined;
-  if (!(await session.controlWorker("analyze", "", 0))) {
+  if (!session.requestAnalysis()) {
     throw new Refusal(409, "no_worker");
   }
   await pollUntil(() => state.analysis !== undefined, ANALYSIS_TIMEOUT_MS, ANALYSIS_POLL_MS);
   return jsonResponse({ ok: true, analysis: state.analysis ?? null, worker_id: state.workerId });
 };
 
+/** What a field of a note says. One that is null is one that was left out. */
+const noted = (payload: Record<string, unknown>, name: string): string => pyStr(payload[name] ?? "");
+
 /** Make a note among the events. */
 const annotate: SessionHandler = async (asked) => {
   requireChange(asked);
   const payload = await readPayload(asked.request);
-  const label = textField(payload, "label").trim();
+  const label = noted(payload, "label").trim();
   if (label === "") {
     throw new Refusal(400, "label is required");
   }
-  const severity = textField(payload, "severity") || "info";
+  const severity = noted(payload, "severity") || "info";
   if (!SEVERITIES.has(severity)) {
     throw new Refusal(400, `invalid severity: ${severity}`);
   }
-  const note = { type: "annotation", label, description: textField(payload, "description"), severity, ts: wallNow() };
+  const note = { type: "annotation", label, description: noted(payload, "description"), severity, ts: wallNow() };
   const { seq } = asked.session.publish(
     redactStructure(note, NOTE_REDACTOR.redact, { keyAware: true }) as Record<string, unknown>,
   );
@@ -225,14 +228,14 @@ export const SESSION_CAPABILITIES: Readonly<Record<string, SessionHandler>> = {
 
 /** Answer a request about the session itself, for somebody who may see it. */
 async function handleApiRequest(asked: SessionRequest): Promise<Response> {
-  const { session, request, url, caller } = asked;
+  const { session, request, path, caller } = asked;
   const { workerId, meta } = session.state;
-  const found = dispatchApiRoute(request.method, url.pathname, API_ROUTE_REGISTRY);
+  const found = dispatchApiRoute(request.method, path, API_ROUTE_REGISTRY);
   // What is no route of the contract has no capability, and so no handler.
   const { capability, params } = found as { capability: string; params: Record<string, string> };
   const handler = SESSION_CAPABILITIES[capability];
   if (handler === undefined || params.session_id !== workerId) {
-    return notFound(url.pathname);
+    return notFound(path);
   }
   if (!mayRead(caller, meta)) {
     throw new Refusal(403, "forbidden");
@@ -243,7 +246,7 @@ async function handleApiRequest(asked: SessionRequest): Promise<Response> {
 /** Answer somebody who was let in, and whose request is no other site's. */
 export async function handleSessionRequest(asked: SessionRequest): Promise<Response> {
   try {
-    return await (asked.url.pathname.startsWith("/api/") ? handleApiRequest(asked) : handleHijackRequest(asked));
+    return await (asked.path.startsWith("/api/") ? handleApiRequest(asked) : handleHijackRequest(asked));
   } catch (error) {
     if (error instanceof Refusal) {
       return error.response;

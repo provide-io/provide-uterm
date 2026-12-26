@@ -101,7 +101,9 @@ describe("a new profile", () => {
   });
 
   it.each(["ssh", "telnet", "websocket", "ushell", "shell"])("may be for %s", async (connector_type) => {
-    expect((await as("ann", "POST", "", { connector_type, port: 65_535 }))[1]).toMatchObject({ connector_type });
+    expect((await as("ann", "POST", "", { connector_type, port: 65_535 }, "admin"))[1]).toMatchObject({
+      connector_type,
+    });
   });
 });
 
@@ -208,7 +210,7 @@ describe("a profile", () => {
       recording_enabled: false,
     });
     put("own", { connector_type: "ushell", host: null, port: null, username: "" });
-    const [, ushell] = await as("ann", "POST", "/own/connect");
+    const [, ushell] = await as("ann", "POST", "/own/connect", undefined, "admin");
     expect(ushell.session_id).toMatch(/^ushell-/);
     expect(ushell.display_name).toBe(ushell.session_id);
     expect(ushell.connector_config).toEqual({});

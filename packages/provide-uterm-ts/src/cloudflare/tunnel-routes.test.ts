@@ -166,6 +166,7 @@ describe("a tunnel's tokens", () => {
       share_token_hash: null,
       control_token_hash: null,
       revoked: true,
+      credentials_at: NOW_S,
     });
   });
 
@@ -188,7 +189,7 @@ describe("a tunnel's tokens", () => {
     ]);
     expect(rotated.expires_at).toBe(NOW_S + 600);
     const after = edge.kv.session(id) as Row;
-    expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+    expect(Object.keys(after).sort()).toEqual([...Object.keys(before), "credentials_at"].sort());
     expect(after).toMatchObject({
       worker_token_hash: hashToken(String(rotated.worker_token)),
       share_invite_hash: hashToken(invited(rotated.share_url)),
@@ -204,6 +205,43 @@ describe("a tunnel's tokens", () => {
   });
 
   describe.each(["revoke", "rotate"] as const)("to %s", (how) => {
+    it("is told to the session's object first", async () => {
+      const edge = new Edge();
+      const warn = vi.spyOn(console, "warn").mockReturnValue();
+      const id = await made(edge);
+      const before = edge.kv.entries.get(`session:${id}`);
+      edge.answer = async (request) => {
+        expect(edge.kv.entries.get(`session:${id}`)).toBe(before);
+        expect([request.method, new URL(request.url).pathname, await request.json()]).toEqual([
+          "POST",
+          `/_internal/tunnel-invite/${id}/credentials`,
+          { credentials_at: NOW_S },
+        ]);
+        expect(request.headers.get("X-Provide-Uterm-Internal")).toBe("worker-invite-redemption-v1");
+        expect(request.headers.get("Authorization")).toBeNull();
+        return Response.json({ ok: true });
+      };
+      expect((await change(edge, how, id))[0]).toBe(200);
+      expect(edge.asked.map(({ name }) => name)).toEqual([id]);
+      expect(edge.kv.session(id)).toMatchObject({ credentials_at: NOW_S });
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["refuses", { answer: async () => new Response("no", { status: 500 }) }, {}],
+      ["cannot be reached", { answer: () => Promise.reject(new Error("gone")) }, {}],
+      ["is not bound", {}, { SESSION_RUNTIME: undefined }],
+    ])("is done although the object %s, which is said", async (_name, objects, settings) => {
+      const edge = Object.assign(new Edge(settings), objects);
+      const warn = vi.spyOn(console, "warn").mockReturnValue();
+      const id = await made(edge);
+      expect((await change(edge, how, id))[0]).toBe(200);
+      expect(edge.kv.session(id)).toMatchObject({ credentials_at: NOW_S });
+      expect(warn.mock.calls).toEqual([
+        [`session not told of its other tokens, old ones may work for a minute tunnel=${id}`],
+      ]);
+    });
+
     it("is for the owner and an admin", async () => {
       const edge = new Edge();
       const id = await made(edge);

@@ -213,10 +213,26 @@ describe("the role a caller acts with", () => {
     }
   });
 
-  it("prefers a share cookie over a token", async () => {
-    // The narrower grant: issued for this session alone.
+  it("is the higher of a link's and their own", async () => {
+    const both = (token: string) => withCookie(token, { Authorization: "Bearer t" });
+    const roleOf = async (token: string, own: string) =>
+      await browserRoleForRequest(both(token), context(), decoder(principal([own])), NOW);
+    expect(await roleOf(golden.share_token, "admin")).toBe("admin");
+    expect(await roleOf(golden.share_token, "operator")).toBe("operator");
+    expect(await roleOf(golden.share_token, "viewer")).toBe("viewer");
+    expect(await roleOf(golden.control_token, "viewer")).toBe("admin");
+  });
+
+  it("is a link's when nobody can say whose the token is", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = async (): Promise<Principal> => {
+      throw new Error("jwks unreachable");
+    };
     const both = withCookie(golden.share_token, { Authorization: "Bearer t" });
-    expect(await browserRoleForRequest(both, context(), decoder(principal(["admin"])), NOW)).toBe("viewer");
+    expect(await browserRoleForRequest(both, context(), broken, NOW)).toBe("viewer");
+    expect(log).toHaveBeenCalledWith(
+      `sign-in beside a link not verified worker_id=${context().workerId}: jwks unreachable`,
+    );
   });
 
   it("falls back to viewer with no token", async () => {

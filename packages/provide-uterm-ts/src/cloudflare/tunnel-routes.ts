@@ -21,7 +21,10 @@ import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
+import { isAdminOf } from "./jwt.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
+import { isAShell } from "./session-id.ts";
+import { tellSession } from "./session-stub.ts";
 import { wallNow } from "./workerd.ts";
 
 /** How long somebody can follow a link, in seconds. */
@@ -140,6 +143,23 @@ const createTunnel: GlobalHandler = async (asked) => {
   return jsonResponse({ ...issued, display_name: entry.display_name, tunnel_type: tunnelType });
 };
 
+/**
+ * Tell a session's object that its tokens are about to change.
+ *
+ * The object writes its status into the same entry, and the registry may show
+ * for another minute what was there before. So it is told first, and neither
+ * lets the old tokens in nor writes them back.
+ */
+async function announce({ env, request }: GlobalRequest, entry: Record<string, unknown>): Promise<void> {
+  const id = String(entry.session_id);
+  const told = await tellSession(env, request.url, id, "credentials", { credentials_at: entry.credentials_at }).catch(
+    () => undefined,
+  );
+  if (told?.status !== 200) {
+    console.warn(`session not told of its other tokens, old ones may work for a minute tunnel=${id}`);
+  }
+}
+
 /** Change a tunnel's entry, for its owner or an admin. */
 const changing =
   (change: (entry: Record<string, unknown>, asked: GlobalRequest) => Record<string, unknown>): GlobalHandler =>
@@ -149,15 +169,16 @@ const changing =
     if (kv === undefined) {
       return noRegistry();
     }
+    const id = String(params.tunnel_id);
     let entry: Record<string, unknown> | undefined;
     try {
-      entry = await readKvSession(kv, String(params.tunnel_id));
+      entry = isAShell(id) ? undefined : await readKvSession(kv, id);
     } catch (error) {
       return error instanceof SyntaxError
         ? jsonResponse({ error: "corrupt entry" }, 500)
         : jsonResponse({ error: "registry_unavailable" }, 503);
     }
-    if (entry !== undefined && entry.owner !== principal.subjectId && !principal.roles.includes("admin")) {
+    if (entry !== undefined && entry.owner !== principal.subjectId && !isAdminOf(principal, id)) {
       return jsonResponse({ error: "forbidden" }, 403);
     }
     // A session that is no tunnel has no tokens, and gets none here.
@@ -165,6 +186,8 @@ const changing =
       return jsonResponse({ error: "not found" }, 404);
     }
     const answer = change(entry, asked);
+    entry.credentials_at = wallNow();
+    await announce(asked, entry);
     await store(kv, entry);
     return jsonResponse(answer);
   };
