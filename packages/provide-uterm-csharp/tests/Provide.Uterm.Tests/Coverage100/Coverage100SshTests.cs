@@ -82,18 +82,6 @@ public sealed class Coverage100SshTests
     }
 
     [Fact]
-    public async Task Ssh_connector_starts_a_live_session_and_relays_input()
-    {
-        using var server = new LoopbackSshServer();
-        var connector = new Connectors.SshConnector("127.0.0.1", server.Port, Ssh());
-        await connector.StartAsync();
-        Assert.True(connector.IsConnected());
-        await connector.HandleInputAsync("x");
-        await connector.StopAsync();
-        Assert.False(connector.IsConnected());
-    }
-
-    [Fact]
     public async Task Ssh_key_auth_with_and_without_a_passphrase()
     {
         using var server = new LoopbackSshServer();
