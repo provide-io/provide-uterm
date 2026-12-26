@@ -127,7 +127,7 @@ export function isAdminForSession(principal: AuthorizablePrincipal, session: Aut
 
 /** Whether a principal owns a session. A session with no owner is owned by nobody. */
 export function isOwner(principal: AuthorizablePrincipal, session: AuthorizableSession): boolean {
-  return session.owner !== null && session.owner === principal.subject_id;
+  return session.owner === principal.subject_id;
 }
 
 /**

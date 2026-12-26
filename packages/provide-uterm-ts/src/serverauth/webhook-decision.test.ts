@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { buildWebhookSignature, verifyWebhookSignature, webhookAllows } from "./index.ts";
+import { buildWebhookSignature, responseSignatureOk, verifyWebhookSignature, webhookAllows } from "./index.ts";
 
 interface WebhookGolden {
   webhook_allow: { name: string; body: string; allowed: boolean }[];
@@ -111,5 +111,22 @@ describe("the signature on an answer that says who a caller is", () => {
       const fresh = Math.abs(at - Number(timestamp)) <= 300;
       expect(signed).toBe(subject !== null || (again && fresh));
     }
+  });
+});
+
+describe("an answer of a policy webhook", () => {
+  const BODY = Buffer.from('{"allow":true}');
+  const NOW = 1_700_000_000;
+  const headers = { "x-uterm-signature": buildWebhookSignature("s", BODY, `${NOW}`), "x-uterm-timestamp": `${NOW}` };
+
+  it.each([undefined, null, "", " \t"])("is believed as it is without a secret: %j", (secret) => {
+    expect(responseSignatureOk(secret, BODY, {}, NOW)).toBe(true);
+  });
+
+  it("is believed only with a signature of now when there is one", () => {
+    expect(responseSignatureOk("s", BODY, headers, NOW)).toBe(true);
+    expect(responseSignatureOk("s", BODY, headers, NOW + 301)).toBe(false);
+    expect(responseSignatureOk("other", BODY, headers, NOW)).toBe(false);
+    expect(responseSignatureOk("s", BODY, {}, NOW)).toBe(false);
   });
 });

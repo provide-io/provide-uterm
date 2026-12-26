@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { anonymousPrincipal, type HeaderAuthSettings, principalFromHeaders } from "./index.ts";
+import { anonymousPrincipal, type HeaderAuthSettings, nameInCookie, principalFromHeaders } from "./index.ts";
 
 interface HeaderCase {
   name: string;
@@ -37,6 +37,35 @@ describe("header auth mode", () => {
   it("takes a caller with an unusable tenant for nobody", () => {
     const headers = { "x-uterm-principal": "alice", "x-uterm-role": "admin", "x-uterm-tenant": "not a tenant" };
     expect(principalFromHeaders(lookup(headers), {}, settings)).toEqual(anonymousPrincipal());
+  });
+
+  it("knows nobody whom the proxy gives a role and no name", () => {
+    const cookies = { uterm_principal: "mallory" };
+    expect(principalFromHeaders(lookup({ "x-uterm-role": "admin" }), cookies, settings).subject_id).toBe("anonymous");
+  });
+
+  it.each([
+    ["alice", "alice"],
+    ["hé ~", "h%C3%A9 ~"],
+    ["100%", "100%25"],
+    ["\ufeffa€", "%EF%BB%BFa%E2%82%AC"],
+    ["😀\n", "%F0%9F%98%80%0A"],
+  ])("reads the name %j back from a cookie", (name, cookie) => {
+    expect(nameInCookie(name)).toBe(cookie);
+    expect(principalFromHeaders(lookup({}), { uterm_principal: cookie }, settings).subject_id).toBe(name);
+  });
+
+  it("puts a question mark for half a character", () => {
+    expect(nameInCookie("a\ud83d")).toBe("a?");
+  });
+
+  it.each([
+    ["a%2", "a%2"],
+    ["%zz%41", "%zzA"],
+    ["%c3%A9", "é"],
+    ["%C3", "\ufffd"],
+  ])("keeps of the cookie %j what is no escape", (cookie, name) => {
+    expect(principalFromHeaders(lookup({}), { uterm_principal: cookie }, settings).subject_id).toBe(name);
   });
 
   it("reads a blank cookie as none", () => {
