@@ -147,14 +147,7 @@ impl TermHub {
         let context = self
             .prepare_policy_context(ws, worker_id, Some("input"))
             .await?;
-        let request = self.park(
-            worker_id,
-            ws,
-            command,
-            decision,
-            generation,
-            context.client_id,
-        )?;
+        let request = self.park(worker_id, ws, command, decision, generation, &context)?;
         self.announce_hold(&request).await;
         Ok(request.id)
     }
@@ -167,12 +160,12 @@ impl TermHub {
         command: &str,
         decision: &PolicyDecision,
         generation: u64,
-        submitter_id: String,
+        submitter: &PolicyContext,
     ) -> Result<ApprovalRequest, HubError> {
         let mut request = ApprovalRequest {
             origin_browser: Some(ws.clone()),
             origin_generation: Some(generation),
-            ..self.approval_request(worker_id, command, decision, submitter_id)
+            ..self.approval_request(worker_id, command, decision, submitter)
         };
         let now = self.monotonic();
         {
@@ -322,9 +315,8 @@ impl TermHub {
                 Ok(Some(InputOutcome::Blocked))
             }
             PolicyAction::Hold => {
-                let submitter = context.client_id.clone();
                 let generation = route.generation();
-                let parked = self.park(worker_id, ws, command, &decision, generation, submitter);
+                let parked = self.park(worker_id, ws, command, &decision, generation, context);
                 Ok(Some(match parked {
                     Ok(request) => {
                         match route {

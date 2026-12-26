@@ -29,8 +29,13 @@ pub enum TunnelMessage {
     Snapshot(Map<String, Value>),
     /// An HTTP inspection message, tagged with its channel.
     Http(Map<String, Value>),
-    /// Terminal output, which may end inside a character.
-    Output(Vec<u8>),
+    /// Terminal output of a channel, which may end inside a character.
+    Output {
+        /// The channel it came on.
+        channel: u8,
+        /// What the terminal said.
+        data: Vec<u8>,
+    },
     /// The end of a channel.
     End(u8),
     /// A control message the server only takes note of, by type.
@@ -64,7 +69,10 @@ impl TunnelMessage {
         if frame.payload.is_empty() {
             return Self::Unusable("tunnel_empty_frame");
         }
-        Self::Output(frame.payload.clone())
+        Self::Output {
+            channel: frame.channel,
+            data: frame.payload.clone(),
+        }
     }
 }
 

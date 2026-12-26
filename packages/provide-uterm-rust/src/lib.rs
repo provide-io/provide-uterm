@@ -82,6 +82,7 @@ pub mod manager;
 #[cfg(not(mutation_slice))]
 pub mod mcp;
 pub mod patterns;
+pub mod people;
 pub mod policy;
 #[cfg(any(not(mutation_slice), mutation_core, mutation_server))]
 mod processgroup;

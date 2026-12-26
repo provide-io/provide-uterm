@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use crate::hub::{BrowserConn, DEFAULT_MAX_PATTERN_LENGTH};
+use crate::hub::DEFAULT_MAX_PATTERN_LENGTH;
 use crate::patterns::{compile, Flags};
 use crate::server::routes_pages::streams;
 use crate::server::{
@@ -64,7 +64,7 @@ pub(super) async fn snapshot(
 ) -> Result<Response, ApiError> {
     let wait_ms = query.int("wait_ms", 0, 0, Some(MAX_SNAPSHOT_WAIT_MS));
     query.check()?;
-    state.readable_session(&principal, &id).await?;
+    let session = state.readable_session(&principal, &id).await?;
     let wait_ms = u32::try_from(wait_ms).unwrap_or(0);
     let fresh = if wait_ms == 0 {
         None
@@ -76,7 +76,7 @@ pub(super) async fn snapshot(
     };
     // What was waited for is unredacted, so it is read again as this caller
     // may see it.
-    let recipient = BrowserConn::recipient(Some(state.hub_principal(&principal)));
+    let recipient = state.reader(&principal, &session).await;
     let known = state.hub.get_last_snapshot(&id, Some(&recipient)).await;
     let mut snapshot = known.map_err(|error| ApiError::policy_unavailable(&error))?;
     if snapshot.is_none() {
@@ -112,11 +112,11 @@ pub(super) async fn recent(
 ) -> Result<Response, ApiError> {
     let limit = query.int("limit", 100, 1, Some(500));
     query.check()?;
-    state.readable_session(&principal, &id).await?;
+    let session = state.readable_session(&principal, &id).await?;
     let limit = usize::try_from(limit).unwrap_or(1);
     let events = state.registry.events(&id, limit).await;
     let events = events.map_err(|error| ApiError::from_registry(&id, &error))?;
-    let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
+    let reader = state.reader(&principal, &session).await;
     let shown = state.hub.redact_events_for_recipient(&id, events, &reader);
     let events = shown
         .await
@@ -133,7 +133,7 @@ pub(super) async fn watch(
     let timeout_ms = query.int("timeout_ms", 5000, 100, Some(MAX_WATCH_MS));
     let max_events = query.int("max_events", 50, 1, Some(MAX_WATCH_EVENTS));
     let (event_types, pattern) = watch_filter(&mut query)?;
-    state.readable_session(&principal, &id).await?;
+    let session = state.readable_session(&principal, &id).await?;
     let _slot = streams::admit(&state, &principal)?;
     let timeout_ms = u64::try_from(timeout_ms).unwrap_or(0);
     let params = WatchParams {
@@ -141,9 +141,7 @@ pub(super) async fn watch(
         event_types,
         pattern,
         max_events: usize::try_from(max_events).unwrap_or(1),
-        reader: Some(BrowserConn::recipient(Some(
-            state.hub_principal(&principal),
-        ))),
+        reader: Some(state.reader(&principal, &session).await),
     };
     let ended = || async {
         tokio::select! {

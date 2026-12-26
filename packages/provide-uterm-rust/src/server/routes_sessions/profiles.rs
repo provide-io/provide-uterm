@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 
 use super::blocking;
 use super::crud::not_created;
+use super::refuse_tenant;
 use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::whole_number;
@@ -57,10 +58,21 @@ fn unknown(profile_id: &str) -> ApiError {
     ApiError::not_found(format!("unknown profile: {profile_id}"))
 }
 
-async fn known(state: &AppState, profile_id: &str) -> Result<ConnectionProfile, ApiError> {
+/// The profile of that id. One of another tenant is answered as one that is not
+/// there.
+async fn known(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    profile_id: &str,
+) -> Result<ConnectionProfile, ApiError> {
     let id = profile_id.to_owned();
     let profile = stored(state, move |store| store.get_profile(&id)).await?;
-    profile.ok_or_else(|| unknown(profile_id))
+    let profile = profile.ok_or_else(|| unknown(profile_id))?;
+    if state.authz.profile_belongs(principal, &profile).await {
+        Ok(profile)
+    } else {
+        Err(unknown(profile_id))
+    }
 }
 
 async fn readable(
@@ -68,7 +80,7 @@ async fn readable(
     principal: &AuthPrincipal,
     profile_id: &str,
 ) -> Result<ConnectionProfile, ApiError> {
-    let profile = known(state, profile_id).await?;
+    let profile = known(state, principal, profile_id).await?;
     if state.authz.can_read_profile(principal, &profile).await {
         Ok(profile)
     } else {
@@ -81,7 +93,7 @@ async fn require_mutable(
     principal: &AuthPrincipal,
     profile_id: &str,
 ) -> Result<(), ApiError> {
-    let profile = known(state, profile_id).await?;
+    let profile = known(state, principal, profile_id).await?;
     if state.authz.can_mutate_profile(principal, &profile).await {
         Ok(())
     } else {
@@ -99,7 +111,9 @@ pub(super) async fn list(
     let mut shown = Vec::new();
     for profile in &profiles {
         let kind = profile.connector_type.as_str();
-        if state.authz.can_use_connector(&principal, kind).await {
+        if state.authz.can_use_connector(&principal, kind).await
+            && state.authz.profile_belongs(&principal, profile).await
+        {
             shown.push(document(profile));
         }
     }
@@ -124,7 +138,7 @@ fn new_id(prefix: &str) -> String {
 /// The profile a body describes, for whoever is saving it.
 fn described(
     body: &Map<String, Value>,
-    owner: &str,
+    owner: &AuthPrincipal,
     now: f64,
 ) -> Result<ConnectionProfile, ApiError> {
     let given = |name: &str| body.get(name).filter(|value| truthy(value));
@@ -146,7 +160,8 @@ fn described(
         .collect();
     let profile = json!({
         "profile_id": new_id("profile"),
-        "owner": owner,
+        "owner": owner.subject_id,
+        "tenant_id": owner.tenant_id,
         "name": strip(&name),
         "connector_type": or_default("connector_type", "ssh"),
         "host": text("host"),
@@ -176,7 +191,8 @@ pub(super) async fn create(
     {
         return Err(ApiError::insufficient());
     }
-    let profile = described(&body, &principal.subject_id, state.clock.wall())?;
+    refuse_tenant(&body)?;
+    let profile = described(&body, &principal, state.clock.wall())?;
     let created = stored(&state, move |store| store.create_profile(profile)).await?;
     Ok(answer(&created))
 }
@@ -189,6 +205,7 @@ pub(super) async fn update(
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
     require_mutable(&state, &principal, &id).await?;
+    refuse_tenant(&body)?;
     // The store takes over the fields that may change and no others.
     let ConfigValue::Table(changes) = ConfigValue::from(&Value::Object(body)) else {
         return Err(ApiError::unprocessable("invalid request body"));
@@ -215,7 +232,7 @@ pub(super) async fn delete(
 fn session_payload(
     profile: &ConnectionProfile,
     password: Option<&Value>,
-    owner: &str,
+    owner: &AuthPrincipal,
 ) -> (String, Map<String, Value>) {
     let mut connector = Map::new();
     if let Some(host) = profile.host.as_ref().filter(|host| !host.is_empty()) {
@@ -245,7 +262,8 @@ fn session_payload(
         ("auto_start".to_owned(), json!(true)),
         ("ephemeral".to_owned(), json!(true)),
         ("visibility".to_owned(), json!("private")),
-        ("owner".to_owned(), json!(owner)),
+        ("owner".to_owned(), json!(owner.subject_id)),
+        ("tenant_id".to_owned(), json!(owner.tenant_id)),
     ]);
     if profile.recording_enabled {
         payload.insert("recording_enabled".to_owned(), json!(true));
@@ -265,14 +283,16 @@ pub(super) async fn connect(
     if !state.authz.can_create_session(&principal).await {
         return Err(ApiError::insufficient());
     }
-    let owner = &principal.subject_id;
-    let (id, payload) = session_payload(&profile, body.get("password"), owner);
+    refuse_tenant(&body)?;
+    let (id, payload) = session_payload(&profile, body.get("password"), &principal);
     let status = state.registry.create(payload).await;
     let status = status.map_err(|error| not_created(&id, &error))?;
     Audit {
         action: "session.create",
-        principal: owner,
+        principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: principal.tenant_id.as_deref(),
         source: &source,
         detail: json!({"profile_id": profile_id}),
     }

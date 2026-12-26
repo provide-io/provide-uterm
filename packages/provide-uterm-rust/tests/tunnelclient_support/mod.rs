@@ -69,6 +69,18 @@ impl Peer {
         within(self.socket.send(message)).await.expect("send");
     }
 
+    /// Returns once the client has read what was sent before.
+    pub async fn is_heard(&mut self) {
+        self.send(Message::Ping(Vec::new().into())).await;
+        loop {
+            match within(self.socket.next()).await {
+                Some(Ok(Message::Pong(_))) => return,
+                Some(Ok(Message::Ping(_))) => {}
+                other => panic!("expected an answer, got {other:?}"),
+            }
+        }
+    }
+
     pub async fn send_bytes(&mut self, data: Vec<u8>) {
         self.send(Message::Binary(data.into())).await;
     }

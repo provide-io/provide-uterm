@@ -5,6 +5,7 @@
 
 use super::error::ErrorDetail;
 use super::field::{at_least, seconds, Secret};
+use super::gateway::{check_gateways, GatewayConfig, MAX_KEY_MAX_IDLE_DAYS};
 use super::url::require_secure_url;
 use crate::pycompat::strip;
 
@@ -71,10 +72,6 @@ model! {
         require_jwt_in_production: bool = false,
         /// Header mode: the proxies whose identity headers are believed.
         trusted_proxy_ips: Vec<String> = Vec::new(),
-        /// The secret upstream proxies sign identity frames with.
-        upstream_proxy_secret: Option<Secret> = None,
-        /// Refuse unsigned identity frames.
-        require_upstream_proxy_secret: bool = false,
         /// The role of a verified token that names no known one.
         jwt_default_role: Option<String> = None,
         /// Fills an empty key URL and issuer for Cloudflare Access.
@@ -99,6 +96,11 @@ model! {
         webhook_idp_forward_cookies: Vec<String> = Vec::new(),
         /// Let a viewer watch a worker that has no session definition.
         allow_adhoc_browser_observers: bool = false,
+        /// The SSH gateways that people may log in through.
+        gateways: Vec<GatewayConfig> = Vec::new(),
+        /// How many days an SSH key goes on opening sessions while its owner
+        /// does not sign in.
+        ssh_key_max_idle_days: i64 = 30,
     }
     rules rules;
 }
@@ -109,11 +111,13 @@ pub(crate) fn is_blank(value: Option<&Secret>) -> bool {
 }
 
 fn rules(auth: &mut AuthConfig) -> Result<(), ErrorDetail> {
-    if auth.require_upstream_proxy_secret && is_blank(auth.upstream_proxy_secret.as_ref()) {
-        return Err(ErrorDetail::value(
-            "auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True",
-        ));
+    let days = auth.ssh_key_max_idle_days;
+    if !(1..=MAX_KEY_MAX_IDLE_DAYS).contains(&days) {
+        return Err(ErrorDetail::value(format!(
+            "auth.ssh_key_max_idle_days must be 1 to {MAX_KEY_MAX_IDLE_DAYS}, got: {days}"
+        )));
     }
+    check_gateways(&auth.gateways)?;
     fill_cloudflare_access(auth);
     require_secure_url(auth.webhook_idp_url.as_deref(), "auth.webhook_idp_url")?;
     require_secure_url(auth.jwt_jwks_url.as_deref(), "auth.jwt_jwks_url")?;

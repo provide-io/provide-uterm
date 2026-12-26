@@ -12,7 +12,6 @@ use axum::response::Response;
 use axum::routing::{delete, get};
 use serde_json::{json, Map, Value};
 
-use crate::hub::BrowserConn;
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, PathIds,
@@ -127,8 +126,7 @@ async fn register(
     let body = body.object(BodyShape::Dict)?;
     let session = admit(&state, &principal, &session_id).await?;
     let mut request = read(&body, &session_id, &state).await?;
-    let reader = state.hub_principal(&principal);
-    request.reader = Some(BrowserConn::recipient(Some(reader)));
+    request.reader = Some(state.reader(&principal, &session).await);
     let manager = manager(&state)?;
     let webhook = manager.register(request).await.map_err(rejected)?;
     let id = webhook.get("webhook_id").and_then(Value::as_str);
@@ -146,7 +144,9 @@ async fn register(
     Audit {
         action: "webhook.register",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &session_id,
+        session_tenant_id: session.tenant_id.as_deref(),
         source: &source,
         detail: json!({"webhook_id": id}),
     }
@@ -175,7 +175,7 @@ async fn unregister(
     ids: PathIds,
 ) -> Result<Response, ApiError> {
     let (session_id, webhook_id) = (ids.get("session_id")?, ids.get("webhook_id")?);
-    admit(&state, &principal, session_id).await?;
+    let session = admit(&state, &principal, session_id).await?;
     let manager = manager(&state)?;
     // One of another session is as unknown as one that never was.
     let webhook = manager.get(webhook_id);
@@ -190,7 +190,9 @@ async fn unregister(
     Audit {
         action: "webhook.unregister",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id,
+        session_tenant_id: session.tenant_id.as_deref(),
         source: &source,
         detail: json!({"webhook_id": webhook_id}),
     }

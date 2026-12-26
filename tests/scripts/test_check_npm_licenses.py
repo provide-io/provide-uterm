@@ -46,6 +46,12 @@ def test_a_licence_read_by_hand_counts_for_the_version_that_was_read(tmp_path: P
     assert len(_refused(tmp_path, {"node_modules/ssh2": {"version": version}})) == count
 
 
+@pytest.mark.parametrize(("version", "count"), [("2.0.1", 0), ("2.0.2", 1)])
+def test_a_licence_read_by_hand_goes_before_the_name_that_npm_gives(tmp_path: Path, version: str, count: int) -> None:
+    packages = {"node_modules/argparse": {"version": version, "license": "Python-2.0"}}
+    assert len(_refused(tmp_path, packages)) == count
+
+
 @pytest.mark.parametrize(
     "package",
     [

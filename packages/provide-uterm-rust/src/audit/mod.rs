@@ -31,28 +31,78 @@ pub(crate) fn log() -> provide_telemetry::Logger {
     provide_telemetry::get_logger(Some(LOGGER))
 }
 
+/// The particulars of an event as the log shows them.
+fn legible(detail: &Value) -> Value {
+    let Some(detail) = detail.as_object() else {
+        return detail.clone();
+    };
+    let legible = detail.iter().map(|(name, value)| {
+        let value = match value {
+            Value::String(text) => legible_fingerprints(text).into(),
+            other => other.clone(),
+        };
+        (name.clone(), value)
+    });
+    Value::Object(legible.collect())
+}
+
+/// How a fingerprint begins, and what is left of its 43 characters.
+const FINGERPRINT: (&str, usize, usize) = ("SHA256:", 43, 32);
+
+/// `text` as a log can hold it: the first 32 of the 43 characters of each key's
+/// fingerprint. A whole one looks like a secret, and the logger would write
+/// `***` in its place.
+pub(crate) fn legible_fingerprints(text: &str) -> String {
+    let (prefix, whole, kept) = FINGERPRINT;
+    let mut parts = text.split(prefix);
+    let mut legible = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let is_digest = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/');
+        let digest = part.bytes().take_while(is_digest).count();
+        legible.push_str(prefix);
+        match (part.get(..kept), part.get(whole..)) {
+            (Some(start), Some(rest)) if digest == whole => {
+                legible.extend([start, "...", rest]);
+            }
+            _ => legible.push_str(part),
+        }
+    }
+    legible
+}
+
+/// A tenant in the text of a log line, or that there is none.
+fn named(tenant_id: Option<&String>) -> String {
+    tenant_id.map_or_else(|| "None".to_owned(), |id| id.escape_debug().to_string())
+}
+
 /// Writes an event to the log. Names come from callers, so whatever could forge
 /// a line is escaped in the text; the fields hold them as they are.
 pub(crate) fn announce(event: &AuditEvent, now: f64) {
     let AuditEvent {
         action,
         principal,
+        tenant_id,
         session_id,
+        session_tenant_id,
         source_ip,
         detail,
     } = event;
     let message = format!(
-        "audit action={action} principal={} session_id={} source_ip={source_ip}",
+        "audit action={action} principal={} tenant_id={} session_id={} session_tenant_id={} source_ip={source_ip}",
         principal.escape_debug(),
+        named(tenant_id.as_ref()),
         session_id.escape_debug(),
+        named(session_tenant_id.as_ref()),
     );
     let fields = [
         ("audit", json!(true)),
         ("action", json!(action)),
         ("principal", json!(principal)),
+        ("tenant_id", json!(tenant_id)),
         ("session_id", json!(session_id)),
+        ("session_tenant_id", json!(session_tenant_id)),
         ("source_ip", json!(source_ip)),
-        ("detail", detail.clone()),
+        ("detail", legible(detail)),
         ("ts", json!(now)),
     ];
     let fields: BTreeMap<String, Value> = fields
@@ -60,4 +110,44 @@ pub(crate) fn announce(event: &AuditEvent, now: f64) {
         .map(|(name, value)| (name.to_owned(), value))
         .collect();
     log().info_fields(&message, &fields);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fingerprint_is_shortened_for_the_log() {
+        let digest = "CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs"; // pragma: allowlist secret
+        let short = "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqg...";
+        let detail = json!({
+            "fingerprint": format!("SHA256:{digest}"),
+            "key": format!("of SHA256:{digest}, and SHA256:{digest}!"),
+            "count": 5,
+            "deep": {"fingerprint": digest},
+        });
+        let want = json!({
+            "fingerprint": short,
+            "key": format!("of {short}, and {short}!"),
+            "count": 5,
+            "deep": {"fingerprint": digest},
+        });
+        assert_eq!(legible(&detail), want);
+        assert_eq!(legible(&json!([1])), json!([1]));
+    }
+
+    #[test]
+    fn what_is_no_fingerprint_is_not_shortened() {
+        for text in [
+            "",
+            "SHA256:",
+            "SHA256:SHA256:",
+            &format!("SHA256:{}", "a".repeat(42)),
+            &format!("SHA256:{}", "a".repeat(44)),
+            &format!("SHA256:{}\u{e9}", "a".repeat(42)),
+            &format!("sha256:{}", "a".repeat(43)),
+        ] {
+            assert_eq!(legible_fingerprints(text), text);
+        }
+    }
 }

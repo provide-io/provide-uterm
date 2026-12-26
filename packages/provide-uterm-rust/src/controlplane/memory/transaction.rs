@@ -306,16 +306,16 @@ impl SshKeyStore for MemoryTransaction {
         tenant_id: Option<&str>,
         subject_id: Option<&str>,
     ) -> Result<Vec<SshKeyRecord>> {
-        // As for the approvals: the table iterates by fingerprint, which breaks
-        // a tie.
         let is_theirs = |row: &&SshKeyRecord| {
             row.tenant_id.as_deref() == tenant_id
                 && subject_id.is_none_or(|subject| row.subject_id == subject)
         };
-        let rows = self.read()?.ssh_keys.values().filter(is_theirs).cloned();
-        let mut keys: Vec<_> = rows.collect();
-        keys.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
-        Ok(keys)
+        let rows = self.read()?.ssh_keys.values().filter(is_theirs);
+        Ok(oldest_first(rows))
+    }
+
+    fn list_every_ssh_key(&self) -> Result<Vec<SshKeyRecord>> {
+        Ok(oldest_first(self.read()?.ssh_keys.values()))
     }
 
     fn count_ssh_keys(&self) -> Result<u64> {
@@ -325,4 +325,11 @@ impl SshKeyStore for MemoryTransaction {
     fn delete_ssh_key(&mut self, fingerprint: &str) -> Result<bool> {
         Ok(self.write()?.ssh_keys.remove(fingerprint).is_some())
     }
+}
+
+/// As for the approvals: the table iterates by fingerprint, which breaks a tie.
+fn oldest_first<'a>(rows: impl Iterator<Item = &'a SshKeyRecord>) -> Vec<SshKeyRecord> {
+    let mut keys: Vec<_> = rows.cloned().collect();
+    keys.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
+    keys
 }

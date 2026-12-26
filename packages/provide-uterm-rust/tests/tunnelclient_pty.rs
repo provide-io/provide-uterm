@@ -192,6 +192,34 @@ fn tty_raw_mode_is_entered_and_restored() {
     proxy.close().expect("repeat");
 }
 
+/// In raw mode it is a key like any other, which nobody else acts on.
+#[tokio::test]
+async fn ctrl_c_ends_the_sharing_of_the_own_terminal() {
+    let (mut master, slave) = pty_pair();
+    let proxy = TtyProxy::with_files(slave.try_clone().expect("clone"), slave);
+    proxy.start().expect("start");
+    let (client, mut peer) = connected("").await;
+    let bridge = tokio::spawn(async move {
+        let result = bridge_share(&client, &proxy, std::future::pending()).await;
+        proxy.close().expect("close");
+        result
+    });
+    master.write_all(b"typed").expect("type");
+    assert_eq!(peer.frame().await.payload, b"typed");
+    let shown = encode_frame(CHANNEL_DATA, b"seen", FLAG_DATA);
+    peer.send_bytes(shown).await;
+    let master = tokio::task::spawn_blocking(move || {
+        read_until(Box::new(master.try_clone().expect("clone")), b"seen");
+        master
+    });
+    let mut master = within(master).await.expect("join");
+    // What was typed before it is still shared, and nothing after it.
+    master.write_all(b"last\x03not").expect("type");
+    assert_eq!(peer.frame().await.payload, b"last");
+    assert!(peer.frame().await.is_eof());
+    within(bridge).await.expect("join").expect("bridge");
+}
+
 #[test]
 fn tty_proxy_needs_a_terminal() {
     let file = tempfile::tempfile().expect("tempfile");
@@ -255,12 +283,14 @@ async fn share_ends_on_shutdown_an_empty_message_or_a_lost_tunnel() {
             }
             "empty" => {
                 peer.send(Message::text("")).await;
-                within(bridge).await.expect("join").expect("bridge");
+                let ended = within(bridge).await.expect("join");
+                assert!(matches!(ended, Err(ShareError::Lost)), "{ended:?}");
                 drop(stop);
             }
             _ => {
                 drop(peer);
-                within(bridge).await.expect("join").expect("bridge");
+                let ended = within(bridge).await.expect("join");
+                assert!(matches!(ended, Err(ShareError::Lost)), "{ended:?}");
                 drop(stop);
             }
         }

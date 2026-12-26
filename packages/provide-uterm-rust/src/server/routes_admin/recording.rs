@@ -45,8 +45,7 @@ async fn admit(
     principal: &AuthPrincipal,
     session_id: &str,
 ) -> Result<(), ApiError> {
-    let definition = state.registry.definition(session_id).await;
-    let definition = definition.ok_or_else(|| ApiError::unknown_session(session_id))?;
+    let definition = state.known_session(principal, session_id).await?;
     if state.authz.can_read_recording(principal, &definition).await {
         Ok(())
     } else {

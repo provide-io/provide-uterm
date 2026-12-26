@@ -14,7 +14,7 @@ use crate::serverconfig::{
 
 /// What a create request may set. Its creation time is the server's to say,
 /// and anything else is ignored, as in the reference.
-const CREATE_FIELDS: [&str; 11] = [
+const CREATE_FIELDS: [&str; 12] = [
     "session_id",
     "display_name",
     "connector_type",
@@ -24,14 +24,15 @@ const CREATE_FIELDS: [&str; 11] = [
     "tags",
     "recording_enabled",
     "owner",
+    "tenant_id",
     "visibility",
     "ephemeral",
 ];
 
 const BLOCK_PRIVATE: &str = "block_private_connector_targets";
 
-/// What an update may change. Who may change the owner is the routes' to
-/// decide.
+/// What an update may change, never the tenant. Who may change the owner is the
+/// routes' to decide.
 const MUTABLE_FIELDS: [&str; 8] = [
     "display_name",
     "input_mode",

@@ -120,8 +120,10 @@ async fn authorize(
     };
     let lease = state.hub.get_rest_session(worker_id, hijack_id).await;
     let lease = lease.ok().flatten().ok_or(NO_LEASE)?;
-    let subject = principal.subject_id.as_str();
-    if lease.acquired_by.is_some_and(|holder| holder != subject) {
+    if lease
+        .acquired_by
+        .is_some_and(|holder| holder != principal.person())
+    {
         return Err("hijack lease not owned by caller");
     }
     // The lease outlives the rights that it was taken by.
@@ -133,7 +135,7 @@ async fn authorize(
     Ok(Viewer {
         worker_id: worker_id.to_owned(),
         hijack_id: hijack_id.to_owned(),
-        subject: subject.to_owned(),
+        subject: principal.subject_id.clone(),
         role,
     })
 }

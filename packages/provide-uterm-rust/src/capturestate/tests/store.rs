@@ -120,7 +120,7 @@ fn a_session_that_ends_becomes_a_previous_one() {
     assert_eq!(
         serde_json::to_value(listed.summary()).unwrap(),
         json!({"id": SID, "display_name": "suokki (pts/3) [live]", "owner": "alice",
-               "ended_at": NOW + 1.0, "cols": 80, "rows": 24})
+               "tenant_id": null, "ended_at": NOW + 1.0, "cols": 80, "rows": 24})
     );
     let read = store.previous_session(SID).unwrap();
     assert_eq!(

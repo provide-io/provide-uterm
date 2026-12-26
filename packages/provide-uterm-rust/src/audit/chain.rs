@@ -44,8 +44,12 @@ pub struct AuditEvent {
     pub action: String,
     /// The subject who did it.
     pub principal: String,
+    /// The tenant within which that is a name.
+    pub tenant_id: Option<String>,
     /// The session it was done to, if any.
     pub session_id: String,
+    /// The session's tenant.
+    pub session_tenant_id: Option<String>,
     /// Where the request came from.
     pub source_ip: String,
     /// Whatever else is worth knowing.
@@ -290,7 +294,9 @@ impl AuditChain {
                 ("mono_ns", json!(monotonic.unwrap_or(u64::MAX))),
                 ("action", json!(event.action)),
                 ("principal", json!(event.principal)),
+                ("tenant_id", json!(event.tenant_id)),
                 ("session_id", json!(event.session_id)),
+                ("session_tenant_id", json!(event.session_tenant_id)),
                 ("source_ip", json!(event.source_ip)),
                 ("detail", detail.clone()),
                 ("prev_hash", json!(prev)),
@@ -348,7 +354,9 @@ fn event(action: &str, detail: Value) -> AuditEvent {
     AuditEvent {
         action: action.to_owned(),
         principal: String::new(),
+        tenant_id: None,
         session_id: String::new(),
+        session_tenant_id: None,
         source_ip: String::new(),
         detail,
     }

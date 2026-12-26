@@ -136,7 +136,7 @@ async fn start() -> (TestServer, String) {
     group.quiesce_ms = 100;
     group.max_response_ms = 3000;
     let fanout = &server.server.state().fanout;
-    let id = fanout.create_group(group, "admin1").unwrap();
+    let id = fanout.create_group(group, "/admin1").unwrap();
     (server, id)
 }
 

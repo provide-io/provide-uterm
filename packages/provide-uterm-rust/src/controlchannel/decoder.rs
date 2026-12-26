@@ -3,14 +3,11 @@
 
 //! Incremental decoder for the inline control-frame stream.
 
-use serde::de::IgnoredAny;
 use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
 use super::{parse_header, DLE, MAX_CONTROL_PAYLOAD_BYTES};
-use crate::pycompat::{
-    has_lone_surrogate, loads_deep, nesting, replace_lone_surrogates, PARSER_MAX_NESTING,
-};
+use crate::pycompat::{has_lone_surrogate, loads_deep, nesting, PARSER_MAX_NESTING};
 
 const DEFAULT_MAX_BUFFER_BYTES: usize = 10_485_760;
 const DEFAULT_MAX_FRAME_DEPTH: usize = 32;
@@ -251,50 +248,32 @@ impl Decoder {
     }
 
     fn parse_payload(&self, raw: &str) -> Result<Map<String, Value>, ProtocolError> {
-        if nesting(raw.as_bytes()) > PARSER_MAX_NESTING {
-            // Too deep to build a Value. Validating without building one is
-            // iterative, so malformed and merely-too-deep stay distinct.
-            serde_json::from_str::<IgnoredAny>(&replace_lone_surrogates(raw))
-                .map_err(|_| ProtocolError::InvalidJson)?;
-            return Err(if raw.trim_start().starts_with('{') {
-                ProtocolError::TooDeep(self.max_frame_depth)
-            } else {
-                ProtocolError::NotAnObject
-            });
+        if nesting(raw.as_bytes()) > self.max_frame_depth {
+            return Err(ProtocolError::TooDeep(self.max_frame_depth));
         }
         match loads_deep(raw).map_err(|_| ProtocolError::InvalidJson)? {
-            Value::Object(map) => {
-                check_values(&map, self.max_frame_depth)?;
-                Ok(map)
-            }
+            Value::Object(map) if holds_infinite(&map) => Err(ProtocolError::InvalidJson),
+            Value::Object(map) => Ok(map),
             _ => Err(ProtocolError::NotAnObject),
         }
     }
 }
 
-/// Refuses a payload nested deeper than `max_depth`, itself included, or
-/// holding a number that reads as infinite, which no peer could be sent again.
-/// Walks in the reference's order, so that one with both gets the same answer.
-fn check_values(payload: &Map<String, Value>, max_depth: usize) -> Result<(), ProtocolError> {
+/// Whether a payload holds a number that reads as infinite, which no peer could
+/// be sent again.
+fn holds_infinite(payload: &Map<String, Value>) -> bool {
     // Whole numbers have no largest one.
     let infinite = |number: &Number| {
         number.as_f64().is_none_or(f64::is_infinite) && number.to_string().contains(['.', 'e', 'E'])
     };
-    let mut waiting: Vec<(Vec<&Value>, usize)> = vec![(payload.values().collect(), 1)];
-    while let Some((children, depth)) = waiting.pop() {
-        if depth > max_depth {
-            return Err(ProtocolError::TooDeep(max_depth));
-        }
-        for child in children {
-            match child {
-                Value::Object(map) => waiting.push((map.values().collect(), depth + 1)),
-                Value::Array(items) => waiting.push((items.iter().collect(), depth + 1)),
-                Value::Number(number) if infinite(number) => {
-                    return Err(ProtocolError::InvalidJson)
-                }
-                _ => {}
-            }
+    let mut waiting: Vec<&Value> = payload.values().collect();
+    while let Some(value) = waiting.pop() {
+        match value {
+            Value::Object(map) => waiting.extend(map.values()),
+            Value::Array(items) => waiting.extend(items),
+            Value::Number(number) if infinite(number) => return true,
+            _ => {}
         }
     }
-    Ok(())
+    false
 }

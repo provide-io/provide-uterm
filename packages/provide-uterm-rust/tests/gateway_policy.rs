@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Who may connect and what a gateway believes: the `CPython` corpora for bind
-//! addresses, host keys and connection limits, plus redirects and tokens.
+//! addresses and connection limits, plus redirects and tokens.
 
 #![cfg(test)]
 // Reason: a test asserts by panicking, in its helpers as in its test functions.
@@ -67,60 +67,6 @@ fn loopback_hosts() {
         "::ffff:10.0.0.1",
     ] {
         assert!(!is_loopback_bind_host(host), "{host}");
-    }
-}
-
-/// A listener that checks nobody's credentials starts exactly where the
-/// reference's does.
-#[tokio::test]
-async fn golden_admission() {
-    let doc = corpus("sshserver");
-    for case in cases(&doc, "admission", 10) {
-        let checked = case["has_key_validator"] == true || case["has_password_validator"] == true;
-        let host = case["host"].as_str().unwrap();
-        let allowed = case["allowed"].as_bool().unwrap();
-        let options = SshGatewayOptions {
-            require_resolver: checked,
-            key_resolver: checked.then(|| {
-                std::sync::Arc::new(provide_uterm::auth::NullResolver)
-                    as std::sync::Arc<dyn provide_uterm::auth::SshKeyResolver>
-            }),
-            allow_unauthenticated: case["allow_unauthenticated"] == true,
-            ..SshGatewayOptions::default()
-        };
-        let gateway = SshWsGateway::new(URL, options).unwrap();
-        match gateway.start(host, 0).await {
-            Err(GatewayError::Unauthenticated { protocol }) => {
-                assert!(!allowed, "{}", case["name"]);
-                assert_eq!(protocol, "SSH");
-            }
-            // An address of some other machine cannot be bound here.
-            Ok(_) | Err(GatewayError::Bind { .. }) => assert!(allowed, "{}", case["name"]),
-            Err(error) => panic!("{}: {error}", case["name"]),
-        }
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn golden_key_permissions() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("key");
-    std::fs::write(&path, "no key at all").unwrap();
-    for name in ["sshpolicy", "sshserver"] {
-        let doc = corpus(name);
-        for case in cases(&doc, "key_permissions", 7) {
-            let mode = u32::try_from(case["mode"].as_u64().unwrap()).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-            let error = HostKey::load(&path).unwrap_err();
-            match case["error"].as_str() {
-                None => assert!(matches!(error, HostKeyError::Parse(_)), "{error}"),
-                Some(want) => {
-                    assert_eq!(error.to_string(), format!("{want}: {}", path.display()));
-                }
-            }
-        }
     }
 }
 
@@ -342,44 +288,6 @@ async fn token_files() {
     assert_eq!(file.load().await, None);
 }
 
-#[test]
-fn token_file_per_key() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
-    let name = |base: &std::path::Path, fingerprint| {
-        TokenFile::for_fingerprint(base, fingerprint).map(|f| f.path().to_owned())
-    };
-    let key = Some("SHA256:a/b+c=");
-    assert_eq!(name(base, key), Some(base.join("SHA256_a_b-c=.token")));
-    assert_eq!(name(base, Some("../x")), Some(base.join("___x.token")));
-    assert_eq!(name(base, None), None);
-    let absent = base.join("absent");
-    assert_eq!(name(&absent, key), Some(absent.join("SHA256_a_b-c=.token")));
-    let file = base.join("token.json");
-    assert_eq!(name(&file, key), Some(file.clone()));
-    let plain = base.join("plain");
-    std::fs::write(&plain, "").unwrap();
-    assert_eq!(name(&plain, None), Some(plain));
-}
-
-#[test]
-fn host_keys() {
-    let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("missing");
-    let error = HostKey::load(&missing).unwrap_err().to_string();
-    assert_eq!(
-        error,
-        format!("SSH host key not found: {}", missing.display())
-    );
-    let error = HostKey::load(dir.path()).unwrap_err().to_string();
-    let want = format!("SSH host key path is not a file: {}", dir.path().display());
-    assert_eq!(error, want);
-
-    assert!(matches!(HostKey::parse(""), Err(HostKeyError::Parse(_))));
-    let key = HostKey::generate().unwrap();
-    assert_eq!(format!("{key:?}"), "HostKey(ssh-ed25519)");
-}
-
 fn telnet(change: impl FnOnce(&mut TelnetGatewayOptions)) -> Result<TelnetWsGateway, String> {
     let mut options = TelnetGatewayOptions::default();
     change(&mut options);
@@ -392,21 +300,12 @@ type Change = fn(&mut TelnetGatewayOptions, Duration);
 fn options_are_validated() {
     telnet(|_| {}).unwrap();
     let day = Duration::from_secs(86_400);
-    let cases: [(&str, Change); 13] = [
+    let cases: [(&str, Change); 10] = [
         ("max_connections", |o, _| o.limits.max_connections = 0),
         ("max_connections_per_ip", |o, _| {
             o.limits.max_connections_per_ip = usize::MAX;
         }),
-        ("max_channels_per_connection", |o, _| {
-            o.limits.max_channels_per_connection = 0;
-        }),
-        ("max_auth_attempts", |o, _| {
-            o.limits.max_auth_attempts = 1000;
-        }),
         ("max_message_bytes", |o, _| o.limits.max_message_bytes = 0),
-        ("handshake_timeout", |o, day| {
-            o.limits.handshake_timeout = day;
-        }),
         ("idle_timeout", |o, _| {
             o.limits.idle_timeout = Duration::ZERO;
         }),
@@ -434,30 +333,7 @@ fn options_are_validated() {
     for url in ["", "http://h/", "ws://u:p@h/", "ws://h/#x"] {
         let telnet = TelnetWsGateway::new(url, TelnetGatewayOptions::default());
         assert!(matches!(telnet, Err(GatewayError::Upstream(_))), "{url}");
-        let ssh = SshWsGateway::new(url, SshGatewayOptions::default());
-        assert!(matches!(ssh, Err(GatewayError::Upstream(_))), "{url}");
     }
-    let unresolved = SshGatewayOptions {
-        require_resolver: true,
-        ..SshGatewayOptions::default()
-    };
-    let error = SshWsGateway::new(URL, unresolved).unwrap_err().to_string();
-    assert_eq!(error, "invalid require_resolver: needs a key_resolver");
-}
-
-#[test]
-fn secrets_are_not_shown() {
-    let options = SshGatewayOptions {
-        upstream_proxy_secret: b"hunter2".to_vec(), // pragma: allowlist secret
-        ..SshGatewayOptions::default()
-    };
-    let shown = format!("{:?}", SshWsGateway::new(URL, options).unwrap());
-    assert!(shown.contains("signs_identity: true"), "{shown}");
-    let bytes = format!("{:?}", b"hunter2".to_vec());
-    assert!(
-        !shown.contains("hunter2") && !shown.contains(&bytes),
-        "{shown}"
-    );
 }
 
 proptest! {
