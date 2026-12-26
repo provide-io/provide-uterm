@@ -23,7 +23,6 @@ from provide.uterm.manager.constants import (
     RUNNING_STATES,
     SAVE_INTERVAL_S,
     SHUTDOWN_GRACE_S,
-    TERMINAL_STATES,
     TIMESERIES_INTERVAL_S,
 )
 from provide.uterm.manager.models import AgentStatusBase, SwarmStatus
@@ -207,7 +206,7 @@ class AgentManager:
 
     async def prune_dead(self) -> dict[str, Any]:
         """Remove agents in terminal states (stopped/error/completed)."""
-        dead_ids = [bid for bid, b in self.agents.items() if b.state in TERMINAL_STATES]
+        dead_ids = [bid for bid, b in self.agents.items() if self.agent_process_manager.has_finished(b)]
         for bid in dead_ids:
             with contextlib.suppress(AttributeError, RuntimeError):
                 self.agent_process_manager.release_agent_account(bid)

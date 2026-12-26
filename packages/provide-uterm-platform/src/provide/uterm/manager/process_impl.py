@@ -56,6 +56,7 @@ import yaml  # type: ignore[import-untyped]
 from provide.telemetry import get_logger
 
 from provide.uterm.manager.auth import derive_agent_token
+from provide.uterm.manager.constants import TERMINAL_STATES
 from provide.uterm.manager.ext import (
     EVENT_AGENT_KILLED,
     AgentSpawnPolicyGate,
@@ -66,6 +67,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from provide.uterm.manager.core import AgentManager
+    from provide.uterm.manager.models import AgentStatusBase
     from provide.uterm.manager.protocols import WorkerRegistryPlugin
 
 from provide.uterm.manager._monitor import (
@@ -440,6 +442,10 @@ class AgentProcessManager:
 
         logger.info("swarm_spawn_complete", started=len(agent_ids), total=total)
         return agent_ids
+
+    def has_finished(self, agent: AgentStatusBase) -> bool:
+        """Whether an agent has finished for good."""
+        return agent.state in TERMINAL_STATES and not self.is_coming(agent.agent_id)
 
     def restart_with(self, agent_id: str, start_again: Callable[[], Coroutine[Any, Any, None]]) -> None:
         """Have *start_again* wait for an agent to end and start it, unless something does already."""
