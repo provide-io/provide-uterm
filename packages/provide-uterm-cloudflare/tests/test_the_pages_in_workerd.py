@@ -39,7 +39,7 @@ def _build(folder: Path) -> None:
         subprocess.run(
             [node, str(vite), "build", "--outDir", str(folder), "--logLevel", "error"],
             cwd=REPO_ROOT / "packages" / package,
-            env={"PATH": os.environ["PATH"]},
+            env={"PATH": os.environ["PATH"], "HOME": str(folder)},
             check=True,
         )
     shutil.copy(folder / ".vite/manifest.json", folder / MANIFEST)
