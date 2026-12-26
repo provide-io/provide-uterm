@@ -47,8 +47,7 @@ It is a server of the live matrix (`conformance/live`), and
 in the jobs `live-matrix` and `multi-backend-playwright`.
 
 `uterm-ts` has every command of `uterm`: `server`, `proxy`, `listen`, `share`,
-`tunnel`, `inspect`, `watch` and `audit`. Its `listen` has no SSH listener, whose
-login [is being rebuilt](./ard-ssh-gateway-login.md) for every language.
+`tunnel`, `inspect`, `watch`, `audit`, `gateway` and `ssh-key`.
 
 ## Multi-session fan-out
 

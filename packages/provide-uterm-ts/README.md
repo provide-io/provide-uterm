@@ -67,6 +67,8 @@ It serves:
 - the web interface below `ui.app_path`, for whoever the server knows, and the
   built frontend's files below `ui.assets_path`, for anybody, from the directory
   `--frontend-dir` names;
+- with `[[auth.gateways]]`, people who log in with `ssh` through such a gateway,
+  and their keys under `/api/ssh-keys` and on the page `/app/ssh-keys`;
 - `/api/health`, `/healthz` and `/readyz`.
 
 It knows its callers by every `auth.mode` of the reference: tokens it issued
@@ -129,10 +131,15 @@ nobody wants:
 `uterm-ts proxy HOST PORT` puts a telnet host in a browser, and
 `uterm-ts listen WS_URL` a terminal of a server within reach of telnet clients.
 `listen` differs from the reference
-in three ways: it has no SSH listener, whose login
-[is being rebuilt](../../docs/ard-ssh-gateway-login.md); what a client types
-while it is being asked for its terminal is kept; and connections, idle sessions
-and writes have limits.
+in two ways: what a client types while it is being asked for its terminal is
+kept; and connections, idle sessions and writes have limits.
+
+`uterm-ts gateway init DIR` and `uterm-ts gateway run` let people open sessions
+with a plain `ssh`, by public key alone, and `uterm-ts ssh-key` registers the
+keys, as [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md)
+says. The gateway stands before any server of that contract, and this server
+behind any gateway. It takes from a key in hardware only what was signed with a
+touch.
 
 `uterm-ts share`, `uterm-ts tunnel PORT` and `uterm-ts inspect PORT` go through a
 tunnel server named with `--server`: a terminal of its own for a program or,
