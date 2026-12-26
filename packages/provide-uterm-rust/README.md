@@ -302,7 +302,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `serverconfig` | The TOML server configuration: schema, defaults, validation |
 | `session` | Terminal-session interfaces, prompt waiting, send-and-expect |
 | `sessionlogger` | The JSONL session logger |
-| `shell` | `ushell`, a command shell inside the terminal |
+| `shell` | `ushell`, a command shell inside the terminal; host it with `server::ushell_web`, which keeps to `security.ushell_block_private_addresses` |
 | `termsession` | A transport and an emulator joined into a session |
 | `transports` | Telnet, WebSocket and SSH client transports |
 | `tunnel` | The tunnel token and invite lifecycle |
@@ -335,7 +335,6 @@ Known differences:
 - An `https` webhook whose URL has an IPv6 address for a host cannot be reached
   through `security.egress_proxy_url`: the HTTP client fails after the
   `CONNECT`. Nothing is sent.
-- The Python sandbox behind the `py` command of `ushell` is not ported.
 - Smaller ones are listed in the documentation of the module concerned.
 
 What each port serves is in the repository's

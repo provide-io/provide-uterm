@@ -15,6 +15,7 @@ use super::object;
 use super::outbound::{HttpClient, WebhookError};
 use super::route::Egress;
 use crate::hub::SharedClock;
+use crate::pycompat::loads_strict;
 
 /// The longest a fetch may take, in all.
 pub(super) const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -150,7 +151,7 @@ impl Shared {
         if answer.status != 200 {
             return Err(failed(&WebhookError::Status(answer.status)));
         }
-        let set = serde_json::from_slice(&answer.body)
+        let set = loads_strict(&answer.body)
             .map_err(|e| failed(&e))
             .map(object)?
             .ok_or_else(|| {

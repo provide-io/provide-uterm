@@ -27,7 +27,7 @@ pub const CLEAR_SCREEN: &str = "\x1b[2J\x1b[H";
 pub const PROMPT: &str = "\x1b[32m❯\x1b[0m ";
 /// The startup banner.
 pub const BANNER: &str =
-    "\x1b[1m\x1b[36mushell\x1b[0m \x1b[2m— Python REPL inside your terminal\x1b[0m\r\n\
+    "\x1b[1m\x1b[36mushell\x1b[0m \x1b[2m— a small command shell in your terminal\x1b[0m\r\n\
     \x1b[2mType \x1b[0mhelp\x1b[2m for available commands.\x1b[0m\r\n\r\n";
 
 /// The key column of [`fmt_kv`] lines in help and `env` output.

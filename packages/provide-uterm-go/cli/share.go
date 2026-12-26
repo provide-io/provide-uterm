@@ -16,7 +16,6 @@ import (
 	"os/signal"
 	"os/user"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -163,20 +162,17 @@ func cannotStart(err error) error {
 }
 
 // bridgeShare pumps bytes both ways between the PTY source and the tunnel until
-// either side ends. PTY output is framed on ChannelData; inbound WS bytes are
-// written raw to the source (matching share.py's inbound path). When either
-// goroutine ends it cancels the shared context so the other unblocks — a cleaner
-// shutdown than Python's gather, which relies on the server closing the socket.
+// either side ends, or ctx does. Both ways are framed: of what the server sends,
+// only the payload of a frame on ChannelData is for the terminal. A message for
+// another channel, or one too short for a header, is passed over. It does not wait
+// for the other side: a program that says nothing holds the read until the caller
+// closes the source, and nothing ends the read of an attached terminal.
 func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelclient.PTYSource) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var wg sync.WaitGroup
-	wg.Add(2)
-
 	// PTY → WS
 	go func() {
-		defer wg.Done()
 		defer cancel()
 		buf := make([]byte, 4096)
 		for {
@@ -195,21 +191,21 @@ func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelcli
 
 	// WS → PTY
 	go func() {
-		defer wg.Done()
 		defer cancel()
 		for {
 			data, rerr := client.RecvRaw(ctx)
 			if rerr != nil {
 				return
 			}
-			if len(data) == 0 {
+			frame, derr := tunnelclient.DecodeFrame(data)
+			if derr != nil || frame.Channel != tunnelclient.ChannelData || len(frame.Payload) == 0 {
 				continue
 			}
-			if _, werr := src.Write(data); werr != nil {
+			if _, werr := src.Write(frame.Payload); werr != nil {
 				return
 			}
 		}
 	}()
 
-	wg.Wait()
+	<-ctx.Done()
 }

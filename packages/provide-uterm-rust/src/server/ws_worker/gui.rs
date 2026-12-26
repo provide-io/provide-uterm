@@ -20,6 +20,7 @@ use super::hijack::lease;
 use crate::graphical::Scope;
 use crate::gui::{encode_image, GraphicalSession, GuiError};
 use crate::hub::HijackSession;
+use crate::pycompat::loads_strict;
 use crate::server::routes::RouteGroup;
 use crate::server::state::AppState;
 use crate::server::WorkerAccess::{Hijack, Read};
@@ -68,7 +69,7 @@ pub(super) struct Lenient(Map<String, Value>);
 
 impl Lenient {
     pub(super) fn from_bytes(bytes: &[u8]) -> Self {
-        match serde_json::from_slice(bytes) {
+        match loads_strict(bytes) {
             Ok(Value::Object(object)) => Self(object),
             _ => Self::default(),
         }

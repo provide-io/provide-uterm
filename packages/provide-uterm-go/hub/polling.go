@@ -7,8 +7,9 @@ package hub
 
 import (
 	"context"
-	"regexp"
 	"sync"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/patterns"
 )
 
 // PollingCoordinator provides snapshot-polling helpers. Port of
@@ -43,7 +44,7 @@ func NewPollingCoordinator(
 
 // SnapshotMatches reports whether snapshot satisfies the prompt-id and/or regex
 // guard. Port of the static snapshot_matches helper.
-func SnapshotMatches(snapshot map[string]any, expectPromptID string, expectRegex *regexp.Regexp) bool {
+func SnapshotMatches(snapshot map[string]any, expectPromptID string, expectRegex *patterns.Guard) bool {
 	return snapshotMatches(snapshot, expectPromptID, expectRegex)
 }
 
@@ -102,7 +103,7 @@ func (p *PollingCoordinator) nextSnapshot(
 // compileGuardRegex compiles expectRegex, returning (pattern, errMsg). It
 // returns (nil, "") when expectRegex is empty, and (nil, message) on failure.
 // Port of _compile_guard_regex.
-func compileGuardRegex(expectRegex string) (*regexp.Regexp, string) {
+func compileGuardRegex(expectRegex string) (*patterns.Guard, string) {
 	if expectRegex == "" {
 		return nil, ""
 	}

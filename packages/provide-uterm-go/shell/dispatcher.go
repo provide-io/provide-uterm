@@ -83,9 +83,6 @@ func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) (result R
 	case "clear":
 		return textResult(ClearScreen + Prompt)
 
-	case "py":
-		return cmdPy(arg)
-
 	case "sessions":
 		if strings.HasPrefix(arg, "kill ") || arg == "kill" {
 			id := ""

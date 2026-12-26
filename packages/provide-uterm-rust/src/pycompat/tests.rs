@@ -279,3 +279,33 @@ proptest! {
         prop_assert!(!str_repr(&text).contains(|c: char| c.is_control()));
     }
 }
+
+/// The nesting is counted in the text, before anything is parsed.
+#[test]
+fn json_from_outside_may_nest_64_deep() {
+    let nested = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+    let objects = |levels: usize| format!("{}1{}", "{\"a\":".repeat(levels), "}".repeat(levels));
+    // Brackets in a text are none, whatever is escaped before them.
+    let quoted = format!(r#"["\\", "{0}", "\"{0}"]"#, "[".repeat(100));
+    for (text, levels) in [
+        (nested(64), 64),
+        (objects(64), 64),
+        (format!("[{},{}]", nested(3), nested(63)), 64),
+        (quoted, 1),
+        ("1".to_owned(), 0),
+    ] {
+        assert_eq!(nesting(text.as_bytes()), levels);
+        assert!(loads(&text).is_ok(), "{text}");
+        assert!(loads_strict(text.as_bytes()).is_ok(), "{text}");
+    }
+    for levels in [65, 5_000, 200_000] {
+        for text in [nested(levels), objects(levels), "[".repeat(levels)] {
+            assert_eq!(nesting(text.as_bytes()), levels);
+            for error in [loads(&text).err(), loads_strict(text.as_bytes()).err()] {
+                assert_eq!(error.unwrap().to_string(), "nested too deep");
+            }
+        }
+    }
+    assert!(loads_deep(&nested(PARSER_MAX_NESTING)).is_ok());
+    assert!(loads_deep(&nested(PARSER_MAX_NESTING + 1)).is_err());
+}

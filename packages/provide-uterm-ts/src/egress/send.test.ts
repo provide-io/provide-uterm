@@ -326,6 +326,24 @@ describe("a request on its way", () => {
     expect(sent).toBeLessThan(2 * MAX_ANSWER_BYTES);
   });
 
+  it.each([
+    [4, "1234", true],
+    [5, "12345", false],
+    [0, "", true],
+  ])(
+    "reads no more than %i bytes when that is all that is wanted, and says whether there are more",
+    async (readUpTo, body, more) => {
+      wire.answer = () => ({ body: "12345" });
+      const answer = await post("http://hook.example/in", DIRECT, { readUpTo });
+      expect([answer.body.toString(), answer.more]).toEqual([body, more]);
+    },
+  );
+
+  it("says that there is no more of an answer that is read whole", async () => {
+    wire.answer = () => ({ body: "12345" });
+    expect((await post("http://hook.example/in", DIRECT)).more).toBe(false);
+  });
+
   it("fails when the connection does", async () => {
     const failing = () => {
       const socket = silence();

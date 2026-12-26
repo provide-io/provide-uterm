@@ -45,6 +45,10 @@ _PLACEHOLDER_SECRET_MARKERS = (
 )
 
 
+_YES = frozenset({"1", "true", "yes", "y", "on"})
+_NO = frozenset({"0", "false", "no", "n", "off"})
+
+
 def _reject_weak_worker_token(value: str) -> None:
     """Fail closed on a placeholder or low-entropy worker bearer token.
 
@@ -153,6 +157,9 @@ class CloudflareConfig:
     security_x_content_type_options: str | None = None
     security_referrer_policy: str | None = None
     security_permissions_policy: str | None = None
+    # Whether `fetch`, `render` and `cast` of a shell may ask addresses on the
+    # internet only. Off, an admin asks whatever Cloudflare lets a Worker reach.
+    security_ushell_block_private_addresses: bool = False
     deckmux_auto_transfer_idle_s: int = 30
     deckmux_keystroke_queue: str = "display"
     # Browser WS resume-token TTL (seconds). Consumed by create_resume_token /
@@ -177,7 +184,14 @@ class CloudflareConfig:
 
         def _get_bool(name: str, default: bool) -> bool:
             raw = _get(name, "1" if default else "0").strip().lower()
-            return raw in {"1", "true", "yes", "y", "on"}
+            return raw in _YES
+
+        def _get_yes_or_no(name: str, default: bool) -> bool:
+            """As :func:`_get_bool`, but any other word is refused: read as no it would leave a guard off."""
+            word = _get(name, "true" if default else "false").strip().lower()
+            if word not in _YES | _NO:
+                raise ValueError(f"{name} must be true or false")
+            return word in _YES
 
         def _get_optional(name: str) -> str | None:
             """Return the env var value if set (including empty string), else None."""
@@ -275,6 +289,9 @@ class CloudflareConfig:
             security_x_content_type_options=_get_optional("SECURITY_X_CONTENT_TYPE_OPTIONS"),
             security_referrer_policy=_get_optional("SECURITY_REFERRER_POLICY"),
             security_permissions_policy=_get_optional("SECURITY_PERMISSIONS_POLICY"),
+            security_ushell_block_private_addresses=_get_yes_or_no(
+                "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES", default=False
+            ),
             deckmux_auto_transfer_idle_s=max(1, int(_get("DECKMUX_AUTO_TRANSFER_IDLE_S", "30"))),
             deckmux_keystroke_queue=_get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display",
             resume_ttl_s=max(30, int(_get("RESUME_TTL_S", "300"))),

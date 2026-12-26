@@ -307,13 +307,6 @@ async fn env() {
     }
 }
 
-#[tokio::test]
-async fn py_is_not_ported() {
-    let d = CommandDispatcher::default();
-    assert_eq!(run(&d, "py").await, error_msg("usage: py <expr>"));
-    assert!(run(&d, "py 2+2").await.contains("unavailable"));
-}
-
 /// Recorded from Python.
 #[tokio::test]
 async fn errors_quote_as_python_does() {

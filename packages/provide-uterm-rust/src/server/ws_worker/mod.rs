@@ -38,6 +38,7 @@ use std::sync::Arc;
 use axum::routing::{get, post};
 use axum::Extension;
 
+pub(super) use frames::snapshot;
 pub(super) use keepalive::{finish, housekeeping, Activity, Ending};
 
 use super::routes::RouteGroup;

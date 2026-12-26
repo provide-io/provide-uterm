@@ -15,6 +15,7 @@
 //! ```
 
 mod buffer;
+mod gif;
 mod image;
 mod palette;
 mod rows;

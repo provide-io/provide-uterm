@@ -229,6 +229,48 @@
       "result": "viewer"
     }
   ],
+  "tunnels": [
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\",\"transport\":\"tunnel\"}"
+      },
+      "name": "a tunnel",
+      "result": true
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\",\"transport\":null}"
+      },
+      "name": "any other worker",
+      "result": false
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\",\"transport\":\"carrier\"}"
+      },
+      "name": "a transport nobody knows",
+      "result": false
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\"}"
+      },
+      "name": "nothing said",
+      "result": false
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": null
+      },
+      "name": "nothing",
+      "result": false
+    }
+  ],
   "types": [
     {
       "attachment": {
@@ -483,7 +525,7 @@
         "socket_id": "s1"
       },
       "name": "a browser that may resume",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -494,7 +536,7 @@
         "socket_id": "s1"
       },
       "name": "a browser that holds the hijack",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":\"h1\",\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":\"h1\",\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -503,7 +545,7 @@
         "socket_id": "s2"
       },
       "name": "a browser with nothing to resume",
-      "result": "uterm-v2:{\"browser_role\":\"viewer\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"browser\",\"socket_id\":\"s2\",\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"viewer\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"browser\",\"socket_id\":\"s2\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -513,7 +555,18 @@
         "worker_generation": "g1"
       },
       "name": "a worker",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":null,\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
+    },
+    {
+      "fields": {
+        "browser_role": "admin",
+        "is_tunnel": true,
+        "role": "worker",
+        "socket_id": "worker-g1",
+        "worker_generation": "g1"
+      },
+      "name": "the agent of a tunnel",
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":\"tunnel\",\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -522,7 +575,7 @@
         "socket_id": "s3"
       },
       "name": "a raw connection",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"raw\",\"socket_id\":\"s3\",\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"raw\",\"socket_id\":\"s3\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     }
   ]
 }

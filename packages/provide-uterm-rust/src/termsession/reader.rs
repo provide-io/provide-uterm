@@ -119,7 +119,7 @@ impl FrameSplitter {
         for chunk in chunks {
             match chunk {
                 Chunk::Data(data) => output.push_str(&data),
-                Chunk::Control(payload) => {
+                Chunk::Control(payload) | Chunk::Garbled(payload) => {
                     for watcher in &watchers {
                         guarded(|| watcher(&payload));
                     }

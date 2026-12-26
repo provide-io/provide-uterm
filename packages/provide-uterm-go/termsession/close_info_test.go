@@ -43,7 +43,7 @@ func TestANewSessionHasNoClose(t *testing.T) {
 func TestTheReaderKeepsTheTransportClose(t *testing.T) {
 	ft := &fakeTransport{recvErr: &transports.TransportClosedError{Message: "connection closed", Close: goingAway()}}
 	s := newFakeSession(t, ft, Options{})
-	untilDisconnected(t, s)
+	<-s.Done()
 
 	got := s.CloseInfo()
 	if got == nil || got.Summary() != "remote close 1001 going away" {

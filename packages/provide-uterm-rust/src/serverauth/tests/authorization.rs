@@ -4,12 +4,16 @@
 //! The built-in authorization rules.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use proptest::prelude::*;
 
 use super::super::*;
 use super::{profile_of, session_named};
-use crate::serverconfig::{ProfileVisibility, SessionDefinition, Visibility};
+use crate::serverconfig::{
+    ConnectionProfile, ProfileConnector, ProfileVisibility, SessionDefinition, Visibility,
+};
 
 fn session(owner: Option<&str>, visibility: Visibility) -> SessionDefinition {
     SessionDefinition {
@@ -86,6 +90,191 @@ async fn a_session_admin_is_one_for_that_session_only() {
         service.resolve_browser_role(&operator, &other).await,
         Role::Viewer
     );
+}
+
+/// A tunnel link of `s1`, as the server makes it.
+fn link(role: Role) -> Principal {
+    let mut link = who("share:s1:link", role);
+    if role == Role::Admin {
+        link.admin_session_scope = Some("s1".to_owned());
+    } else {
+        link.tunnel_share = true;
+    }
+    link
+}
+
+#[tokio::test]
+async fn a_link_stands_beside_who_the_caller_is() {
+    let service = AuthorizationService::default();
+    let mine = session(Some("bob"), Visibility::Private);
+    let (hijack, update) = (Capability::SessionHijack, Capability::SessionUpdate);
+    let (control, share) = (link(Role::Admin), link(Role::Viewer));
+    let eve = who("eve", Role::Operator);
+    let bob = who("bob", Role::Operator);
+    let root = who("root", Role::Admin);
+    // Who, which link; may drive, may manage, may read without it; as whom.
+    for (own, held, drives, manages, reads, role) in [
+        (None, &control, true, false, false, Role::Admin),
+        (None, &share, false, false, false, Role::Viewer),
+        (Some(&eve), &control, true, false, false, Role::Admin),
+        (Some(&eve), &share, false, false, false, Role::Viewer),
+        (Some(&bob), &control, true, true, true, Role::Admin),
+        (Some(&bob), &share, false, true, true, Role::Operator),
+        (Some(&root), &share, true, true, true, Role::Admin),
+    ] {
+        let caller = Principal::with_link(own.cloned(), held.clone());
+        let named = own.unwrap_or(held);
+        assert_eq!(caller.subject_id, named.subject_id);
+        assert_eq!(caller.is_only_a_link(), own.is_none());
+        let told = format!("{caller:?}");
+        assert!(service.can_read_session(&caller, &mine).await, "{told}");
+        assert!(service.can_read_recording(&caller, &mine).await, "{told}");
+        assert_eq!(
+            [
+                service.can_drive_session(&caller, &mine, hijack).await,
+                service.can_mutate_session(&caller, &mine, update).await,
+                service.can_mutate_session(&caller, &mine, hijack).await,
+                service.can_read_session_without_link(&caller, &mine).await,
+                service.is_admin(&caller).await,
+            ],
+            [
+                drives,
+                manages,
+                own == Some(&root),
+                reads,
+                own == Some(&root)
+            ],
+            "{told}"
+        );
+        assert_eq!(service.resolve_browser_role(&caller, &mine).await, role);
+    }
+    assert!(!service.can_drive_session(&eve, &mine, hijack).await);
+    assert!(!service.can_read_session(&eve, &mine).await);
+}
+
+/// A policy engine that lets everybody do everything.
+struct Generous {
+    admins: bool,
+}
+
+#[async_trait]
+impl AuthorizationProvider for Generous {
+    async fn capabilities_for(&self, _: &Principal) -> BTreeSet<Capability> {
+        Capability::ALL.into()
+    }
+    async fn has_capability(&self, _: &Principal, _: Capability) -> bool {
+        true
+    }
+    async fn is_admin(&self, _: &Principal) -> bool {
+        self.admins
+    }
+    async fn is_owner(&self, _: &Principal, _: &SessionDefinition) -> bool {
+        true
+    }
+    async fn can_read_session(&self, _: &Principal, _: &SessionDefinition) -> bool {
+        true
+    }
+    async fn can_read_recording(&self, _: &Principal, _: &SessionDefinition) -> bool {
+        true
+    }
+    async fn can_create_session(&self, _: &Principal) -> bool {
+        true
+    }
+    async fn can_mutate_session(
+        &self,
+        _: &Principal,
+        _: &SessionDefinition,
+        _: Capability,
+    ) -> bool {
+        true
+    }
+    async fn can_read_profile(&self, _: &Principal, _: &ConnectionProfile) -> bool {
+        true
+    }
+    async fn can_mutate_profile(&self, _: &Principal, _: &ConnectionProfile) -> bool {
+        true
+    }
+    async fn resolve_browser_role(&self, _: &Principal, _: &SessionDefinition) -> Role {
+        Role::Admin
+    }
+}
+
+/// Whatever a policy engine says, and whoever owns such a session.
+#[tokio::test]
+async fn only_admins_have_to_do_with_a_ushell() {
+    let bob = who("bob", Role::Operator);
+    let root = who("root", Role::Admin);
+    let confined = Principal {
+        admin_session_scope: Some("s1".to_owned()),
+        ..root.clone()
+    };
+    let control = link(Role::Admin);
+    let held = |own: &Principal| Principal::with_link(Some(own.clone()), control.clone());
+    let link_alone = Principal::with_link(None, control.clone());
+    let ushell = SessionDefinition {
+        connector_type: "ushell".to_owned(),
+        ..session(Some("bob"), Visibility::Public)
+    };
+    let profile = ConnectionProfile {
+        connector_type: ProfileConnector::Ushell,
+        visibility: ProfileVisibility::Shared,
+        ..profile_of("p1", "bob")
+    };
+    let (hijack, update) = (Capability::SessionHijack, Capability::SessionUpdate);
+    for (caller, admin) in [
+        (&bob, false),
+        (&held(&bob), false),
+        (&link_alone, false),
+        (&confined, false),
+        (&root, true),
+        (&held(&root), true),
+    ] {
+        let service = AuthorizationService::default();
+        let answers = [
+            service.can_use_connector(caller, "ushell").await,
+            service.can_use_connector(caller, " ushell\n").await,
+            service.can_read_session(caller, &ushell).await,
+            service.can_read_session_without_link(caller, &ushell).await,
+            service.can_read_recording(caller, &ushell).await,
+            service.can_mutate_session(caller, &ushell, update).await,
+            service.can_drive_session(caller, &ushell, hijack).await,
+            service.can_read_profile(caller, &profile).await,
+            service.can_mutate_profile(caller, &profile).await,
+        ];
+        assert_eq!(answers, [admin; 9], "{caller:?}");
+        let role = service.resolve_browser_role(caller, &ushell).await;
+        assert_eq!(role == Role::Admin, admin, "{caller:?}");
+        assert!(service.can_use_connector(caller, "shell").await);
+        assert!(!service.is_owner(caller, &ushell).await);
+    }
+    // An engine that says yes to all but who is an admin.
+    let service = AuthorizationService::new(Arc::new(Generous { admins: false }));
+    assert!(!service.is_owner(&bob, &ushell).await);
+    assert!(!service.can_read_session(&bob, &ushell).await);
+    assert!(!service.can_mutate_profile(&bob, &profile).await);
+    let role = service.resolve_browser_role(&bob, &ushell).await;
+    assert_eq!(role, Role::Viewer);
+}
+
+/// What is no person is not asked about, least of all by its name.
+#[tokio::test]
+async fn nobody_with_a_link_may_do_nothing_else() {
+    let service = AuthorizationService::new(Arc::new(Generous { admins: true }));
+    let nobody = Principal::with_link(None, link(Role::Admin));
+    let somebody = Principal::with_link(Some(who("eve", Role::Viewer)), link(Role::Admin));
+    let mine = session(Some("bob"), Visibility::Private);
+    let profile = profile_of("p", "bob");
+    let create = Capability::SessionCreate;
+    for (caller, may) in [(&nobody, false), (&somebody, true)] {
+        assert_eq!(service.is_admin(caller).await, may);
+        assert_eq!(service.is_owner(caller, &mine).await, may);
+        assert_eq!(service.has_capability(caller, create).await, may);
+        assert_eq!(service.can_create_session(caller).await, may);
+        assert_eq!(service.can_mutate_session(caller, &mine, create).await, may);
+        assert_eq!(service.can_read_profile(caller, &profile).await, may);
+        assert_eq!(service.can_mutate_profile(caller, &profile).await, may);
+        assert_eq!(!service.capabilities_for(caller).await.is_empty(), may);
+    }
 }
 
 #[tokio::test]

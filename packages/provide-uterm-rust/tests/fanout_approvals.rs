@@ -144,7 +144,7 @@ impl Rig {
         chunks
             .filter_map(|chunk| match chunk {
                 Chunk::Data(data) => Some(data),
-                Chunk::Control(_) => None,
+                Chunk::Control(_) | Chunk::Garbled(_) => None,
             })
             .collect()
     }

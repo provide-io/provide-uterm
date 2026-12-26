@@ -58,7 +58,7 @@ fn decode(sent: &[String]) -> Vec<Event> {
         for chunk in decoder.feed(text).unwrap() {
             out.push(match chunk {
                 Chunk::Data(data) => object(serde_json::json!({"type": "data", "data": data})),
-                Chunk::Control(frame) => frame,
+                Chunk::Control(frame) | Chunk::Garbled(frame) => frame,
             });
         }
     }

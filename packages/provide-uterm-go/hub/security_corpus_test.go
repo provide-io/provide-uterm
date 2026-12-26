@@ -97,3 +97,72 @@ func TestStartupScreenIsNotSentWhenThePolicyFails(t *testing.T) {
 		t.Errorf("sent %q after the failure", got)
 	}
 }
+
+// TestStartupStatesCorpus replays security_output_golden § startup_states: what a
+// browser learns when it is let in of what changed since it was registered.
+func TestStartupStatesCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_output_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			Name     string
+			Steps    []string
+			Released []map[string]any
+		} `json:"startup_states"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Rows) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Rows), err)
+	}
+	for _, row := range corpus.Rows {
+		h, _ := newTestHub(t, nil)
+		if _, err := h.RegisterWorker(bg(), "w1", &fakeWorkerWS{}); err != nil {
+			t.Fatal(err)
+		}
+		driver, late := newBrowserWS("driver"), newBrowserWS("late")
+		_, _ = h.Conn.RegisterBrowser(bg(), "w1", driver, "admin", false)
+		_, _ = h.Conn.RegisterBrowser(bg(), "w1", late, "viewer", true)
+		for _, step := range row.Steps {
+			switch step {
+			case "hijack":
+				_, _ = h.TryAcquireWsHijack(bg(), "w1", driver)
+				_ = h.BroadcastHijackState(bg(), "w1")
+			case "release":
+				_, _ = h.TryReleaseWsHijack(bg(), "w1", driver)
+				_ = h.BroadcastHijackState(bg(), "w1")
+			case "open":
+				_, _, _ = h.SetInputMode(bg(), "w1", "open")
+			case "hijack mode":
+				_, _, _ = h.SetInputMode(bg(), "w1", "hijack")
+			default:
+				_ = h.Router.Broadcast(bg(), "w1", map[string]any{"type": step})
+			}
+		}
+		if late.count() != 0 {
+			t.Errorf("%s: written to while starting up", row.Name)
+		}
+		_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", late)
+		released := []map[string]any{}
+		for _, payload := range late.payloads() {
+			text, _ := json.Marshal(decodeOneControl(t, payload))
+			var frame map[string]any
+			_ = json.Unmarshal(text, &frame)
+			delete(frame, "ts")
+			if frame["type"] == "hijack_state" { // which leaves out what is null; see frames
+				for _, name := range []string{"owner", "lease_expires_at"} {
+					if _, given := frame[name]; !given {
+						frame[name] = nil
+					}
+				}
+				if frame["lease_expires_at"] != nil {
+					frame["lease_expires_at"] = "a time"
+				}
+			}
+			released = append(released, frame)
+		}
+		if !reflect.DeepEqual(released, row.Released) {
+			t.Errorf("%s:\n  go:     %v\n  python: %v", row.Name, released, row.Released)
+		}
+	}
+}

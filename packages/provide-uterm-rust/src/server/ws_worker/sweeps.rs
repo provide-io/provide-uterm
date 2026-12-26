@@ -4,6 +4,7 @@
 //! Maintenance that nothing else triggers: workers nobody uses, records past
 //! their keep time. Approvals and tunnel tokens expire in their own groups.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -107,8 +108,14 @@ pub(super) async fn expired_sessions(state: AppState) {
 }
 
 /// Deletes the recordings in `directory` last written `retention_s` seconds
-/// before `now` or earlier. Nobody but the server writes there.
-pub(super) fn delete_recordings(directory: &Path, retention_s: f64, now: SystemTime) {
+/// before `now` or earlier, but for the files `kept`. Nobody but the server
+/// writes there.
+pub(super) fn delete_recordings(
+    directory: &Path,
+    retention_s: f64,
+    now: SystemTime,
+    kept: &HashSet<String>,
+) {
     // Absent until the first recording.
     let Ok(entries) = fs::read_dir(directory) else {
         return;
@@ -125,6 +132,10 @@ pub(super) fn delete_recordings(directory: &Path, retention_s: f64, now: SystemT
             .extension()
             .is_none_or(|extension| extension != "jsonl")
             || age.is_none_or(|age| age.as_secs_f64() < retention_s)
+            || entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| kept.contains(name))
         {
             continue;
         }
@@ -141,13 +152,23 @@ pub(super) fn delete_recordings(directory: &Path, retention_s: f64, now: SystemT
     }
 }
 
-async fn recordings(state: AppState) {
+pub(super) async fn recordings(state: AppState) {
     let config = &state.config.recording;
     if config.retention_s <= 0 || config.store_type != RecordingStoreType::Local {
         return;
     }
     let (directory, retention_s) = (config.directory.clone(), seconds(config.retention_s));
-    let sweep = move || delete_recordings(&directory, retention_s, SystemTime::now());
+    // A session that is alive holds its file open however long it is silent,
+    // and would go on writing into one that nobody can open any more. One that
+    // failed is between two attempts to connect.
+    let sessions = state.registry.list().await;
+    let alive = sessions
+        .iter()
+        .filter(|item| item.status.lifecycle_state != SessionLifecycle::Stopped);
+    let kept: HashSet<String> = alive
+        .map(|item| format!("{}.jsonl", item.status.session_id))
+        .collect();
+    let sweep = move || delete_recordings(&directory, retention_s, SystemTime::now(), &kept);
     if let Err(error) = tokio::task::spawn_blocking(sweep).await {
         log_error(&format!("recording_retention_sweep_error error={error}"));
     }

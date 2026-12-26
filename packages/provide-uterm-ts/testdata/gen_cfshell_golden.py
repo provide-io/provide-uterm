@@ -7,7 +7,8 @@
 
 A session whose id begins with ``ushell-`` runs commands in its Durable Object.
 They reach every session and the registry and ask nobody. So everything of such
-a session takes the admin role by the caller's own sign-in, whoever owns it,
+a session takes the admin role by the caller's own sign-in, and the whole of it,
+not one confined to a session by the claim ``admin_session_scope``, whoever owns it,
 whatever its visibility, and whether or not the registry knows it.
 
 * ``object`` is what the session's object answers, each row in a new one.
@@ -45,8 +46,8 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "provide-uterm-cloudflare/tests"))
 
-from cf_session_doubles import WORKER_BEARER, Edge, Fleet, Registry, bearer, signed_in  # noqa: E402
-from cf_tokens import JWKS, JWKS_URL  # noqa: E402
+from cf_session_doubles import WORKER_BEARER, Edge, Fleet, Registry, bearer  # noqa: E402
+from cf_tokens import JWKS, JWKS_URL, signed  # noqa: E402
 from provide.uterm.api_routes import API_ROUTES, RouteScope  # noqa: E402
 from provide.uterm.cloudflare.auth import jwt as worker_jwt  # noqa: E402
 
@@ -59,6 +60,7 @@ PEOPLE = {
     "the owner": {"subject": "alice", "role": "operator"},
     "an operator": {"subject": "bob", "role": "operator"},
     "a viewer": {"subject": "dave", "role": "viewer"},
+    "an admin of this session only": {"subject": "eve", "role": "admin", "admin_session_scope": SHELL},
     "an admin": {"subject": "carol", "role": "admin"},
 }
 ROUTES = [
@@ -92,7 +94,9 @@ def _headers(row: Row) -> dict[str, str]:
     headers = {}
     if row.get("who") is not None:
         person = PEOPLE[row["who"]]
-        headers |= signed_in(person["role"], person["subject"])
+        claims = {"sub": person["subject"], "roles": [person["role"]], "exp": 4_102_444_800}
+        scope = person.get("admin_session_scope")
+        headers |= bearer(signed({**claims, "admin_session_scope": scope} if scope else claims))
     if row.get("bearer") is not None:
         headers |= bearer(WORKER_BEARER if row["bearer"] == "deployment" else row["bearer"])
     if row.get("link") is not None:
@@ -159,6 +163,9 @@ def _worker_rows() -> list[Row]:
             {"who": who, "method": "POST", "path": "/api/connect", "body": shell},
             {"who": who, "method": "POST", "path": "/api/connect", "body": {"connector_type": "shell"}},
             {"who": who, "method": "POST", "path": "/api/profiles", "body": shell},
+            {"who": who, "method": "GET", "path": "/api/profiles/profile-1"},
+            {"who": who, "method": "PUT", "path": "/api/profiles/profile-1", "body": {}},
+            {"who": who, "method": "DELETE", "path": "/api/profiles/profile-1"},
             {"who": who, "method": "POST", "path": "/api/profiles/profile-1/connect"},
             {"who": who, "method": "POST", "path": f"/api/tunnels/{SHELL}/tokens/rotate"},
             {"who": who, "method": "DELETE", "path": f"/api/tunnels/{SHELL}/tokens"},

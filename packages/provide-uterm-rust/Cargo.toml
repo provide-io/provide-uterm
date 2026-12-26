@@ -41,6 +41,8 @@ getrandom = { version = "0.2", features = ["std"] }
 # What an inspected target may encode its answers with; output is bounded.
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# The pictures of a GIF as they are in the file; `image` composes them its own way.
+gif = "0.14"
 hex = "0.4"
 http-body-util = "0.1"
 jiff = "0.2"
