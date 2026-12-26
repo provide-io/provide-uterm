@@ -205,7 +205,7 @@ export function toWireDict(target: GraphicalTarget): Record<string, unknown> {
 }
 
 /**
- * Normalise the protocol and endpoint in place; throw on any violation.
+ * Normalise the endpoint in place; throw on any violation.
  *
  * In place, as the reference does: what is stored afterwards is the endpoint
  * as it was read, not as it was typed, so two spellings of one console are
@@ -216,11 +216,10 @@ export function validateTarget(target: GraphicalTarget): void {
     throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.INVALID, "target_id must be a safe identifier");
   }
 
-  const protocol = target.protocol.trim().toLowerCase();
+  const { protocol } = target;
   if (!SUPPORTED_PROTOCOLS.has(protocol)) {
     throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.INVALID, "unsupported protocol");
   }
-  target.protocol = protocol;
 
   if (protocol === PROTOCOL_RFB) {
     target.endpoint = joinEndpoint(...parseRfbEndpoint(target.endpoint));

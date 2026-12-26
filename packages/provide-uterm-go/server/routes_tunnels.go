@@ -7,7 +7,6 @@ package server
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
@@ -39,7 +38,7 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	connectorType := strDefault(strings.TrimSpace(stringField(body, "connector_type")), "ssh")
+	connectorType := givenText(body, "connector_type", "ssh")
 	if !s.deps.Authz.CanUseConnector(p, connectorType) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return

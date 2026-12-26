@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -310,7 +311,7 @@ func stringList(v any) []string {
 	}
 	out := make([]string, 0, len(list))
 	for _, item := range list {
-		if sv := strings.TrimSpace(toString(item)); sv != "" {
+		if sv := strings.TrimSpace(screen.PyStr(item)); sv != "" {
 			out = append(out, sv)
 		}
 	}

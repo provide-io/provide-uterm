@@ -157,13 +157,9 @@ def test_a_token_that_opens_nothing_more_lets_no_agent_in(
     client.app.state.uterm_config.tunnel.ip_binding = "issued_ip" in kept
     client.app.state.uterm_tunnel_tokens["t1"] |= kept
     headers = {"authorization": "Bearer run-it"} | who
-    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/tunnel/t1", headers=headers) as ws:
-        ws.receive_bytes()
-    if who:
-        assert (refused.value.code, refused.value.reason) == (1008, "authentication required")
-    else:
-        assert isinstance(refused.value, WebSocketDenialResponse)
-        assert refused.value.status_code == 401
+    with pytest.raises(WebSocketDenialResponse) as refused:
+        client.websocket_connect("/tunnel/t1", headers=headers).__enter__()
+    assert (refused.value.status_code, refused.value.json()) == (401, {"detail": "authentication required"})
     assert client.app.state.uterm_hub.registry.get("t1") is None
 
 

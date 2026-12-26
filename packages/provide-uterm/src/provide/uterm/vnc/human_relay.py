@@ -17,7 +17,7 @@ import io
 import socket
 import struct
 import threading
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from provide.telemetry import get_logger
 from provide.uterm.vnc.rfb_filter import CanInjectFn, filter_rfb_client_input
@@ -26,6 +26,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 logger = get_logger(__name__)
+
+
+class SupportsFileno(Protocol):
+    """What has a descriptor: a socket, or a stream over one."""
+
+    def fileno(self) -> int: ...
+
 
 _PUMP_CHUNK = 65_536
 _JOIN_TIMEOUT_S = 5.0
@@ -43,7 +50,7 @@ _DRIVE_FBUR = struct.pack(">BBHHHH", 3, 1, 0, 0, 0xFFFF, 0xFFFF)
 _DRIVE_HANDSHAKE_WAIT_S = 10.0
 
 
-def _shut_down(stream: BinaryIO, *ways: int) -> bool:
+def shut_down(stream: SupportsFileno, *ways: int) -> bool:
     """Shut down the socket behind *stream*; false without a descriptor, as a ``BytesIO`` has none.
 
     Each way for itself: macOS refuses to shut down both of a socket that has
@@ -71,7 +78,7 @@ def hang_up(stream: BinaryIO) -> None:
     with a picture that stands still sends nothing. A stream without a
     descriptor, such as a ``BytesIO``, is left alone.
     """
-    if _shut_down(stream, socket.SHUT_RD, socket.SHUT_WR):
+    if shut_down(stream, socket.SHUT_RD, socket.SHUT_WR):
         with contextlib.suppress(OSError):
             stream.close()
 
@@ -217,7 +224,7 @@ def run_human_relay_streams(
             on_client_gone()
         # Unblock a stuck FD-backed pump without clobbering BytesIO fixtures.
         hang_up(browser_w)
-        _shut_down(upstream_w, socket.SHUT_WR)
+        shut_down(upstream_w, socket.SHUT_WR)
         pump.join(timeout=_CONSOLE_CLOSE_S)
         hang_up(upstream_r)
         pump.join(timeout=_JOIN_TIMEOUT_S)

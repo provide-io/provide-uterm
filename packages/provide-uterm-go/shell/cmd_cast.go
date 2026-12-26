@@ -82,7 +82,7 @@ func cmdCast(ctx context.Context, web http.RoundTripper, arg string) Result {
 		return textResult(ErrorMsg("invalid cast header: header is not an object") + Prompt)
 	}
 	if hm["version"] != 2.0 {
-		return textResult(ErrorMsg("unsupported asciicast version: "+pyValue(hm["version"])) + Prompt)
+		return textResult(ErrorMsg("unsupported asciicast version: "+screen.PyStr(hm["version"])) + Prompt)
 	}
 
 	type event struct {
@@ -103,7 +103,7 @@ func cmdCast(ctx context.Context, web http.RoundTripper, arg string) Result {
 		if !tsOK || math.IsNaN(ts) || math.IsInf(ts, 0) {
 			continue
 		}
-		events = append(events, event{ts: ts, data: pyValue(arr[2])})
+		events = append(events, event{ts: ts, data: screen.PyStr(arr[2])})
 	}
 
 	if len(events) == 0 {
@@ -165,22 +165,4 @@ func toFloat(v any) (float64, bool) {
 	default:
 		return 0, false
 	}
-}
-
-// pyValue is the reference's str() of a JSON scalar.
-func pyValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return "None"
-	case bool:
-		if x {
-			return "True"
-		}
-		return "False"
-	case float64:
-		if x == math.Trunc(x) && math.Abs(x) < 1e15 {
-			return strconv.FormatInt(int64(x), 10)
-		}
-	}
-	return fmt.Sprint(v)
 }

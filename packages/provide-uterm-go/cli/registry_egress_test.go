@@ -141,7 +141,7 @@ func TestTheAddressThatIsDialledIsJudged(t *testing.T) {
 			SessionID: "s", ConnectorType: row.Kind, InputMode: "open",
 			ConnectorConfig: row.config("localhost", listener.Addr().(*net.TCPAddr).Port),
 		})
-		status, _ := r.StartSession(context.Background(), "s")
+		status, _ := startSession(context.Background(), r, "s")
 		r.Shutdown(context.Background())
 		after, err := net.Dial("tcp", listener.Addr().String())
 		if err != nil {
@@ -165,7 +165,7 @@ func TestMetadataIsNeverDialled(t *testing.T) {
 		r := egressRegistry(false, serverconfig.SessionDefinition{
 			SessionID: "s", ConnectorType: kind, ConnectorConfig: config, InputMode: "open",
 		})
-		status, _ := r.StartSession(context.Background(), "s")
+		status, _ := startSession(context.Background(), r, "s")
 		if status == nil || status.LastError == nil || !strings.Contains(*status.LastError, "blocked metadata address") {
 			t.Errorf("%s: status %+v", kind, status)
 		}

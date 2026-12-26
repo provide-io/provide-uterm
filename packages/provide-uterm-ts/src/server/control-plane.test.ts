@@ -11,26 +11,18 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { MemoryControlPlane } from "../controlplane/index.ts";
 import { type LogRecord, setLogSink } from "../telemetry/index.ts";
+import { serveGateways, testGateway } from "../testing/gateway.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
-import { ask, NOW, serve, VIEWER } from "../testing/served.ts";
-import { built } from "../testing/sharing.ts";
+import { ask, NOW, serve } from "../testing/served.ts";
+import { as, built } from "../testing/sharing.ts";
 import { ServerBootstrapError } from "./bootstrap.ts";
 import { replicators } from "./control-plane.ts";
 
-const PROCESS_LOCAL = [
-  "tunnel_tokens",
-  "webhook_registrations",
-  "fanout_groups",
-  "approvals",
-  "leases",
-  "live_session_arbitration",
-  "session_registry_runtime_state",
-];
-const NOTES = [
-  "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
-  "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-  "Run one active instance of this server.",
-];
+const { path: PATH, servers: SERVERS } = loadGolden<{
+  path: string;
+  servers: { backend: string; gateway: boolean; said: Record<string, unknown> }[];
+}>("durability_golden.json");
 
 /** A file of this test's own. */
 function database(): string {
@@ -40,23 +32,13 @@ function database(): string {
 }
 
 describe("what is there after a restart", () => {
-  it.each([
-    [{}, { control_plane_backend: "memory", durable_state: [] }],
-    [
-      { control_plane: { backend: "sqlite", database_url: ":memory:" } },
-      { control_plane_backend: "sqlite", durable_state: ["resume_tokens"] },
-    ],
-  ])("is told to whoever is signed in: %j", async (document, told) => {
-    const server = serve([], document);
-    const path = "/api/durability/capabilities";
-    expect((await ask(server, "GET", path, undefined, VIEWER)).body).toEqual({
-      ...told,
-      process_local_state: PROCESS_LOCAL,
-      ha_safe: false,
-      notes: ["SQLite mode persists only the resume-token store.", ...NOTES],
-    });
-    expect((await ask(server, "GET", path, undefined, {})).status).toBe(401);
-    expect((await ask(server, "GET", "/api/health")).body.control_plane_backend).toBe(told.control_plane_backend);
+  it.each(SERVERS)("is told to whoever is signed in: $backend, with a gateway: $gateway", async (row) => {
+    const plane = { backend: row.backend, database_url: ":memory:" };
+    const server = serveGateways(row.gateway ? [testGateway()] : [], { control_plane: plane });
+    const { status, body } = await ask(server, "GET", PATH, undefined, as("vera", "viewer"));
+    expect([status, JSON.stringify(body)]).toEqual([200, JSON.stringify(row.said)]);
+    expect((await ask(server, "GET", PATH, undefined, {})).status).toBe(401);
+    expect((await ask(server, "GET", "/api/health")).body.control_plane_backend).toBe(row.backend);
   });
 
   it("is written down when the server starts", async () => {

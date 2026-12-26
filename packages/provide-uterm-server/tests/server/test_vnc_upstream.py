@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 import ssl
+import time
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any
@@ -31,6 +32,9 @@ from provide.uterm.server.vnc_upstream import (
     open_rfb_upstream,
     resolve_rfb_target,
 )
+
+# A deadline that is far enough.
+IN_TIME = time.monotonic() + 3600
 
 
 def test_dial_config_plain_from_definition() -> None:
@@ -135,7 +139,7 @@ def test_open_rfb_upstream_plain_uses_create_connection() -> None:
         return mock_sock
 
     dial = RfbDialConfig(host="127.0.0.1", port=5900, target_id="t")
-    r, w = open_rfb_upstream(dial, create_connection=_connect)
+    r, w = open_rfb_upstream(dial, IN_TIME, create_connection=_connect)
     assert r is mock_r
     assert w is mock_w
     assert mock_sock.makefile.call_count == 2
@@ -162,7 +166,7 @@ def test_open_rfb_upstream_tls_wraps_socket(monkeypatch: pytest.MonkeyPatch) -> 
         return raw
 
     dial = RfbDialConfig(host="127.0.0.1", port=5901, tls=True, tls_insecure=True, target_id="tls")
-    r, w = open_rfb_upstream(dial, create_connection=_connect)
+    r, w = open_rfb_upstream(dial, IN_TIME, create_connection=_connect)
     ctx.wrap_socket.assert_called_once()
     assert r is mock_r
     assert w is mock_w
@@ -181,7 +185,7 @@ def test_open_rfb_upstream_tls_verify_on_by_default(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr("provide.uterm.server.vnc_upstream._ssl_context", _fake_ssl_context)
     dial = RfbDialConfig(host="vnc.example", port=5901, tls=True, tls_insecure=False)
-    open_rfb_upstream(dial, create_connection=lambda *_a, **_k: MagicMock())
+    open_rfb_upstream(dial, IN_TIME, create_connection=lambda *_a, **_k: MagicMock())
     assert seen["insecure"] is False
 
 
@@ -294,6 +298,9 @@ def test_dial_config_timeout_invalid_and_nonpositive() -> None:
 
 
 class _BadMakefileSock:
+    fileno = MagicMock(side_effect=OSError("no descriptor"))
+    do_handshake = MagicMock()
+
     def __init__(self) -> None:
         self.closed = False
 
@@ -316,20 +323,20 @@ def _plain_dial() -> RfbDialConfig:
 def test_open_rfb_upstream_closes_raw_on_failure() -> None:
     sock = _BadMakefileSock()
     with pytest.raises(OSError, match="makefile boom"):
-        open_rfb_upstream(_plain_dial(), create_connection=lambda *_a: sock)  # type: ignore[arg-type]
+        open_rfb_upstream(_plain_dial(), IN_TIME, create_connection=lambda *_a: sock)  # type: ignore[arg-type]
     assert sock.closed  # plain path: raw is not None → raw.close()
 
 
 def test_open_rfb_upstream_closes_wrapped_socket_on_tls_failure(monkeypatch: Any) -> None:
     bad = _BadMakefileSock()
-    fake_ctx = SimpleNamespace(wrap_socket=lambda _raw, server_hostname=None: bad)
+    fake_ctx = SimpleNamespace(wrap_socket=lambda _raw, **_kwargs: bad)
     monkeypatch.setattr(_vnc_upstream_mod, "_ssl_context", lambda *, tls_insecure: fake_ctx)
     dial = dial_config_from_target(
         GraphicalTargetDefinition(target_id="t", protocol="rfb", endpoint="h:5901", config={"tls": True})
     )
     assert dial is not None
     with pytest.raises(OSError, match="makefile boom"):
-        open_rfb_upstream(dial, create_connection=lambda *_a: object())  # type: ignore[arg-type]
+        open_rfb_upstream(dial, IN_TIME, create_connection=lambda *_a: object())  # type: ignore[arg-type]
     assert bad.closed  # tls path: raw set None → sock.close()
 
 
@@ -347,7 +354,7 @@ async def test_factory_returns_none_on_tls_error(monkeypatch: Any) -> None:
         )
     )
 
-    def _boom(_dial: object, *, create_connection: object = None) -> Any:
+    def _boom(_dial: object, _deadline: float, *, create_connection: object = None) -> Any:
         raise ssl.SSLError("tls handshake boom")
 
     monkeypatch.setattr(_vnc_upstream_mod, "open_rfb_upstream", _boom)
@@ -368,7 +375,7 @@ async def test_factory_returns_none_on_plain_dial_error(monkeypatch: Any) -> Non
     reg = InMemoryGraphicalTargetRegistry()
     reg.add_static(GraphicalTargetDefinition(target_id="t", protocol="rfb", endpoint="127.0.0.1:5900", tenant_id="lab"))
 
-    def _boom(_dial: object, *, create_connection: object = None) -> Any:
+    def _boom(_dial: object, _deadline: float, *, create_connection: object = None) -> Any:
         raise OSError("connection refused")
 
     monkeypatch.setattr(_vnc_upstream_mod, "open_rfb_upstream", _boom)

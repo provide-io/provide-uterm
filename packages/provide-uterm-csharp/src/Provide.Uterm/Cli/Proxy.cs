@@ -163,7 +163,7 @@ public static class ProxyCommand
             connectOpts.Ssh = new SshOptions
             {
                 User = opts.SshUser,
-                Password = opts.SshPassword,
+                Password = opts.SshPassword.Length > 0 ? opts.SshPassword : null,
                 KnownHostsFiles = opts.KnownHostsFiles.ToList(),
                 InsecureSkipHostKeyVerify = opts.InsecureSkipHostKeyVerify,
             };

@@ -62,6 +62,7 @@ public sealed class ServerIntegrationViewerRevocationTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "bb",
+            InputMode = "hijack",
             DisplayName = "BB",
             ConnectorType = "shell",
             Visibility = "public",

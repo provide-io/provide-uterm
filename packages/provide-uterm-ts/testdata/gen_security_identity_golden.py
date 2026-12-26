@@ -48,7 +48,7 @@ differently admits somebody the reference refuses.
   good without a fetch until the set is too old; then only a fetch that succeeds
   makes any key good.
 * ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
-  registered session; null is a refusal (close code 1008). An admin whose
+  registered session; null is a refusal (status 403). An admin whose
   ``admin_session_scope`` is set is not a global one, whatever it names.
   ``observers`` is ``auth.allow_adhoc_browser_observers``.
 * ``auth_startup``: whether a server with these ``auth`` settings, all others at
@@ -135,7 +135,7 @@ import httpx2
 from _security_identity_approvals import event_cases, outcome_cases, shown_cases
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from _security_identity_keys import key_kind_cases
-from fastapi import FastAPI, Request, WebSocketException
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
@@ -171,6 +171,7 @@ from provide.uterm.server.graphical_targets import (
 )
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
+from provide.uterm.server.ws_denial import WebSocketAuthDenied
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -492,6 +493,7 @@ def _registers(path: str, token: str | None, allowed: bool, own: str | None, pre
     headers = {} if presented is None else {"Authorization": f"Bearer {presented}".encode("latin-1")}
     with (
         mock.patch.object(hub, "register_worker", registered),
+        contextlib.suppress(WebSocketDenialResponse),
         TestClient(app) as client,
         client.websocket_connect(path, headers=cast("dict[str, str]", headers)),
     ):
@@ -671,8 +673,8 @@ def _adhoc_cases() -> list[dict[str, Any]]:
             browser.state.uterm_principal = caller
             try:
                 given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
-            except WebSocketException as exc:
-                assert exc.code == 1008
+            except WebSocketAuthDenied as exc:
+                assert exc.status_code == 403
                 given = None
             cases.append({"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given})
     return cases

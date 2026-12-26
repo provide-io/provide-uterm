@@ -33,7 +33,7 @@ func modeRegistry(t *testing.T, mode int) *SessionRegistryImpl {
 // boundMode starts the session and answers its capture socket's permissions.
 func boundMode(t *testing.T, r *SessionRegistryImpl, id, socket string) os.FileMode {
 	t.Helper()
-	st, err := r.StartSession(context.Background(), id)
+	st, err := startSession(context.Background(), r, id)
 	if err != nil {
 		t.Fatal(err)
 	}

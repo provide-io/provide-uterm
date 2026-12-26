@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -53,13 +54,47 @@ func (s *Server) whoOpens(w http.ResponseWriter, r *http.Request, workerID strin
 		return "", false
 	}
 	session, known := s.definition(workerID)
-	role, bc.onlyWatches = s.deps.Authz.BrowserRole(bc.principal, session, s.cfg.Auth.AllowAdhocBrowserObservers)
+	found, decided := s.rightsOf(bc.principal, session)
+	if !decided {
+		// Nobody has said that they may not, so it is no 403: they may ask again.
+		s.logger.Warn("resolve_browser_role_timeout", "worker_id", workerID)
+		s.deps.Hub.Metric("browser_role_resolution_timeout", 1)
+		detailError(w, http.StatusServiceUnavailable, "browser role resolution failed")
+		return "", false
+	}
+	role, bc.onlyWatches = found.role, found.onlyWatches
 	if role == "" {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return "", false
 	}
 	bc.visit.LetIn(withdrawal.Held{Principal: bc.principal, Role: role, Adhoc: !known, Among: !bc.onlyWatches})
 	return role, true
+}
+
+// roleLimit is how long finding out as what somebody may open a terminal may take, for a
+// policy service may be asked; shorter in tests.
+var roleLimit = 5 * time.Second
+
+// rights are as what somebody has the terminal of a session: no role is not at all.
+type rights struct {
+	role        string
+	onlyWatches bool
+}
+
+// rightsOf are those of p in session, nil for one that nobody has registered; not ok if they
+// could not be found out in time.
+func (s *Server) rightsOf(p *serverauth.Principal, session *serverconfig.SessionDefinition) (found rights, ok bool) {
+	decided := make(chan rights, 1)
+	go func() {
+		role, onlyWatches := s.deps.Authz.BrowserRole(p, session, s.cfg.Auth.AllowAdhocBrowserObservers)
+		decided <- rights{role, onlyWatches}
+	}()
+	select {
+	case found = <-decided:
+		return found, true
+	case <-time.After(roleLimit):
+		return rights{}, false
+	}
 }
 
 // handleBrowserWS serves /ws/browser/{id}/term — dashboard viewers + hijack

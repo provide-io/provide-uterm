@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import create_server_app, default_server_config
@@ -337,7 +338,7 @@ class TestWorkerPerSessionToken:
 
 class TestWorkerAuthRejected:
     def test_wrong_worker_token_rejected(self) -> None:
-        """Agent with wrong token gets 1008 close when hub has worker_token."""
+        """Agent with wrong token is told so in the answer to the handshake."""
         _cfg, app = _make_app()
         # The hub already has worker_token=None for auth_mode=none.
         # We need to create a tunnel (which puts per-session tokens in tunnel_tokens)
@@ -347,13 +348,10 @@ class TestWorkerAuthRejected:
         tunnel_id = tunnel["tunnel_id"]
 
         # The tunnel has tokens now, so the /tunnel route checks them.
-        # Connect with wrong token — should be accepted then closed with 1008.
-        with client.websocket_connect(
-            f"/tunnel/{tunnel_id}",
-            headers={"Authorization": "Bearer totally-wrong-token"},
-        ):
-            # Server should close the connection — the context manager exits
-            pass  # The WS handler accepts then closes with 1008
+        wrong = {"Authorization": "Bearer totally-wrong-token"}
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            client.websocket_connect(f"/tunnel/{tunnel_id}", headers=wrong).__enter__()
+        assert refused.value.status_code == 401
 
 
 # ---------------------------------------------------------------------------

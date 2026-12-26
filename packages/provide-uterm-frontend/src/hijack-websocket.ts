@@ -10,9 +10,10 @@
  * out of the main class keeps hijack.ts focused on DOM/event wiring.
  */
 
-import { closeInfo, isFinalCloseCode, SIGN_IN_ENDED_TEXT } from "./connection-events.js";
+import { closeInfo, isFinalCloseCode } from "./connection-events.js";
 import { _RECONNECT_ANIM_FRAMES, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import type { HijackHandlers, HijackState } from "./hijack-state.js";
+import { whenClosed } from "./socket-refusal.js";
 
 // Backoff schedule for reconnect attempts (seconds). Final value reused for all
 // subsequent attempts.
@@ -181,6 +182,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
   // (State is correctly reset to false in ws.onclose when the connection drops.)
 
   let ws: WebSocket;
+  let wasOpen = false;
   try {
     ws = new WebSocket(resolveWsUrl(state));
   } catch (e) {
@@ -196,6 +198,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
 
   ws.onopen = () => {
     if (ws !== state.ws) return; // stale handler — a newer socket replaced this one
+    wasOpen = true;
     stopReconnectAnim(state);
     state.reconnectAttempt = 0;
     state.wakingTimedOut = false;
@@ -272,16 +275,19 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     // codes still end the stream.
     const info = closeInfo(event);
     const epoch = state.epoch;
-    const reconnect = handlers.onSocketClose ? handlers.onSocketClose(info) : !isFinalCloseCode(info.code);
-    // A listener may have disconnected, removed or reconnected the element
-    // meanwhile; then this close no longer decides anything.
-    if (state.epoch !== epoch) return;
-    if (reconnect) {
-      scheduleReconnect(state, handlers);
-    } else {
-      const over = handlers.signInEnded?.() ? SIGN_IN_ENDED_TEXT : "Disconnected";
-      handlers.setStatus("bad", isFinalCloseCode(info.code) ? "Access revoked" : over);
-    }
+    whenClosed(ws.url, info, wasOpen, (status) => {
+      // Disconnected, removed or reconnected while the server was asked.
+      if (state.epoch !== epoch) return;
+      const reconnect = handlers.onSocketClose ? handlers.onSocketClose(info, status) : !isFinalCloseCode(info.code);
+      // A listener may have done the same; then this close no longer decides anything.
+      if (state.epoch !== epoch) return;
+      if (reconnect) {
+        scheduleReconnect(state, handlers);
+      } else {
+        const over = handlers.refusal?.() ?? "Disconnected";
+        handlers.setStatus("bad", isFinalCloseCode(info.code) ? "Access revoked" : over);
+      }
+    });
   };
 
   ws.onerror = () => {

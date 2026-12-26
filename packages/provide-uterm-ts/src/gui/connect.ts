@@ -56,7 +56,7 @@ export async function connectConsole(
     return connected;
   });
   over?.throwIfAborted();
-  over?.addEventListener("abort", () => connection.destroy(over.reason as Error), { once: true });
+  over?.addEventListener("abort", () => connection.destroy(over.reason as Error));
   if (!to.tls) {
     return connection;
   }

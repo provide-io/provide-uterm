@@ -17,11 +17,12 @@ import (
 // list that has it, "" outside one.
 func eachSetting(config, byDefault reflect.Value, prefix, of string, visit func(name, of string, value, usual reflect.Value)) {
 	for i := range config.NumField() {
-		if !config.Type().Field(i).IsExported() {
+		tag := config.Type().Field(i).Tag.Get("json")
+		if tag == "" || tag == "-" { // the port's own, no setting
 			continue
 		}
 		value, usual := config.Field(i), byDefault.Field(i)
-		name := prefix + config.Type().Field(i).Tag.Get("json")
+		name := prefix + tag
 		var entry reflect.Value
 		switch name {
 		case "sessions":

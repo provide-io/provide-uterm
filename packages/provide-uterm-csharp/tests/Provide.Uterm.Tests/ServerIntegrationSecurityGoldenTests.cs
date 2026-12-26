@@ -48,17 +48,17 @@ public sealed class ServerIntegrationSecurityGoldenTests
         using var http = s.Http(s.AdminToken);
         var (_, body) = await SendAsync(http, "POST", "/api/connect", """
             {"connector_type": "ssh", "a": null, "b": false, "c": true, "d": 1.5, "e": {"f": [1]}, "tags": ["t"],
-             "connector_config": {"url": 5, "host": "h", "password": "pw"}}
+             "connector_config": {"url": 5, "host": "192.0.2.1", "password": "pw"}}
             """);
         Assert.Equal(
-            """{"a":null,"b":false,"c":true,"d":1.5,"e":{"f":[1]},"url":5,"host":"h","password":"pw"}""",
+            """{"a":null,"b":false,"c":true,"d":1.5,"e":{"f":[1]},"url":5,"host":"192.0.2.1","password":"pw"}""",
             JsonSerializer.Serialize(ConfigOf(s, body)));
 
-        var (_, profile) = await SendAsync(http, "POST", "/api/profiles", """{"host": "h", "port": 22}""");
+        var (_, profile) = await SendAsync(http, "POST", "/api/profiles", """{"host": "192.0.2.1", "port": 22}""");
         var id = profile.GetProperty("profile_id").GetString();
         var (_, connected) = await SendAsync(http, "POST", $"/api/profiles/{id}/connect", """{"password": "pw"}""");
         Assert.Equal(
-            """{"host":"h","port":22,"password":"pw"}""", JsonSerializer.Serialize(ConfigOf(s, connected)));
+            """{"host":"192.0.2.1","port":22,"password":"pw"}""", JsonSerializer.Serialize(ConfigOf(s, connected)));
         Assert.False(connected.TryGetProperty("connector_config", out _));
     }
 

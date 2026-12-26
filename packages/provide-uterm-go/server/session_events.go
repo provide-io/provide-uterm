@@ -69,7 +69,7 @@ func (s *Server) viewFor(w http.ResponseWriter, r *http.Request, id string, patt
 // refusal and returns ok=false. The pattern goes to the view when a policy
 // applies: the bus would match what the policy hides.
 func (s *Server) openEvents(
-	w http.ResponseWriter, r *http.Request, bus *hub.EventBus, id string, pattern *string,
+	w http.ResponseWriter, r *http.Request, bus *hub.EventBus, id, types string, pattern *string,
 ) (*eventSource, bool) {
 	view, ok := s.viewFor(w, r, id, pattern)
 	if !ok {
@@ -79,8 +79,8 @@ func (s *Server) openEvents(
 		pattern = nil
 	}
 	var eventTypes []string // nil is every type
-	if et := r.URL.Query().Get("event_types"); et != "" {
-		eventTypes = splitCSV(et)
+	if types != "" {
+		eventTypes = splitCSV(types)
 	}
 	sub, cancel, err := bus.Watch(id, eventTypes, pattern)
 	if err != nil {
@@ -100,11 +100,12 @@ func (s *Server) refuseWatcher(w http.ResponseWriter, id string, err error) {
 }
 
 func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
+	a := asked{r: r}
+	limit := a.number("limit", 100, 1, 500)
+	if a.refused(w) {
 		return
 	}
-	limit, ok := boundedQueryInt(w, r, "limit", 100, 1, 500)
+	id, ok := s.readableSession(w, r)
 	if !ok {
 		return
 	}
@@ -116,19 +117,18 @@ func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	timeoutMS := a.number("timeout_ms", 5000, 100, 30_000)
+	types, wanted := a.text("event_types", 500), a.text("pattern", 200)
+	maxEvents := a.number("max_events", 50, 1, 200)
+	if a.refused(w) {
+		return
+	}
 	id, ok := s.readableSession(w, r)
 	if !ok {
 		return
 	}
-	pattern, ok := watchPattern(w, r)
-	if !ok {
-		return
-	}
-	timeoutMS, ok := boundedQueryInt(w, r, "timeout_ms", 5000, 100, 30_000)
-	if !ok {
-		return
-	}
-	maxEvents, ok := boundedQueryInt(w, r, "max_events", 50, 1, 200)
+	pattern, ok := watchPattern(w, wanted)
 	if !ok {
 		return
 	}
@@ -141,7 +141,7 @@ func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	source, ok := s.openEvents(w, r, bus, id, pattern)
+	source, ok := s.openEvents(w, r, bus, id, types, pattern)
 	if !ok {
 		return
 	}

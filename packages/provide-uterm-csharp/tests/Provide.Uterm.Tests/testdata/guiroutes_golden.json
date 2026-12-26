@@ -400,20 +400,6 @@
       "lit": []
     },
     {
-      "name": "attaching to a protocol nobody speaks yet",
-      "path": "/worker/{worker_id}/gui/attach",
-      "body": {
-        "target_id": "gt-litevirt"
-      },
-      "status": 501,
-      "response": {
-        "error": "graphical protocol not supported: litevirt"
-      },
-      "calls": [],
-      "console": null,
-      "lit": []
-    },
-    {
       "name": "attaching to a console",
       "path": "/worker/{worker_id}/gui/attach",
       "body": {

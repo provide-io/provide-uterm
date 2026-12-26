@@ -6,6 +6,12 @@
 package screen
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -45,16 +51,73 @@ func PyStrRepr(s string) string {
 			b.WriteString(`\r`)
 		case c == '\t':
 			b.WriteString(`\t`)
-		case c < 0x20 || c == 0x7f:
-			b.WriteString(`\x`)
-			b.WriteByte("0123456789abcdef"[c>>4])
-			b.WriteByte("0123456789abcdef"[c&15])
-		default:
+		case unicode.IsPrint(c):
 			b.WriteRune(c)
+		case c < 0x100:
+			fmt.Fprintf(&b, `\x%02x`, c)
+		case c < 0x10000:
+			fmt.Fprintf(&b, `\u%04x`, c)
+		default:
+			fmt.Fprintf(&b, `\U%08x`, c)
 		}
 	}
 	b.WriteRune(quote)
 	return b.String()
+}
+
+// PyStr writes a decoded JSON value as str() does.
+func PyStr(value any) string {
+	if text, is := value.(string); is {
+		return text
+	}
+	return PyRepr(value)
+}
+
+// PyRepr writes a decoded JSON value as repr() does, the entries of an object by their
+// names. A float64 that is whole stands for the whole number that a decoder made it of,
+// as nearly every one is; one that keeps a [json.Number] tells the two apart.
+func PyRepr(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "None"
+	case bool:
+		if v {
+			return "True"
+		}
+		return "False"
+	case string:
+		return PyStrRepr(v)
+	case json.Number:
+		return numberRepr(v)
+	case float64:
+		if v == math.Trunc(v) && math.Abs(v) < 1<<53 {
+			return strconv.FormatInt(int64(v), 10)
+		}
+		return pynumber.Repr(v)
+	case []any:
+		items := make([]string, len(v))
+		for i, item := range v {
+			items[i] = PyRepr(item)
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	case map[string]any:
+		entries := make([]string, 0, len(v))
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			entries = append(entries, PyStrRepr(key)+": "+PyRepr(v[key]))
+		}
+		return "{" + strings.Join(entries, ", ") + "}"
+	}
+	return fmt.Sprint(value)
+}
+
+// numberRepr is number as the reference has it once it was read: a float if it has a
+// fraction or an exponent, however it was written.
+func numberRepr(number json.Number) string {
+	if !strings.ContainsAny(string(number), ".eE") {
+		return string(number)
+	}
+	read, _ := number.Float64() // too large is infinite, there too
+	return pynumber.Repr(read)
 }
 
 // isPyDigit reports whether r matches Python's re \d for str patterns:

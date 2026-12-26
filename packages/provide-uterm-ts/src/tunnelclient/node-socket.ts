@@ -6,11 +6,13 @@
 /** The WebSocket under a tunnel, from the end that has something to share. */
 
 import { once } from "node:events";
+import type { ClientRequest, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { decodeFrame, type TunnelFrame } from "../tunnel/index.ts";
 import type { TunnelSocket } from "./client.ts";
+import { reasonOf } from "./register.ts";
 
 /** The longest message a server may send. */
 const MAX_MESSAGE_BYTES = 1 << 20;
@@ -54,7 +56,7 @@ export class TunnelEnded extends Error {
  * Open the WebSocket at `url`.
  *
  * @param over The connection to its server, when there is one already.
- * @throws {Error} When the server does not take it, or `signal` aborts first.
+ * @throws {Error} When the server does not take it, with its reason if it gives one, or `signal` aborts first.
  */
 export async function connectTunnelSocket(
   url: string,
@@ -74,6 +76,16 @@ export async function connectTunnelSocket(
     // Said out loud, since the environment can lower the default.
     rejectUnauthorized: true,
     ...(over && { createConnection: () => over }),
+  });
+  ws.once("unexpected-response", (request: ClientRequest, answer: IncomingMessage) => {
+    const late = setTimeout(() => request.destroy(), WS_OPEN_TIMEOUT * 1000);
+    void reasonOf(answer)
+      .catch(() => "")
+      .then((reason) => {
+        clearTimeout(late);
+        request.destroy();
+        ws.emit("error", new Error(reason || `Unexpected server response: ${answer.statusCode}`));
+      });
   });
   let whyEnded = "";
   const closed = new Promise<void>((resolve) => {

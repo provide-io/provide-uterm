@@ -13,6 +13,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // registerRecordingRoutes wires the read-only session recording routes. Port of
@@ -99,19 +100,16 @@ func (s *Server) handleRecordingMeta(w http.ResponseWriter, r *http.Request) {
 // 1..500 (default 200); offset (when present) skips from the start, else the
 // tail is returned; event filters by event type.
 func (s *Server) handleRecordingEntries(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	limit, offset := a.number("limit", 200, 1, 500), a.number("offset", 0, 0, math.MaxInt)
+	q := recording.Query{Limit: limit, Event: a.text("event", 100)}
+	if a.refused(w) {
+		return
+	}
 	id, ok := s.recordingGate(w, r)
 	if !ok {
 		return
 	}
-	limit, ok := boundedQueryInt(w, r, "limit", 200, 1, 500)
-	if !ok {
-		return
-	}
-	offset, ok := boundedQueryInt(w, r, "offset", 0, 0, math.MaxInt)
-	if !ok || !boundedQueryText(w, r, "event", 100) {
-		return
-	}
-	q := recording.Query{Limit: limit, Event: r.URL.Query().Get("event")}
 	if r.URL.Query().Has("offset") {
 		q.Offset = &offset
 	}
@@ -141,9 +139,9 @@ func (s *Server) handleRecordingDownload(w http.ResponseWriter, r *http.Request)
 		detailError(w, http.StatusNotFound, "recording not available")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+filepath.Base(path)+"\"")
-	http.ServeFile(w, r, path)
+	if webserver.ServeFile(w, r, path, "application/json", filepath.Base(path)) != nil {
+		detailError(w, http.StatusNotFound, "recording not available")
+	}
 }
 
 // recordingPathAllowed reports whether path resolves under dir, mirroring

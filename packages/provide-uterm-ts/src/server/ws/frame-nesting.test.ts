@@ -38,7 +38,7 @@ async function conversation(peer: "browser" | "worker", text: string, next: stri
 async function tunnelled(channel: number, payload: string) {
   const hub = new SessionHub({ wallNow: () => 1000 });
   const agent = new FakeSocket().serve((connection) =>
-    serveTunnel(hub, connection, { workerId: "w1", admitted: true, arrival: workerArrival(), onConnected: () => {} }),
+    serveTunnel(hub, connection, { workerId: "w1", arrival: workerArrival(), onConnected: () => {} }),
   );
   await settled();
   const browser = await joinBrowser(hub);

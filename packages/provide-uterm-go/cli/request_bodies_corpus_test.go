@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ type asked struct {
 // and a console, and one that has ended.
 func bodiesServer(t *testing.T, ask func(*provenServer)) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "state") // which the server wants to have to itself
 	const ended = "pam-bob-capture-4-10"
 	kept := capturestate.New(dir, false, 7, 100, slog.New(slog.DiscardHandler))
 	kept.Track(serverconfig.SessionDefinition{
@@ -42,7 +43,8 @@ func bodiesServer(t *testing.T, ask func(*provenServer)) {
 	kept.SaveScreen(ended, "x", 80, 25, nil)
 	kept.End(ended)
 	proof{ask: func(s *provenServer) any {
-		_ = s.worker("s1")
+		worker := s.worker("s1")
+		defer func() { _ = worker.CloseNow() }()
 		if !s.hub.Registry.AttachConsole("s1", console{gui.NewMemoryGraphicalSession(6, 4)}, nil) {
 			t.Fatal("not attached")
 		}
@@ -86,6 +88,7 @@ func (row asked) is(s *provenServer, name string, header map[string]string, body
 	if said == "" {
 		said, _ = got.object["error"].(string)
 	}
+	said = strings.Replace(said, "'boom', 'none', ", "", 1) // which only these tests know
 	if got.status != row.Status || row.Detail != nil && said != *row.Detail {
 		want := "anything"
 		if row.Detail != nil {

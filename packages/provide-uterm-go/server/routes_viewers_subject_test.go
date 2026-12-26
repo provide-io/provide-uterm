@@ -114,9 +114,9 @@ func TestAMalformedRevokeBodyIsRefusedAndRevokesNothing(t *testing.T) {
 		ts := newTestServer(t, nil)
 		ts.reg.add("bb", "owner1", "public")
 		rec := ts.do("POST", subjectRevokePath, raw, adminHeaders())
-		status, said := http.StatusUnprocessableEntity, `{"detail":"invalid request body"}`+"\n"
+		status, said := http.StatusUnprocessableEntity, `{"detail":"invalid request body"}`
 		if !utf8.ValidString(raw) {
-			status, said = http.StatusBadRequest, `{"detail":"There was an error parsing the body"}`+"\n"
+			status, said = http.StatusBadRequest, `{"detail":"There was an error parsing the body"}`
 		}
 		if rec.Code != status || rec.Body.String() != said {
 			t.Errorf("%q: %d %q", raw, rec.Code, rec.Body.String())
@@ -134,7 +134,7 @@ func TestASubjectThatIsNotThisSessionsShareSubjectIsA422(t *testing.T) {
 		raw, _ := json.Marshal(map[string]string{"subject": subject})
 		rec := ts.do("POST", subjectRevokePath, string(raw), adminHeaders())
 		if rec.Code != http.StatusUnprocessableEntity ||
-			rec.Body.String() != `{"detail":"subject must be a share subject of this session"}`+"\n" {
+			rec.Body.String() != `{"detail":"subject must be a share subject of this session"}` {
 			t.Errorf("%q: %d %q", subject, rec.Code, rec.Body.String())
 		}
 		if _, ok := ts.srv.deps.Authz.ShareViewerSubjectRevocation("bb", subject); ok {
@@ -176,7 +176,7 @@ func TestASessionFullOfRevokedSubjectsAnswers429(t *testing.T) {
 		_, _ = ts.srv.deps.Authz.RevokeShareViewerSubject("bb", fmt.Sprintf("share:bb:%d", n), now)
 	}
 	rec := ts.do("POST", subjectRevokePath, `{"subject":"share:bb:blackbetty:7"}`, adminHeaders())
-	want := `{"detail":"too many viewers of this session revoked one by one; revoke them all instead"}` + "\n"
+	want := `{"detail":"too many viewers of this session revoked one by one; revoke them all instead"}`
 	if rec.Code != http.StatusTooManyRequests || rec.Body.String() != want {
 		t.Fatalf("full session: %d %q", rec.Code, rec.Body.String())
 	}
@@ -221,7 +221,7 @@ func TestARevokeBodyPastTheCapIsA422AndOneAtItIsRead(t *testing.T) {
 	ts.reg.add("bb", "owner1", "public")
 	over := strings.Repeat(" ", serverauth.ShareViewerRevokeBodyMaxBytes-1) + "{}"
 	if rec := ts.do("POST", subjectRevokePath, over, adminHeaders()); rec.Code != http.StatusUnprocessableEntity ||
-		rec.Body.String() != `{"detail":"invalid request body"}`+"\n" {
+		rec.Body.String() != `{"detail":"invalid request body"}` {
 		t.Fatalf("over the cap: %d %q", rec.Code, rec.Body.String())
 	}
 	at := strings.Repeat(" ", serverauth.ShareViewerRevokeBodyMaxBytes-2) + "{}"
@@ -243,7 +243,7 @@ func TestAFullSubjectTableAnswers429(t *testing.T) {
 		_, _ = ts.srv.deps.Authz.RevokeShareViewerSubject(fmt.Sprintf("s%d", n/per), fmt.Sprintf("share:s%d:%d", n/per, n%per), now)
 	}
 	rec := ts.do("POST", subjectRevokePath, `{"subject":"share:bb:blackbetty:7"}`, adminHeaders())
-	want := `{"detail":"too many viewers revoked one by one; try again later"}` + "\n"
+	want := `{"detail":"too many viewers revoked one by one; try again later"}`
 	if rec.Code != http.StatusTooManyRequests || rec.Body.String() != want {
 		t.Fatalf("full table: %d %q", rec.Code, rec.Body.String())
 	}

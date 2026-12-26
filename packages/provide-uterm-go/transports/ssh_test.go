@@ -205,6 +205,32 @@ func TestSSHKnownHostsRejectUnknown(t *testing.T) {
 	}
 }
 
+// A key that known_hosts takes back is refused, for whatever host it is, also when
+// another line knows it for this one.
+func TestSSHKnownHostsRefuseARevokedKey(t *testing.T) {
+	host, port, hostKey := startSSHServer(t, "pw")
+	addr := knownhosts.Normalize(net.JoinHostPort(host, strconv.Itoa(port)))
+	known := knownhosts.Line([]string{addr}, hostKey) + "\n"
+	for name, revoked := range map[string]string{
+		"this host":  "@revoked " + known,
+		"every host": "@revoked " + knownhosts.Line([]string{"*"}, hostKey) + "\n",
+	} {
+		for order, lines := range map[string]string{"before": revoked + known, "after": known + revoked} {
+			path := filepath.Join(t.TempDir(), "known_hosts")
+			if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := NewSSHTransport().Connect(t.Context(), host, port, ConnectOptions{SSH: SSHOptions{
+				User: "u", Password: "pw", KnownHostsFiles: []string{path},
+			}})
+			var refused *knownhosts.RevokedError
+			if !errors.As(err, &refused) {
+				t.Errorf("%s, %s: %v", name, order, err)
+			}
+		}
+	}
+}
+
 func TestSSHRefusesInsecureDefault(t *testing.T) {
 	tr := NewSSHTransport()
 	// No known_hosts and InsecureSkipHostKeyVerify=false -> fail closed.

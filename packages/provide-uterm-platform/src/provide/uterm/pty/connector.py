@@ -399,9 +399,12 @@ class PTYConnector:
 
         Returns whether the write found the child gone and its last output was taken.
         """
-        while self._input and self.is_connected() and self._master_fd is not None:
+        master_fd = self._master_fd
+        if master_fd is None or not self._connected:
+            return False
+        while self._input:
             try:
-                written = os.write(self._master_fd, bytes(self._input[:4096]))  # pragma: no mutate
+                written = os.write(master_fd, bytes(self._input[:4096]))  # pragma: no mutate
             except BlockingIOError:
                 return False
             except OSError:

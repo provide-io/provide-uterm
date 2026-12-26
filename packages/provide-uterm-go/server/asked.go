@@ -43,33 +43,81 @@ func readQueryInt(text string, least, most int) (int, map[string]any) {
 	return number, queryIntFault(text, number, whole, least, most)
 }
 
-// boundedQueryInt is the whole number that r has as name, or preset without
-// one. For anything else it writes the refusal and returns ok=false.
-func boundedQueryInt(w http.ResponseWriter, r *http.Request, name string, preset, least, most int) (int, bool) {
-	given := r.URL.Query()[name]
+// asked reads what the path and the query of a request name, and gathers what is wrong with
+// it: the reference's framework says all of that at once, and before the route looks at
+// anything else.
+type asked struct {
+	r      *http.Request
+	faults []map[string]any
+}
+
+// fault adds what is wrong with what place has as name.
+func (a *asked) fault(place, name string, fault map[string]any) {
+	fault["loc"] = []string{place, name}
+	a.faults = append(a.faults, fault)
+}
+
+// mismatch adds that value, which place has as name, is not what allowed takes.
+func (a *asked) mismatch(place, name, value, allowed string) {
+	a.fault(place, name, map[string]any{
+		"type":  "string_pattern_mismatch",
+		"msg":   "String should match pattern '" + allowed + "'",
+		"input": value,
+		"ctx":   map[string]any{"pattern": allowed},
+	})
+}
+
+// id is the id that the path has as name.
+func (a *asked) id(name string) string {
+	value := a.r.PathValue(name)
+	if !validID(value) {
+		a.mismatch("path", name, value, idRule)
+	}
+	return value
+}
+
+// lease is the id of a lease that the path has.
+func (a *asked) lease() string {
+	value := a.r.PathValue("hijack_id")
+	if !hijackIDPattern.MatchString(value) {
+		a.mismatch("path", "hijack_id", value, hijackIDPattern.String())
+	}
+	return value
+}
+
+// number is the whole number that the query has as name, or preset without one.
+func (a *asked) number(name string, preset, least, most int) int {
+	given := a.r.URL.Query()[name]
 	if len(given) == 0 {
-		return preset, true
+		return preset
 	}
 	number, fault := readQueryInt(given[len(given)-1], least, most)
 	if fault != nil {
-		refuseQuery(w, name, fault)
-		return 0, false
+		a.fault("query", name, fault)
 	}
-	return number, true
+	return number
 }
 
-// boundedQueryText reports whether what r has as name, if anything, is of at most
-// most characters, and writes the refusal if it is not.
-func boundedQueryText(w http.ResponseWriter, r *http.Request, name string, most int) bool {
-	given := r.URL.Query()[name]
+// text is what the query has as name, of at most that many characters, and "" without it.
+func (a *asked) text(name string, most int) string {
+	given := a.r.URL.Query()[name]
 	if len(given) == 0 {
-		return true
+		return ""
 	}
-	fault := queryTextFault(given[len(given)-1], most)
-	if fault != nil {
-		refuseQuery(w, name, fault)
+	text := given[len(given)-1]
+	if fault := queryTextFault(text, most); fault != nil {
+		a.fault("query", name, fault)
 	}
-	return fault == nil
+	return text
+}
+
+// refused answers with what is wrong, and reports whether anything is.
+func (a *asked) refused(w http.ResponseWriter) bool {
+	if len(a.faults) == 0 {
+		return false
+	}
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"detail": a.faults})
+	return true
 }
 
 // queryTextFault is what the reference's framework says of a text of more than most
@@ -82,9 +130,4 @@ func queryTextFault(text string, most int) map[string]any {
 		"type": "string_too_long", "msg": fmt.Sprintf("String should have at most %d characters", most),
 		"input": text, "ctx": map[string]any{"max_length": most},
 	}
-}
-
-func refuseQuery(w http.ResponseWriter, name string, fault map[string]any) {
-	fault["loc"] = []string{"query", name}
-	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"detail": []any{fault}})
 }

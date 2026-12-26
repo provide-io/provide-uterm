@@ -284,7 +284,7 @@ class TestAuthDependencyBranches:
         await dep(conn_worker)
         assert conn_worker.state.uterm_principal.subject_id == "worker"
 
-        from provide.uterm.server.app.ws_denial import WebSocketAuthDenied
+        from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
         conn_browser = HTTPConnection(
             {
@@ -371,13 +371,13 @@ class TestFactoryClosures:
             AsyncMock(return_value=Principal(subject_id="u2", roles=frozenset({"viewer"}))),
         ):
             app.state.uterm_registry.get_definition = AsyncMock(return_value=MagicMock())
-            from fastapi import WebSocketException
+            from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
             with patch(
                 "provide.uterm.server.authorization.AuthorizationService.can_read_session",
                 AsyncMock(return_value=False),
             ):
-                with pytest.raises(WebSocketException):
+                with pytest.raises(WebSocketAuthDenied):
                     await hub._resolve_browser_role(ws, "sid")
             with patch(
                 "provide.uterm.server.authorization.AuthorizationService.can_read_session", AsyncMock(return_value=True)

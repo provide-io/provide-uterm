@@ -86,12 +86,10 @@ func refusesTenant(w http.ResponseWriter, body map[string]any) bool {
 
 // handleListSessions lists readable sessions with query filtering + paging.
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
-	limit, ok := boundedQueryInt(w, r, "limit", 50, 1, 200)
-	if !ok {
-		return
-	}
-	offset, ok := boundedQueryInt(w, r, "offset", 0, 0, math.MaxInt)
-	if !ok || !boundedQueryText(w, r, "q", 200) {
+	a := asked{r: r}
+	a.text("q", 200)
+	limit, offset := a.number("limit", 50, 1, 200), a.number("offset", 0, 0, math.MaxInt)
+	if a.refused(w) {
 		return
 	}
 	p := principalOf(r)
