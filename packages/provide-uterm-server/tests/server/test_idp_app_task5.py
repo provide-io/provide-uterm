@@ -177,11 +177,11 @@ async def test_resolve_browser_role_webhook_idp_none_principal_denied(monkeypatc
 
     Covers the ``else`` branch of ``_resolve_browser_role`` (idp is not a
     ``LocalIdentityProvider``) and its ``principal is None`` deny path (anonymous
-    is non-admin, so the default deny-ad-hoc policy raises WebSocketException).
+    is non-admin, so the default deny-ad-hoc policy raises WebSocketAuthDenied).
     """
     from types import SimpleNamespace
 
-    from fastapi import WebSocketException
+    from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
     config = ServerConfig(
         auth=AuthConfig(
@@ -199,7 +199,7 @@ async def test_resolve_browser_role_webhook_idp_none_principal_denied(monkeypatc
 
     monkeypatch.setattr(app.state.uterm_idp, "resolve_principal", _none)
     ws = SimpleNamespace(state=SimpleNamespace())
-    with pytest.raises(WebSocketException):
+    with pytest.raises(WebSocketAuthDenied):
         await hub.resolve_role_for_browser(ws, "ad-hoc-unregistered-1")
 
 
@@ -234,7 +234,7 @@ async def test_resolve_browser_role_adhoc_non_admin_denied_by_default(monkeypatc
     """Viewer principal on an ad-hoc (unregistered) worker is denied when the opt-in flag is False (default)."""
     from types import SimpleNamespace
 
-    from fastapi import WebSocketException
+    from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
     config = ServerConfig(
         auth=AuthConfig(
@@ -252,7 +252,7 @@ async def test_resolve_browser_role_adhoc_non_admin_denied_by_default(monkeypatc
 
     monkeypatch.setattr(app.state.uterm_idp, "resolve_principal", _viewer)
     ws = SimpleNamespace(state=SimpleNamespace())
-    with pytest.raises(WebSocketException):
+    with pytest.raises(WebSocketAuthDenied):
         await hub.resolve_role_for_browser(ws, "ad-hoc-unregistered-deny")
 
 

@@ -10,7 +10,8 @@ import threading
 
 import pytest
 from textual.widgets import Static
-from websockets.sync.server import serve
+from websockets.datastructures import Headers
+from websockets.sync.server import Request, Response, ServerConnection, serve
 
 from provide.uterm.cli._watch_app import Exchange, WatchApp, _detail_lines
 
@@ -369,17 +370,37 @@ class TestDetailLines:
         assert any("x-request-id" in line for line in lines)
 
 
+async def _status_bar(app: WatchApp, until: str) -> str:
+    async with app.run_test(size=(200, 24)) as pilot:
+        shown = ""
+        for _ in range(200):
+            await pilot.pause(0.02)
+            shown = str(app.query_one("#status-bar", Static).render())
+            if until in shown:
+                break
+        return shown
+
+
+async def test_it_says_why_the_server_does_not_open_it() -> None:
+    """In the answer to the handshake; there is no connection that it could close."""
+    said = b'{"detail": "insufficient\\u001b [b]privileges"}'
+
+    def refuse(_connection: ServerConnection, _request: Request) -> Response:
+        return Response(403, "Forbidden", Headers({"Content-Length": str(len(said))}), said)
+
+    with serve(lambda _connection: None, "127.0.0.1", 0, process_request=refuse) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        app = WatchApp(f"ws://127.0.0.1:{server.socket.getsockname()[1]}/ws/browser/t/term", "t")
+        shown = await _status_bar(app, "privileges")
+        server.shutdown()
+    assert "t  Disconnected: insufficient [b]privileges  0 requests" in shown
+
+
 async def test_it_says_why_the_server_has_ended_it() -> None:
     """Such as the sign-in, which this program cannot renew."""
     with serve(lambda connection: connection.close(4401, "your sign-in\x1b has [b]ended"), "127.0.0.1", 0) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         app = WatchApp(f"ws://127.0.0.1:{server.socket.getsockname()[1]}/ws/browser/t/term", "t")
-        async with app.run_test(size=(200, 24)) as pilot:
-            shown = ""
-            for _ in range(200):
-                await pilot.pause(0.02)
-                shown = str(app.query_one("#status-bar", Static).render())
-                if "sign-in" in shown:
-                    break
-            assert "t  Disconnected: your sign-in has [b]ended  0 requests" in shown
+        shown = await _status_bar(app, "sign-in")
         server.shutdown()
+    assert "t  Disconnected: your sign-in has [b]ended  0 requests" in shown

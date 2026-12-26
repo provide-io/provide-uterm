@@ -200,6 +200,7 @@ class StateStore:
         from fastapi import WebSocketException
 
         from provide.uterm.server.bridge.hub.core import BrowserRoleResolutionError
+        from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
         hub = self._hub
         role = "viewer"
@@ -215,7 +216,7 @@ class StateStore:
                     logger.warning("resolve_browser_role_timeout worker_id=%s", worker_id)
                     self.metric("browser_role_resolution_timeout")
                     raise BrowserRoleResolutionError(worker_id) from exc
-        except (BrowserRoleResolutionError, WebSocketException):
+        except (BrowserRoleResolutionError, WebSocketAuthDenied, WebSocketException):
             raise
         except Exception as exc:
             logger.warning("resolve_browser_role_failed worker_id=%s error=%s", worker_id, exc)

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Mutation kill suite for ``app/ws_denial.py`` (wired into
+"""Mutation kill suite for ``ws_denial.py`` (wired into
 ``[tool.mutmut].pytest_add_cli_args_test_selection``).
 
 NOT a coverage suite — ``test_ws_denial.py`` is that, and stays unwired. Every
@@ -31,7 +31,7 @@ import pytest
 from fastapi import FastAPI
 from starlette.websockets import WebSocket
 
-from provide.uterm.server.app.ws_denial import (
+from provide.uterm.server.ws_denial import (
     _UVICORN_INCOMPLETE_HANDSHAKE,
     _UVICORN_LOGGER,
     WebSocketAuthDenied,
