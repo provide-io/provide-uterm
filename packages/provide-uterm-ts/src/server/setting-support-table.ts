@@ -166,7 +166,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "pam.tenant_id": warned(NO_PAM),
   "pam.capture_owner_hook_timeout_s": warned(NO_PAM),
   "pam.require_peer_uids": warned(NO_PAM),
-  "pam.capture_socket_mode": warned(NO_PAM),
+  "pam.capture_socket_mode": applied("who may connect to the sockets that captured logins write to"),
 
   "governance.policy_webhook_url": applied("who is asked before the holder of a lease types"),
   "governance.policy_webhook_secret": applied("what the policy webhook's answers are signed with"),

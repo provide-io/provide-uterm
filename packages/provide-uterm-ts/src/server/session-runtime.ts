@@ -43,6 +43,7 @@ import {
 } from "../connectors/index.ts";
 import { EgressBlockedError } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
+import { CAPTURE_SOCKET_MODE } from "../pty/capture.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import type { Send } from "../shell/web.ts";
@@ -98,6 +99,8 @@ export interface SessionRuntimeOptions {
   detector?: PatternDetector | undefined;
   /** `security.block_private_connector_targets`. Off unless supplied. */
   blockPrivateConnectorTargets?: boolean | undefined;
+  /** `pam.capture_socket_mode`. Its owner alone unless supplied. */
+  captureSocketMode?: number | undefined;
   /** What makes the requests of a shell's commands. The shell itself unless supplied. */
   ushellSend?: Send | undefined;
   /** How long to wait before each further attempt. */
@@ -113,6 +116,8 @@ const REMOTE_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ssh", "telnet", "w
 export interface ConnectorRules {
   /** `security.block_private_connector_targets`. */
   blockPrivate: boolean;
+  /** `pam.capture_socket_mode`: who may connect to a socket this server listens on. */
+  captureSocketMode?: number | undefined;
   /** What makes the requests of a shell's commands, if not the shell itself. */
   ushellSend?: Send | undefined;
 }
@@ -129,6 +134,9 @@ export function connectorSettings(definition: SessionDefinition, rules: Connecto
   const settings = { ...own, input_mode: definition.input_mode };
   if (definition.connector_type === "ushell") {
     return { ...settings, send: rules.ushellSend };
+  }
+  if (definition.connector_type === "pty_capture") {
+    return { ...settings, socket_mode: rules.captureSocketMode ?? CAPTURE_SOCKET_MODE };
   }
   return REMOTE_CONNECTOR_TYPES.has(definition.connector_type)
     ? {
@@ -198,7 +206,8 @@ export class SessionRuntimes {
     this.#recordingSettings =
       options.recordingSettings ?? recordingSettingsFrom(SERVER_CONFIG_DEFAULTS.recording as Record<string, unknown>);
     this.#detector = options.detector;
-    this.#rules = { blockPrivate: options.blockPrivateConnectorTargets ?? false, ushellSend: options.ushellSend };
+    const { blockPrivateConnectorTargets: blockPrivate = false, captureSocketMode, ushellSend } = options;
+    this.#rules = { blockPrivate, captureSocketMode, ushellSend };
     this.#backoffMs = options.backoffMs ?? RETRY_BACKOFF_MS;
     this.#logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   }

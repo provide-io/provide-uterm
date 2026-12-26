@@ -379,6 +379,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
     blockPrivateConnectorTargets: security.block_private_connector_targets,
+    captureSocketMode: section(config, "pam").capture_socket_mode as number,
     ushellSend: ushellSend(
       security.ushell_block_private_addresses,
       outboundWay({ config, outbound: options.outbound }),

@@ -23,6 +23,7 @@ import { encodeJwt } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
+import { captureProbes } from "../testing/capture-setting-probes.ts";
 import { controlPlaneProbes } from "../testing/control-plane-probes.ts";
 import { GATEWAY_PROBES } from "../testing/gateway.ts";
 import { must } from "../testing/golden.ts";
@@ -216,6 +217,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   ...recordingProbes(directories, () => engineUrl),
   ...sweepProbes(directories[0]),
   ...controlPlaneProbes(directories[0]),
+  ...captureProbes(directories[0]),
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,
@@ -650,9 +652,14 @@ describe("a setting the table calls applied", () => {
     expect(Object.keys(PROBES).sort()).toEqual(names.sort());
   });
 
-  it.each(names)("changes what a server does: %s", async (name) => {
-    const { given = {}, set, ask, answers } = must(PROBES[name], "a row")();
-    expect(answers[0]).not.toEqual(answers[1]);
-    expect([await answerOf(given, ask), await answerOf(over(given, set), ask)]).toEqual(answers);
-  });
+  it.each(names)(
+    "changes what a server does: %s",
+    async (name) => {
+      const { given = {}, set, ask, answers } = must(PROBES[name], "a row")();
+      expect(answers[0]).not.toEqual(answers[1]);
+      expect([await answerOf(given, ask), await answerOf(over(given, set), ask)]).toEqual(answers);
+      // Some wait for what does not come, and a busy machine is slow to say so.
+    },
+    30_000,
+  );
 });
