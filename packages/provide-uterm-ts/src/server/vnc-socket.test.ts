@@ -211,6 +211,20 @@ describe("a console in a browser", () => {
     expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
   });
 
+  it("is over with its session when another page of it was closed before", async () => {
+    const { endpoint } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const pages = [await open(server, path), await open(server, path)] as const;
+    for (const page of pages) {
+      await say(page, ...HELLO);
+      await vi.waitFor(() => expect(page.bytes).toEqual(SCREEN));
+    }
+    await pages[0].leave();
+    await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT);
+    await vi.waitFor(() => expect(pages[1].closed).toEqual({ code: 1000, reason: "session ended" }));
+  });
+
   it("is over when its session is deleted while it is dialled", async () => {
     const server = build();
     const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
