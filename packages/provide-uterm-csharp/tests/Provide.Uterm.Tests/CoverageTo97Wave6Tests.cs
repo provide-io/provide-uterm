@@ -63,6 +63,18 @@ public class CoverageTo97Wave6Tests : IDisposable
     }
 
     [Fact]
+    public async Task Sharing_a_program_ends_with_it()
+    {
+        using var never = new ManualResetEventSlim();
+        Root.WaitForCancel = never.Wait;
+        var sharing = Task.Run(() => Root.Execute(["share", "--command", "true"], TextWriter.Null, TextWriter.Null));
+        var ended = await Task.WhenAny(sharing, Task.Delay(TimeSpan.FromSeconds(20)));
+        never.Set();
+        Assert.Same(sharing, ended);
+        Assert.Equal(0, await sharing);
+    }
+
+    [Fact]
     public async Task ManagerProgram_Run_With_WaitForCancel_Hook()
     {
         var port = FreePort();

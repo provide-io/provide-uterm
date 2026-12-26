@@ -413,7 +413,7 @@ public static class Root
     {
         if (args.Any(a => a is "-h" or "--help"))
         {
-            o.WriteLine("uterm share — share a local process over a tunnel");
+            o.WriteLine("uterm share — share a local process over a tunnel, until it ends or Ctrl-C");
             o.WriteLine("  --command   process to run (default /bin/sh)");
             o.WriteLine("  --url       tunnel WebSocket URL (optional)");
             o.WriteLine("  --token     bearer token");
@@ -446,7 +446,8 @@ public static class Root
             o.WriteLine($"share: process started ({cmd}) running={share.Running}");
             if (!f.ContainsKey("once"))
             {
-                WaitCancel();
+                // Nothing is shared any more once the program has ended.
+                Task.WaitAny(Task.Run(WaitCancel), share.Ended);
             }
         }
         finally

@@ -325,6 +325,9 @@ public sealed class PtyShareSession : IAsyncDisposable
     public string Command { get; }
     public bool Running => _proc is { HasExited: false };
 
+    /// <summary>Done once the program that was started has ended.</summary>
+    internal Task Ended => _proc!.WaitForExitAsync();
+
     public PtyShareSession(string command = "/bin/sh")
     {
         Command = command;
