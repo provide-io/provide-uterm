@@ -7,8 +7,11 @@ package cli
 
 import (
 	"context"
+	"net"
+	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
@@ -34,7 +37,7 @@ func TestStartingASessionAttachesOneWorkerBridge(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	r.mu.Lock()
@@ -44,7 +47,7 @@ func TestStartingASessionAttachesOneWorkerBridge(t *testing.T) {
 		t.Fatal("a started session must attach a worker bridge")
 	}
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession again: %v", err)
 	}
 	r.mu.Lock()
@@ -61,6 +64,64 @@ func TestStartingASessionAttachesOneWorkerBridge(t *testing.T) {
 	}
 }
 
+// What a session prints reaches the hub as the text it stands for: a program of this
+// computer prints UTF-8, and an old board CP437. A character may come in two reads.
+func TestWhatASessionPrintsReachesTheHubAsText(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	speak := make(chan struct{})
+	go func() {
+		if board, err := listener.Accept(); err == nil {
+			<-speak
+			_, _ = board.Write([]byte{0xc9, 0xcd, 0xbb, 0x82})
+		}
+	}()
+	for kind, row := range map[string]struct {
+		config map[string]any
+		typed  func()
+		want   string
+	}{
+		"telnet": {
+			map[string]any{"host": "127.0.0.1", "port": listener.Addr().(*net.TCPAddr).Port},
+			func() { close(speak) }, "\u2554\u2550\u2557\u00e9",
+		},
+		"pty": {
+			map[string]any{"command": "/bin/sh", "args": []any{"-c", `read x; printf 'h\303'; sleep 0.2; printf '\251llo \342\224\200!'; sleep 5`}},
+			func() {}, "h\u00e9llo \u2500!",
+		},
+	} {
+		conn, err := connectors.Build("s1", "S", kind, row.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sink, hubURL := newWorkerSink(t)
+		r := newTestRegistry(t)
+		r.SetHubLink(t.Context(), hub.NewTermHub(hub.TermHubConfig{}), hubURL, "")
+		r.mu.Lock()
+		e := r.entries["provide-shell"]
+		e.conn = conn
+		r.startWorkerBridge(e)
+		link := e.bridge
+		r.mu.Unlock()
+		waitFor(t, "the worker socket", sink.helloed)
+		row.typed()
+		_ = conn.HandleInput(t.Context(), "\n")
+		waitFor(t, kind+" as text", func() bool {
+			sink.mu.Lock()
+			defer sink.mu.Unlock()
+			return strings.HasSuffix(sink.term.String(), row.want)
+		})
+		link.Stop()
+		_ = conn.Stop(t.Context())
+	}
+}
+
 // Stopping a session takes its worker away. A bridge that outlived its
 // connector would keep the session looking leasable after its terminal was
 // gone.
@@ -68,7 +129,7 @@ func TestStoppingASessionDetachesTheWorkerBridge(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	if _, err := r.StopSession(ctx, "provide-shell"); err != nil {
@@ -89,7 +150,7 @@ func TestDeletingASessionDetachesTheWorkerBridge(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	// The entry leaves the map on delete, so hold it to inspect afterwards.
@@ -116,7 +177,7 @@ func TestDeletingASessionDetachesTheWorkerBridge(t *testing.T) {
 // test) gets a live connector and no worker.
 func TestRegistryWithoutAHubLinkAttachesNoWorker(t *testing.T) {
 	r := newTestRegistry(t)
-	if _, err := r.StartSession(context.Background(), "provide-shell"); err != nil {
+	if _, err := startSession(context.Background(), r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	r.mu.Lock()
@@ -146,7 +207,7 @@ func TestWorkersAttachedNeedsBothHalves(t *testing.T) {
 	if r.WorkersAttached() {
 		t.Fatal("a session that has not started is not attached")
 	}
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	if r.WorkersAttached() {

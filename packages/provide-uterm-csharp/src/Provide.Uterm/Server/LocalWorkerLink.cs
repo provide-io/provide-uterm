@@ -329,8 +329,8 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// <summary>
     /// Put the worker's frames where a WebSocket worker's would have gone:
     /// snapshots become the hub's last snapshot, terminal output becomes a
-    /// <c>term</c> event, and every frame but a hello is fanned out to the browsers —
-    /// the same three things <c>HandleWorkerWs</c> does with what it reads. Returns whether
+    /// <c>term</c> event, a hello says who may type, and every other frame is fanned out to the browsers —
+    /// the same things <c>HandleWorkerWs</c> does with what it reads. Returns whether
     /// the hub still takes them from this worker.
     /// </summary>
     private async Task<bool> PublishAsync(
@@ -339,8 +339,16 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         foreach (var frame in frames)
         {
             var type = frame.TryGetValue("type", out var t) ? t?.ToString() ?? "term" : "term";
-            // For the hub, which set the mode it names itself: no browser is told.
-            if (type == "worker_hello") continue;
+            if (type == "worker_hello")
+            {
+                // For the hub, which tells the browsers what it makes of it: a session that somebody
+                // watched before it ran says there for the first time who may type.
+                var (isCurrent, isApplied) = _hub.Conn.SetWorkerHelloFrame(_workerId, this, (string)frame["input_mode"]!);
+                if (!isCurrent) return false;
+                if (isApplied) await _hub.Conn.BroadcastHijackStateAsync(_workerId, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
             var shown = frame;
             bool accepted;
             if (type == "snapshot")

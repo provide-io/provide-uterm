@@ -48,7 +48,7 @@ type recordRefusal struct {
 // AdoptLogins creates the sessions of the logins that opened while no server was
 // there, as if they opened now. Call it once, at startup, after the sessions kept
 // across the restart are back: a login that has one keeps it. A record that does
-// not pass is left where it is.
+// not pass, or that no session could be made of, is left where it is and counts as skipped.
 func (p *PamIntegration) AdoptLogins(ctx context.Context) (adopted, skipped int) {
 	dir := captureBase(p.cfg)
 	if p.cfg.Mode != "capture" || dir == "" {
@@ -73,8 +73,12 @@ func (p *PamIntegration) AdoptLogins(ctx context.Context) (adopted, skipped int)
 			p.skipped(filepath.Join(dir, name), refusal)
 			continue
 		}
+		if !p.onOpen(ctx, ev, true) {
+			skipped++
+			p.logger.Warn("pam_capture_adopt_failed", "username", ev.Username, "pid", ev.PID)
+			continue
+		}
 		adopted++
-		p.onOpen(ctx, ev, true)
 		p.logger.Info("pam_capture_adopted", "username", ev.Username, "pid", ev.PID)
 	}
 	if adopted+skipped > 0 {

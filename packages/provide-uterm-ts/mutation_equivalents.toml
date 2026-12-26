@@ -718,3 +718,14 @@ reason = """\
 createPrivateKey makes asymmetric keys only, and Node gives each of those its \
 details, if empty ones.\
 """
+
+[[equivalent]]
+file = "src/server/page-routes.ts"
+mutator = "StringLiteral"
+code = 'const bytes = Buffer.from(one, (one.codePointAt(0) as number) < 256 ? "latin1" : "utf8");'
+original = '"utf8"'
+replacement = '""'
+reason = """\
+Buffer.from takes an encoding that is empty for the one it has by itself, which \
+is UTF-8.\
+"""

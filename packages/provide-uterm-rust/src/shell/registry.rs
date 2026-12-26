@@ -10,11 +10,38 @@ use serde_json::{Map, Value};
 
 use super::context::{CommandOutput, ShellContext};
 use super::output::{error_msg, fmt_table, info_msg, success_msg, CYAN, DIM, RESET};
-use crate::pycompat::{split_word, str_value, strip, truthy};
+use crate::pycompat::{
+    dumps_map, loads, spelled_out, split_word, str_value, strip, truthy, DumpsOptions,
+};
 use crate::session::BoxError;
 
 /// The prefix of the session entries in the KV registry.
 const KV_PREFIX: &str = "session:";
+
+/// What a tunnel is opened with, as itself or as a digest. It stands in the
+/// tunnel's entry for the session's object, and for nobody who reads the entry.
+const TUNNEL_SECRETS: [&str; 10] = [
+    "worker_token",
+    "worker_token_hash",
+    "share_token",
+    "share_token_hash",
+    "share_invite_token",
+    "share_invite_hash",
+    "control_token",
+    "control_token_hash",
+    "control_invite_token",
+    "control_invite_hash",
+];
+
+/// A stored entry without what its tunnel is opened with, since a shell is
+/// recorded. What is no entry has nothing of the kind, and stays as it is.
+fn entry_as_shown(stored: String) -> String {
+    let Ok(Value::Object(mut entry)) = loads(&spelled_out(&stored)) else {
+        return stored;
+    };
+    entry.retain(|name, _| !TUNNEL_SECRETS.contains(&name.as_str()));
+    dumps_map(&entry, &DumpsOptions::WIRE)
+}
 
 /// `result`'s text, or its error's, as a command's output.
 fn finish(result: Result<String, BoxError>) -> CommandOutput {
@@ -111,7 +138,8 @@ pub(super) async fn kv(ctx: &ShellContext, arg: &str) -> CommandOutput {
         "get" if arg.is_empty() => usage("kv get <key>"),
         "get" => {
             let key = with_prefix(arg);
-            finish(kv.get(&key).await.map(|v| key_value(&key, v.as_deref())))
+            let entry = kv.get(&key).await;
+            finish(entry.map(|v| key_value(&key, v.map(entry_as_shown).as_deref())))
         }
         "set" => {
             let (key, value) = split_word(arg);

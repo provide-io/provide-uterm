@@ -40,9 +40,7 @@ pub(super) async fn dial(
         };
         match connect_async_tls_with_config(request, Some(config), true, Some(connector)).await {
             Ok((stream, _)) => Ok(stream),
-            Err(WsError::Http(response)) => {
-                Err(WsConnectError::Refused(response.status().as_u16()))
-            }
+            Err(WsError::Http(response)) => Err(WsConnectError::refused(&response)),
             Err(error) => Err(WsConnectError::Failed(error.to_string())),
         }
     };

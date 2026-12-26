@@ -11,7 +11,6 @@ import {
   buildTelnetHandshake,
   DEFAULT_NEGOTIATION_DELAY_S,
   DEFAULT_TELNET_SERVER_PORT,
-  portOf,
   type RunningTelnetServer,
   resolveBind,
   startTelnetServer,
@@ -122,15 +121,6 @@ describe("what a client is told on arrival", () => {
 
   it("builds the same bytes every time", () => {
     expect([...buildTelnetHandshake()]).toEqual([...buildTelnetHandshake()]);
-  });
-
-  it("reads the port off a listening server, and refuses to guess", () => {
-    // A caller that asked for port zero needs the one it actually got; a
-    // server on a Unix socket has no port to give, and saying so beats
-    // inventing one.
-    expect(portOf({ address: "127.0.0.1", family: "IPv4", port: 4242 })).toBe(4242);
-    expect(() => portOf(null)).toThrow("not listening on a network address");
-    expect(() => portOf("/tmp/somewhere.sock")).toThrow("not listening on a network address");
   });
 
   it("waits for real when nobody says how", { timeout: 10_000 }, async () => {

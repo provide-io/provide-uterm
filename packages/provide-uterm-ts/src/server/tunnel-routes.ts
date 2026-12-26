@@ -256,7 +256,7 @@ function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response
   // Whoever else may connect, a session that is shared takes nobody without a token of the two.
   const isShared = tunnels.typeOf(workerId) !== undefined;
   const isForAll = isShared ? hub.isWorkerToken(token) : hub.admitsWorker(token);
-  const isAgent = !isForAll && isShared && tunnels.admitsAgent(workerId, token, clientAddress);
+  const isAgent = !isForAll && tunnels.admitsAgent(workerId, token, clientAddress);
   if (!isForAll && !isAgent) {
     return malformedId(workerId) ?? unauthenticated();
   }

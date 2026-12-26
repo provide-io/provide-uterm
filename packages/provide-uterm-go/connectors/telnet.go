@@ -22,12 +22,15 @@ func newTelnet(sessionID, displayName string, config map[string]any) (*transport
 		return nil, err
 	}
 	host := configStr(config, "host", defaults.TelnetHost)
-	port := configInt(config, "port", defaults.TelnetRemotePort)
+	port, err := configPort(config, defaults.TelnetRemotePort)
+	if err != nil {
+		return nil, err
+	}
 	inputMode := configStr(config, "input_mode", "open")
 
 	build := func() *termsession.TransportSession {
 		return termsession.NewTelnetSession(host, port, termsession.TelnetOptions{})
 	}
-	upstream := fmt.Sprintf("telnet://%s:%d", host, port)
+	upstream := []string{"host: " + host, fmt.Sprintf("port: %d", port)}
 	return newTransportConnector(sessionID, displayName, "telnet", upstream, inputMode, build), nil
 }

@@ -59,7 +59,7 @@ async fn a_target_lives_from_creation_to_deletion() {
     let server = start().await;
     let oper = member("oper1", "operator", "acme");
     let body = json!({
-        "display_name": "Console", "protocol": "RFB", "endpoint": "rfb://VM.example:5900",
+        "display_name": "Console", "protocol": "rfb", "endpoint": "rfb://VM.example:5900",
         "secret": "s3cret-value", "width": "800", "config": {"tls": true}, // pragma: allowlist secret
     });
     let reply = server.send("POST", TARGETS, &oper, Some(&body)).await;

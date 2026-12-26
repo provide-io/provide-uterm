@@ -57,6 +57,7 @@ public class CoverageTo99Wave8Tests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            InputMode = "hijack",
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",

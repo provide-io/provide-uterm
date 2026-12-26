@@ -51,7 +51,7 @@ describe("finding a program", () => {
   });
 
   it("takes the user's shell when there is no command", () => {
-    expect(programOf(["sh", "-c", "x"], ENV)).toEqual(["/bin/sh", "-c", "x"]);
+    expect(programOf(["sh", "-c", "x"], { PATH: "/bin" })).toEqual(["/bin/sh", "-c", "x"]);
     expect(programOf([], { SHELL: "/bin/cat" })).toEqual(["/bin/cat"]);
     expect(programOf([], { SHELL: "" })).toEqual(["/bin/sh"]);
     expect(() => programOf(["nothing-like-it"], ENV)).toThrow("cannot start nothing-like-it: no such program");

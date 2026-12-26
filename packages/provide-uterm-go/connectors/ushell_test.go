@@ -66,9 +66,8 @@ func TestUshellConnector(t *testing.T) {
 	if _, err := c.(*UshellConnector).keys.Write([]byte("typed early")); err != nil {
 		t.Error(err)
 	}
-	eventually(t, "the echo", func() bool { return strings.Contains(c.Snapshot().Screen, "typed early") })
-	if heard.all() != "" {
-		t.Errorf("says %q before the hub knows its mode", heard.all())
+	if err := c.Clear(); err != nil || c.Snapshot().Screen != shell.ClearScreen+shell.Prompt || heard.all() != "" {
+		t.Errorf("before the hub knows its mode: %v, shows %q, says %q", err, c.Snapshot().Screen, heard.all())
 	}
 	if shown := c.Snapshot(); shown.Cols != 80 || shown.PromptDetected == nil || shown.CapturedAt == 0 ||
 		c.Frame()["screen"] != shown.Screen {
@@ -85,8 +84,10 @@ func TestUshellConnector(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if err := c.Clear(); err != nil || c.Snapshot().Screen != shell.ClearScreen+shell.Prompt {
-		t.Errorf("cleared: %v %q", err, c.Snapshot().Screen)
+	eventually(t, "the echo", func() bool { return strings.HasSuffix(heard.all(), "term <nil>typed early") })
+	if err := c.Clear(); err != nil || c.Snapshot().Screen != shell.ClearScreen+shell.Prompt ||
+		!strings.HasSuffix(heard.all(), "term <nil>typed early\nterm <nil>"+shell.ClearScreen+shell.Prompt) {
+		t.Errorf("cleared: %v, shows %q, says %q", err, c.Snapshot().Screen, heard.all())
 	}
 
 	// A command that waits holds up nobody, and ends with the session.

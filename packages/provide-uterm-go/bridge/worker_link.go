@@ -117,8 +117,9 @@ type Config struct {
 	ResumeToken string
 	// Encoding selects how raw terminal bytes become the term-frame string:
 	// "cp437" (default — matches the Python worker_link, which decodes BBS
-	// output to Unicode box-drawing before framing) or "latin-1" (the
-	// byte-faithful shim).
+	// output to Unicode box-drawing before framing), "latin-1" (the
+	// byte-faithful shim) or "utf-8" (the session's watchers are given whole
+	// characters of it).
 	Encoding string
 	// DialTimeout bounds a single connection attempt (default 30s).
 	DialTimeout time.Duration
@@ -141,6 +142,9 @@ type Config struct {
 	// screenChanged): for a session that only passes on what somebody else's
 	// terminal shows, as the reference's capture connector does.
 	ScreensOnRequest bool
+	// NextWait, when set, says how long to wait before each further attempt to connect,
+	// however well the last one went; nil waits as the bridge does by itself.
+	NextWait func() time.Duration
 	// GaveUp, when set, is called when the bridge has stopped by itself, which it does
 	// when another connection cannot help. It must not call Stop, which waits for it.
 	GaveUp func(why error)
@@ -168,6 +172,7 @@ type TermBridge struct {
 	screensOnRequest  bool
 	gaveUp            func(why error)
 
+	nextWait func() time.Duration
 	// reconnectBackoff is the backoff schedule (overridable in tests).
 	reconnectBackoff []time.Duration
 	// settleTick is how often a recorded connection's settle loop offers the
@@ -255,6 +260,7 @@ func New(cfg Config) *TermBridge {
 		recordScreens:     cfg.RecordScreens && cfg.Observer != nil,
 		screensOnRequest:  cfg.ScreensOnRequest,
 		gaveUp:            cfg.GaveUp,
+		nextWait:          cfg.NextWait,
 		reconnectBackoff:  defaultReconnectBackoff,
 		settleTick:        defaultSettleTick,
 		pushDelay:         defaultPushDelay,
@@ -267,12 +273,17 @@ func New(cfg Config) *TermBridge {
 // encodeTermBytes converts raw terminal bytes to the term-frame string using
 // the configured encoding. The Python worker_link decodes with
 // encoding="cp437" (errors="replace") by default, so downstream consumers see
-// Unicode box-drawing; "latin-1" keeps the byte-faithful shim.
+// Unicode box-drawing; "latin-1" keeps the byte-faithful shim, and "utf-8" is text
+// already.
 func (b *TermBridge) encodeTermBytes(raw []byte) string {
-	if b.encoding == "latin-1" {
+	switch b.encoding {
+	case "utf-8":
+		return screen.DecodeUTF8(raw)
+	case "latin-1":
 		return controlchannel.WSBytesToChannelStr(raw)
+	default:
+		return screen.DecodeCP437(raw)
 	}
-	return screen.DecodeCP437(raw)
 }
 
 // RegisterMessageHandler registers an app-specific control-message handler.
@@ -434,6 +445,9 @@ func (b *TermBridge) run(ctx context.Context) {
 		}
 		delay := b.reconnectBackoff[min(attempt, len(b.reconnectBackoff)-1)]
 		attempt++
+		if b.nextWait != nil {
+			delay = b.nextWait()
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-b.upstreamEnded():

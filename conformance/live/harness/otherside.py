@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
 import struct
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -32,6 +33,7 @@ LAST_WORDS: Final = "these are the last words"
 LOGGED_IN: Final = "logged-in"
 
 _HOST: Final = "127.0.0.1"
+_LATE_S: Final = 1.0
 _NEW_LINE: Final = "\r\n"
 #: The channel of the capture wire that carries what a program wrote.
 _CAPTURED_OUTPUT: Final = 0x01
@@ -79,6 +81,28 @@ async def telnet(_folder: Path) -> AsyncIterator[dict[str, Any]]:
     async with server:
         host, port = server.sockets[0].getsockname()
         yield {"host": host, "port": port}
+
+
+@contextlib.asynccontextmanager
+async def telnet_late(_folder: Path) -> AsyncIterator[dict[str, Any]]:
+    """The same, and nobody listens there for the first second."""
+    with socket.socket() as finder:
+        finder.bind((_HOST, 0))
+        host, port = finder.getsockname()
+
+    async def comes() -> None:
+        await asyncio.sleep(_LATE_S)
+        async with await asyncio.start_server(_over_streams, host, port) as server:
+            await server.serve_forever()
+
+    coming = asyncio.create_task(comes())
+    try:
+        yield {"host": host, "port": port}
+    finally:
+        coming.cancel()
+        # What kept it from listening is the harness's fault, and not the server's.
+        with contextlib.suppress(asyncio.CancelledError):
+            await coming
 
 
 @contextlib.asynccontextmanager
@@ -163,7 +187,7 @@ async def program(_folder: Path) -> AsyncIterator[dict[str, Any]]:
 
 @contextlib.asynccontextmanager
 async def captured(folder: Path) -> AsyncIterator[dict[str, Any]]:
-    """A program whose output a shim sends to the server, and whose keys come over a socket of its own."""
+    """Programs, one after the other, whose output a shim sends and whose keys come over a socket of its own."""
     capture, keys = folder / "c.sock", folder / "k.sock"
     typed: asyncio.Queue[bytes] = asyncio.Queue()
 
@@ -175,6 +199,11 @@ async def captured(folder: Path) -> AsyncIterator[dict[str, Any]]:
     async def shim() -> None:
         while not capture.exists():
             await asyncio.sleep(0.02)
+        while True:
+            await one_program()
+            await asyncio.sleep(_LATE_S)
+
+    async def one_program() -> None:
         _reader, writer = await asyncio.open_unix_connection(str(capture))
 
         async def say(text: str) -> None:
@@ -209,6 +238,7 @@ OTHER_SIDES: Final = {
     "shell": nobody,
     "ushell": nobody,
     "telnet": telnet,
+    "telnet_late": telnet_late,
     "ssh": ssh,
     "ssh_revoked": ssh_revoked,
     "websocket": websocket,

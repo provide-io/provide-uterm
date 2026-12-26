@@ -278,7 +278,7 @@ func TestEventReadersNeedAKnownStanding(t *testing.T) {
 		})
 	})
 	rec := httptest.NewRecorder()
-	source, ok := ts.srv.openEvents(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody), bus, eventSession, nil)
+	source, ok := ts.srv.openEvents(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody), bus, eventSession, "", nil)
 	if ok || source != nil || rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
 		t.Errorf("%v %d %s", ok, rec.Code, rec.Body.String())
 	}

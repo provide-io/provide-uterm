@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 from provide.uterm.shell.commands import CommandDispatcher
 
@@ -140,6 +143,35 @@ async def test_cmd_kv_get_missing_key():
     d = make_dispatcher(make_kv_ctx(kv))
     frames = await d.dispatch("kv get missing")
     assert "key not found" in first_data(frames)
+
+
+async def _shown(value: str) -> str:
+    """What ``kv get`` shows of what is stored."""
+    kv = AsyncMock()
+    kv.get = AsyncMock(return_value=value)
+    [said] = await make_dispatcher(make_kv_ctx(kv)).dispatch("kv get s1")
+    return said.split("\r\n")[1]
+
+
+async def test_cmd_kv_get_leaves_out_what_a_tunnel_is_opened_with():
+    """What a shell shows is recorded, and an entry holds what lets somebody into its tunnel."""
+    secrets = [f"{who}_{what}" for who in ("worker", "share", "control") for what in ("token", "token_hash")]
+    secrets += [f"{who}_invite_{what}" for who in ("share", "control") for what in ("token", "hash")]
+    entry = {"session_id": "s1"} | dict.fromkeys(secrets, "not to be seen") | {"share_token_expires_at": 1.5}
+    assert await _shown(json.dumps(entry)) == '{"session_id":"s1","share_token_expires_at":1.5}'
+
+
+@pytest.mark.parametrize("value", ["two  words", "[1, 2]", "null", '"share_token"', "{", "{" * 5000])
+async def test_cmd_kv_get_shows_what_is_no_entry_as_it_is(value: str):
+    assert await _shown(value) == value
+
+
+async def test_cmd_kv_get_shows_text_that_can_be_sent():
+    """A name may have half of a pair of surrogates in it, which no text that goes out can."""
+    assert (
+        await _shown('{"display_name": "\\u00e9 \\ud83d\\ude00 \\ud83d"}')
+        == '{"display_name":"\u00e9 \U0001f600 \\ud83d"}'
+    )
 
 
 async def test_cmd_kv_get_exception():

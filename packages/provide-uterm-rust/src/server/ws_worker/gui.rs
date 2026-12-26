@@ -20,6 +20,7 @@ use super::hijack::lease;
 use crate::graphical::Scope;
 use crate::gui::{encode_image, GraphicalSession, GuiError};
 use crate::hub::{HijackSession, SessionEnd};
+use crate::pycompat::parse_int;
 use crate::server::body::required_object;
 use crate::server::routes::RouteGroup;
 use crate::server::state::AppState;
@@ -72,7 +73,7 @@ impl Lenient {
     pub(super) fn int(&self, name: &str) -> i64 {
         match self.0.get(name) {
             Some(Value::Number(number)) => number.as_i64().unwrap_or(0),
-            Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
+            Some(Value::String(text)) => parse_int(text).unwrap_or(0),
             _ => 0,
         }
     }

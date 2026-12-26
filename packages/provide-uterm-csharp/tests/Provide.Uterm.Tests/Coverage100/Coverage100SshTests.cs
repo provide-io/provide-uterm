@@ -5,8 +5,14 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Org.BouncyCastle.Asn1.Pkcs;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Utilities;
+using Org.BouncyCastle.Pkcs;
+using Org.BouncyCastle.Security;
 using Provide.Uterm.Transports;
 using Renci.SshNet;
+using Renci.SshNet.Security;
 
 namespace Provide.Uterm.Tests.Coverage100;
 
@@ -17,7 +23,7 @@ namespace Provide.Uterm.Tests.Coverage100;
 public sealed class Coverage100SshTests
 {
 
-    private static ConnectOptions Ssh(string user = "u", string password = "p", bool insecure = true, List<string>? knownHosts = null, SshKeyAuth? key = null) =>
+    private static ConnectOptions Ssh(string user = "u", string? password = "p", bool insecure = true, List<string>? knownHosts = null, SshKeyAuth? key = null) =>
         new()
         {
             Ssh = new SshOptions
@@ -26,7 +32,7 @@ public sealed class Coverage100SshTests
                 Password = password,
                 InsecureSkipHostKeyVerify = insecure,
                 KnownHostsFiles = knownHosts ?? new(),
-                Key = key ?? new SshKeyAuth(),
+                Keys = key is null ? [] : [key],
             },
         };
 
@@ -76,31 +82,19 @@ public sealed class Coverage100SshTests
     }
 
     [Fact]
-    public async Task Ssh_connector_starts_a_live_session_and_relays_input()
-    {
-        using var server = new LoopbackSshServer();
-        var connector = new Connectors.SshConnector("127.0.0.1", server.Port, Ssh());
-        await connector.StartAsync();
-        Assert.True(connector.IsConnected());
-        await connector.HandleInputAsync("x");
-        await connector.StopAsync();
-        Assert.False(connector.IsConnected());
-    }
-
-    [Fact]
     public async Task Ssh_key_auth_with_and_without_a_passphrase()
     {
         using var server = new LoopbackSshServer();
         using var rsa = RSA.Create(2048);
 
         var plain = new SshTransport();
-        await plain.ConnectAsync("127.0.0.1", server.Port, Ssh(password: "", key: new SshKeyAuth { PrivateKeyPem = Encoding.UTF8.GetBytes(rsa.ExportRSAPrivateKeyPem()) }));
+        await plain.ConnectAsync("127.0.0.1", server.Port, Ssh(password: null, key: new SshKeyAuth { PrivateKeyPem = Encoding.UTF8.GetBytes(rsa.ExportRSAPrivateKeyPem()) }));
         Assert.True(plain.IsConnected());
         await plain.DisconnectAsync();
 
         var pbe = new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000);
         var locked = new SshTransport();
-        await locked.ConnectAsync("127.0.0.1", server.Port, Ssh(password: "", key: new SshKeyAuth
+        await locked.ConnectAsync("127.0.0.1", server.Port, Ssh(password: null, key: new SshKeyAuth
         {
             PrivateKeyPem = Encoding.UTF8.GetBytes(rsa.ExportEncryptedPkcs8PrivateKeyPem("pw", pbe)),
             Passphrase = "pw"u8.ToArray(),
@@ -109,13 +103,36 @@ public sealed class Coverage100SshTests
         await locked.DisconnectAsync();
     }
 
+    /// <summary>The key itself, whether its file is in the form of PKCS #8, locked or not, or in that of OpenSSH.</summary>
     [Fact]
-    public async Task Ssh_requires_a_user_a_credential_and_a_host_key_policy()
+    public void An_ed25519_key_is_the_same_in_every_kind_of_file()
+    {
+        var key = new Ed25519PrivateKeyParameters([.. Enumerable.Repeat((byte)1, 32)]);
+        var pkcs = PrivateKeyInfoFactory.CreatePrivateKeyInfo(key).GetEncoded();
+        using var ssh = SshTransport.PrivateKey(new SshKeyAuth
+        {
+            PrivateKeyPem = Encoding.ASCII.GetBytes(PemEncoding.WriteString("OPENSSH PRIVATE KEY", OpenSshPrivateKeyUtilities.EncodePrivateKey(key))),
+        });
+        var expected = ((KeyHostAlgorithm)ssh.HostKeyAlgorithms.First()).Data;
+        Assert.Equal(key.GeneratePublicKey().GetEncoded(), expected[^32..]);
+
+        using var plain = SshTransport.PrivateKey(new SshKeyAuth { PrivateKeyPem = Encoding.ASCII.GetBytes(PemEncoding.WriteString("PRIVATE KEY", pkcs)) });
+        Assert.Equal(expected, ((KeyHostAlgorithm)plain.HostKeyAlgorithms.First()).Data);
+
+        var sealedKey = PrivateKeyFactory.EncryptKey(PkcsObjectIdentifiers.PbeWithShaAnd3KeyTripleDesCbc, "pw".ToCharArray(), [1, 2, 3, 4, 5, 6, 7, 8], 1000, key);
+        using var opened = SshTransport.PrivateKey(new SshKeyAuth
+        {
+            PrivateKeyPem = Encoding.ASCII.GetBytes(PemEncoding.WriteString("ENCRYPTED PRIVATE KEY", sealedKey)),
+            Passphrase = "pw"u8.ToArray(),
+        });
+        Assert.Equal(expected, ((KeyHostAlgorithm)opened.HostKeyAlgorithms.First()).Data);
+    }
+
+    [Fact]
+    public async Task Ssh_requires_a_user_and_a_host_key_policy()
     {
         var tr = new SshTransport();
         await Assert.ThrowsAsync<ArgumentException>(() => tr.ConnectAsync("127.0.0.1", 1, Ssh(user: "")));
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => tr.ConnectAsync("127.0.0.1", 1, Ssh(password: "")));
-        Assert.Contains("password or private key", ex.Message, StringComparison.Ordinal);
         var none = await Assert.ThrowsAsync<InvalidOperationException>(() => tr.ConnectAsync("127.0.0.1", 1, Ssh(insecure: false)));
         Assert.Contains("set KnownHostsFiles", none.Message, StringComparison.Ordinal);
         var missing = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -208,7 +225,7 @@ public sealed class Coverage100SshTests
             await trusted.DisconnectAsync();
 
             var other = Path.Combine(dir.FullName, "other");
-            await File.WriteAllTextAsync(other, $"[127.0.0.1]:{server.Port} {keyName} {Convert.ToBase64String(new byte[] { 1, 2, 3 })}\n");
+            await File.WriteAllTextAsync(other, $"[127.0.0.1]:{server.Port} {keyName} {Convert.ToBase64String([.. key!, 1])}\n");
             var refused = new SshTransport();
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => refused.ConnectAsync("127.0.0.1", server.Port, Ssh(insecure: false, knownHosts: new() { other })));

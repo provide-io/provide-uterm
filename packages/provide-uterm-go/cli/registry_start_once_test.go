@@ -16,112 +16,128 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-// slowDial is a registry with a session "s" whose dials say when they begin and
-// end with the connector they are given.
-func slowDial(t *testing.T) (r *SessionRegistryImpl, begun chan struct{}, connected chan *fakeConnector) {
+// dialled is what a dial of [slowDial] comes to.
+type dialled struct {
+	conn *fakeConnector
+	err  error
+}
+
+// slowDial is a registry with a session, s, whose dials say on begun that they do, and end
+// with what ends is sent.
+func slowDial(t *testing.T) (r *SessionRegistryImpl, begun chan serverconfig.SessionDefinition, ends chan dialled) {
 	t.Helper()
 	r = NewSessionRegistry(&serverconfig.UtermServerConfig{})
-	begun, connected = make(chan struct{}, 4), make(chan *fakeConnector)
-	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) {
-		begun <- struct{}{}
-		return <-connected, nil
-	}
-	plainSession(t, r, map[string]any{"session_id": "s"})
-	return r, begun, connected
-}
-
-type started struct {
-	status *server.SessionStatus
-	err    error
-}
-
-func startAsync(ctx context.Context, r *SessionRegistryImpl) chan started {
-	done := make(chan started, 1)
-	go func() {
-		status, err := r.StartSession(ctx, "s")
-		done <- started{status, err}
-	}()
-	return done
-}
-
-// However many ask for a session while it is being dialled, it is dialled once,
-// and they all get what became of it.
-func TestASessionIsDialledOnce(t *testing.T) {
-	r, begun, connected := slowDial(t)
-	ctx := context.Background()
-	first := startAsync(ctx, r)
-	<-begun
-	second := startAsync(ctx, r)
-	impatient, cancel := context.WithCancel(ctx)
-	third := startAsync(impatient, r)
-	cancel()
-	if got := <-third; !errors.Is(got.err, context.Canceled) {
-		t.Errorf("one that gave up waiting: %+v", got)
-	}
-	select {
-	case <-begun:
-		t.Fatal("dialled twice")
-	case got := <-second:
-		t.Fatalf("answered before the dial ended: %+v", got)
-	case <-time.After(50 * time.Millisecond):
-	}
-	connected <- newFakeConnector()
-	for _, done := range []chan started{first, second} {
-		if got := <-done; got.err != nil || got.status.LifecycleState != server.LifecycleRunning || !got.status.Connected {
-			t.Errorf("%+v", got)
+	begun, ends = make(chan serverconfig.SessionDefinition, 4), make(chan dialled)
+	r.connect = func(_ context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
+		begun <- def
+		if end := <-ends; end.err != nil {
+			return nil, end.err
+		} else {
+			return end.conn, nil
 		}
 	}
+	plainSession(t, r, map[string]any{"session_id": "s"})
+	return r, begun, ends
 }
 
-// A session stopped while it is dialled stays stopped, one that is deleted then
-// is not found, and what was dialled is hung up.
-func TestASessionStoppedDuringItsDialStaysStopped(t *testing.T) {
-	r, begun, connected := slowDial(t)
+// startNow starts s, which has to be said to be starting, at once.
+func startNow(ctx context.Context, t *testing.T, r *SessionRegistryImpl) {
+	t.Helper()
+	if status, err := r.StartSession(ctx, "s"); err != nil || status.LifecycleState != server.LifecycleStarting {
+		t.Fatalf("%+v, %v", status, err)
+	}
+}
+
+func dialsNoMore(t *testing.T, begun chan serverconfig.SessionDefinition) {
+	t.Helper()
+	select {
+	case <-begun:
+		t.Fatal("dialled once more")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestASessionIsDialledOnce(t *testing.T) {
+	r, begun, ends := slowDial(t)
 	ctx := context.Background()
-	first := startAsync(ctx, r)
+	impatient, cancel := context.WithCancel(ctx)
+	startNow(impatient, t, r)
+	cancel() // The end of who asked for it is not the session's.
+	<-begun
+	startNow(ctx, t, r)
+	dialsNoMore(t, begun)
+	ends <- dialled{conn: newFakeConnector()}
+	if status, err := attempted(ctx, r, "s"); err != nil || status.LifecycleState != server.LifecycleRunning || !status.Connected {
+		t.Errorf("%+v, %v", status, err)
+	}
+	if status, err := r.StartSession(ctx, "s"); err != nil || status.LifecycleState != server.LifecycleRunning {
+		t.Errorf("one that runs: %+v, %v", status, err)
+	}
+	dialsNoMore(t, begun)
+}
+
+func TestASessionStoppedDuringItsDialStaysStopped(t *testing.T) {
+	r, begun, ends := slowDial(t)
+	ctx := context.Background()
+	startNow(ctx, t, r)
 	<-begun
 	if _, err := r.StopSession(ctx, "s"); err != nil {
 		t.Fatal(err)
 	}
+	startNow(ctx, t, r)
+	// The first dial has not ended, and may hold what the second is to have.
+	dialsNoMore(t, begun)
 	late := newFakeConnector()
-	connected <- late
-	if got := <-first; got.err != nil || got.status.LifecycleState != server.LifecycleStopped {
-		t.Errorf("%+v", got)
-	}
+	ends <- dialled{conn: late}
+	<-begun
 	if late.IsConnected() {
 		t.Error("the connector of a stopped session is still connected")
 	}
-
-	second := startAsync(ctx, r)
-	<-begun
-	waiting := startAsync(ctx, r)
 	if err := r.DeleteSession(ctx, "s"); err != nil {
 		t.Fatal(err)
 	}
 	late = newFakeConnector()
-	connected <- late
-	for _, done := range []chan started{second, waiting} {
-		if got := <-done; !errors.Is(got.err, server.ErrSessionNotFound) {
-			t.Errorf("%+v", got)
+	ends <- dialled{conn: late}
+	waitFor(t, "the end of a deleted session's connector", func() bool { return !late.IsConnected() })
+	if _, err := r.GetSession(ctx, "s"); !errors.Is(err, server.ErrSessionNotFound) {
+		t.Errorf("%v", err)
+	}
+	dialsNoMore(t, begun)
+}
+
+// What waits for the end of an earlier dial is stopped like any other.
+func TestASessionThatIsNotYetDialledCanBeStopped(t *testing.T) {
+	r, begun, ends := slowDial(t)
+	ctx := context.Background()
+	for range 2 {
+		startNow(ctx, t, r)
+		if status, err := r.StopSession(ctx, "s"); err != nil || status.LifecycleState != server.LifecycleStopped {
+			t.Fatalf("%+v, %v", status, err)
 		}
 	}
-	if late.IsConnected() {
-		t.Error("the connector of a deleted session is still connected")
+	select {
+	case <-begun: // The first got as far as its dial, or not.
+		ends <- dialled{err: context.Canceled}
+	case <-time.After(50 * time.Millisecond):
+	}
+	r.Shutdown(ctx)
+	dialsNoMore(t, begun)
+	if status, _ := r.GetSession(ctx, "s"); status.LifecycleState != server.LifecycleStopped || status.LastError != nil {
+		t.Errorf("%+v", status)
 	}
 }
 
-// The mode a session was put in while it was dialled is the one it starts in.
 func TestTheModeSetDuringTheDialCounts(t *testing.T) {
-	r, begun, connected := slowDial(t)
+	r, begun, ends := slowDial(t)
 	ctx := context.Background()
-	first := startAsync(ctx, r)
+	startNow(ctx, t, r)
 	<-begun
 	if _, err := r.SetMode(ctx, "s", "hijack"); err != nil {
 		t.Fatal(err)
 	}
 	conn := newFakeConnector()
-	connected <- conn
-	<-first
+	ends <- dialled{conn: conn}
+	_, _ = attempted(ctx, r, "s")
 	if conn.mode != "hijack" {
 		t.Errorf("mode %q", conn.mode)
 	}

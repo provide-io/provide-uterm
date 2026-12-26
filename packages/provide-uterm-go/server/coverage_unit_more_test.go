@@ -205,15 +205,6 @@ func TestAuthRequestCarriesCookies(t *testing.T) {
 	}
 }
 
-func TestMustCIDRPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("mustCIDR should panic on a bad CIDR")
-		}
-	}()
-	_ = mustCIDR("not-a-cidr")
-}
-
 // A list of tags is read the same whether a request or the server wrote it.
 func TestStringListReadsWhatTheServerBuilt(t *testing.T) {
 	want := []string{"a", "b"}

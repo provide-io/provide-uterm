@@ -8,6 +8,7 @@ package tunnelclient
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -188,6 +189,22 @@ func TestConnectFailureRepeatsNoCredentials(t *testing.T) {
 }
 
 // A URL that another server named is reached through the guard or not at all.
+// What a server says of its refusal is shown without its control characters, and its status
+// if it says nothing.
+func TestRefusedBy(t *testing.T) {
+	if refused := RefusedBy(nil); refused != nil {
+		t.Errorf("no answer refuses: %v", refused)
+	}
+	for body, want := range map[string]string{
+		`{"detail": " not\u001b[2J yours "}`: "not[2J yours", `{"detail": 5}`: "HTTP 403", "": "HTTP 403",
+	} {
+		answer := &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(body))}
+		if refused := RefusedBy(answer); refused == nil || refused.Error() != want {
+			t.Errorf("%q: %v", body, refused)
+		}
+	}
+}
+
 func TestAGuardedClient(t *testing.T) {
 	refused := NewGuardedClient("ws://169.254.169.254/t", "tok", nil).Connect(t.Context())
 	if blocked := (*egress.BlockedError)(nil); !errors.As(refused, &blocked) {

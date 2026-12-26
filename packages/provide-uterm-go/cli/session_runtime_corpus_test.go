@@ -90,7 +90,7 @@ func TestSessionRuntimeCorpus(t *testing.T) {
 	}
 	start := func(r *SessionRegistryImpl) {
 		t.Helper()
-		if _, err := r.StartSession(t.Context(), "s1"); err != nil {
+		if _, err := startSession(t.Context(), r, "s1"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,14 +171,14 @@ func canceled() context.Context {
 func TestASessionThatHasEndedCanBeStarted(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := t.Context()
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
 	first, old := r.entries["provide-shell"].bridge, r.entries["provide-shell"].conn.(*fakeConnector)
 	r.mu.Unlock()
 	_ = old.Session().Close(ctx)
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -206,7 +206,7 @@ func TestTheLastWordsOfAProgramReachTheHub(t *testing.T) {
 		SessionID: "s1", ConnectorType: "pty", InputMode: "open",
 		ConnectorConfig: map[string]any{"command": "/bin/sh", "args": []any{"-c", "sleep 0.2; echo last words"}},
 	})
-	if _, err := r.StartSession(t.Context(), "s1"); err != nil {
+	if _, err := startSession(t.Context(), r, "s1"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the end", func() bool {

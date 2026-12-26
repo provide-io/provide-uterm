@@ -121,7 +121,7 @@ func runShare(ctx context.Context, opts shareOptions, out io.Writer) error {
 
 	client := tunnelclient.NewClient(wsEndpoint, info.WorkerTok)
 	if err := client.Connect(sigCtx); err != nil {
-		return fmt.Errorf("cannot connect to tunnel: %w", err)
+		return notOpened(err)
 	}
 	defer func() { _ = client.Close() }()
 

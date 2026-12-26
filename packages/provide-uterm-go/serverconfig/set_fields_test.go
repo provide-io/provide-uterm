@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 func loadText(t *testing.T, text string) (*UtermServerConfig, error) {
@@ -45,11 +47,11 @@ func TestASettingOfTheWrongTypeIsNotIgnored(t *testing.T) {
 		"[[sessions]]\nsession_id = 5":                                "sessions[0].session_id: Input should be a valid string",
 		"[[sessions]]\nsession_id = \"s\"\nauto_start = \"maybe\"":    "sessions[0].auto_start: Input should be a valid boolean, unable to interpret input",
 		"[[sessions]]\nsession_id = \"s\"\nconnector_config = 5":      "sessions[0].connector_config: Input should be a valid dictionary",
-		"[[sessions]]\nsession_id = \"s\"\nkeystroke_queue = \"x\"":   "keystroke_queue: Input should be 'display' or 'replay'",
+		"[[sessions]]\nsession_id = \"s\"\nkeystroke_queue = \"x\"":   "sessions[0].keystroke_queue: Input should be 'display' or 'replay'",
 		"[[sessions]]\nsession_id = \"s\"\ncreated_at = \"monday\"":   "sessions[0].created_at: Input should be a valid datetime",
 		"[[sessions]]\nsession_id = \"s\"\ncreated_at = 12:00:00":     "sessions[0].created_at: Input should be a valid datetime",
-		"[[sessions]]\nsession_id = \"s\"\nconnector_type = \"no\"":   `invalid connector_type for "s": "no"`,
-		"[[sessions]]\nsession_id = \"s\"\nvisibility = [\"public\"]": `invalid visibility for s: "[public]"`,
+		"[[sessions]]\nsession_id = \"s\"\nconnector_type = \"no\"":   `invalid connector_type for 's': 'no' — must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']`,
+		"[[sessions]]\nsession_id = \"s\"\nvisibility = [\"public\"]": `invalid visibility for s: ['public']`,
 	} {
 		if cfg, err := loadText(t, text); err == nil || err.Error() != want {
 			t.Errorf("%s: %+v, %v", text, cfg, err)
@@ -103,7 +105,7 @@ func TestWhenASessionWasCreated(t *testing.T) {
 // Rates name what they accept, here as in their own check.
 func TestARateThatIsNotFinite(t *testing.T) {
 	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if err := validateRateLimit("rate", value); err == nil || err.Error() != "rate must be a finite number >= 1.0, got: "+pyFloat(value) {
+		if err := validateRateLimit("rate", value); err == nil || err.Error() != "rate must be a finite number >= 1.0, got: "+pynumber.Repr(value) {
 			t.Errorf("%v: %v", value, err)
 		}
 	}

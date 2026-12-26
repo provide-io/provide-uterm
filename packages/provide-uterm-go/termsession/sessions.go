@@ -6,11 +6,15 @@
 package termsession
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // TelnetOptions configure ConnectTelnet.
@@ -21,6 +25,8 @@ type TelnetOptions struct {
 	Term string
 	// ConnectTimeout defaults to 30s.
 	ConnectTimeout time.Duration
+	// ReceiveEncoding is what the output is read as (see Options.ReceiveEncoding).
+	ReceiveEncoding emulator.Encoding
 	// ControlFrames enables inline DLE/STX control-frame parsing (see
 	// Options.ControlFrames). Off by default.
 	ControlFrames bool
@@ -31,30 +37,30 @@ type TelnetOptions struct {
 // CP437 send encoding preserves the high-byte/ANSI conventions BBS servers
 // expect. Call Connect to dial. Port of telnet_session.TelnetSession.
 func NewTelnetSession(host string, port int, opts TelnetOptions) *TransportSession {
-	if opts.Cols <= 0 {
-		opts.Cols = 80
-	}
-	if opts.Rows <= 0 {
-		opts.Rows = 25
-	}
-	if opts.Term == "" {
-		opts.Term = "ANSI"
-	}
-	if opts.ConnectTimeout == 0 {
-		opts.ConnectTimeout = 30 * time.Second
-	}
 	transport := transports.NewTelnetTransport()
 	connect := func(ctx context.Context) error {
-		return transport.Connect(ctx, host, port, transports.ConnectOptions{
-			Cols:    opts.Cols,
-			Rows:    opts.Rows,
-			Term:    opts.Term,
-			Timeout: opts.ConnectTimeout,
-		})
+		return transport.Connect(ctx, host, port, opts.connection())
 	}
 	return New(transport, connect, Options{
-		Cols: opts.Cols, Rows: opts.Rows, SendEncoding: EncodingCP437, ControlFrames: opts.ControlFrames,
+		Cols: opts.Cols, Rows: opts.Rows, SendEncoding: EncodingCP437, ReceiveEncoding: opts.ReceiveEncoding,
+		ControlFrames: opts.ControlFrames,
 	})
+}
+
+// connection is what the transport is told, the defaults filled in.
+func (o TelnetOptions) connection() transports.ConnectOptions {
+	return transports.ConnectOptions{
+		Cols: orElse(o.Cols, 80), Rows: orElse(o.Rows, 25), Term: cmp.Or(o.Term, "ANSI"),
+		Timeout: cmp.Or(o.ConnectTimeout, 30*time.Second),
+	}
+}
+
+// orElse is size, or usual if it is none.
+func orElse(size, usual int) int {
+	if size <= 0 {
+		return usual
+	}
+	return size
 }
 
 // ConnectTelnet dials a telnet server and returns a connected session. Port
@@ -76,37 +82,51 @@ type WSOptions struct {
 	Origin string
 	// AdditionalHeaders are extra upgrade headers.
 	AdditionalHeaders http.Header
+	// OpenTimeout is how long opening the connection may take; 0 is 10 seconds.
+	OpenTimeout time.Duration
+	// PingInterval is how long the peer says nothing before it is asked whether it is
+	// there, and PingTimeout how long it has for its answer; 0 is 20 seconds.
+	PingInterval, PingTimeout time.Duration
+	// CloseTimeout is how long the peer has to answer the close (see
+	// transports.WSOptions).
+	CloseTimeout time.Duration
+	// ReceiveEncoding is what the output is read as (see Options.ReceiveEncoding).
+	ReceiveEncoding emulator.Encoding
+	// TextFrames, BinaryAsUTF8 and Received are as in transports.WSOptions. The output
+	// that comes of them is read as ReceiveEncoding.
+	TextFrames   transports.TextEncoding
+	BinaryAsUTF8 bool
+	Received     func(bytes int)
 	// ControlFrames enables inline DLE/STX control-frame parsing (see
 	// Options.ControlFrames). Off by default.
 	ControlFrames bool
 }
 
 // NewWSSession builds a WebSocket-backed TransportSession (UTF-8 send
-// encoding). Call Connect to dial. Port of ws_session.WebSocketSession —
-// keepalive tuning (the Python ping_interval/ping_timeout knobs) is handled
-// inside coder/websocket and is not exposed here.
+// encoding). Call Connect to dial. Port of ws_session.WebSocketSession.
 func NewWSSession(url string, opts WSOptions) *TransportSession {
-	if opts.Cols <= 0 {
-		opts.Cols = 80
-	}
-	if opts.Rows <= 0 {
-		opts.Rows = 25
-	}
 	transport := transports.NewWebSocketTransport()
 	connect := func(ctx context.Context) error {
-		return transport.Connect(ctx, "", 0, transports.ConnectOptions{
-			Cols: opts.Cols,
-			Rows: opts.Rows,
-			WS: transports.WSOptions{
-				URL:     url,
-				Origin:  opts.Origin,
-				Headers: opts.AdditionalHeaders,
-			},
-		})
+		return transport.Connect(ctx, "", 0, opts.connection(url))
 	}
 	return New(transport, connect, Options{
-		Cols: opts.Cols, Rows: opts.Rows, SendEncoding: EncodingUTF8, ControlFrames: opts.ControlFrames,
+		Cols: opts.Cols, Rows: opts.Rows, SendEncoding: EncodingUTF8, ReceiveEncoding: opts.ReceiveEncoding,
+		ControlFrames: opts.ControlFrames,
 	})
+}
+
+// connection is what the transport is told, the defaults filled in.
+func (o WSOptions) connection(url string) transports.ConnectOptions {
+	usual := wsalive.Usual()
+	return transports.ConnectOptions{
+		Cols: orElse(o.Cols, 80), Rows: orElse(o.Rows, 25), Timeout: o.OpenTimeout,
+		WS: transports.WSOptions{
+			URL: url, Origin: o.Origin, Headers: o.AdditionalHeaders,
+			Asking:       wsalive.Asking{Every: cmp.Or(o.PingInterval, usual.Every), Within: cmp.Or(o.PingTimeout, usual.Within)},
+			CloseTimeout: cmp.Or(o.CloseTimeout, defaults.WSCloseTimeout*time.Second),
+			TextFrames:   cmp.Or(o.TextFrames, transports.TextLatin1), BinaryAsUTF8: o.BinaryAsUTF8, Received: o.Received,
+		},
+	}
 }
 
 // ConnectWS dials a WebSocket server and returns a connected session. Port

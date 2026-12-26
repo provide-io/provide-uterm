@@ -1,22 +1,20 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Starting, stopping and removing a session.
+//! What becomes of a session that is up, and stopping and removing it.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use tokio_util::sync::CancellationToken;
-
-use super::entry::{bridge_mode, presentable, Entry, Link, Runtime};
-use super::worker::{LinkEnd, SessionObserver, SessionWorker};
-use super::{blocking, definition, info, lock, warn, Inner, Reservation};
+use super::entry::{bridge_mode, presentable, Entry, HubAway, Link, Runtime};
+use super::starting::RETRY_DELAYS;
+use super::worker::{LinkChange, SessionObserver, SessionWorker};
+use super::{blocking, info, lock, warn, Inner, Reservation};
 use crate::bridge::{BridgeConfig, InputMode, LinkError, TermBridge, TermEncoding};
 use crate::connectors::Connector;
 use crate::recording;
 use crate::server::{RegistryError, RegistryResult, SessionLifecycle, SessionStatus};
-use crate::serverconfig::SessionDefinition;
 
 /// How long a removal waits for the session to stop before it puts the
 /// recording away and frees the id regardless.
@@ -32,110 +30,15 @@ const UPSTREAM_ENDED: &str = "the session's program or peer ended";
 /// page being reloaded comes back.
 pub(super) const EMPTY_GRACE_S: f64 = 5.0;
 
-/// Why there is no connector after a start.
-enum StartFailure {
-    /// The session was stopped or deleted meanwhile.
-    Cancelled,
-    Failed(String),
-}
-
 impl Inner {
-    /// Starts a session, unless it is up. What an earlier start left behind,
-    /// whose upstream has ended, is taken down first: its bridge served a
-    /// terminal that is no more.
-    pub(super) async fn start(
-        self: &Arc<Self>,
-        entry: &Arc<Entry>,
-    ) -> RegistryResult<SessionStatus> {
-        let _turn = entry.turn.lock().await;
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(RegistryError::Conflict("the server is stopping".to_owned()));
-        }
-        if entry.connector().is_some_and(|c| c.is_connected()) {
-            self.reattach(entry).await;
-            return Ok(self.status(entry));
-        }
-        let cancel = CancellationToken::new();
-        let left_over = entry.with(|state| {
-            if state.removed {
-                return Err(RegistryError::NotFound);
-            }
-            state.lifecycle = SessionLifecycle::Starting;
-            state.last_error = None;
-            state.hub_away = None;
-            state.stopped_at = None;
-            state.config_pending_restart = false;
-            state.dialing = Some(cancel.clone());
-            Ok(state.runtime.take())
-        })?;
-        if let Some(runtime) = left_over {
-            take_down(entry, runtime).await;
-        }
-
-        let definition = entry.definition();
-        let started = self.connect(entry, &definition, &cancel).await;
-        let runtime = match started {
-            Ok(connector) => match self.link(entry, &connector).await {
-                Ok(link) => Ok(Runtime { connector, link }),
-                Err(error) => {
-                    // A terminal the hub cannot reach is of no use to anybody.
-                    let _ = connector.stop().await;
-                    Err(StartFailure::Failed(error))
-                }
-            },
-            Err(failure) => Err(failure),
-        };
-        let unwanted = entry.with(|state| {
-            state.dialing = None;
-            match runtime {
-                Ok(runtime) if state.removed || cancel.is_cancelled() => {
-                    state.lifecycle = SessionLifecycle::Stopped;
-                    state.stopped_at = Some(self.parts.clock.wall());
-                    Some(runtime)
-                }
-                Ok(runtime) => {
-                    state.lifecycle = SessionLifecycle::Running;
-                    // Changed while it was dialing.
-                    state.config_pending_restart =
-                        state.definition.connector_config != definition.connector_config;
-                    state.runtime = Some(runtime);
-                    None
-                }
-                Err(failure) => {
-                    state.lifecycle = SessionLifecycle::Stopped;
-                    state.stopped_at = Some(self.parts.clock.wall());
-                    if let StartFailure::Failed(error) = failure {
-                        let error = presentable(&error);
-                        warn(&format!(
-                            "session_start_failed session_id={} error={error}",
-                            entry.id
-                        ));
-                        state.last_error = Some(error);
-                    }
-                    None
-                }
-            }
-        });
-        if let Some(connector) = entry.connector() {
-            self.watch_upstream(entry, &connector);
-        }
-        if let Some(runtime) = unwanted {
-            take_down(entry, runtime).await;
-        } else if entry.definition().input_mode != definition.input_mode {
-            // As was this, and nobody could be told.
-            if let Some(connector) = entry.connector() {
-                // A definition's mode is one of the two there are.
-                let _ = connector.set_mode(entry.definition().input_mode.as_str());
-                self.reattach(entry).await;
-            }
-        }
-        Ok(self.status(entry))
-    }
-
     /// Stops the session once what `connector` leads to has ended. It is not
     /// started again: that would run its command once more, which nobody has
     /// asked for.
-    fn watch_upstream(self: &Arc<Self>, entry: &Arc<Entry>, connector: &Arc<dyn Connector>) {
+    pub(super) fn watch_upstream(
+        self: &Arc<Self>,
+        entry: &Arc<Entry>,
+        connector: &Arc<dyn Connector>,
+    ) {
         let Some(session) = connector.session() else {
             return;
         };
@@ -181,39 +84,9 @@ impl Inner {
         });
     }
 
-    /// Builds the connector `definition` asks for, and starts it.
-    async fn connect(
-        &self,
-        entry: &Entry,
-        definition: &SessionDefinition,
-        cancel: &CancellationToken,
-    ) -> Result<Arc<dyn Connector>, StartFailure> {
-        let failed =
-            |error: crate::connectors::ConnectorError| StartFailure::Failed(error.to_string());
-        let settings = definition::connector_settings(definition, self.rules);
-        let connector = (self.build)(definition, &settings).map_err(failed)?;
-        if let Some(keeper) = &entry.keeper {
-            keeper.prepare(&*connector);
-        }
-        let started = tokio::select! {
-            biased;
-            () = cancel.cancelled() => Err(StartFailure::Cancelled),
-            started = connector.start() => started.map_err(failed),
-        };
-        if let Err(failure) = started {
-            // Whatever it had opened by then.
-            let _ = connector.stop().await;
-            return Err(failure);
-        }
-        if let Some(keeper) = &entry.keeper {
-            keeper.attach(Arc::clone(&connector));
-        }
-        Ok(connector)
-    }
-
     /// Attaches a started connector to the hub, if there is a server to do so
     /// through.
-    async fn link(
+    pub(super) async fn link(
         self: &Arc<Self>,
         entry: &Arc<Entry>,
         connector: &Arc<dyn Connector>,
@@ -232,7 +105,7 @@ impl Inner {
         let observer = SessionObserver {
             recorder: entry.recorder.clone(),
             keeper: entry.keeper.clone(),
-            link_changed: Box::new(move |end| watched.link_changed(end)),
+            link_changed: Box::new(move |change| watched.link_changed(change)),
         };
         let mut config = BridgeConfig::new(
             Arc::<SessionWorker>::clone(&worker),
@@ -245,7 +118,8 @@ impl Inner {
         config.bearer_token.clone_from(&link.worker_token);
         config.record_screens = observer.wants_screens();
         config.observer = Some(Arc::new(observer));
-        let bridge = TermBridge::new(config).map_err(|error| error.to_string())?;
+        let bridge = TermBridge::with_backoff(config, RETRY_DELAYS.to_vec())
+            .map_err(|error| error.to_string())?;
         bridge.start().await.map_err(|error| error.to_string())?;
         Ok(Some(Link {
             bridge,
@@ -257,7 +131,7 @@ impl Inner {
     /// Gives a session that is up a new bridge if its own has given up, or
     /// would announce a mode the session no longer has. Call it in the
     /// session's turn.
-    async fn reattach(self: &Arc<Self>, entry: &Arc<Entry>) {
+    pub(super) async fn reattach(self: &Arc<Self>, entry: &Arc<Entry>) {
         let mode = bridge_mode(entry.definition().input_mode);
         let Some((connector, old)) = entry.with(|state| {
             let runtime = state.runtime.as_mut()?;
@@ -290,11 +164,17 @@ impl Inner {
 
     /// Stops a session. A start in progress is given up.
     pub(super) async fn stop(&self, entry: &Entry) -> RegistryResult<SessionStatus> {
-        if let Some(cancel) = entry.with(|state| state.dialing.clone()) {
+        if let Some(cancel) = entry.with(|state| state.starting.clone()) {
             cancel.cancel();
         }
         let _turn = entry.turn.lock().await;
-        let runtime = entry.with(|state| state.runtime.take());
+        let runtime = entry.with(|state| {
+            // One that began since, before this had its turn.
+            if let Some(cancel) = state.starting.take() {
+                cancel.cancel();
+            }
+            state.runtime.take()
+        });
         if let Some(runtime) = runtime {
             take_down(entry, runtime).await;
         }
@@ -444,31 +324,47 @@ struct Watched {
 }
 
 impl Watched {
-    /// A connection to the hub was made, or has ended.
-    fn link_changed(&self, end: Option<LinkEnd<'_>>) {
+    /// A connection to the hub is tried, was made, or has ended.
+    fn link_changed(&self, change: LinkChange<'_>) {
         let (Some(inner), Some(entry)) = (self.inner.upgrade(), self.entry.upgrade()) else {
             return;
         };
-        if end.is_none() {
-            if let Some(worker) = self.worker.upgrade() {
-                worker.begin(self.mode.as_str());
+        let error = match change {
+            LinkChange::Tried => {
+                entry.with(|state| {
+                    if let Some(away) = &mut state.hub_away {
+                        away.tried = true;
+                    }
+                });
+                return;
             }
-        }
-        let error = end.and_then(|end| end.0);
-        let replaced = matches!(error, Some(LinkError::Replaced));
-        let away = error.map(|error| presentable(&error.to_string()));
+            LinkChange::Up => {
+                if let Some(worker) = self.worker.upgrade() {
+                    worker.begin(self.mode.as_str());
+                }
+                None
+            }
+            LinkChange::Ended(error) => error,
+        };
+        let away = error.map(|error| HubAway {
+            error: presentable(&error.to_string()),
+            tried: false,
+        });
         entry.with(|state| state.hub_away.clone_from(&away));
-        if replaced {
+        if let Some(reason) = away.filter(|_| error.is_some_and(LinkError::is_permanent)) {
+            // The bridge does not come back: another worker is in its place,
+            // or the hub will not have it.
             let worker = Weak::clone(&self.worker);
             tokio::spawn(async move {
                 let same = |runtime: &Runtime| {
                     let link = runtime.link.as_ref();
                     link.is_some_and(|link| Weak::ptr_eq(&Arc::downgrade(&link.worker), &worker))
                 };
-                let reason = LinkError::Replaced.to_string();
-                inner.give_up(&entry, same, &reason).await;
+                inner.give_up(&entry, same, &reason.error).await;
             });
-        } else if end.is_some() && bridge_mode(entry.definition().input_mode) != self.mode {
+        } else if matches!(change, LinkChange::Ended(_))
+            && bridge_mode(entry.definition().input_mode) != self.mode
+        {
             // The bridge is about to open another with a mode that is no
             // longer the session's.
             tokio::spawn(async move {
@@ -481,7 +377,7 @@ impl Watched {
 
 /// Takes down what runs for a session. The hub hears of it first: a worker
 /// that outlived its terminal would still look as if it could be hijacked.
-async fn take_down(entry: &Entry, runtime: Runtime) {
+pub(super) async fn take_down(entry: &Entry, runtime: Runtime) {
     if let Some(link) = runtime.link {
         link.bridge.stop().await;
     }

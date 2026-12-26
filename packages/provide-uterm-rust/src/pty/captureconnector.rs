@@ -24,7 +24,7 @@ use super::config::{check_keys, size as configured_size, take_required, take_str
 use super::frame::{py_bool, snapshot, term, worker_hello, TailBuffer};
 use super::socketutil::stopped;
 use super::{lock, warn, CaptureSocket, ConfigError, Frame, PtyError, TerminalSize};
-use crate::pycompat::str_repr;
+use crate::pycompat::{parse_float, str_repr};
 use crate::screen::{decode_utf8, Utf8Decoder};
 
 const NAME: &str = "CaptureConnector";
@@ -525,7 +525,7 @@ fn connect_timeout(config: &Map<String, Value>) -> Result<Duration, ConfigError>
     let seconds = match config.get(key) {
         None | Some(Value::Null) => return Ok(DEFAULT_CONNECT_TIMEOUT),
         Some(Value::Number(number)) => number.as_f64(),
-        Some(Value::String(text)) => text.trim().parse().ok(),
+        Some(Value::String(text)) => parse_float(text),
         Some(_) => None,
     };
     let seconds = seconds.ok_or_else(|| ConfigError::WrongType {

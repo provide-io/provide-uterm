@@ -115,8 +115,8 @@ describe("a connection", () => {
     const isClosed = once(client, "close");
     const shell = await Shell.open(client, {}, variables(20, 200));
     await shell.until(PROMPT);
-    void Shell.open(client, {}, variables(13, 130)).catch(() => undefined);
-    await isClosed;
+    const second = Shell.open(client, {}, variables(13, 130));
+    await Promise.all([isClosed, expect(second).rejects.toThrow()]);
   });
 });
 
@@ -259,7 +259,7 @@ describe("a known key", () => {
       (browser as BrowserPeer).close(1012, "restart");
     }
     await shell.until(LOST);
-    await shell.until(PROMPT);
+    expect(await shell.until(PROMPT)).toContain(PROMPT);
   });
 
   it("waits for a server that has started again, and takes no pass in its first seconds", async () => {

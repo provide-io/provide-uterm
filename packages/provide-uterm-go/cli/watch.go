@@ -22,6 +22,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // urlTunnelRe extracts a tunnel ID from an app/inspect/session/operator/s URL.
@@ -154,12 +156,16 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 // retries are left to the operator (the process is interactive). It follows no
 // redirect: the token is for the server that was asked.
 func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program *tea.Program) {
-	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+	conn, answer, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 		HTTPHeader: header,
 		HTTPClient: egress.NamedClient(nil),
 	})
 	if err != nil {
-		program.Send(connStateMsg{connected: false})
+		var state connStateMsg
+		if refused := tunnelclient.RefusedBy(answer); refused != nil {
+			state.why = refused.Why
+		}
+		program.Send(state)
 		return
 	}
 	conn.SetReadLimit(-1)
@@ -167,7 +173,7 @@ func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program 
 	program.Send(connStateMsg{connected: true})
 	frames := newHTTPFrames()
 	for {
-		typ, msg, rerr := conn.Read(ctx)
+		typ, msg, rerr := wsalive.Read(ctx, conn)
 		if rerr != nil {
 			program.Send(connStateMsg{why: whyEnded(rerr)})
 			return

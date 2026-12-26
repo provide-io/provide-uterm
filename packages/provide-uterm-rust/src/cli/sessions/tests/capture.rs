@@ -119,13 +119,13 @@ async fn a_session_that_stops_leaves_its_last_screen() {
     let dir = Dir::new();
     let (rig, store) = kept(&dir);
     rig.create(session(ID, &dir.socket())).await;
-    rig.sessions.start(ID).await.expect("started");
+    rig.start(ID).await.expect("started");
     show(&dir.socket(), "$ exit").await;
     rig.shows(ID, "$ exit").await;
     rig.sessions.stop(ID).await.expect("stopped");
     assert!(dir.saved(ID).contains("$ exit"));
     // The screen carries over to the next run.
-    rig.sessions.start(ID).await.expect("started");
+    rig.start(ID).await.expect("started");
     show(&dir.socket(), " again").await;
     rig.shows(ID, "again").await;
     rig.sessions.delete(ID).await.expect("deleted");
@@ -140,7 +140,7 @@ async fn a_screen_is_saved_once_output_settles() {
     let dir = Dir::new();
     let (rig, _) = kept(&dir);
     rig.create(session(ID, &dir.socket())).await;
-    rig.sessions.start(ID).await.expect("started");
+    rig.start(ID).await.expect("started");
     let entry = rig.sessions.inner.find(ID).expect("there");
     let keeper = entry.keeper.clone().expect("kept");
     let written = |keeper: Arc<CaptureKeeper>| async move { keeper.written().await };
@@ -181,7 +181,7 @@ async fn a_capture_socket_has_the_servers_mode() {
     let mut asked = session("cap", &dir.socket());
     asked["connector_config"]["socket_mode"] = "0666".into();
     rig.create(asked).await;
-    let status = rig.sessions.start("cap").await.expect("started");
+    let status = rig.start("cap").await.expect("started");
     assert!(status.connected, "{status:?}");
     let mode = std::fs::metadata(dir.socket())
         .expect("a socket")
@@ -236,7 +236,7 @@ async fn a_restored_session_has_its_owner_and_its_screen() {
     let recorder = entry.recorder.as_ref().expect("a recorder");
     assert_eq!(recorder.instance(), record.recording_instance);
 
-    let started = rig.sessions.start(ID).await.expect("started");
+    let started = rig.start(ID).await.expect("started");
     assert!(started.connected, "{started:?}");
     let screen = rig.sessions.last_snapshot(ID).await.expect("fine");
     let screen = screen.expect("a screen");
@@ -282,7 +282,7 @@ async fn a_running_capture_takes_a_new_size_but_not_another_socket() {
     let dir = Dir::new();
     let (rig, _) = kept(&dir);
     rig.create(session(ID, &dir.socket())).await;
-    rig.sessions.start(ID).await.expect("started");
+    rig.start(ID).await.expect("started");
     let wide = "x".repeat(90);
     show(&dir.socket(), &wide).await;
     rig.shows(ID, &format!("{}\n", "x".repeat(80))).await;

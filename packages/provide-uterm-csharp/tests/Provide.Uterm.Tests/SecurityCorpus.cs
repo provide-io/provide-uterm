@@ -42,6 +42,18 @@ internal static class SecurityCorpus
             : ((int)response.StatusCode, await C100Server.ReadJsonAsync(response));
     }
 
+    /// <summary>The answer to a handshake that opens no socket, and how it asks to sign in.</summary>
+    internal static async Task<(int Status, string Body, string Challenge)> RefusedAsync(HttpClient http, string path)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path)
+        {
+            Headers = { { "Connection", "Upgrade" }, { "Upgrade", "websocket" }, { "Sec-WebSocket-Version", "13" }, { "Sec-WebSocket-Key", "AAAAAAAAAAAAAAAAAAAAAA==" } },
+        };
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        Assert.NotEqual(HttpStatusCode.SwitchingProtocols, response.StatusCode);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers.WwwAuthenticate.ToString());
+    }
+
     internal static string? Detail(JsonElement body) =>
         body.ValueKind == JsonValueKind.Object && body.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
 }

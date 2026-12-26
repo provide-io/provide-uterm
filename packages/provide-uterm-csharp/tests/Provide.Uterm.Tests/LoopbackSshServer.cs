@@ -8,6 +8,8 @@ using System.Net.Sockets;
 using System.Text;
 using FxSsh;
 using FxSsh.Services;
+using Renci.SshNet;
+using Renci.SshNet.Security;
 
 namespace Provide.Uterm.Tests;
 
@@ -18,6 +20,7 @@ namespace Provide.Uterm.Tests;
 internal sealed class LoopbackSshServer : IDisposable
 {
     private readonly SshServer _server;
+    private readonly byte[] _rsa;
 
     public LoopbackSshServer()
     {
@@ -29,6 +32,7 @@ internal sealed class LoopbackSshServer : IDisposable
 
         _server = new SshServer(new StartingInfo(IPAddress.Loopback, Port, "SSH-2.0-loopback"));
         var rsa = KeyGenerator.GenerateRsaKeyPem(2048);
+        using (var pem = new MemoryStream(Encoding.ASCII.GetBytes(rsa))) _rsa = ((KeyHostAlgorithm)new PrivateKeyFile(pem).HostKeyAlgorithms.First()).Data;
         _server.AddHostKey("rsa-sha2-256", rsa);
         _server.AddHostKey("rsa-sha2-512", rsa);
         _server.AddHostKey("ecdsa-sha2-nistp256", KeyGenerator.GenerateECDsaKeyPem("nistp256"));
@@ -38,18 +42,27 @@ internal sealed class LoopbackSshServer : IDisposable
 
     public int Port { get; }
 
+    /// <summary>Whom it lets in; by default anybody.</summary>
+    public Func<UserAuthArgs, bool> Admits { get; set; } = _ => true;
+
+    /// <summary>What it says to whoever opens a shell.</summary>
+    public string Greeting { get; set; } = "";
+
+    /// <summary>Its RSA key as a line of a known_hosts file. Of its other key nobody is told.</summary>
+    public string Known(string names) => $"{names} ssh-rsa {Convert.ToBase64String(_rsa)}";
+
     /// <summary>Lets every session go.</summary>
     public void Stop() => _server.Stop();
 
     public void Dispose() => _server.Dispose();
 
-    private static void Serve(SshService service)
+    private void Serve(SshService service)
     {
-        if (service is UserAuthService auth) auth.UserAuth += (_, e) => e.Result = true;
+        if (service is UserAuthService auth) auth.UserAuth += (_, e) => e.Result = Admits(e);
         if (service is ConnectionService connection) connection.CommandOpened += (_, e) => OpenShell(e);
     }
 
-    private static void OpenShell(CommandRequestedArgs e)
+    private void OpenShell(CommandRequestedArgs e)
     {
         e.Agreed = true;
         e.Channel.DataReceived += (_, data) =>
@@ -58,5 +71,10 @@ internal sealed class LoopbackSshServer : IDisposable
             if (Encoding.UTF8.GetString(said).Contains("bye", StringComparison.Ordinal)) e.Channel.SendClose();
             else e.Channel.SendData(said);
         };
+        // By itself: it may wait for a reader, who waits for the shell.
+        _ = Task.Run(() =>
+        {
+            foreach (var part in Encoding.UTF8.GetBytes(Greeting).Chunk(1 << 14)) e.Channel.SendData(part);
+        });
     }
 }

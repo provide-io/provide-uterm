@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Arc;
 
+use provide_uterm::session::BoxError;
 use provide_uterm::shell::{
     error_msg, fmt_kv, fmt_table, heading, info_msg, success_msg, CommandDispatcher, CommandOutput,
     DurableObjects, Env, KvStore, ShellContext, BANNER, CLEAR_SCREEN, PROMPT,
@@ -120,6 +121,58 @@ impl Env for Bindings {
         ["SESSIONS", "KV"]
             .map(|name| (name.to_owned(), "object".to_owned()))
             .into()
+    }
+}
+
+/// A registry with the one entry of the session `s1`.
+struct Registry(String);
+
+#[async_trait::async_trait]
+impl KvStore for Registry {
+    async fn list(&self, _prefix: &str) -> Result<Vec<String>, BoxError> {
+        Err("not asked for".into())
+    }
+    async fn get(&self, key: &str) -> Result<Option<String>, BoxError> {
+        Ok((key == "session:s1").then(|| self.0.clone()))
+    }
+    async fn put(&self, _key: &str, _value: &str) -> Result<(), BoxError> {
+        Err("not asked for".into())
+    }
+    async fn delete(&self, _key: &str) -> Result<(), BoxError> {
+        Err("not asked for".into())
+    }
+}
+
+/// An `env` with that registry and nothing else.
+struct Registered(Arc<Registry>);
+
+impl Env for Registered {
+    fn registry(&self) -> Option<Arc<dyn KvStore>> {
+        Some(self.0.clone())
+    }
+    fn runtime(&self) -> Option<Arc<dyn DurableObjects>> {
+        None
+    }
+    fn attrs(&self) -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+}
+
+/// A shell is recorded, so an entry is shown without what its tunnel is opened
+/// with.
+#[tokio::test]
+async fn an_entry_of_the_registry() {
+    let golden = corpus("dispatcher_golden");
+    let cases = list(&golden, "registry");
+    assert_eq!(cases.len(), 30);
+    for case in cases {
+        let registry = Arc::new(Registry(text(case, "stored").to_owned()));
+        let dispatcher = CommandDispatcher::new(ShellContext {
+            env: Some(Arc::new(Registered(registry))),
+            ..ShellContext::default()
+        });
+        let line = text(case, "line");
+        dispatch(&dispatcher, line, &case["output"], &case["name"]).await;
     }
 }
 

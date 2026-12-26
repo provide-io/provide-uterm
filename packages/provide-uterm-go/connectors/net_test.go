@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,7 @@ func TestTelnetConnectorDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newTelnet: %v", err)
 	}
-	if !strings.HasPrefix(c.upstream, "telnet://") {
+	if !slices.Equal(c.upstream, []string{"host: 127.0.0.1", "port: 23"}) {
 		t.Fatalf("unexpected upstream: %s", c.upstream)
 	}
 }

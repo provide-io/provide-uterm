@@ -123,7 +123,7 @@ func cmdKV(ctx context.Context, c *Context, arg string) Result {
 		if value == nil {
 			return textResult(InfoMsg("key not found: "+fullKey) + Prompt)
 		}
-		return textResult(Dim + fullKey + Reset + "\r\n" + *value + "\r\n" + Prompt)
+		return textResult(Dim + fullKey + Reset + "\r\n" + entryAsShown(*value) + "\r\n" + Prompt)
 
 	case "set":
 		if keyArg == "" {

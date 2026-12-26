@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   BROADCAST_SEND_TIMEOUT_S,
@@ -311,9 +311,9 @@ describe("MessageRouter.sendEach", () => {
 
   it("asks about nobody where there is no worker", async () => {
     const { router } = build();
-    await router.sendEach("gone", () => {
-      throw new Error("asked");
-    });
+    const payload = vi.fn(() => "x");
+    await router.sendEach("gone", payload);
+    expect(payload).not.toHaveBeenCalled();
   });
 
   it.each([true, false])("takes out whoever cannot be reached: that changes the hijack is %s", async (changed) => {

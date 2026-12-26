@@ -59,9 +59,9 @@ type UshellConnector struct {
 	welcomed   bool
 	flowPaused bool
 	buf        *LineBuffer
-	// lastScreen is the last output, a picture for example, which is what somebody
-	// who comes later sees.
-	lastScreen string
+	// shown is what was handed out so far, for whoever comes late. Not what still waits:
+	// nobody has seen that, and everybody is going to.
+	shown      keptScreen
 	pending    []pendingFrame
 	animCancel context.CancelFunc
 	animDone   chan struct{}
@@ -69,9 +69,12 @@ type UshellConnector struct {
 
 // pendingFrame is one that waits to be polled.
 type pendingFrame struct {
-	Frame
+	text  string
 	drawn bool // of an animation, with which it goes
 }
+
+// maxPending is the most frames that wait to be polled before what moves waits for them.
+const maxPending = 256
 
 // NewUshellConnector builds a connector for the given session id.
 func NewUshellConnector(sessionID string, cfg ConnectorConfig) *UshellConnector {
@@ -132,22 +135,29 @@ func (c *UshellConnector) PollMessages() []Frame {
 	if !c.connected || c.flowPaused {
 		return nil
 	}
+	var frames []Frame
 	if !c.welcomed {
 		c.welcomed = true
-		return []Frame{WorkerHello("open"), Term(Banner + Prompt)}
+		frames = []Frame{WorkerHello("open"), c.handOut(Banner + Prompt)}
 	}
-	var frames []Frame
 	for _, waiting := range c.pending {
-		frames = append(frames, waiting.Frame)
+		frames = append(frames, c.handOut(waiting.text))
 	}
 	c.pending = nil
 	return frames
 }
 
+// handOut is the frame of text, which whoever asked is given and whoever comes late sees.
+// The caller holds c.mu. Port of _hand_out.
+func (c *UshellConnector) handOut(text string) Frame {
+	c.shown.add(text)
+	return Term(text)
+}
+
 // HandleInput processes raw keystroke data and returns terminal frames. Port of
 // handle_input.
 func (c *UshellConnector) HandleInput(ctx context.Context, data string) (frames []Frame) {
-	c.run(ctx, data, func(text string) { frames = append(frames, Term(text)) })
+	c.run(ctx, data, func(text string) { frames = append(frames, c.handOut(text)) })
 	return frames
 }
 
@@ -155,7 +165,7 @@ func (c *UshellConnector) HandleInput(ctx context.Context, data string) (frames 
 // the echo before the command has an answer.
 func (c *UshellConnector) Type(ctx context.Context, data string) {
 	c.run(ctx, data, func(text string) {
-		c.pending = append(c.pending, pendingFrame{Frame: Term(text)})
+		c.pending = append(c.pending, pendingFrame{text: text})
 		c.ready()
 	})
 }
@@ -166,7 +176,6 @@ func (c *UshellConnector) run(ctx context.Context, data string, show func(text s
 	c.buf.Feed(data)
 	completed := c.buf.TakeCompleted()
 	if echo := c.buf.TakeEcho(); echo != "" {
-		c.lastScreen = echo
 		show(echo)
 	}
 	c.mu.Unlock()
@@ -181,12 +190,13 @@ func (c *UshellConnector) run(ctx context.Context, data string, show func(text s
 		}
 		result := c.dispatcher.Dispatch(ctx, line)
 		if result.Animated != nil {
-			c.startAnimation(*result.Animated)
+			if !c.startAnimation(*result.Animated) {
+				return
+			}
 			continue
 		}
 		c.mu.Lock()
 		for _, text := range result.Text {
-			c.lastScreen = text
 			show(text)
 		}
 		c.mu.Unlock()
@@ -204,17 +214,19 @@ func (c *UshellConnector) stopAnimation() {
 	c.pending = slices.DeleteFunc(c.pending, func(waiting pendingFrame) bool { return waiting.drawn })
 }
 
-// startAnimation has result take the place of the animation before it.
-func (c *UshellConnector) startAnimation(result AnimatedResult) {
+// startAnimation has result take the place of the animation before it. If the session has
+// ended nobody would end this one: it does not begin, and the answer is false.
+func (c *UshellConnector) startAnimation(result AnimatedResult) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stopAnimation()
 	if !c.connected {
-		return
+		return false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.animCancel, c.animDone = cancel, make(chan struct{})
 	go c.streamAnimation(ctx, c.animDone, result)
+	return true
 }
 
 // streamAnimation draws the frames, one at a time, and the prompt after the last. Port of
@@ -227,15 +239,25 @@ func (c *UshellConnector) streamAnimation(ctx context.Context, done chan struct{
 	}
 	for again := true; again; again = result.Loop && len(result.Frames) > 0 {
 		for _, frame := range result.Frames {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(delay):
+			for again := true; again; again = c.standsStill() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(delay):
+				}
 			}
 			c.draw(ctx, frame)
 		}
 	}
 	c.draw(ctx, Prompt)
+}
+
+// standsStill says that nobody can follow what moves now, which waits then, so that it is no
+// film of the past afterwards.
+func (c *UshellConnector) standsStill() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.flowPaused || len(c.pending) >= maxPending
 }
 
 // draw has text polled, unless the animation that it is of was ended.
@@ -245,10 +267,7 @@ func (c *UshellConnector) draw(ctx context.Context, text string) {
 	if ctx.Err() != nil {
 		return
 	}
-	if text != Prompt {
-		c.lastScreen = text
-	}
-	c.pending = append(c.pending, pendingFrame{Term(text), true})
+	c.pending = append(c.pending, pendingFrame{text, true})
 	c.ready()
 }
 
@@ -281,22 +300,23 @@ func (c *UshellConnector) HandleControl(action string) []Frame {
 	return nil
 }
 
-// GetSnapshot returns a fresh screen snapshot frame: the last output, or the prompt
-// before there is any. Port of get_snapshot.
+// GetSnapshot returns a fresh screen snapshot frame: what was handed out, as far as it can
+// still be seen. Port of get_snapshot.
 func (c *UshellConnector) GetSnapshot() Frame {
 	c.mu.Lock()
 	current := c.buf.CurrentLine()
-	screen := c.lastScreen
+	screen := c.shown.text
 	c.mu.Unlock()
 
-	if screen == "" {
-		screen = "ushell " + c.sessionID + "\r\n" + Prompt + current
+	// Of an empty screen a viewer takes it as it is, and the welcome comes next.
+	cursor := map[string]int{"x": 0, "y": 0}
+	if screen != "" {
+		cursor = map[string]int{"x": utf8.RuneCountInString(Prompt) + utf8.RuneCountInString(current), "y": 1}
 	}
-	x := utf8.RuneCountInString(Prompt) + utf8.RuneCountInString(current)
 	return Frame{
 		"type":               "snapshot",
 		"screen":             screen,
-		"cursor":             map[string]int{"x": x, "y": 1},
+		"cursor":             cursor,
 		"cols":               80,
 		"rows":               24,
 		"screen_hash":        screenHash(screen),
@@ -320,15 +340,12 @@ func (c *UshellConnector) GetAnalysis() string {
 	return fmt.Sprintf("[ushell analysis — session: %s]\nconnected: %s\ncurrent_line: %s", c.sessionID, is, screen.PyStrRepr(current))
 }
 
-// Clear discards the current line and returns a clear-screen frame. Port of
-// clear. Deviation: somebody who comes later sees the cleared screen too, not
-// what was there before.
+// Clear discards the current line and returns a clear-screen frame. Port of clear.
 func (c *UshellConnector) Clear() []Frame {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.buf.Clear()
-	c.lastScreen = ClearScreen + Prompt
-	c.mu.Unlock()
-	return []Frame{Term(ClearScreen + Prompt)}
+	return []Frame{c.handOut(ClearScreen + Prompt)}
 }
 
 // SetMode accepts a mode change; ushell is always open, so it just re-advertises

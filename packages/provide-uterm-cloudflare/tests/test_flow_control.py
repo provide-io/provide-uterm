@@ -15,7 +15,7 @@ from provide.uterm.cloudflare.do.session_runtime.flow_control import (
 
 
 def _fc(high: int = 1000, low: int = 400, grace: float = 5.0) -> FlowController:
-    return FlowController(high_water=high, low_water=low, ack_grace_s=grace)
+    return FlowController(high_water=high, low_water=low, ack_grace_s=grace, room=10**9, idle_s=10**9)
 
 
 def test_on_sent_accumulates_per_browser() -> None:

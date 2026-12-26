@@ -62,6 +62,7 @@ public sealed class ServerIntegrationViewerRevocationTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "bb",
+            InputMode = "hijack",
             DisplayName = "BB",
             ConnectorType = "shell",
             Visibility = "public",
@@ -101,6 +102,16 @@ public sealed class ServerIntegrationViewerRevocationTests
         Identify(ws.Options.SetRequestHeader, subject, role, iat);
         await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws/browser/bb/term"), CancellationToken.None);
         return ws;
+    }
+
+    /// <summary>The answer to somebody for whom no socket is opened.</summary>
+    internal static async Task<HttpStatusCode> RefusedAsync(int port, string subject, string role, double iat)
+    {
+        using var ws = new ClientWebSocket { Options = { CollectHttpResponseDetails = true } };
+        Identify(ws.Options.SetRequestHeader, subject, role, iat);
+        await Assert.ThrowsAsync<WebSocketException>(
+            () => ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws/browser/bb/term"), CancellationToken.None));
+        return ws.HttpStatusCode;
     }
 
     /// <summary>Read until a text message containing <paramref name="needle"/>, or the close.</summary>
@@ -173,10 +184,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             }
 
             // The revoked token can neither reconnect nor read.
-            using var refused = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", 100);
-            Assert.Null(await ReadUntilAsync(refused, "never-sent"));
-            Assert.Equal(
-                (WebSocketCloseStatus.PolicyViolation, "insufficient privileges"), (refused.CloseStatus, refused.CloseStatusDescription));
+            Assert.Equal(HttpStatusCode.Forbidden, await RefusedAsync(port, "share:bb:blackbetty:7", "viewer", 100));
 
             // A token issued after the cutoff watches again.
             using var fresh = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", revokedAt + 1);

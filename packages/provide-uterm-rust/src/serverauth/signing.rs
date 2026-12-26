@@ -9,7 +9,7 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
-use crate::pycompat::strip;
+use crate::pycompat::{parse_float, strip};
 
 /// How far a signature's timestamp may be from now, either way, in seconds.
 pub const WEBHOOK_SIGNATURE_MAX_AGE_S: f64 = 300.0;
@@ -72,7 +72,7 @@ pub fn verify_webhook_signature(
 
 /// The time in `timestamp`, if a signature made then verifies `now`.
 fn fresh(timestamp: &str, now: f64) -> Option<f64> {
-    let at = strip(timestamp).parse::<f64>().ok()?;
+    let at = parse_float(timestamp)?;
     ((now - at).abs() <= WEBHOOK_SIGNATURE_MAX_AGE_S).then_some(at)
 }
 

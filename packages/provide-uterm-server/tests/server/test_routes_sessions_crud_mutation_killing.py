@@ -183,6 +183,35 @@ class TestCreateSessionOwnership:
         az.can_use_connector.assert_awaited_once_with(principal, "ushell")
         reg.create_session.assert_not_awaited()
 
+    async def test_what_somebody_may_is_asked_about_themselves(self) -> None:
+        principal = _principal("bob")
+        az = _authz(admin=False)
+        req = _request(registry=_registry(), authz_obj=az, principal=principal)
+
+        assert await _call("sessions.create", req, {"connector_type": "ssh"}) == {"dumped": "create_session"}
+
+        az.can_create_session.assert_awaited_once_with(principal)
+        az.can_run_programs.assert_awaited_once_with(principal, "ssh")
+        az.is_admin.assert_awaited_once_with(principal)
+
+    async def test_who_may_run_no_programs_on_the_server_creates_nothing_that_does(self) -> None:
+        reg = _registry()
+        az = _authz(admin=True)
+        az.can_run_programs = AsyncMock(return_value=False)
+
+        with pytest.raises(HTTPException) as exc:
+            await _call("sessions.create", _request(registry=reg, authz_obj=az), {"connector_type": "pty"})
+
+        assert (exc.value.status_code, exc.value.detail) == (403, "only an admin of the server may run programs on it")
+        reg.create_session.assert_not_awaited()
+
+    async def test_a_session_is_of_the_tenant_of_whoever_creates_it(self) -> None:
+        reg = _registry()
+
+        await _call("sessions.create", _request(registry=reg, authz_obj=_authz(admin=True)), {"session_id": "new-1"})
+
+        reg.create_session.assert_awaited_once_with({"session_id": "new-1", "tenant_id": "globex"})
+
     async def test_creation_privileges_are_checked_before_ownership(self) -> None:
         reg = _registry()
         req = _request(registry=reg, authz_obj=_authz(can_create=False, admin=False))
@@ -343,6 +372,25 @@ class TestPatchSessionOwnerChange:
         await _call("sessions.update", req, _SID, {"owner": None})
 
         assert reg.update_session.await_args.kwargs == {"allow_owner_change": True}
+
+    @pytest.mark.parametrize("runs", [True, False])
+    async def test_the_settings_of_a_connector_are_for_who_may_run_it(self, runs: bool) -> None:
+        reg = _registry()
+        reg.get_definition.return_value.connector_type = "pty"
+        principal = _principal("bob")
+        az = _authz(admin=False)
+        az.can_run_programs = AsyncMock(return_value=runs)
+        req = _request(registry=reg, authz_obj=az, principal=principal)
+
+        if runs:
+            await _call("sessions.update", req, _SID, {"connector_config": {}})
+        else:
+            with pytest.raises(HTTPException) as exc:
+                await _call("sessions.update", req, _SID, {"connector_config": {}})
+            assert exc.value.detail == "only an admin of the server may run programs on it"
+
+        az.can_run_programs.assert_awaited_once_with(principal, "pty")
+        assert reg.update_session.await_count == runs
 
     async def test_a_non_admin_may_still_patch_other_fields(self) -> None:
         reg = _registry()

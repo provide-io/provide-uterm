@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from provide.uterm.session_entry import entry_as_shown
+
 from provide.uterm.shell._output import (
     CYAN,
     DIM,
@@ -70,7 +72,10 @@ async def cmd_sessions_kill(ctx: dict[str, Any], session_id: str) -> list[str]:
 
 
 async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
-    """Dispatch ``kv list|get|set|delete`` subcommands."""
+    """Dispatch ``kv list|get|set|delete`` subcommands.
+
+    What a shell shows is recorded, so an entry is shown without what its tunnel is opened with.
+    """
     env = ctx.get("env")
     kv = getattr(env, "SESSION_REGISTRY", None) if env is not None else None
     if kv is None:
@@ -100,7 +105,7 @@ async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
             value = await kv.get(full_key)
             if value is None:
                 return [info_msg(f"key not found: {full_key}") + PROMPT]
-            return [f"{DIM}{full_key}{RESET}\r\n{value}\r\n" + PROMPT]
+            return [f"{DIM}{full_key}{RESET}\r\n{entry_as_shown(str(value))}\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
 

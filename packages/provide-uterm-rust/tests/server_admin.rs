@@ -281,8 +281,12 @@ async fn what_a_new_key_needs() {
             "scopes must be a list of role scopes",
         ),
         (
-            json!({"name": "k", "scopes": [" "]}),
+            json!({"name": "k", "scopes": []}),
             "scopes must include at least one role scope",
+        ),
+        (
+            json!({"name": "k", "scopes": [" "]}),
+            "invalid role scopes:   (allowed: admin, operator, viewer)",
         ),
         (
             json!({"name": "k", "scopes": ["z", "admin", 1, "z"]}),

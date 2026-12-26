@@ -170,7 +170,7 @@ func line(record map[string]any) string {
 	for _, key := range recordKeys {
 		b.WriteString(separator)
 		separator = ","
-		encodeString(&b, key)
+		EncodeString(&b, key)
 		b.WriteByte(':')
 		_ = encode(&b, record[key]) // the payload was encoded from the same values
 	}

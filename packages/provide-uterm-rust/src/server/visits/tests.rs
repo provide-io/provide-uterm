@@ -264,8 +264,17 @@ impl<'a> World<'a> {
             self.registry.delete("s1").await.unwrap();
         }
         if let Some(changes) = change["session"].as_object() {
-            let changed = self.registry.update("s1", changes.clone()).await;
-            changed.unwrap();
+            // Not through a request, which moves none to another tenant.
+            let before = self.registry.definition("s1").await.unwrap();
+            let ConfigValue::Table(mut table) = before.to_value() else {
+                panic!("a definition is a table");
+            };
+            for (field, value) in changes {
+                table.insert(field.clone(), ConfigValue::from(value));
+            }
+            let after = ConfigValue::Table(table);
+            let after = SessionDefinition::from_value(&after, &ConnectorTypes::default());
+            self.registry.insert(after.unwrap());
         }
     }
 }
