@@ -155,14 +155,18 @@ internal abstract class UpstreamConnector : IPolledConnector
 
         if (read.IsFaulted) _log($"{_type}_connector receive failed: {read.Exception!.InnerException!.Message}");
         Disconnected();
-        if (Farewell is not { } farewell) return [];
-        lock (_gate) return Said(farewell);
+        lock (_gate) return Farewell is { } farewell ? Said(farewell) : Received(null);
     }
 
-    private FrameList Received(UpstreamData data)
+    /// <summary>Text and its size on the wire. A null read ends the stream and flushes any pending bytes.</summary>
+    private protected virtual (string? Text, int Size) Decode(UpstreamData? data) =>
+        data is null ? (null, 0) : (data.IsText ? Utf8.GetString(data.Bytes) : Cp437.Decode(data.Bytes), data.Bytes.Length);
+
+    private FrameList Received(UpstreamData? data)
     {
-        _received += data.Bytes.Length;
-        var text = data.IsText ? Utf8.GetString(data.Bytes) : Cp437.Decode(data.Bytes);
+        var (text, size) = Decode(data);
+        _received += size;
+        if (text is null) return [];
         _screen = CodePoints.Last(_screen + text, BufferedChars);
         var said = Said($"Received {_received} bytes from {Label} upstream.");
         return [new() { ["type"] = "term", ["data"] = text, ["ts"] = ShellFrames.NowTs() }, .. said];
