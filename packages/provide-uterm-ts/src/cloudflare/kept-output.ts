@@ -18,17 +18,37 @@ import { defaultRedactionRules } from "../redaction/index.ts";
 
 const RULES = defaultRedactionRules();
 
+/**
+ * How much of a longer text is looked through, in characters: what is kept, and
+ * as much again for a secret that begins there and ends after it.
+ */
+const LOOKED_THROUGH = 2 * MAX_EVENT_DATA_CHARS;
+
 /** The frame as an event holds it. */
 export function keptOf(frame: Record<string, unknown>): Record<string, unknown> {
   if (!carriesOutput(frame)) {
     return frame;
   }
-  const kept = redactFrameFields(frame, RULES);
-  if (frame.type !== "term") {
-    return kept;
+  return frame.type === "term" ? { ...frame, data: printed(String(frame.data)) } : redactFrameFields(frame, RULES);
+}
+
+const redacted = (data: string): string => String(redactFrameFields({ type: "term", data }, RULES).data);
+
+/**
+ * What an event holds of what was printed.
+ *
+ * Redacted first and then cut: the other way round, the cut may leave the
+ * first half of a password that no rule knows any more.
+ */
+function printed(text: string): string {
+  // No character is longer than two units, so this has one more than is looked through, if there is.
+  const characters = Array.from(text.slice(0, 2 * LOOKED_THROUGH + 2));
+  if (characters.length <= LOOKED_THROUGH) {
+    return Array.from(redacted(text)).slice(0, MAX_EVENT_DATA_CHARS).join("");
   }
-  // Redacted whole and then cut: the other way round, the cut may leave the
-  // first half of a password that no rule knows any more.
-  const characters = Array.from(String(kept.data));
-  return { ...kept, data: characters.slice(0, MAX_EVENT_DATA_CHARS).join("") };
+  // It may end within a secret, and all before that may become short. Most go to the end of their word.
+  const seen = characters.slice(0, LOOKED_THROUGH);
+  const word = Math.max(seen.lastIndexOf(" "), seen.lastIndexOf("\n")) + 1;
+  const whole = seen.slice(0, word > MAX_EVENT_DATA_CHARS ? word : LOOKED_THROUGH).join("");
+  return Array.from(redacted(whole)).slice(0, MAX_EVENT_DATA_CHARS).join("");
 }
