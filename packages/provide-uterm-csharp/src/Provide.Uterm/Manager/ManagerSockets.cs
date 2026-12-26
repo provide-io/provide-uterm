@@ -39,7 +39,7 @@ public sealed partial class ManagerServer
         void Changed() => changes.Writer.TryWrite(true);
         var swarm = path == "/ws/swarm";
         if (swarm) _manager.Changed += Changed;
-        else Interlocked.Increment(ref _manager.Clients);
+        else { Interlocked.Increment(ref _manager.Clients); _manager.HadClient = true; }
         var read = ReadAsync();
         var send = SendAsync();
         try
@@ -65,7 +65,7 @@ public sealed partial class ManagerServer
         {
             while (await changes.Reader.ReadAsync(stop.Token).ConfigureAwait(false))
             {
-                var status = JsonSerializer.SerializeToUtf8Bytes(_manager.GetSwarmStatus());
+                var status = JsonSerializer.SerializeToUtf8Bytes(await _manager.SnapshotAsync(stop.Token).ConfigureAwait(false));
                 await socket.SendAsync(status.AsMemory(), WebSocketMessageType.Text, true, stop.Token).ConfigureAwait(false);
             }
         }

@@ -34,7 +34,7 @@ public sealed partial class ManagerConfig
     public List<string> CorsOrigins { get; set; } = new() { "http://127.0.0.1:8790" };
 }
 
-public sealed class AgentRecord
+public sealed partial class AgentRecord
 {
     public required string AgentId { get; set; }
     public string WorkerType { get; set; } = "default";
@@ -78,6 +78,7 @@ public sealed partial class AgentManager
             throw new ArgumentException($"Invalid agent id: {PyText.PyRepr(id)}", nameof(agentId));
         }
 
+        if (_agents.Count >= _cfg.MaxAgents || _agents.ContainsKey(id)) throw new InvalidOperationException("Agent unavailable");
         var rec = new AgentRecord { AgentId = id, WorkerType = workerType, State = "running" };
         _agents[id] = rec;
         _timeseries.Enqueue(new Dictionary<string, object?>
@@ -93,7 +94,7 @@ public sealed partial class AgentManager
 
     public bool Stop(string agentId)
     {
-        if (!_agents.TryGetValue(agentId, out var rec)) return false;
+        if (!_agents.TryGetValue(agentId, out var rec) || rec.ConfigPath != null) return false;
         rec.State = "stopped";
         _timeseries.Enqueue(new Dictionary<string, object?>
         {
@@ -105,7 +106,7 @@ public sealed partial class AgentManager
         return true;
     }
 
-    public bool Remove(string agentId) => _agents.TryRemove(agentId, out _);
+    public bool Remove(string agentId) => Get(agentId)?.ConfigPath == null && _agents.TryRemove(agentId, out _);
 
     public AgentRecord? Get(string agentId) => _agents.TryGetValue(agentId, out var r) ? r : null;
 
@@ -161,6 +162,7 @@ public sealed partial class ManagerServer : IAsyncDisposable
     {
         var cfg = _manager.Config;
         _token = ManagerAuth.TokenFor(cfg, Getenv);
+        cfg.Validate();
         _workerToken = Getenv(cfg.AuthWorkerTokenEnvVar)?.Trim();
         _onlyHere = _token is null && !ManagerAuth.OptedOut(Getenv);
         IEnumerable<string> origins = Getenv("UTERM_CORS_ORIGINS") is { Length: > 0 } named
@@ -186,13 +188,20 @@ public sealed partial class ManagerServer : IAsyncDisposable
         app.Run(HandleAsync);
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         BaseAddress = app.Urls.Single();
+        _manager.Idle += app.Lifetime.StopApplication;
+        _manager.Begin(Getenv, _workerToken);
     }
 
     public async Task StopAsync()
     {
         if (Interlocked.Exchange(ref _app, null) is not { } app) return;
         try { await app.StopAsync().ConfigureAwait(false); }
-        finally { await app.DisposeAsync().ConfigureAwait(false); }
+        finally
+        {
+            _manager.Idle -= app.Lifetime.StopApplication;
+            try { await _manager.CloseAsync().ConfigureAwait(false); }
+            finally { await app.DisposeAsync().ConfigureAwait(false); }
+        }
     }
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
@@ -260,28 +269,11 @@ public sealed partial class ManagerServer : IAsyncDisposable
                 return;
             }
 
-            if (method == "GET" && path == "/swarm/status")
+            if (path == "/agents" || path.StartsWith("/agent/", StringComparison.Ordinal)
+                || path.StartsWith("/swarm/", StringComparison.Ordinal) && !path.StartsWith("/swarm/agents", StringComparison.Ordinal))
             {
-                await WriteResponse(ctx, 200, _manager.GetSwarmStatus()).ConfigureAwait(false);
-                return;
-            }
-
-            if (method == "GET" && path == "/swarm/timeseries/info")
-            {
-                await WriteResponse(ctx, 200, _manager.GetTimeseriesInfo()).ConfigureAwait(false);
-                return;
-            }
-
-            if (method == "GET" && path == "/swarm/timeseries/recent")
-            {
-                var limit = 200;
-                var q = ctx.Request.Query["limit"];
-                if (int.TryParse(q, out var n)) limit = n;
-                await WriteResponse(ctx, 200, new
-                {
-                    rows = _manager.GetTimeseriesRecent(limit),
-                    info = _manager.GetTimeseriesInfo(),
-                }).ConfigureAwait(false);
+                var reply = await _manager.DispatchAsync(ctx.Request, path).ConfigureAwait(false);
+                await WriteResponse(ctx, reply.Status, reply.Body).ConfigureAwait(false);
                 return;
             }
 
