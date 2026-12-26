@@ -17,7 +17,7 @@
 import { createHmac } from "node:crypto";
 import { displayUrl } from "../egress/display-url.ts";
 import { addressesInHost, classifyEgressAddress } from "../egress/egress.ts";
-import { compileBounded, MAX_SEARCHED_CHARS, type PatternError } from "../patterns/index.ts";
+import { compileBounded, type PatternError } from "../patterns/index.ts";
 import { type IpAddress, ipAddress } from "../pycompat/index.ts";
 import { MAX_INFLIGHT_WEBHOOKS } from "./session-io.ts";
 import type { SessionEvent, SqliteStateStore, WebhookRecord } from "./store.ts";
@@ -80,8 +80,8 @@ function wants({ webhook_id, event_types: types, pattern }: WebhookRecord, { typ
     return true;
   }
   try {
-    const screen = String((data as { screen: unknown }).screen).slice(0, MAX_SEARCHED_CHARS);
-    return compileBounded(String(pattern), MAX_WEBHOOK_PATTERN_CHARS).isIn(screen);
+    const filter = compileBounded(String(pattern), MAX_WEBHOOK_PATTERN_CHARS);
+    return filter.isAtTheBeginningOf(String((data as { screen: unknown }).screen));
   } catch (error) {
     // It may have been registered by an older Worker, which took others.
     console.warn(`webhook pattern not used webhook=${webhook_id} reason=${(error as PatternError).message}`);

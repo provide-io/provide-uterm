@@ -30,24 +30,24 @@ export function buildWebhookSignature(secret: string, body: Uint8Array, timestam
 }
 
 /**
- * Whether a webhook request carries a fresh, valid signature.
+ * The digest that a fresh, valid signature holds, or nothing.
  *
- * @returns `false` for every failure. There is no partial success here: a
- *   request either proved it came from the holder of the secret or it did not.
+ * It names the message, where the header does not: the same digest can be
+ * written with or without its prefix, in other letters, with blanks around it.
  */
-export function verifyWebhookSignature(
-  secret: string | undefined,
+export function verifiedDigest(
+  secret: string | null | undefined,
   body: Uint8Array,
   signatureHeader: string | undefined,
   timestampHeader: string | undefined,
   options: { maxAgeS?: number; now?: number } = {},
-): boolean {
+): string | undefined {
   // Before anything else: a signature cannot be authenticated without a
   // shared secret, and HMAC with an empty key is forgeable by anyone. This
   // has to hold however the function is reached, including from a directly
   // constructed provider that never saw the config validator.
   if ((secret ?? "").trim() === "") {
-    return false;
+    return undefined;
   }
   if (
     signatureHeader === undefined ||
@@ -55,20 +55,20 @@ export function verifyWebhookSignature(
     timestampHeader === undefined ||
     timestampHeader === ""
   ) {
-    return false;
+    return undefined;
   }
   const timestamp = pyFloat(timestampHeader);
   // One that is not finite names no instant. NaN compares false with
   // everything, so it would pass the window below at any age.
   if (timestamp === undefined || !Number.isFinite(timestamp)) {
-    return false;
+    return undefined;
   }
   const now = options.now ?? Date.now() / 1000;
   const maxAge = options.maxAgeS ?? WEBHOOK_MAX_AGE_S;
   // Both directions: a clock ahead of the sender is as much of a replay
   // window as one behind.
   if (Math.abs(now - timestamp) > maxAge) {
-    return false;
+    return undefined;
   }
   let supplied = signatureHeader.trim();
   if (supplied.toLowerCase().startsWith("sha256=")) {
@@ -79,10 +79,20 @@ export function verifyWebhookSignature(
   // prefix is a malformed header, not a wrong signature, and saying so here
   // does not depend on that.
   if (supplied === "") {
-    return false;
+    return undefined;
   }
   const expected = buildWebhookSignature(secret as string, body, timestampHeader).split("=")[1] as string;
-  return digestsMatch(supplied, expected);
+  return digestsMatch(supplied, expected) ? expected : undefined;
+}
+
+/**
+ * Whether a webhook request carries a fresh, valid signature.
+ *
+ * @returns `false` for every failure. There is no partial success here: a
+ *   request either proved it came from the holder of the secret or it did not.
+ */
+export function verifyWebhookSignature(...signed: Parameters<typeof verifiedDigest>): boolean {
+  return verifiedDigest(...signed) !== undefined;
 }
 
 /**
@@ -93,7 +103,7 @@ export function verifyWebhookSignature(
  * answer for it. Without one there is nothing to verify against.
  */
 export function responseSignatureOk(
-  secret: string | undefined,
+  secret: string | null | undefined,
   body: Uint8Array,
   headers: Readonly<Record<string, string | string[] | undefined>>,
   now: number,

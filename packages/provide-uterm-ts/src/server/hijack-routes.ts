@@ -80,7 +80,7 @@
  */
 
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
-import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin, isOwner } from "./authorization.ts";
+import type { AuthorizableSession } from "./authorization.ts";
 import { typedKeys } from "./event-log.ts";
 import type { InputPolicyContext } from "./input-policy.ts";
 import { LEASE_READS } from "./lease-reads.ts";
@@ -89,7 +89,6 @@ import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
 import { decoded, HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
-import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 
 /** The refusal every unauthenticated request gets, whatever it asked for. */
 export const HIJACK_UNAUTHENTICATED_DETAIL = "authentication required";
@@ -151,6 +150,8 @@ export interface HijackPrincipal {
   admin_session_scope?: string | null | undefined;
   /** The token's claims, which a share-viewer revocation reads `iat` from. */
   claims?: Readonly<Record<string, unknown>> | undefined;
+  /** The tunnel link the caller holds besides. */
+  link?: HijackPrincipal | undefined;
 }
 
 /** What the lease routes are served from. */
@@ -170,13 +171,23 @@ export interface HijackRouteOptions {
    * reference says the same thing in the same place, and for the same reason.
    */
   clientAddress?: string | undefined;
-  /** Share-viewer cutoffs, when the app keeps them: a revoked viewer reads nothing. */
-  revocations?: ShareViewerRevocations | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
 function detail(status: number, message: string, headers: Record<string, string> = {}): Response {
   return Response.json({ detail: message }, { status, headers });
+}
+
+/** The gate's refusal, which whoever watches the sessions is told of. */
+function denied(
+  { hub, principal }: HijackRouteOptions,
+  workerId: string,
+  reason: "unknown_session" | "read_denied" | "mutate_denied",
+): Response {
+  const [status, message] =
+    reason === "unknown_session" ? [404, `unknown session: ${workerId}`] : [403, "insufficient privileges"];
+  hub.report("auth.denied", workerId, { principal: principal.subject_id, metadata: { status, reason } });
+  return detail(status, message);
 }
 
 /** One refusal, in the shape the lease routes emit. */
@@ -295,15 +306,19 @@ function clientIdOf(address: string | undefined): string {
  * @returns The refusal, or nothing when the verb is free or the caller had a
  *   token left.
  */
-function overBudget(verb: string, options: HijackRouteOptions): Response | undefined {
+function overBudget({ workerId, verb }: HijackPath, options: HijackRouteOptions): Response | undefined {
   const policy = RATE_LIMITED.get(verb);
   if (policy === undefined) {
     return undefined;
   }
-  if (policy.charge(options.hub, clientIdOf(options.clientAddress))) {
+  const clientId = clientIdOf(options.clientAddress);
+  if (policy.charge(options.hub, clientId)) {
     return undefined;
   }
   options.hub.store.metric(policy.metric);
+  options.hub.report("rate_limit.triggered", workerId, {
+    metadata: { client_id: clientId, limit_type: `rest_${verb}` },
+  });
   return leaseError(429, RATE_LIMITED_ERROR);
 }
 
@@ -370,16 +385,17 @@ async function answerControl(
   }
   const session = options.registry.definition(workerId);
   if (session === undefined) {
-    return detail(404, `unknown session: ${workerId}`);
+    return denied(options, workerId, "unknown_session");
   }
   // Present, because `parseWorkerControlPath` only returns verbs it is keyed
   // by. Nothing is charged against the rate limiter here: the reference meters
   // acquires, sends and steps, and metering a mode change would let a flood of
   // them throttle the routes that drive a held terminal.
-  if (!canMutateSession(options.principal, session, WORKER_CONTROL_VERBS.get(verb) as string)) {
-    return detail(403, "insufficient privileges");
+  const { hub, principal } = options;
+  if (!(await hub.authorization.canDriveSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
+    return denied(options, workerId, "mutate_denied");
   }
-  return await setWorkerInputMode(request, workerId, options.hub);
+  return await setWorkerInputMode(request, workerId, hub);
 }
 
 /**
@@ -454,20 +470,21 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   }
   const session = options.registry.definition(parsed.workerId);
   if (session === undefined) {
-    return detail(404, `unknown session: ${parsed.workerId}`);
+    return denied(options, parsed.workerId, "unknown_session");
   }
-  const allowed = READ_VERBS.has(parsed.verb)
-    ? canReadSession(options.principal, session) &&
-      options.revocations?.revoked(options.principal, session.session_id) !== true
-    : canMutateSession(options.principal, session, "session.control.hijack");
+  const { hub, principal } = options;
+  const reads = READ_VERBS.has(parsed.verb);
+  const allowed = reads
+    ? await hub.authorization.canReadSession(principal, session)
+    : await hub.authorization.canDriveSession(principal, session, "session.control.hijack");
   if (!allowed) {
-    return detail(403, "insufficient privileges");
+    return denied(options, parsed.workerId, reads ? "read_denied" : "mutate_denied");
   }
 
   // After the gate and before anything is looked up: a caller who cannot get
   // past the gate never spends a token, and a caller who is over the budget
   // is told so rather than told whether the lease they named exists.
-  const refused = overBudget(parsed.verb, options);
+  const refused = overBudget(parsed, options);
   if (refused !== undefined) {
     return refused;
   }
@@ -520,6 +537,10 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
     }
     return leaseError(409, refusalFor(result.reason));
   }
+  hub.report("hijack.acquired", workerId, {
+    principal: owner,
+    metadata: { hijack_type: "rest", lease_s: leaseSeconds },
+  });
   hub.store.metric("hijack_acquires_total");
   hub.store.notifyHijackChanged(workerId, { enabled: true, owner });
   await hub.appendEvent(workerId, "hijack_acquired", { hijack_id: hijackId, owner, lease_s: leaseSeconds });
@@ -594,12 +615,11 @@ async function heartbeat(
 }
 
 /** Who is typing, as the input policy is told. */
-function typist(principal: HijackPrincipal, workerId: string): InputPolicyContext {
+function typist(hub: SessionHub, principal: HijackPrincipal, workerId: string): InputPolicyContext {
   return {
     workerId,
     clientId: principal.subject_id,
-    // The highest it holds, which the gate has seen to: no other role may hijack.
-    role: "admin",
+    role: hub.policyRole(principal),
     action: "input",
     // These two and no more: the policy engine is not to have the token's claims.
     metadata: { principal: { subject_id: principal.subject_id, roles: [...principal.roles].sort() } },
@@ -641,7 +661,7 @@ async function send(
     );
   }
   if (hub.inputPolicy !== undefined) {
-    const typing = { hub, hijackId, context: typist(principal, workerId) };
+    const typing = { hub, hijackId, context: typist(hub, principal, workerId) };
     const admitted = await admitRestInput(hub.inputPolicy, typing, keys);
     if (admitted instanceof Response) {
       return admitted;
@@ -701,12 +721,16 @@ async function step(
  * a global administrator. A lease with no acquirer recorded keeps the older
  * model: possession of the unguessable id is the capability.
  */
-function mayRelease(principal: HijackPrincipal, held: HijackSession, session: AuthorizableSession): boolean {
+async function mayRelease(
+  { hub, principal }: HijackRouteOptions,
+  held: HijackSession,
+  session: AuthorizableSession,
+): Promise<boolean> {
   return (
     held.acquiredBy === undefined ||
     held.acquiredBy === principal.subject_id ||
-    isOwner(principal, session) ||
-    isAdmin(principal)
+    (await hub.authorization.isOwner(principal, session)) ||
+    (await hub.authorization.isAdmin(principal))
   );
 }
 
@@ -721,7 +745,7 @@ async function release(
   const owner = held.owner;
   // Present, because the gate found it.
   const session = options.registry.definition(workerId) as AuthorizableSession;
-  if (!mayRelease(options.principal, held, session)) {
+  if (!(await mayRelease(options, held, session))) {
     return leaseError(403, "Not the lease owner.");
   }
   const { ok, shouldResume } = await hub.lease.releaseRest(workerId, hijackId);

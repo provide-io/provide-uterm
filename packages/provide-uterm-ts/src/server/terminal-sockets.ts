@@ -5,15 +5,18 @@
 
 /** The two terminal sockets: the one workers connect to, and the one browsers do. */
 
-import { type BrowserRole, type ResumeSession, workerArrival } from "../hub/index.ts";
+import { type BrowserRole, type ResumeSession, withTimeout, workerArrival } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
-import { browserRoleFor, canReadSession, isAdmin } from "./authorization.ts";
 import { type AppServices, malformedId, type RouteCall, type ServerFeature } from "./feature.ts";
+import { mayRead } from "./session-access.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 import { VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON } from "./viewer-revocation.ts";
 import { serveBrowser } from "./ws/browser-socket.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 import { serveWorker } from "./ws/worker-socket.ts";
+
+/** How long it may take to find out what a browser may be, all questions together. */
+const ROLE_RESOLUTION_TIMEOUT_S = 5;
 
 /** What a browser is told that may not be here. Not whether there is a session. */
 const NOT_ALLOWED = "insufficient privileges";
@@ -25,10 +28,15 @@ const NOT_ALLOWED = "insufficient privileges";
  * visibility to go by, so only a global admin may watch it, unless the
  * deployment lets others.
  */
-export function terminalRole(app: AppServices, principal: ServerPrincipal, workerId: string): BrowserRole | undefined {
+export async function terminalRole(
+  app: AppServices,
+  principal: ServerPrincipal,
+  workerId: string,
+): Promise<BrowserRole | undefined> {
+  const { authorization } = app.hub;
   const session = app.registry.definition(workerId);
   if (session === undefined) {
-    if (isAdmin(principal)) {
+    if (await authorization.isAdmin(principal)) {
       return "admin";
     }
     if (app.allowAdhocBrowserObservers !== true) {
@@ -36,10 +44,10 @@ export function terminalRole(app: AppServices, principal: ServerPrincipal, worke
     }
     return principal.roles.has("operator") ? "operator" : "viewer";
   }
-  if (!canReadSession(principal, session) || app.revocations.revoked(principal, workerId)) {
+  if (!(await mayRead(app, principal, session))) {
     return undefined;
   }
-  return browserRoleFor(principal, session);
+  return authorization.browserRole(principal, session);
 }
 
 /** Whether the session a resume token was made for is the one that is there now. */
@@ -65,7 +73,18 @@ function openBrowser(app: AppServices, { params, principal, clientAddress }: Rou
     (async (connection) => {
       // Decided once the connection is there, so that the refusal is one a page
       // can read: a refused upgrade tells it nothing.
-      const role = app.testMode === true ? "admin" : terminalRole(app, principal, workerId);
+      let role: BrowserRole | undefined;
+      try {
+        role =
+          app.testMode === true
+            ? "admin"
+            : await withTimeout(terminalRole(app, principal, workerId), ROLE_RESOLUTION_TIMEOUT_S);
+      } catch {
+        app.hub.logger.warn({ worker_id: workerId }, "resolve_browser_role_timeout");
+        app.hub.store.metric("browser_role_resolution_timeout");
+        connection.close(1008, "browser role resolution failed");
+        return;
+      }
       if (role === undefined) {
         connection.close(1008, NOT_ALLOWED);
         return;

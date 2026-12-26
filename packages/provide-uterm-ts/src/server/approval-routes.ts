@@ -12,7 +12,6 @@
  */
 
 import type { ServerPrincipal } from "../serverauth/index.ts";
-import { isAdmin } from "./authorization.ts";
 import { type FeatureRoute, refusal, type ServerFeature } from "./feature.ts";
 import type { SessionHub } from "./session-hub.ts";
 
@@ -57,7 +56,7 @@ export async function handleApprovalRequest(
   if (!authenticated) {
     return refusal(401, "authentication required");
   }
-  if (!isAdmin(principal)) {
+  if (!(await hub.authorization.isAdmin(principal))) {
     return refusal(403, "Admin role required");
   }
   if (decision === null) {

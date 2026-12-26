@@ -13,6 +13,8 @@ asked for. A page is not there (404, `nothing here`) unless a row has it.
 **A command asks http and https, and nothing else**, a redirect included. It
 says the same of a file that exists and of one that does not.
 
+**No command evaluates code**: `py` is a word that nobody defined.
+
 **A number out of measure is an error line**, and nothing is asked for it.
 
 **A recording is cut into slots of 1/fps seconds** between newlines only, and an
@@ -268,7 +270,13 @@ def _pictures() -> list[Case]:
     ]
 
 
+def _unknown() -> list[Case]:
+    """Nothing typed is evaluated as code: there was a ``py`` once."""
+    return [("code", "py 1 + 1", {}), ("asking about code", "help py", {})]
+
+
 SECTIONS = {
+    "unknown": _unknown,
     "urls": _urls,
     "fetch": _fetches,
     "flags": _flag_cases,

@@ -34,7 +34,7 @@ export default {
   // Perimeter: egress/CIDR + webhook-destination guards, the hub state
   // store, the hosted-server bootstrap factory, server-config schema +
   // validators + posture/security-headers resolution, and the rate
-  // limiter's boundary arithmetic, the audit chain, and what the Cloudflare
+  // limiter's boundary arithmetic, the audit chain, the patterns of callers, and what the Cloudflare
   // Worker lets in, up to where it sends webhooks. Excludes anything needing a real
   // WebSocket/PTY/child-process (transports, connectors, the actual hub
   // wiring beyond the store) --- matching why Python/Go exclude live-I/O
@@ -48,7 +48,6 @@ export default {
     "src/cloudflare/event-routes.ts",
     "src/cloudflare/fleet.ts",
     "src/cloudflare/global-access.ts",
-    "src/cloudflare/guards.ts",
     "src/cloudflare/guest.ts",
     "src/cloudflare/hijack-routes.ts",
     "src/cloudflare/http.ts",
@@ -79,6 +78,11 @@ export default {
     "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",
     "src/hub/store.ts",
+    "src/patterns/bounded.ts",
+    "src/patterns/characters.ts",
+    "src/patterns/parser.ts",
+    "src/patterns/source.ts",
+    "src/patterns/steps.ts",
     "src/server/bootstrap.ts",
     "src/server/config-guards.ts",
     "src/server/setting-support.ts",

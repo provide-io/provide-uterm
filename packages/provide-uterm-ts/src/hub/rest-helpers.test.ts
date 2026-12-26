@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { BoundedPattern } from "../patterns/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   compileExpectRegex,
@@ -38,7 +39,7 @@ interface RestHelpersGolden {
 const golden = loadGolden<RestHelpersGolden>("rest_helpers_golden.json");
 
 /** Compile a guard the way the poll loop does. */
-function guard(source: string | null): RegExp | undefined {
+function guard(source: string | null): BoundedPattern | undefined {
   return source === null ? undefined : compileExpectRegex(source);
 }
 
@@ -90,9 +91,7 @@ describe("snapshotMatches", () => {
   });
 
   it("does not carry match position between calls", () => {
-    // A guard compiled with the global flag would advance lastIndex and
-    // report a miss on the very next poll of the same screen.
-    const compiled = compileExpectRegex("ready") as RegExp;
+    const compiled = compileExpectRegex("ready") as BoundedPattern;
     const snapshot = { screen: "ready" };
     expect(snapshotMatches(snapshot, { expectRegex: compiled })).toBe(true);
     expect(snapshotMatches(snapshot, { expectRegex: compiled })).toBe(true);
@@ -114,12 +113,13 @@ describe("compileExpectRegex", () => {
     }
     expect(thrown).toBeInstanceOf(PromptRegexError);
     expect((thrown as PromptRegexError).kind).toBe(record.kind);
+    expect((thrown as PromptRegexError).message).toBe(record.message);
     expect((thrown as PromptRegexError).maxLength).toBe(record.max_length ?? undefined);
   });
 
   it("checks the length before anything else", () => {
-    // An over-long pattern must be refused before it reaches the ReDoS
-    // validator, or a caller could spend the validator's time on a megabyte.
+    // An over-long pattern must be refused before it reaches the parser,
+    // or a caller could spend its time on a megabyte.
     const record = golden.compiles.find((entry) => entry.name === "unsafe but over-long");
     expect(record?.kind).toBe("too_long");
   });
@@ -136,14 +136,14 @@ describe("compileExpectRegex", () => {
 
   it("takes an explicit limit", () => {
     expect(() => compileExpectRegex("abcdef", { maxLength: 3 })).toThrow(PromptRegexError);
-    expect(compileExpectRegex("abc", { maxLength: 3 })).toBeInstanceOf(RegExp);
+    expect(compileExpectRegex("abc", { maxLength: 3 })).toBeInstanceOf(BoundedPattern);
   });
 
   it("compiles case-insensitively and multiline, as the poll loop needs", () => {
     // Prompt text varies in case and a guard is written against one line of
     // a screen, not the whole buffer.
-    const compiled = compileExpectRegex("^ready") as RegExp;
-    expect(compiled.flags).toContain("i");
-    expect(compiled.flags).toContain("m");
+    const compiled = compileExpectRegex("^ready") as BoundedPattern;
+    expect(compiled.isIn("not yet\nReady")).toBe(true);
+    expect(compileExpectRegex("^ready", { flags: 0 })?.isIn("not yet\nReady")).toBe(false);
   });
 });

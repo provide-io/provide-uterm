@@ -416,7 +416,7 @@ describe("typing through a lease", () => {
       body: JSON.stringify({ keys: "x", expect_regex: "(a+)+$", timeout_ms: 50, poll_interval_ms: 20 }),
     });
     expect(response.status).toBe(409);
-    expect(String(((await response.json()) as { error: string }).error)).toContain("pattern");
+    expect(String(((await response.json()) as { error: string }).error)).toBe("unsafe expect_regex: may take too long");
   });
 
   it("says so when the worker went away between the guard and the keystrokes", async () => {

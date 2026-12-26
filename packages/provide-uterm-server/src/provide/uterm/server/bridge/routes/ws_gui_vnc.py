@@ -53,6 +53,12 @@ _CLOSE_NORMAL = 1000
 #   -> (upstream_r, upstream_w) or None if unavailable to that tenant.
 UpstreamDuplexFactory = Callable[[str, str | None, str | None], Awaitable[tuple[BinaryIO, BinaryIO] | None]]
 
+# RFB client messages (RFC 6143, 7.5): the type, and how long one is.
+_KEY_EVENT, _KEY_EVENT_LEN = 4, 8
+_POINTER_EVENT, _POINTER_EVENT_LEN = 5, 6
+# How long a key may stay down after the lease of whoever held it has ended.
+_LET_GO_WITHIN_S = 0.1
+
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
 
@@ -126,6 +132,53 @@ def _may_inject(hub: TermHub, worker_id: str, auth: VncRelayAuth) -> bool:
     if lease is None or lease.hijack_id != auth.lease_id or lease.lease_expires_at <= time.monotonic():
         return False
     return can_inject(auth.session_id, auth.lease_id, auth.principal_role) is None
+
+
+class _HeldDown:
+    """The way to the VNC server, which remembers what went through as pressed and not as let go.
+
+    Whoever held a key when the lease ended cannot let it go any more, and the
+    next one would type with it. So the relay does it.
+    """
+
+    def __init__(self, upstream: BinaryIO) -> None:
+        self._upstream = upstream
+        self._lock = threading.Lock()
+        self._keys: dict[bytes, None] = {}
+        self._pointer: bytes | None = None
+
+    def write(self, data: bytes) -> int:
+        """Pass on a message of a client, which comes whole."""
+        with self._lock:
+            written = self._upstream.write(data)
+            if len(data) == _KEY_EVENT_LEN and data[0] == _KEY_EVENT:
+                key = data[4:]
+                if data[1]:
+                    self._keys[key] = None
+                else:
+                    self._keys.pop(key, None)
+            elif len(data) == _POINTER_EVENT_LEN and data[0] == _POINTER_EVENT:
+                self._pointer = data[2:] if data[1] else None
+            return written
+
+    def flush(self) -> None:
+        self._upstream.flush()
+
+    def anything(self) -> bool:
+        return bool(self._keys) or self._pointer is not None
+
+    def let_go(self) -> None:
+        """Release it all, the last key first and the buttons where the pointer is."""
+        with self._lock:
+            releases = [bytes([_KEY_EVENT, 0, 0, 0]) + key for key in reversed(self._keys)]
+            if self._pointer is not None:
+                releases.append(bytes([_POINTER_EVENT, 0]) + self._pointer)
+            self._keys.clear()
+            self._pointer = None
+            # A console that is gone has let go of everything.
+            with suppress(OSError, ValueError):
+                for release in releases:
+                    self._upstream.write(release)
 
 
 def _close_quietly(obj: Any) -> None:
@@ -231,6 +284,7 @@ async def _run_ws_relay(
 ) -> None:
     """Bridge *websocket* ↔ upstream via :func:`run_human_relay_streams`."""
     browser_sock, relay_sock = socket.socketpair()
+    held_down = _HeldDown(upstream_w)
     relay_r: BinaryIO | None = None
     relay_w: BinaryIO | None = None
     try:
@@ -260,13 +314,14 @@ async def _run_ws_relay(
                     br,
                     bw,
                     upstream_r,
-                    upstream_w,
+                    cast("BinaryIO", held_down),
                     can_inject=lambda *_who: may_inject(),
                     session_id=auth.session_id,
                     lease_id=auth.lease_id,
                     principal_id=auth.principal_id,
                     principal_role=auth.principal_role,
                     on_upstream_eof=_on_upstream_eof,
+                    on_client_gone=held_down.let_go,
                     # Drive periodic framebuffer-update requests upstream: noVNC
                     # sends one full request then goes silent, so without this the
                     # mirror freezes on frame 1 against a request-driven RFB server.
@@ -327,6 +382,14 @@ async def _run_ws_relay(
             except (WebSocketDisconnect, ConnectionError, OSError):  # pragma: no cover - live relay exit
                 return
 
+        async def _let_go_with_the_lease() -> None:
+            while True:
+                await asyncio.sleep(_LET_GO_WITHIN_S)
+                if held_down.anything() and not may_inject():
+                    # Off the loop: the console may be slow to take it.
+                    await asyncio.to_thread(held_down.let_go)
+
+        let_go_task = asyncio.ensure_future(_let_go_with_the_lease())
         ws_task = asyncio.ensure_future(_ws_to_relay())
         relay_task = asyncio.ensure_future(_relay_to_ws())
         try:
@@ -344,12 +407,11 @@ async def _run_ws_relay(
             # corrupt the ASGI receive stream and cancel the whole endpoint.
             _shutdown_quietly(browser_sock)
             await _close_ws(websocket, code=_CLOSE_NORMAL, reason="eof")
-            await asyncio.gather(ws_task, relay_task, return_exceptions=True)
-            # By now both pumps have returned, so the relay thread is winding
-            # down (its filter/pump saw the EOFs above) — these waits are prompt
-            # and don't stall the event loop.
-            relay_done.wait(timeout=5.0)
-            thr.join(timeout=2.0)
+            let_go_task.cancel()
+            await asyncio.gather(ws_task, relay_task, let_go_task, return_exceptions=True)
+            # Off the loop: whatever the console does, the server goes on.
+            await asyncio.to_thread(relay_done.wait, 5.0)
+            await asyncio.to_thread(thr.join, 2.0)
             if relay_error:
                 logger.warning("gui_vnc_relay_error worker_id=%s error=%s", worker_id, relay_error[0])
     finally:

@@ -1616,13 +1616,13 @@
       "path": "/api/sessions/caf%C3%A9-2/recording",
       "auth": "token",
       "request_headers": {},
-      "status": 422,
+      "status": 404,
       "headers": {
         "content-type": "application/json",
-        "content-length": "42"
+        "content-length": "37"
       },
       "body": {
-        "detail": "invalid route path parameters"
+        "detail": "unknown session: caf\u00e9-2"
       }
     },
     {

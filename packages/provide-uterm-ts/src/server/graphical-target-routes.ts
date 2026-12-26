@@ -27,7 +27,6 @@ import {
   toWireDict,
 } from "../graphical/index.ts";
 import { pyInt, pyStrip } from "../pycompat/index.ts";
-import { hasCapability } from "./authorization.ts";
 import { type AppServices, type FeatureRoute, perApp, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { lastQueryValue } from "./query-params.ts";
 import { jsonBody } from "./request-body.ts";
@@ -157,7 +156,7 @@ function route(
     async handle(app: AppServices, call) {
       const { principal } = call;
       const scope = scopeForTenant(principal.tenant_id ?? "");
-      if (!hasCapability(principal, capability) || scope === null) {
+      if (scope === null || !(await app.hub.authorization.hasCapability(principal, capability))) {
         return refusal(403, DENIED);
       }
       try {

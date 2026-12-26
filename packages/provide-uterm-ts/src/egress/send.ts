@@ -26,11 +26,12 @@ import { secure } from "./tls.ts";
 export const MAX_ANSWER_BYTES = 1_048_576;
 
 /** What to send, and how long it may take. */
-export interface OutboundPost {
+export interface OutboundRequest {
+  method: "GET" | "POST";
   url: string;
   /** From the egress guard that checked the URL's host. */
   route: EgressRoute;
-  body: string;
+  body?: string | undefined;
   headers?: Readonly<Record<string, string>>;
   /** For each connection attempt, and for the whole of what follows one. */
   timeoutS: number;
@@ -42,6 +43,11 @@ export interface OutboundPost {
   statusOnly?: boolean | undefined;
   /** Ends it, wherever it has got to. */
   signal?: AbortSignal | undefined;
+}
+
+/** A webhook's request. */
+export interface OutboundPost extends Omit<OutboundRequest, "method"> {
+  body: string;
 }
 
 /** An answer, whatever its status. A redirect is one, and is not followed. */
@@ -111,10 +117,10 @@ async function exchange(
   connection: Duplex,
   path: string,
   headers: Record<string, string>,
-  { body, statusOnly = false }: OutboundPost,
+  { method, body, statusOnly = false }: OutboundRequest,
 ): Promise<OutboundAnswer> {
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    const request = httpRequest({ createConnection: () => connection, method: "POST", path, headers });
+    const request = httpRequest({ createConnection: () => connection, method, path, headers });
     request.on("error", reject);
     request.once("response", resolve);
     request.end(body);
@@ -132,10 +138,10 @@ async function exchange(
 }
 
 /** Send over an open connection to the route's address. */
-async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, proxy: Peer | undefined) {
+async function sendOver(connection: Duplex, post: OutboundRequest, target: Peer, proxy: Peer | undefined) {
   const headers: Record<string, string> = {
     Host: target.authority,
-    "Content-Length": String(Buffer.byteLength(post.body)),
+    ...(post.body === undefined ? {} : { "Content-Length": String(Buffer.byteLength(post.body)) }),
     ...(target.credentials === undefined ? {} : { Authorization: target.credentials }),
     ...post.headers,
   };
@@ -156,14 +162,14 @@ async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, pr
 }
 
 /**
- * POST along the route, to the first of its addresses that accepts.
+ * Send along the route, to the first of its addresses that accepts.
  *
  * Through the proxy when the route names one, and never around it.
  *
  * @throws When nothing accepts, the peer is not who it should be, the proxy
  *   refuses, the answer is too long, it takes too long, or `signal` ends it.
  */
-export async function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer> {
+export async function sendAlongRoute(post: OutboundRequest): Promise<OutboundAnswer> {
   const { route, timeoutS, dial = dialTcp, signal } = post;
   const target = peerOf(post.url);
   const proxy = route.proxy === undefined ? undefined : peerOf(route.proxy);
@@ -184,4 +190,9 @@ export async function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer
     signal?.removeEventListener("abort", hangUp);
     connection.destroy();
   }
+}
+
+/** POST along the route. */
+export function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer> {
+  return sendAlongRoute({ ...post, method: "POST" });
 }

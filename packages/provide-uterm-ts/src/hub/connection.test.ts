@@ -9,6 +9,7 @@ import {
   type ConnectionHubCallbacks,
   ConnectionManager,
   ConnectionQuotaError,
+  closeReplaced,
   scanEventsForResume,
   WorkerCapacityError,
   WorkerRegistry,
@@ -36,6 +37,7 @@ interface HubConnectionGolden {
     steps: Array<{ action: "register" | "end"; connection: string; arrival: number | null }>;
     refused: string[];
     stands: string;
+    closed: Record<string, Array<{ code: number; reason: string }>>;
   }>;
   worker_caps: Array<{
     name: string;
@@ -157,9 +159,17 @@ function stateFor(restExpiry: number | null, hasOwner: boolean): WorkerTermState
 }
 
 describe("ConnectionManager.registerWorker", () => {
-  it.each(golden.arrivals)("$name", ({ steps, refused, stands }) => {
+  it.each(golden.arrivals)("$name", ({ steps, refused, stands, closed }) => {
     const { hub, manager } = build();
-    const sockets = new Map(["a", "b", "c"].map((name) => [name, socket(name)]));
+    const told: Record<string, Array<{ code: number; reason: string }>> = {};
+    const sockets = new Map(
+      ["a", "b", "c"].map((name) => {
+        const close = (code: number, reason: string) => {
+          told[name] = [...(told[name] ?? []), { code, reason }];
+        };
+        return [name, { ...socket(name), close }];
+      }),
+    );
     const turnedAway: string[] = [];
     for (const { action, connection, arrival } of steps) {
       const ws = sockets.get(connection) as WorkerSocket;
@@ -172,10 +182,23 @@ describe("ConnectionManager.registerWorker", () => {
       } catch (error) {
         expect(error).toBeInstanceOf(WorkerReplacedError);
         turnedAway.push(connection);
+        closeReplaced(ws);
       }
     }
     expect(turnedAway).toEqual(refused);
     expect(hub.registry.get("w1")?.workerWs).toBe(sockets.get(stands));
+    expect(told).toEqual(closed);
+  });
+
+  it("takes a worker whose predecessor cannot be told that it is gone", () => {
+    const { hub, manager } = build();
+    const close = () => {
+      throw new Error("gone");
+    };
+    manager.registerWorker("w1", { ...socket("first"), close });
+    const second = socket("second");
+    manager.registerWorker("w1", second);
+    expect(hub.registry.get("w1")?.workerWs).toBe(second);
   });
 
   it("takes a connection that says nothing of when it arrived for the newest", () => {

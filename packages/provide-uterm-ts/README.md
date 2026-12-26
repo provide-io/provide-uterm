@@ -46,6 +46,13 @@ It serves:
   `/worker/{id}/input_mode` and `/worker/{id}/disconnect_worker`;
 - `POST /api/sessions/{id}/viewers/revoke` and the held commands under
   `/api/approvals`;
+- the API keys, under `/api/keys`;
+- quick connect with `POST /api/connect`, and tunnels: `POST /api/tunnels` with
+  the links to share one by, new ones and none any more under
+  `/api/tunnels/{id}/tokens`, and `/s/{id}`, where a link is exchanged for a
+  cookie;
+- the counters under `/api/metrics` and `/api/metrics/prometheus`, and
+  `/api/security-posture`;
 - fan-out: the groups under `/api/fanout/groups` and what is sent to them, over
   HTTP and with `fanout_send` on a browser's socket;
 - DeckMux presence: who is in a session, what they look at and who drives;
@@ -60,6 +67,12 @@ It serves:
   `--frontend-dir` names;
 - `/api/health`, `/healthz` and `/readyz`.
 
+It knows its callers by every `auth.mode` of the reference: tokens it issued
+itself, JWTs verified with a key or a key set (Cloudflare Access included),
+identity headers of a trusted proxy, API keys, or an identity provider's webhook.
+What they may do its own rules decide, or the policy engine of
+`governance.authz_webhook_url`.
+
 With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
 record chained to the one before, and checks that file at every start. It keeps
 its state in memory, so it cannot tell that the last records were cut off while
@@ -72,13 +85,9 @@ sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- tunnels and share links, litevirt consoles,
-  `/api/metrics` or `/api/security-posture`;
+- the socket a tunnel is shared over, or litevirt consoles;
 - PAM capture, previous sessions, or any state that outlives the process
-  except the recordings;
-- `header`, `api_key` and webhook authentication, key sets, and any token
-  algorithm but HS256;
-- authorization, behavioral, telemetry and registry webhooks.
+  except the recordings.
 
 Some of these exist here as tested libraries.
 
@@ -113,16 +122,7 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.mode` other than `dev_token` and `jwt` | authenticates in no other way |
-| `auth.jwt_algorithms` | verifies HS256 only |
-| `auth.jwt_jwks_url`, `auth.cf_access_team_domain` | fetches no key set |
-| `auth.identity_provider` | asks no external identity provider |
-| `auth.delegate_roles` | always takes a caller's roles as the token names them |
-| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature |
-| `governance.authz_webhook_url` | decides who may do what by itself |
-| `governance.behavioral_audit_url` | audits nobody's behavior |
-| `governance.telemetry_webhook_url` | sends no telemetry |
-| `governance.registry_webhook_url` | announces itself to no registry |
+| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
 | `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
 | `recording.retention_s` | deletes no old recording |
@@ -131,14 +131,13 @@ refused:
 | `pam.notify_socket` | listens for no logins |
 | `session_idle_timeout_s` | disconnects no idle session |
 
-In `jwt` mode it starts only with what the reference starts with, and says why
-in the same words: a shared secret and an `auth.worker_bearer_token`, neither of
-them blank, a public key, or, where others can reach the server, a placeholder
-or shorter than 32 characters.
+It starts only with the `[auth]` settings the reference starts with, and says why
+in the same words: a shared secret, for instance, may not be blank or a public
+key, nor, where others can reach the server, a placeholder or shorter than 32
+characters.
 
-Of the example configurations in the repository, it starts from
-`scripts/uterm-server.example.toml`. The others ask for an authentication mode,
-key set or webhook in this list.
+It starts from the example configurations of the repository,
+`scripts/uterm-server*.example.toml`.
 
 ## The Cloudflare Worker
 

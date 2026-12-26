@@ -10,7 +10,6 @@
  * `provide.uterm.cloudflare.api.http_routes._session`.
  */
 
-import { MAX_SEARCHED_CHARS } from "../patterns/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { jsonResponse } from "./http.ts";
 import { intOr } from "./numbers.ts";
@@ -60,8 +59,7 @@ export const events: SessionHandler = async ({ session, url }) =>
   jsonResponse({ session_id: session.state.workerId, ...eventPage(session, url.searchParams) });
 
 /** The text on the screen that an event is about, as far as it is looked at. */
-const screenOf = ({ data }: SessionEvent): string =>
-  pyStr((data as { screen?: unknown }).screen ?? "").slice(0, MAX_SEARCHED_CHARS);
+const screenOf = ({ data }: SessionEvent): string => pyStr((data as { screen?: unknown }).screen ?? "");
 
 /** The newest events of the kinds and with the text on the screen that a caller asks for, oldest of them first. */
 export const watchEvents: SessionHandler = async ({ session, url: { searchParams: query } }) => {
@@ -73,7 +71,7 @@ export const watchEvents: SessionHandler = async ({ session, url: { searchParams
   const found: SessionEvent[] = [];
   let left = MAX_EVENT_PAGE_CHARS;
   for (const { size, ...event } of store.newestEvents(workerId, MAX_EVENT_PAGE_CHARS)) {
-    if ((types.size > 0 && !types.has(event.type)) || !filter.isIn(screenOf(event))) {
+    if ((types.size > 0 && !types.has(event.type)) || !filter.isAtTheBeginningOf(screenOf(event))) {
       continue;
     }
     left -= size;

@@ -106,7 +106,7 @@ describe("the next event", () => {
 });
 
 describe("a pattern that could be searched for for ever, or is none", () => {
-  it.each(["(a+)+$", "(a|b)*", "(", "["])("is refused: %s", (pattern) => {
+  it.each(["(a+)+$", "(a|b|ab)*c", "(", "["])("is refused: %s", (pattern) => {
     expect(() => compileWatchPattern(pattern)).toThrow();
   });
 });

@@ -85,6 +85,7 @@ def _authz(
     az.can_read_profile = AsyncMock(return_value=can_read_profile)
     az.can_mutate_profile = AsyncMock(return_value=can_mutate_profile)
     az.can_create_session = AsyncMock(return_value=can_create)
+    az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
     return az
 
 
@@ -202,6 +203,21 @@ class TestGetProfile:
 # ===========================================================================
 # create_profile
 # ===========================================================================
+
+
+async def test_a_profile_of_a_kind_for_admins_is_refused_and_left_out_of_the_list() -> None:
+    ushell, own = _profile(connector_type="ushell"), _profile()
+    store, principal = _store(listed=[ushell, own]), _principal("bob")
+    req = _request(store=store, authz_obj=_authz(), principal=principal)
+
+    with pytest.raises(HTTPException) as exc:
+        await _handler("profiles.create")(req, {"connector_type": "ushell"})
+
+    assert (exc.value.status_code, exc.value.detail) == (403, "insufficient privileges")
+    store.create_profile.assert_not_awaited()
+    assert await _handler("profiles.list")(req) == [own.model_dump(mode="python")]
+    for call in req.app.state.uterm_authz.can_use_connector.await_args_list:
+        assert call.args[0] is principal
 
 
 async def _create(payload: dict[str, Any], *, authz_obj: Any = None, principal: Any = None) -> ConnectionProfile:

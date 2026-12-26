@@ -16,7 +16,6 @@ import { ControlFrameDecoder, ControlFrameProtocolError } from "../../control-ch
 import { type BrowserRegistration, type BrowserRole, ConnectionQuotaError } from "../../hub/index.ts";
 import { TokenBucket } from "../../ratelimit/index.ts";
 import type { ServerPrincipal } from "../../serverauth/index.ts";
-import { isAdmin } from "../authorization.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { type BrowserSession, dashboardControl, handleBrowserMessage, letRun } from "./browser-messages.ts";
 import { BrowserPeer } from "./browser-peer.ts";
@@ -74,6 +73,7 @@ export async function serveBrowser(
     connection.close(1008, error.message);
     return;
   }
+  hub.report("session.registered", workerId, { role, metadata: { session_type: "browser" } });
   const stopWatching = watchLeases(hub, workerId);
   try {
     const dismissal = dismissed();
@@ -169,8 +169,8 @@ async function dispatch(
 }
 
 /** Whether a fan-out command may go on to whatever sends them. */
-async function mayFanOut({ peer }: BrowserSession, { group_id = "", data = "" }: Record<string, unknown>) {
-  if (!isAdmin(peer.principal)) {
+async function mayFanOut({ hub, peer }: BrowserSession, { group_id = "", data = "" }: Record<string, unknown>) {
+  if (!(await hub.authorization.isAdmin(peer.principal))) {
     await peer.complain("global admin role required");
     return false;
   }
@@ -190,11 +190,13 @@ async function browserGone(session: BrowserSession): Promise<void> {
   hub.store.metric("ws_disconnect_browser_total");
   hub.store.touchActivity(workerId);
   const { wasOwner, resumeWithoutOwner } = hub.connections.cleanupBrowserDisconnect(workerId, peer, tookOver);
+  hub.report("session.disconnected", workerId, { metadata: { session_type: "browser" } });
   for (const hook of hub.browserLeaveHooks) {
     await hook(session);
   }
   hub.heldInput.free(peer);
   hub.store.dropBuffer(peer);
+  hub.keystrokes.forget(peer);
   await hub.resume.release(peer, wasOwner || tookOver);
   if (wasOwner) {
     await letRun(hub, workerId);

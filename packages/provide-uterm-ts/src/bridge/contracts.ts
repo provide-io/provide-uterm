@@ -38,6 +38,17 @@ export const PREFERRED_PROTOCOL_VERSION = 1;
  */
 export const CURRENT_PROTOCOL_VERSION = PREFERRED_PROTOCOL_VERSION;
 
+/**
+ * How the older of two connections of one worker is closed.
+ *
+ * A code of its own: whoever is told it does not come back, since that would
+ * displace the newer one, and that one it, for ever.
+ */
+export const WORKER_REPLACED_CLOSE_CODE = 4409;
+
+/** What goes with {@link WORKER_REPLACED_CLOSE_CODE}. */
+export const WORKER_REPLACED_REASON = "another connection of this worker took over";
+
 /** Lifecycle states a session moves through. */
 export const SESSION_LIFECYCLES = ["stopped", "starting", "running", "error"] as const;
 

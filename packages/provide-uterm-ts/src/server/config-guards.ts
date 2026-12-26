@@ -6,8 +6,9 @@
 /**
  * The configurations that validate and are still not safe to start.
  *
- * Port of what `provide.uterm.server.app.auth` refuses of the auth modes this
- * server has, and of `security.mode`. Each returns what an operator is told, or nothing.
+ * Port of what `provide.uterm.server.app.auth` refuses of `[auth]`, of
+ * `security.mode`, and of `environment`. Each returns what an operator is told, or
+ * nothing.
  */
 
 import { pyRepr, pyStrip } from "../pycompat/index.ts";
@@ -39,6 +40,12 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "
 /** As much of `[auth]` as decides whether a server may start. */
 export interface GuardedAuthSettings {
   mode: string;
+  header_mode_acknowledged: boolean;
+  trusted_proxy_ips: readonly string[];
+  identity_provider: string;
+  webhook_idp_url: string | null;
+  webhook_idp_secret: string | null;
+  webhook_idp_require_signed_response: boolean;
   worker_bearer_token: string | null;
   jwt_public_key_pem: string | null;
   jwt_algorithms: readonly string[];
@@ -55,11 +62,12 @@ function isPlaceholder(secret: string): boolean {
 /** Whether a secret is under the floor, in characters as Python counts them. */
 const isShort = (secret: string): boolean => [...secret].length < MIN_SECRET_CHARS;
 
-/** Every way of authenticating a caller that there is. Which of them are served is the settings table's. */
+/** Every way of authenticating a caller that there is. */
 const AUTH_MODES = ["dev_token", "jwt", "header", "api_key", "webhook"];
 
-/** What is wrong with serving `mode` from `host`, in the reference's words. */
-export function authModeComplaint(mode: string, host: string): string | undefined {
+/** What is wrong with the way `host` is to tell its callers apart, in the reference's words. */
+export function authModeComplaint(auth: GuardedAuthSettings, host: string): string | undefined {
+  const { mode } = auth;
   if (mode === "dev" || mode === "none") {
     return (
       "AUTH_MODE=dev and 'none' have been removed for security reasons. " +
@@ -75,18 +83,40 @@ export function authModeComplaint(mode: string, host: string): string | undefine
   if (!AUTH_MODES.includes(mode)) {
     return `auth.mode must be one of ${AUTH_MODES.map(pyRepr).join(", ")}; got: ${pyRepr(mode)}`;
   }
+  return mode === "header" ? headerModeComplaint(auth, host) : undefined;
+}
+
+/** What is wrong with believing the identity headers of whoever reaches `host`. */
+function headerModeComplaint(auth: GuardedAuthSettings, host: string): string | undefined {
+  if (!auth.header_mode_acknowledged) {
+    return (
+      "auth.mode='header' requires auth.header_mode_acknowledged=true. " +
+      "This mode trusts X-Principal/X-Role from all callers — only safe behind a reverse proxy."
+    );
+  }
+  if (!LOOPBACK_HOSTS.has(host) && auth.trusted_proxy_ips.length === 0) {
+    return (
+      `auth.mode='header' on a non-loopback bind (${pyRepr(host)}) requires ` +
+      "auth.trusted_proxy_ips to be set to the source IP(s) of the trusted " +
+      "reverse proxy/load balancer.  Without an IP allowlist, any caller " +
+      "that can reach the listener can claim any role via X-Uterm-Role."
+    );
+  }
   return undefined;
 }
 
 /**
- * What is wrong with the secrets of `jwt` mode, in the reference's words.
+ * What is wrong with the secrets of `[auth]`, in the reference's words.
  *
  * The floor for a secret holds where others can reach the server, or where the
- * operator asks for it. The worker token is held to it too, though no worker
- * can connect here: a configuration this server starts with is one that every
- * other server starts with.
+ * operator asks for it.
  */
 export function authSecretsComplaint(auth: GuardedAuthSettings, host: string): string | undefined {
+  const isJwt = auth.mode === "jwt";
+  const asksWebhook = auth.identity_provider === "webhook";
+  if (asksWebhook && !auth.webhook_idp_url) {
+    return "auth.webhook_idp_url is required when auth.identity_provider='webhook'";
+  }
   const workerToken = auth.worker_bearer_token ?? "";
   if (pyStrip(workerToken) === "") {
     return `auth.worker_bearer_token is required when auth.mode='${auth.mode}'`;
@@ -108,13 +138,13 @@ export function authSecretsComplaint(auth: GuardedAuthSettings, host: string): s
         "print(secrets.token_urlsafe(32))'`)."
       );
     }
-    if (isPlaceholder(key)) {
+    if (isJwt && isPlaceholder(key)) {
       return (
         "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. " +
         "Set a real JWT public key or HS256 shared secret."
       );
     }
-    const isSecret = !blankKey && !pyStrip(key).startsWith("-----BEGIN");
+    const isSecret = isJwt && !blankKey && !pyStrip(key).startsWith("-----BEGIN");
     if (isSecret && isShort(pyStrip(key)) && algorithms.some((name) => name.startsWith("HS"))) {
       return (
         `auth.jwt_public_key_pem is an HMAC shared secret shorter than ${MIN_SECRET_CHARS} characters. RFC 8725 ` +
@@ -122,14 +152,31 @@ export function authSecretsComplaint(auth: GuardedAuthSettings, host: string): s
         "algorithm (RS256/ES256)."
       );
     }
+    const idpSecret = (asksWebhook && auth.webhook_idp_secret) || "";
+    if (isPlaceholder(idpSecret)) {
+      return "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.";
+    }
+    if (idpSecret !== "" && isShort(idpSecret)) {
+      return (
+        `auth.webhook_idp_secret is shorter than ${MIN_SECRET_CHARS} characters when ` +
+        "auth.identity_provider='webhook' on a non-loopback host. Use at least 32 chars of " +
+        "high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`)."
+      );
+    }
   }
+  return isJwt ? tokenKeyComplaint(auth, algorithms) : undefined;
+}
+
+/** What is wrong with the key and the algorithms tokens are verified with. */
+function tokenKeyComplaint(auth: GuardedAuthSettings, algorithms: readonly string[]): string | undefined {
+  const key = auth.jwt_public_key_pem ?? "";
   if (algorithms.length === 0) {
     return "auth.jwt_algorithms must not be empty when auth.mode='jwt'";
   }
   if (algorithms.includes("NONE")) {
     return "'none' is not permitted in auth.jwt_algorithms";
   }
-  if (blankKey && !auth.jwt_jwks_url) {
+  if (pyStrip(key) === "" && !auth.jwt_jwks_url) {
     return "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'";
   }
   // Whoever has read a public key could sign a token with it as an HMAC secret.
@@ -142,6 +189,25 @@ export function authSecretsComplaint(auth: GuardedAuthSettings, host: string): s
     );
   }
   return undefined;
+}
+
+/** What is wrong with believing whatever answers for the identity provider, in the reference's words. */
+export function unsignedIdentityComplaint(
+  auth: GuardedAuthSettings,
+  environment: string,
+  host: string,
+): string | undefined {
+  const isForgeable = auth.identity_provider === "webhook" && !auth.webhook_idp_require_signed_response;
+  if (environment !== "production" || LOOPBACK_HOSTS.has(host) || !isForgeable) {
+    return undefined;
+  }
+  return (
+    "environment='production' on a non-loopback bind refuses " +
+    "auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: " +
+    "an unsigned IdP response can be forged in transit to mint any principal. Set " +
+    "auth.webhook_idp_require_signed_response=true (with auth.webhook_idp_secret), or set " +
+    "environment='dev' to intentionally accept the unverified-response behaviour."
+  );
 }
 
 /** What is wrong with serving the relaxed headers from `host`, in the reference's words. */

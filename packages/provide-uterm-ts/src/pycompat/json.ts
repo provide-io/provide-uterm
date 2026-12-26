@@ -41,20 +41,12 @@ export interface PyJsonDumpsOptions {
   allowNan?: boolean;
 }
 
-/** CPython's short escapes, by code point. */
-const SHORT_ESCAPES: Readonly<Record<number, string>> = {
-  8: "\\b",
-  9: "\\t",
-  10: "\\n",
-  12: "\\f",
-  13: "\\r",
-  34: '\\"',
-  92: "\\\\",
-};
+/** Half a character: a surrogate without the other one. */
+const LONE_SURROGATE = /\p{Cs}/u;
 
-/** Render one code unit as a lowercase `\uXXXX` escape. */
-function unicodeEscape(codeUnit: number): string {
-  return `\\u${codeUnit.toString(16).padStart(4, "0")}`;
+/** One code unit as a lowercase `\uXXXX` escape. */
+function unicodeEscape(char: string): string {
+  return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
 }
 
 /**
@@ -62,26 +54,16 @@ function unicodeEscape(codeUnit: number): string {
  *
  * Under `ensureAscii` every code unit above 0x7e is escaped, which for an
  * astral character means the two surrogate halves — exactly what CPython
- * emits. DEL is escaped as well, which `JSON.stringify` does not do.
+ * emits. DEL is escaped as well, which `JSON.stringify` does not do. Without
+ * it, half a character is written as it is, which `JSON.stringify` escapes.
  */
 function encodeString(value: string, ensureAscii: boolean): string {
-  let out = '"';
-  for (let i = 0; i < value.length; i += 1) {
-    const codeUnit = value.charCodeAt(i);
-    const short = SHORT_ESCAPES[codeUnit];
-    if (short !== undefined) {
-      out += short;
-    } else if (codeUnit < 0x20) {
-      out += unicodeEscape(codeUnit);
-    } else if (codeUnit < 0x7f) {
-      out += value[i];
-    } else if (ensureAscii) {
-      out += unicodeEscape(codeUnit);
-    } else {
-      out += value[i];
-    }
+  if (ensureAscii) {
+    return JSON.stringify(value).replace(/[^ -~]/g, unicodeEscape);
   }
-  return `${out}"`;
+  return LONE_SURROGATE.test(value)
+    ? `"${value.replace(/[^\ud800-\udfff]+/g, (whole) => JSON.stringify(whole).slice(1, -1))}"`
+    : JSON.stringify(value);
 }
 
 /**
