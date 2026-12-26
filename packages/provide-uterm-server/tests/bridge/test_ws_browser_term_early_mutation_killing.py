@@ -630,7 +630,7 @@ async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, r
     hub.resolve_role_result = role
     now = time.time()
     assert hub.approval_store.add(
-        ApprovalRequest("r1", WORKER_ID, "bob", "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
+        ApprovalRequest("r1", WORKER_ID, "bob", None, "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
     )
     ws = _FakeWebSocket(principal=Principal("alice", roles=frozenset({"admin"})))
     ws.app = SimpleNamespace(

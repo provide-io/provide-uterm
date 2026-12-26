@@ -1066,6 +1066,18 @@
           ],
           "default": null,
           "title": "Users"
+        },
+        "your_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Your Id"
         }
       },
       "required": [

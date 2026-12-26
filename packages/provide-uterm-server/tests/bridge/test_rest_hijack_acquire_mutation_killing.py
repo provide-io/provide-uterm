@@ -163,6 +163,8 @@ class _FakeRequest:
     def __init__(self, *, client_host: str | None = CLIENT_HOST, principal: _Principal | None = None) -> None:
         self.client = _Client(client_host) if client_host is not None else None
         self.state = _State(principal)
+        # No app: nobody has the lease end with the right to it.
+        self.scope: dict[str, Any] = {}
 
 
 # ---------------------------------------------------------------------------

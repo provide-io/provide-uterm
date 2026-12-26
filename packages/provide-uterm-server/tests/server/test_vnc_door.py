@@ -20,7 +20,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.auth import LocalIdentityProvider
-from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.models import HijackSession
 from provide.uterm.server.models import SessionDefinition
 from provide.uterm.tunnel.token_hash import hash_token

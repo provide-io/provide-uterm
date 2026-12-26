@@ -314,6 +314,7 @@ class FanOutController:
                 id=request_id,
                 worker_id=f"group:{group_id}",
                 submitter_id=principal.subject_id,
+                submitter_tenant_id=principal.tenant_id,
                 command=data,
                 status=ApprovalStatus.PENDING,
                 created_at=time.time(),

@@ -209,7 +209,7 @@ async def test_browser_input_collision_and_reserved_paths() -> None:
     await hub.register_browser("browser", owner, "admin")
     hub.registry._workers["browser"].input_mode = "open"
     assert hub.approval_store.add(
-        ApprovalRequest("duplicate", "browser", "u", "old", ApprovalStatus.PENDING, 0, time.time() + 60)
+        ApprovalRequest("duplicate", "browser", "u", None, "old", ApprovalStatus.PENDING, 0, time.time() + 60)
     )
     assert await _handle_input(hub, owner, "browser", {"type": "input", "data": "part"}) == "collision"
     assert await _handle_input(hub, owner, "browser", {"type": "input", "data": "complete\n"}) == "collision"
@@ -264,6 +264,7 @@ async def _approval_hub(policy_gate=None) -> tuple[TermHub, AsyncMock, ApprovalR
             "approved",
             "approval",
             "submitter",
+            None,
             "approved-command",
             ApprovalStatus.PENDING,
             time.time(),
@@ -301,6 +302,7 @@ async def test_missing_or_mismatched_approval_cannot_reach_worker_state() -> Non
             "real-request",
             "real-worker",
             "submitter",
+            None,
             "stored-command",
             ApprovalStatus.PENDING,
             time.time(),
@@ -378,7 +380,7 @@ async def test_expired_browser_approval_unparks_drops_buffer_and_notifies() -> N
 async def test_stale_expiration_snapshot_cannot_settle_current_state() -> None:
     hub = TermHub()
     request = ApprovalRequest(
-        "pending", "worker", "submitter", "command", ApprovalStatus.PENDING, time.time(), time.time() + 60
+        "pending", "worker", "submitter", None, "command", ApprovalStatus.PENDING, time.time(), time.time() + 60
     )
     assert hub.approval_store.add(request)
     stored = hub.approval_store.get("pending")
@@ -406,6 +408,7 @@ async def test_fanout_approval_refuses_missing_release(
         "fanout",
         "group:g",
         "submitter",
+        None,
         "command",
         ApprovalStatus.PENDING,
         time.time(),
@@ -434,6 +437,7 @@ async def test_fanout_approval_maps_error_all_failed_partial_and_success_truthfu
         "fanout",
         "group:g",
         "submitter",
+        None,
         "command",
         ApprovalStatus.PENDING,
         time.time(),

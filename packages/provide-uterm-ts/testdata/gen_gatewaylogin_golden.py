@@ -26,6 +26,10 @@ The design is ``docs/ard-ssh-gateway-login.md``.
   names, and ``answer`` the ``error`` it gets. After each step the server looks at the keys of the open sockets
   again, and ``closed`` says which it ended and how. ``audit`` is what was written down,
   without the address of the TCP peer.
+* ``terminals``: the ``columns`` and ``rows`` that an SSH client says its terminal has,
+  when it asks for one and again when its window changes, and the ``taken`` size that
+  the gateway goes by. ``scrolled`` is how many empty lines it writes before the first
+  screen of a session, so that what it has written itself moves out of sight.
 
 # uv-package: provide-uterm-server
 
@@ -41,7 +45,8 @@ import base64
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import quote
 
@@ -50,6 +55,8 @@ from gen_gatewaypass_golden import claims, token
 from starlette.testclient import TestClient, WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
+from provide.uterm.gateway.ssh_server import Shell
+from provide.uterm.gateway.ssh_visit import Screen
 from provide.uterm.server import gateway_login
 from provide.uterm.server.app import create_server_app, factory_impl
 from provide.uterm.server.app.gateways import _build_gateway_logins, _validate_gateways
@@ -57,6 +64,9 @@ from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.routes import ssh_keys as ssh_key_routes
 from provide.uterm.server.ssh_keys import is_ordinary_sign_in
+
+if TYPE_CHECKING:
+    from provide.uterm.server.withdrawal import Visit
 
 OUT = Path(__file__).resolve().parent / "gatewaylogin_golden.json"
 
@@ -159,8 +169,8 @@ class Scenario:
         self.now = NOW
         self.steps: list[dict[str, Any]] = []
         self._audit: list[dict[str, Any]] = []
-        self._opened: list[gateway_login.GatewayLogin] = []
-        self._kept: dict[str, tuple[Any, gateway_login.GatewayLogin]] = {}
+        self._opened: list[tuple[gateway_login.GatewayLogin, Visit]] = []
+        self._kept: dict[str, tuple[Any, tuple[gateway_login.GatewayLogin, Visit]]] = {}
         self._passes = 0
         auth = {"gateways": [OFFICE, BRANCH] if gateways is None else gateways, "ssh_key_max_idle_days": idle_days}
         self.said = {"name": name, "started_at": NOW, "auth": auth, "sessions": SESSIONS, "steps": self.steps}
@@ -196,7 +206,7 @@ class Scenario:
             patch.start()
         if self._logins is not None:
             opened = self._logins.opened
-            self._logins.opened = lambda login: (self._opened.append(login), opened(login))
+            self._logins.opened = lambda login, visit: (self._opened.append((login, visit)), opened(login, visit))
         self._client.__enter__()
         return self
 
@@ -280,7 +290,7 @@ class Scenario:
             return []
         self._client.portal.call(self._logins.recheck)
         closed = []
-        for name in [name for name, (_ws, login) in self._kept.items() if login.ended.is_set()]:
+        for name in [name for name, (_ws, (_login, visit)) in self._kept.items() if visit.ended.is_set()]:
             ws, _login = self._kept.pop(name)
             while (message := ws.receive())["type"] != "websocket.close":
                 pass
@@ -628,8 +638,35 @@ def sign_ins() -> list[dict[str, Any]]:
     return made
 
 
+def terminals() -> list[dict[str, Any]]:
+    most = 2**32 - 1
+    made = []
+    for columns, rows in (
+        (80, 24), (0, 0), (1, 1), (1000, 1000), (1001, 24), (80, 1001), (5000, 5000), (65_536, 65_536),
+        (2**31, 2**31), (most, most), (most, 24), (80, most),
+    ):  # fmt: skip
+        channel = SimpleNamespace(get_terminal_size=lambda size=(columns, rows, most, most): size)
+        shell = Shell(None, None, "", None)  # type: ignore[arg-type]
+        shell.connection_made(channel)  # type: ignore[arg-type]
+        shown = Screen(shell).paint(ControlChunk({"type": "snapshot", "screen": ""}))
+        made.append(
+            {
+                "columns": columns,
+                "rows": rows,
+                "taken": dict(zip(("columns", "rows"), shell.size, strict=True)),
+                "scrolled": shown.count(b"\r\n"),
+            }
+        )
+    return made
+
+
 def main() -> None:
-    corpus = {"startup": startup(), "sign_ins": sign_ins(), "scenarios": scenarios()}
+    corpus = {
+        "startup": startup(),
+        "sign_ins": sign_ins(),
+        "terminals": terminals(),
+        "scenarios": scenarios(),
+    }
     OUT.write_text(json.dumps(corpus, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")
 
 

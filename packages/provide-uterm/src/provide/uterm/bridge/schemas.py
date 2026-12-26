@@ -360,6 +360,9 @@ class PresenceSyncFrame(_FrameBase):
     users: list[dict[str, Any]] | None = None
     config: dict[str, Any] | None = None
     owner_id: str | None = None
+    # Which of them this browser is: in the roster it gets as it connects, and
+    # in no other.
+    your_id: str | None = None
 
 
 class PresenceLeaveFrame(_FrameBase):

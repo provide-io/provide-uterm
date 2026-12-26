@@ -10,12 +10,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 
+from provide.uterm.identity import identity_in, identity_of
 from provide.uterm.server.bridge.hub.approval_announcements import is_for_admin
 from provide.uterm.server.bridge.hub.approvals import ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import PolicyDecision
 
 if TYPE_CHECKING:
     from provide.uterm.server.authorization import AuthorizationService
+    from provide.uterm.server.bridge.hub.approvals import ApprovalRequest
+
+
+def _submitted(principal: Any, request: ApprovalRequest) -> bool:
+    return identity_of(principal) == identity_in(request.submitter_tenant_id, request.submitter_id)
 
 
 def create_approvals_router() -> APIRouter:
@@ -32,6 +38,7 @@ def create_approvals_router() -> APIRouter:
                 "group_id": req.group_id,
                 "is_fanout": req.is_fanout,
                 "submitter_id": req.submitter_id,
+                "submitter_tenant_id": req.submitter_tenant_id,
                 "command": req.command,
                 "status": req.status.value,
                 "created_at": req.created_at,
@@ -59,9 +66,9 @@ def create_approvals_router() -> APIRouter:
         if not approval_req or not await is_for_admin(request.app.state, approver, approval_req):
             raise HTTPException(status_code=404, detail="Approval request not found")
         # require_different_user: the approval gate is a two-person control, so the
-        # admin deciding a command, either way, must not be the principal that
-        # submitted it (submitter_id is the submitter's principal subject_id).
-        if approval_req.submitter_id == getattr(approver, "subject_id", None):
+        # admin deciding a command, either way, must not be the person that
+        # submitted it. Their namesake in another tenant is somebody else.
+        if _submitted(approver, approval_req):
             raise HTTPException(status_code=403, detail="Cannot approve your own command")
 
         claimed = hub.approval_store.claim_request(
@@ -98,7 +105,7 @@ def create_approvals_router() -> APIRouter:
         approval_req = hub.approval_store.get(request_id)
         if not approval_req or not await is_for_admin(request.app.state, decider, approval_req):
             raise HTTPException(status_code=404, detail="Approval request not found")
-        if approval_req.submitter_id == getattr(decider, "subject_id", None):
+        if _submitted(decider, approval_req):
             raise HTTPException(status_code=403, detail="Cannot reject your own command")
 
         claimed = hub.approval_store.claim_request(

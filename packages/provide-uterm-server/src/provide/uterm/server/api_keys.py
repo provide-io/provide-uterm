@@ -132,9 +132,13 @@ class ApiKeyStore:
             return True
         return False
 
+    def find(self, key_id: str) -> ApiKey | None:
+        """The key of that id, also one that was revoked or has expired."""
+        return self._keys.get(key_id)
+
     def tenant_of(self, key_id: str) -> str | None:
         """The tenant that a key was made in."""
-        record = self._keys.get(key_id)
+        record = self.find(key_id)
         return None if record is None else record.tenant_id
 
     def list_keys(self) -> list[ApiKey]:

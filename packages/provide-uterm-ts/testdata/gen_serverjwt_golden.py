@@ -374,6 +374,58 @@ def _edge_vectors() -> list[dict[str, Any]]:
     ]
 
 
+#: A claim that a setting names may stand below others: at each level one whose name is
+#: all that is left of the path comes first, then the path goes on below what is before
+#: its first dot. Below anything that is no object there is none.
+_URL = "https://claims.example.test/roles"
+_CLAIM_PATHS: tuple[tuple[str, dict[str, Any], dict[str, Any]], ...] = (
+    ("a role below another claim", {"custom": {"roles": ["admin"]}}, {"jwt_roles_claim": "custom.roles"}),
+    ("a role two levels below", {"a": {"b": {"roles": "admin"}}}, {"jwt_roles_claim": "a.b.roles"}),
+    ("a role below, that no setting names", {"custom": {"roles": ["admin"]}}, {}),
+    ("a role under a name with dots", {_URL: ["admin"]}, {"jwt_roles_claim": _URL}),
+    ("a name with dots below another claim", {"custom": {_URL: ["admin"]}}, {"jwt_roles_claim": f"custom.{_URL}"}),
+    (
+        "a name with dots, and a path of the same text",
+        {"custom.roles": ["viewer"], "custom": {"roles": ["admin"]}},
+        {"jwt_roles_claim": "custom.roles"},
+    ),
+    (
+        "a name with dots that says nothing, and a path of the same text",
+        {"custom.roles": None, "custom": {"roles": ["admin"]}},
+        {"jwt_roles_claim": "custom.roles"},
+    ),
+    ("a path that ends early", {"custom": {}}, {"jwt_roles_claim": "custom.roles"}),
+    ("a path through a list", {"custom": [{"roles": ["admin"]}]}, {"jwt_roles_claim": "custom.0.roles"}),
+    ("a path through a text", {"custom": "roles"}, {"jwt_roles_claim": "custom.roles"}),
+    ("a path that ends with a dot", {"custom": {"": ["admin"]}}, {"jwt_roles_claim": "custom."}),
+    ("a scope below another claim", {"custom": {"scp": "a b"}}, {"jwt_scopes_claim": "custom.scp"}),
+    (
+        "a tenant below another claim",
+        {"custom": {"tenant_id": "acme"}, "tenant_id": "globex"},
+        {"jwt_tenant_claim": "custom.tenant_id"},
+    ),
+    (
+        "a tenant below another claim that is no id",
+        {"custom": {"tenant_id": "a/b"}},
+        {"jwt_tenant_claim": "custom.tenant_id"},
+    ),
+    ("no tenant below another claim", {"custom": {}}, {"jwt_tenant_claim": "custom.tenant_id"}),
+)
+
+
+def _claim_path_vectors() -> list[dict[str, Any]]:
+    said = {name: value for name, value in _dev_claims().items() if name not in ("roles", "scope", "tenant_id")}
+    return [
+        {
+            "name": "claim_path_" + name.replace(",", "").replace(" ", "_"),
+            "token": _signed(said | claims),
+            "settings": settings,
+            "why": name,
+        }
+        for name, claims, settings in _CLAIM_PATHS
+    ]
+
+
 #: How ``jwt.decode`` itself answers, one layer below the principal.
 #:
 #: ``AuthConfig`` types the issuer and the audience as plain strings, so a
@@ -587,7 +639,7 @@ def main() -> None:
             **vector,
             "result": _principal(str(vector["token"]), _config(**vector.get("settings", {}))),
         }
-        for vector in _edge_vectors()
+        for vector in [*_edge_vectors(), *_claim_path_vectors()]
     ]
 
     payload = {

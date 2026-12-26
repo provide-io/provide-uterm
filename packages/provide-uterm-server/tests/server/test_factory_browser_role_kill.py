@@ -36,6 +36,8 @@ from fastapi import WebSocketException, status
 from provide.uterm.server import authorization, create_server_app, default_server_config
 from provide.uterm.server.app import factory_impl
 from provide.uterm.server.auth import Principal
+from provide.uterm.server.models import AuthConfig
+from provide.uterm.server.policy import SessionPolicyResolver
 
 _WORKER = "w1"
 
@@ -93,10 +95,11 @@ class _Authz:
         return None
 
 
-class _Policy:
-    """Stand-in for SessionPolicyResolver."""
+class _Policy(SessionPolicyResolver):
+    """Gives everybody the same role."""
 
-    def __init__(self, *, role: str) -> None:
+    def __init__(self, *, role: str, authz: Any) -> None:
+        super().__init__(AuthConfig(), authz)
         self.role = role
         self.asked: list[tuple[Any, Any]] = []
 
@@ -109,7 +112,8 @@ def _app_with(
     monkeypatch: pytest.MonkeyPatch, *, can_read: bool, role: str = "viewer", session: Any = None
 ) -> tuple[Any, _Authz, _Policy]:
     """An app whose authz/policy/registry answers are pinned by the caller."""
-    authz, policy = _Authz(can_read=can_read), _Policy(role=role)
+    authz = _Authz(can_read=can_read)
+    policy = _Policy(role=role, authz=authz)
     # AuthorizationService is imported inside create_server_app, so the patch has
     # to land on the module it is imported FROM, not on factory_impl.
     monkeypatch.setattr(authorization, "AuthorizationService", lambda *a, **k: authz)

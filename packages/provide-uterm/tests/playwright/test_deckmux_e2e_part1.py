@@ -117,7 +117,7 @@ ws.onmessage=function(ev){{parseFrames(ev.data).forEach(function(msg){{
   var ml=document.getElementById("messages");ml.appendChild(d);ml.scrollTop=ml.scrollHeight;
   if(msg.type==="presence_sync"){{window._users={{}};
     (msg.users||[]).forEach(function(u){{window._users[u.user_id]=u;}});
-    if(msg.users&&msg.users.length>0&&!window._myUserId)window._myUserId=msg.users[msg.users.length-1].user_id;
+    if(msg.your_id)window._myUserId=msg.your_id;
     window._presenceSynced=true;render();
   }}else if(msg.type==="presence_update"){{
     if(msg.user_id)window._users[msg.user_id]=msg;render();

@@ -138,7 +138,14 @@ def test_an_outsider_is_not_told_what_became_of_a_command(tmp_path: Path, decisi
     async def settle(hub: TermHub) -> None:
         now = time.time()
         request = ApprovalRequest(
-            "r", PUBLIC, "alice", "reboot\n", ApprovalStatus.PENDING, now, now + (60 if decision == "deny" else -1)
+            "r",
+            PUBLIC,
+            "alice",
+            None,
+            "reboot\n",
+            ApprovalStatus.PENDING,
+            now,
+            now + (60 if decision == "deny" else -1),
         )
         assert hub.approval_store.add(request)
         if decision == "deny":
