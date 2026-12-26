@@ -4,11 +4,27 @@
 //
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadGolden } from "../testing/golden.ts";
 import { BANNER, CLEAR_SCREEN, MAX_PENDING, PROMPT, type Send, UshellConnector, type UshellOptions } from "./index.ts";
 
 const NOW = 1_700_000_000;
 const HELLO = { ts: NOW, protocol: { min: 1, max: 1, preferred: 1 }, type: "worker_hello" };
 const term = (data: string) => ({ type: "term", data, ts: NOW });
+
+interface Step {
+  type?: string;
+  wrote?: string;
+  watch?: number;
+  saw?: string[];
+  hold?: true;
+  release?: true;
+  rest?: true;
+}
+const ANIMATIONS = loadGolden<{
+  fps: number;
+  pages: Record<string, string>;
+  rows: { name: string; steps: Step[] }[];
+}>("ushellanimation_golden.json");
 
 async function started(options: UshellOptions = {}): Promise<UshellConnector> {
   const shell = new UshellConnector("s1", { now: () => NOW, ...options });
@@ -127,12 +143,36 @@ describe("an animation", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each(ANIMATIONS.rows)("is seen as the reference shows it: $name", async ({ steps }) => {
+    const send: Send = async ({ url }) => ({
+      status: 200,
+      body: new TextEncoder().encode(ANIMATIONS.pages[url]),
+      more: false,
+    });
+    const shell = await started({ send });
+    const FRAME_MS = 1000 / ANIMATIONS.fps;
+    let shown = "";
+    for (const { type, watch, hold, release, rest } of steps) {
+      if (type !== undefined) {
+        shown += (await shell.handleInput(type)).map(({ data }) => data).join("");
+      }
+      if (hold || release) {
+        await shell.handleControl(hold ? "flow_pause" : "flow_resume");
+      }
+      const frames = watch ?? (hold ? 2 : rest ? 12 : 0);
+      shown += (await polled(shell, frames * FRAME_MS)).join("");
+    }
+    // Here a command's answer is polled, so while output is held back it comes after that.
+    expect(shown).toBe(steps.map(({ wrote = "", saw = [] }) => wrote + saw.join("")).join(""));
+    await shell.stop();
+  });
+
   it("gives way to the next one", async () => {
     const shell = await playing(true);
     await shell.handleInput("play\r");
     expect(await polled(shell, 100)).toEqual(["one"]);
     await shell.handleInput("other\r");
-    expect(await polled(shell, 200)).toEqual([PROMPT, "other", "other"]);
+    expect(await polled(shell, 200)).toEqual(["other", "other"]);
   });
 
   it("waits for whoever does not poll, and loses nothing", async () => {
@@ -177,6 +217,28 @@ describe("what is asked of the session", () => {
     await shell.handleInput("\x7f\x7fclear\r");
     await vi.advanceTimersByTimeAsync(0);
     expect((await shell.getSnapshot()).screen).toBe(CLEAR_SCREEN + PROMPT);
+  });
+
+  it("loses nothing but the animation when that is ended", async () => {
+    const play = () => ({ frames: ["one"], fps: 10, loop: true });
+    const shell = await started({ commands: { play } });
+    await shell.handleInput("play\r");
+    await vi.advanceTimersByTimeAsync(200);
+    await shell.handleInput("clear\r\x03");
+    expect(await polled(shell)).toEqual([CLEAR_SCREEN + PROMPT, PROMPT]);
+  });
+
+  it("says when there is something to poll", async () => {
+    const ready = vi.fn();
+    const shell = new UshellConnector("s1", { now: () => NOW, ready });
+    await shell.start();
+    expect(ready).toHaveBeenCalled();
+    ready.mockClear();
+    await shell.handleInput("cle");
+    expect(ready).not.toHaveBeenCalled();
+    await shell.handleInput("ar\r");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ready).toHaveBeenCalledTimes(1);
   });
 
   it("holds its output back while its viewers cannot follow", async () => {

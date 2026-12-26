@@ -41,7 +41,7 @@ const SEVERITIES: ReadonlySet<string> = new Set(["info", "warning", "high", "cri
 const NOTE_REDACTOR = new StreamRedactor(defaultRedactionRules());
 
 /** What a session is, and how it is. */
-function statusOf({ state, worker }: Session): Record<string, unknown> {
+function statusOf({ state, online }: Session): Record<string, unknown> {
   const { meta, workerId } = state;
   return {
     session_id: workerId,
@@ -50,7 +50,7 @@ function statusOf({ state, worker }: Session): Record<string, unknown> {
     connector_type: meta.connector_type,
     lifecycle_state: state.lifecycle,
     input_mode: state.inputMode,
-    connected: worker !== undefined,
+    connected: online,
     auto_start: false,
     tags: meta.tags,
     recording_enabled: true,
@@ -123,10 +123,11 @@ const remove: SessionHandler = async (asked) => {
   return jsonResponse({ ok: true, session_id: session.state.workerId, deleted: true });
 };
 
-/** Say whether there is a worker. An object cannot start one. */
+/** Say whether there is a worker. An object cannot start one, but it can its own shell. */
 const connect: SessionHandler = async (asked) => {
   requireChange(asked);
-  if (asked.session.worker === undefined) {
+  await asked.session.startShell();
+  if (!asked.session.online) {
     throw new Refusal(409, "no_worker");
   }
   return jsonResponse(statusOf(asked.session));
@@ -149,6 +150,7 @@ const restart: SessionHandler = async (asked) => {
   const { session } = asked;
   session.state.snapshot = undefined;
   await session.dropWorker("restart requested");
+  await session.startShell();
   return jsonResponse({ ...statusOf(session), restarted: true });
 };
 

@@ -214,6 +214,24 @@ describe("what the next runtime finds", () => {
     expect(expired?.acquiredBy).toBeUndefined();
   });
 
+  it("is no lease that is nobody's", () => {
+    const ctx = new FakeContext("s1");
+    const before = state(ctx);
+    before.persistLease(before.hijack.acquire("alice", 60).session as never);
+    ctx.db.exec("UPDATE session_state SET owner = NULL");
+    expect(state(ctx.evict()).hijack.session).toBeUndefined();
+  });
+
+  it("is as many events as the deployment keeps", () => {
+    const config = defaultConfig();
+    config.limits.max_events_per_worker = 3;
+    const { store } = new SessionState(new FakeContext("s1"), config);
+    for (let seq = 1; seq <= 5; seq += 1) {
+      store.appendEvent("s1", "term", {});
+    }
+    expect(store.listEventsSince("s1", 0).map(({ seq }) => seq)).toEqual([3, 4, 5]);
+  });
+
   it("is no lease once it was given up", () => {
     const ctx = new FakeContext("s1");
     const subject = state(ctx);

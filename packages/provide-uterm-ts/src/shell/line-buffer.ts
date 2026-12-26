@@ -11,7 +11,7 @@
  */
 
 /** What xterm.js sends for Ctrl+C and Ctrl+D. Each is a line of its own, too. */
-const CTRL_C = "\x03";
+export const CTRL_C = "\x03";
 const CTRL_D = "\x04";
 
 /** The longest line. What is typed beyond it is not taken, and not echoed. */
