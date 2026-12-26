@@ -12,6 +12,8 @@ mod auth;
 mod children;
 #[cfg(unix)]
 mod core;
+#[cfg(unix)]
+mod corpus;
 mod gate;
 mod models;
 #[cfg(unix)]
@@ -29,6 +31,7 @@ mod routes_spawn;
 mod security;
 #[cfg(unix)]
 mod server;
+mod sockets;
 #[cfg(unix)]
 mod swarm;
 mod timeseries;
@@ -169,6 +172,7 @@ impl Fixture {
 
 fn request(method: &str, target: &str, body: &str) -> Request<Body> {
     let builder = Request::builder().method(method).uri(target);
+    let builder = builder.header("host", "localhost");
     builder.body(Body::from(body.to_owned())).unwrap()
 }
 
@@ -190,4 +194,15 @@ async fn send(router: Router, method: &str, target: &str, body: &str) -> (u16, V
     let (status, _, body) = respond(router, request(method, target, body)).await;
     let body = serde_json::from_str(&body).unwrap_or(Value::Null);
     (status.as_u16(), body)
+}
+
+/// Sends raw bytes and reads until the server closes the connection.
+async fn exchange(address: std::net::SocketAddr, bytes: &str) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(bytes.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    answer
 }

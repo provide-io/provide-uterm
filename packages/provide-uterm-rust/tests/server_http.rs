@@ -407,7 +407,7 @@ async fn bodies() {
         &text,
     );
 
-    let large = json!({"a": "x".repeat(1024 * 1024)}).to_string();
+    let large = json!({"a": "x".repeat(2 * 1024 * 1024)}).to_string();
     let reply = post("/t/dict", json, large).await;
     check(&reply, 413, &json!({"detail": "request body too large"}));
     server.stop().await;

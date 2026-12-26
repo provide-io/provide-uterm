@@ -142,6 +142,32 @@ fn create_directories(path: &Path) -> std::io::Result<()> {
     builder.create(path)
 }
 
+/// Makes the database a file of this user alone, as it holds leases and keys, and
+/// puts right one that others may use. The files beside it get the mode of the
+/// database; those left there may have another.
+fn make_private(path: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    // Never opens one that is there: closing it would give up the locks that
+    // this process has on it.
+    match options.write(true).create_new(true).open(path) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        match crate::fileio::make_private(Path::new(&file)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Opens the database, applies the connection settings and refuses a schema
 /// this build does not know.
 pub(super) fn connect(database_url: &str) -> Result<Connection> {
@@ -159,6 +185,7 @@ pub(super) fn connect(database_url: &str) -> Result<Connection> {
         if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             create_directories(parent).map_err(|error| failed(&error))?;
         }
+        make_private(&path).map_err(|error| failed(&error))?;
         // No SQLITE_OPEN_URI: a path is a path, never a `file:` URI whose
         // query could pick a VFS or switch locking off.
         Connection::open_with_flags(

@@ -138,7 +138,35 @@ async fn replay(row: &Value) -> Value {
     let mut said = Vec::new();
     for step in row["steps"].as_array().unwrap() {
         let mut now = step.clone();
-        if let Some(frames) = step["send"].as_array() {
+        if let Some(frames) = step["at_once"].as_array() {
+            let mut sending = Vec::new();
+            for sent in frames {
+                let characters = usize::try_from(sent[1].as_u64().unwrap()).unwrap();
+                let payload = frame(count, sent[0].as_str().unwrap(), characters);
+                let outboxes = outboxes.clone();
+                sending.push(tokio::spawn(async move {
+                    let sends = outboxes.iter().map(|outbox| outbox.send_text(&payload));
+                    let sent = join_all(sends).await;
+                    sent.iter().map(Result::is_err).collect::<Vec<_>>()
+                }));
+                count += 1;
+            }
+            // Each of them has begun, and none has waited for any time.
+            for _ in 0..10 {
+                tokio::task::yield_now().await;
+            }
+            let (_, peer, _) = peers
+                .iter()
+                .find(|peer| peer.0 == step["then_reads"])
+                .unwrap();
+            peer.reads(None);
+            for sent in sending {
+                for (at, failed) in sent.await.unwrap().into_iter().enumerate() {
+                    lock(&gone)[at] |= failed;
+                }
+            }
+            tokio::time::sleep(SETTLED).await;
+        } else if let Some(frames) = step["send"].as_array() {
             if let Some(sender) = sender.take() {
                 sender.await.unwrap();
             }
@@ -198,7 +226,7 @@ async fn slow_browsers_get_what_the_reference_sends_them() {
     let limits = json!({"waiting": MAX_WAITING_CHARS, "far_behind": FAR_BEHIND_CHARS});
     assert_eq!(corpus["limits"], limits);
     let rows = corpus["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 18);
+    assert_eq!(rows.len(), 22);
     for row in rows {
         assert_eq!(&replay(row).await, row, "{}", row["name"]);
     }
