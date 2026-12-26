@@ -1236,6 +1236,8 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_app_coverage.py",
 ]
 also_copy = [
+    # The PTY shutdown fixture and other cross-language contracts.
+    "spec",
     "src",
     "packages/provide-uterm/src",
     "packages/provide-uterm/tests",
