@@ -386,6 +386,9 @@ var webhookProofs = map[string]func(*testing.T) proof{
 		return pamProof(t, byCapture, inPam(document{"capture_owner": "none"}),
 			[2]any{"bob", nil}, madeBy(capturing, "owner"))
 	},
+	"pam.tenant_id": func(t *testing.T) proof {
+		return pamProof(t, byCapture, inPam(document{"tenant_id": "acme"}), [2]any{nil, "acme"}, madeBy(capturing, "tenant_id"))
+	},
 	"pam.capture_owner_hook_url": func(t *testing.T) proof {
 		return hookProof(t, hooked(t, says{status: http.StatusTeapot}),
 			document{"capture_owner_hook_url": newEndpoint(t, owner).URL}, [2]any{nil, "carol"})

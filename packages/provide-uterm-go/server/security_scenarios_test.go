@@ -191,6 +191,8 @@ func (*semanticHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
 
 func (*semanticHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {}
 
+func (h *semanticHub) SessionTenant(string) *string { return nil }
+
 func (h *semanticHub) EventBus() *hub.EventBus { return h.bus }
 
 // semanticRouteSocket is a worker or an observer of the served scenarios. It says
@@ -387,6 +389,15 @@ func semanticPrincipal(actor semanticActor) *serverauth.Principal {
 // not when the budget runs out.
 const defaultMaxResponseMS = 5000
 
+// inNoTenant are the identities of people who have no tenant.
+func inNoTenant(names []string) []string {
+	people := make([]string, 0, len(names))
+	for _, name := range names {
+		people = append(people, "/"+name)
+	}
+	return people
+}
+
 func buildSemanticController(t *testing.T, input semanticInput) (*fanout.Controller, *semanticHub) {
 	t.Helper()
 	readable := semanticControllerReadableSet(input)
@@ -398,10 +409,10 @@ func buildSemanticController(t *testing.T, input semanticInput) (*fanout.Control
 	controller := fanout.NewController(h, config)
 	group := &fanout.Group{
 		GroupID: input.Group.ID, Name: "fixture-group", WorkerIDs: append([]string(nil), input.Group.Members...),
-		CreatedBy: input.Group.Creator, Grants: append([]string(nil), input.Group.Grants...), Mode: "parallel",
+		CreatedBy: "/" + input.Group.Creator, Grants: inNoTenant(input.Group.Grants), Mode: "parallel",
 		QuiesceMS: 1, MaxResponseMS: defaultMaxResponseMS, DivergenceThreshold: 0.8,
 	}
-	if _, err := controller.CreateGroup(group, input.Group.Creator); err != nil {
+	if _, err := controller.CreateGroup(group, "/"+input.Group.Creator); err != nil {
 		t.Fatal(err)
 	}
 	return controller, h

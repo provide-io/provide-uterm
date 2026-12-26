@@ -88,10 +88,10 @@ type TermHub struct {
 	Presence  *PresenceManager
 
 	// MayDecide reports whether the approval routes would let the principal of a
-	// browser decide; nil lets nobody. An admin of the one session, by a share link
-	// say, is not one of them. Set it before the hub serves. It runs outside the
-	// lock.
-	MayDecide func(BrowserConn) bool
+	// browser decide about a request; nil lets nobody. An admin of the one session, by
+	// a share link say, is not one of them. Set it before the hub serves. It runs
+	// outside the lock.
+	MayDecide func(BrowserConn, *ApprovalRequest) bool
 
 	lock     *sync.Mutex
 	registry *WorkerRegistry
@@ -137,10 +137,7 @@ type TermHub struct {
 	wsToResumeToken        map[BrowserConn]string
 	resumeTokenDetached    map[string]chan struct{}
 	startupPendingBrowsers map[BrowserConn]bool
-	// Frames that arrived while a browser was still inside its startup
-	// window, in arrival order. See survivesStartupWindow for which frames
-	// are held and why the rest are still dropped.
-	startupPendingFrames   map[BrowserConn][]map[string]any
+	startupPendingFrames   map[BrowserConn]*startupBacklog
 	pausedBrowsers         map[BrowserConn]bool
 	holdBuffers            map[BrowserConn]string
 	principalBrowserCounts map[string]int
@@ -247,7 +244,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		wsToResumeToken:        map[BrowserConn]string{},
 		resumeTokenDetached:    map[string]chan struct{}{},
 		startupPendingBrowsers: map[BrowserConn]bool{},
-		startupPendingFrames:   map[BrowserConn][]map[string]any{},
+		startupPendingFrames:   map[BrowserConn]*startupBacklog{},
 		pausedBrowsers:         map[BrowserConn]bool{},
 		holdBuffers:            map[BrowserConn]string{},
 		principalBrowserCounts: map[string]int{},

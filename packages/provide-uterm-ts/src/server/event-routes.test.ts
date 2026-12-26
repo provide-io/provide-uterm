@@ -157,13 +157,13 @@ describe("a reader who may not, or asks for what cannot be", () => {
 describe("waiting for events", () => {
   it("ends with as many as were asked for, of the types asked for", async () => {
     const server = served();
-    const waiting = ask(server, "GET", `${EVENTS}/watch?max_events=2&event_types=a,b&timeout_ms=30000`);
+    const waiting = ask(server, "GET", `${EVENTS}/watch?max_events=2&event_types=one,two&timeout_ms=30000`);
     await vi.waitFor(() => expect(server.hub.events.watcherCount("s1")).toBe(1));
-    for (const type of ["a", "c", "b", "a"]) {
+    for (const type of ["one", "o", "two", "one"]) {
       await server.hub.appendEvent("s1", type);
     }
     const { body } = await waiting;
-    expect(body.events.map(({ type }: Event) => type)).toEqual(["a", "b"]);
+    expect(body.events.map(({ type }: Event) => type)).toEqual(["one", "two"]);
     expect([body.dropped_count, body.timed_out]).toEqual([0, false]);
   });
 
@@ -205,20 +205,28 @@ describe("waiting for events", () => {
 describe("a stream of events", () => {
   it("says what it is, and brings them as they come", async () => {
     const server = served();
-    const { response, next } = await streamed(server, "?event_types=%20a%20,,b");
+    const { response, next } = await streamed(server, "?event_types=%20one%20,,two");
     expect(Object.fromEntries(response.headers)).toMatchObject({
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache",
       "x-accel-buffering": "no",
     });
-    await server.hub.appendEvent("s1", "c");
-    const { ts } = await server.hub.appendEvent("s1", "a", { k: "é" });
+    await server.hub.appendEvent("s1", "o");
+    const { ts } = await server.hub.appendEvent("s1", "one", { k: "é" });
     expect(await next()).toBe(
-      `data: {"worker_id":"s1","seq":2,"ts":${JSON.stringify(ts)},"type":"a","data":{"k":"é"}}\n\n`,
+      `data: {"worker_id":"s1","seq":2,"ts":${JSON.stringify(ts)},"type":"one","data":{"k":"é"}}\n\n`,
     );
     server.hub.events.closeWorker("s1");
     expect(await next()).toBe('data: {"type":"worker_disconnected"}\n\n');
     expect(await next()).toBeUndefined();
+  });
+
+  it("leaves its place to another once it has ended with its worker", async () => {
+    const server = served([{ session_id: "s1" }], { max_connections_per_principal: 1 });
+    const { event } = await streamed(server);
+    server.hub.events.closeWorker("s1");
+    expect(await event()).toEqual({ type: "worker_disconnected" });
+    expect((await ask(server, "GET", `${EVENTS}/watch?timeout_ms=100`)).status).toBe(200);
   });
 
   it("says that it is still there", async () => {

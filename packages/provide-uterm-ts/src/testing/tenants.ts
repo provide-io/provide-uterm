@@ -24,7 +24,13 @@ export interface TenantCorpus {
   sockets: { path: string; answers: Record<string, Record<string, { role: string; presence: boolean } | Stranger>> }[];
   lists: Record<
     string,
-    { listed: string[]; owners: Record<string, string | null>; bulk_delete: number; deleted: string[] }
+    {
+      listed: string[];
+      owners: Record<string, string | null>;
+      tenants: Record<string, string | null>;
+      bulk_delete: number;
+      deleted: string[];
+    }
   >;
   events: {
     session_id: string;

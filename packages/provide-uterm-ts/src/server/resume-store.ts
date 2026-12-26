@@ -28,10 +28,10 @@ export class ControlPlaneResumeStore implements ResumeTokenStore {
     this.#now = now;
   }
 
-  async create(workerId: string, role: BrowserRole): Promise<string> {
+  async create(workerId: string, role: BrowserRole, holder?: string): Promise<string> {
     const tokenValue = randomBytes(TOKEN_BYTES).toString("hex");
     const createdAt = this.#now();
-    const record = { tokenValue, sessionId: workerId, role, createdAt, expiresAt: createdAt + RESUME_TTL_S };
+    const record = { tokenValue, sessionId: workerId, role, createdAt, expiresAt: createdAt + RESUME_TTL_S, holder };
     await transact(this.#plane, (tx) => tx.tokens.createResumeToken(record));
     return tokenValue;
   }
@@ -76,6 +76,7 @@ function sessionOf(record: ResumeTokenRecord): ResumeSession {
     role: record.role as BrowserRole,
     expiresAt: record.expiresAt,
     createdAt: record.createdAt,
+    holder: record.holder,
     wasHijackOwner: record.wasHijackOwner ?? false,
   };
 }

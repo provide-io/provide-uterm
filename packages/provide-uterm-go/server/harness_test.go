@@ -99,6 +99,13 @@ func (f *fakeRegistry) add(id, owner, visibility string) {
 	f.statuses[id] = &SessionStatus{SessionID: id, DisplayName: id, ConnectorType: "shell", LifecycleState: "running", InputMode: "hijack", Visibility: visibility, Owner: &ownerCopy, Tags: []string{}}
 }
 
+// inTenant says which tenant a session is of.
+func (f *fakeRegistry) inTenant(id string, tenant *string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.defs[id].TenantID, f.statuses[id].TenantID = tenant, tenant
+}
+
 func (f *fakeRegistry) GetDefinition(_ context.Context, id string) (*serverconfig.SessionDefinition, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

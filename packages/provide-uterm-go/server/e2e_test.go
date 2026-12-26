@@ -69,6 +69,8 @@ type browserClient struct {
 	conn   *websocket.Conn
 	frames chan map[string]any
 	data   chan string
+	ended  chan struct{} // closed once the socket is, for end
+	end    error
 }
 
 func dialBrowser(t *testing.T, ctx context.Context, wsURL, subject, role string) *browserClient {
@@ -89,7 +91,7 @@ func dialBrowserWithHeaders(t *testing.T, ctx context.Context, wsURL string, hea
 
 func newBrowserClient(ctx context.Context, conn *websocket.Conn) *browserClient {
 	conn.SetReadLimit(1 << 20)
-	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64)}
+	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64), ended: make(chan struct{})}
 	go bc.readLoop(ctx)
 	return bc
 }
@@ -99,6 +101,8 @@ func (b *browserClient) readLoop(ctx context.Context) {
 	for {
 		mt, raw, err := b.conn.Read(ctx)
 		if err != nil {
+			b.end = err
+			close(b.ended)
 			return
 		}
 		var chunk string
@@ -166,7 +170,7 @@ func (b *browserClient) waitFrameWhere(t *testing.T, typ string, timeout time.Du
 	for {
 		select {
 		case f := <-b.frames:
-			if f["type"] == typ && pred(f) {
+			if (typ == "" || f["type"] == typ) && pred(f) {
 				return f
 			}
 		case <-deadline:

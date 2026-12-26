@@ -87,11 +87,16 @@ async function changeCredentials(session: Session, { credentials_at: at }: Recor
   return jsonResponse({ ok: true });
 }
 
-/** Learn what a login is that is about to have this id. Of another tenant's that had it nothing is left. */
+/**
+ * Learn what a login is that is about to have this id.
+ *
+ * Of another tenant's that had it nothing is left, nor of one that was deleted.
+ * Nothing else has an id used again that was.
+ */
 async function login(session: Session, entry: Record<string, unknown>): Promise<Response> {
   const { state } = session;
-  if (!state.deleted && (!state.described || isOfAnother(entry, state.meta))) {
-    if (state.described) {
+  if (state.deleted || !state.described || isOfAnother(entry, state.meta)) {
+    if (state.deleted || state.described) {
       state.forget();
       session.entry.forgetTokens();
       session.sendAway();

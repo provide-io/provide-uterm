@@ -123,6 +123,35 @@ export interface TunnelInfo {
   control_url?: unknown;
   ws_endpoint?: unknown;
   worker_token?: unknown;
+  expires_at?: unknown;
+}
+
+/** The last second of the year 9999. */
+const LAST_SECOND = 253_402_300_799;
+
+/**
+ * Until when the links of a new tunnel let somebody in, as one line of output, if the server has said it.
+ *
+ * @param timeZone Of whoever reads it: this machine's unless told otherwise.
+ */
+export function howLong({ expires_at: ends }: { expires_at?: unknown }, timeZone?: string): string[] {
+  if (typeof ends !== "number" || !(ends >= 0 && ends <= LAST_SECOND)) {
+    return [];
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+  }).formatToParts(ends * 1000);
+  const { year, month, day, hour, minute, timeZoneName } = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+  return [`  Whoever opens a link may stay until ${year}-${month}-${day} ${hour}:${minute} ${timeZoneName}.`];
 }
 
 /**
@@ -149,6 +178,7 @@ export function planShare(args: ShareArgs, info: TunnelInfo, environment: ShareE
       "Sharing terminal session...",
       `  View:    ${shareUrl}`,
       `  Control: ${controlUrl}`,
+      ...howLong(info),
       "",
       "Connected. Press Ctrl+C to stop sharing.",
     ],

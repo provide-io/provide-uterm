@@ -254,7 +254,8 @@ class SqliteStateStore:
         self._erased = True
 
     def forget(self) -> None:
-        """Empty every table."""
+        """Empty every table, for a session that begins."""
+        self._erased = False
         for table in (
             "DELETE FROM session_state",
             "DELETE FROM session_events",

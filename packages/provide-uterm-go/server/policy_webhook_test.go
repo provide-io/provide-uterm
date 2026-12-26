@@ -196,6 +196,7 @@ func TestPolicyWebhookSaysWhoTypesWhat(t *testing.T) {
 	typed := "export AWS_KEY=AKIAABCDEFGHIJKLMNOP\n" // pragma: allowlist secret
 	pc := hub.PolicyContext{
 		WorkerID: "w1", ClientID: "alice", Role: &role, Action: &action, Metadata: map[string]any{"k": "v"},
+		TenantID: new("acme"), SessionTenantID: new("globex"),
 	}
 	_, _ = gate.InterceptInput(context.Background(), typed, pc)
 	_ = gate.InterceptFanout(context.Background(), typed, pc, "g1")
@@ -203,7 +204,10 @@ func TestPolicyWebhookSaysWhoTypesWhat(t *testing.T) {
 	if len(asked) != 2 {
 		t.Fatalf("asked %q", asked)
 	}
-	who := map[string]any{"worker_id": "w1", "client_id": "alice", "role": "admin", "metadata": map[string]any{"k": "v"}}
+	who := map[string]any{
+		"worker_id": "w1", "client_id": "alice", "role": "admin", "metadata": map[string]any{"k": "v"},
+		"tenant_id": "acme", "session_tenant_id": "globex",
+	}
 	for i, own := range []map[string]any{{"action": "input"}, {"group_id": "g1"}} {
 		body := decode(t, []byte(asked[i]))
 		text, _ := body[[]string{"data", "command"}[i]].(string)

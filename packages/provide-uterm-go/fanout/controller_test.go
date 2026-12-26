@@ -23,6 +23,8 @@ type blockingParallelHub struct {
 	blockedStart chan struct{}
 }
 
+func (h *blockingParallelHub) SessionTenant(string) *string { return nil }
+
 func (h *blockingParallelHub) SendWorker(ctx context.Context, workerID string, _ map[string]any) (bool, error) {
 	if workerID == "fast" {
 		h.bus.Enqueue(workerID, map[string]any{"type": "term", "data": map[string]any{"data": "fast-output"}})
@@ -81,11 +83,11 @@ func mustSendContext(t *testing.T, ctx context.Context, ctrl *Controller, groupI
 
 func TestCreateGroupAndList(t *testing.T) {
 	ctrl := newCtrl(newFakeHub(nil))
-	gid, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
+	gid, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
 	if err != nil || gid != "g1" {
 		t.Fatalf("CreateGroup = %q, %v", gid, err)
 	}
-	groups := ctrl.ListGroups("admin")
+	groups := ctrl.ListGroups("/admin")
 	if len(groups) != 1 || groups[0].GroupID != "g1" {
 		t.Fatalf("ListGroups = %+v", groups)
 	}
@@ -93,7 +95,7 @@ func TestCreateGroupAndList(t *testing.T) {
 
 func TestCreateGroupEnforcesMaxSize(t *testing.T) {
 	ctrl := NewController(newFakeHub(nil), Config{MaxGroupSize: 2})
-	_, err := ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, nil), "admin")
+	_, err := ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, nil), "/admin")
 	var rejected *GroupRejectedError
 	if !errors.As(err, &rejected) || rejected.Error() != "Group size 3 exceeds max 2" {
 		t.Fatalf("want a GroupRejectedError naming the limit, got %v", err)
@@ -112,7 +114,7 @@ func TestCreateGroupPatternRefusalsAreCallerFacing(t *testing.T) {
 		"(unterminated":          "invalid expect_regex: missing ), unterminated subpattern at position 0",
 		"(a+)+$":                 "unsafe expect_regex: may take too long",
 	} {
-		_, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.ErrorPattern = pattern }), "admin")
+		_, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.ErrorPattern = pattern }), "/admin")
 		var rejected *GroupRejectedError
 		if want == "" && err != nil || want != "" && (!errors.As(err, &rejected) || err.Error() != want) {
 			t.Errorf("pattern %.20q: %T %v, want %q", pattern, err, err, want)
@@ -122,32 +124,32 @@ func TestCreateGroupPatternRefusalsAreCallerFacing(t *testing.T) {
 
 func TestDeleteGroup(t *testing.T) {
 	ctrl := newCtrl(newFakeHub(nil))
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
-	ctrl.DeleteGroup("g1", "admin")
-	if ctrl.GetGroup("g1", "admin") != nil {
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
+	ctrl.DeleteGroup("g1", "/admin")
+	if ctrl.GetGroup("g1", "/admin") != nil {
 		t.Fatal("group should be gone")
 	}
 	// Delete of a missing/unauthorized group is a silent no-op.
-	ctrl.DeleteGroup("nonexistent", "admin")
+	ctrl.DeleteGroup("nonexistent", "/admin")
 }
 
 func TestGrantAccess(t *testing.T) {
 	ctrl := newCtrl(newFakeHub(nil))
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.CreatedBy = "admin" }), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.CreatedBy = "/admin" }), "/admin")
 
-	if len(ctrl.ListGroups("bob")) != 0 {
+	if len(ctrl.ListGroups("/bob")) != 0 {
 		t.Fatal("bob should see nothing before grant")
 	}
-	ctrl.GrantAccess("g1", "bob", "admin")
-	if len(ctrl.ListGroups("bob")) != 1 {
+	ctrl.GrantAccess("g1", "/bob", "/admin")
+	if len(ctrl.ListGroups("/bob")) != 1 {
 		t.Fatal("bob should see group after grant")
 	}
 	// Re-granting the same principal is a no-op (no duplicate).
-	ctrl.GrantAccess("g1", "bob", "admin")
-	g := ctrl.GetGroup("g1", "admin")
+	ctrl.GrantAccess("g1", "/bob", "/admin")
+	g := ctrl.GetGroup("g1", "/admin")
 	count := 0
 	for _, x := range g.Grants {
-		if x == "bob" {
+		if x == "/bob" {
 			count++
 		}
 	}
@@ -155,25 +157,25 @@ func TestGrantAccess(t *testing.T) {
 		t.Fatalf("bob granted %d times, want 1", count)
 	}
 	// Non-creator cannot grant.
-	ctrl.GrantAccess("g1", "carol", "bob")
-	if contains(ctrl.GetGroup("g1", "admin").Grants, "carol") {
+	ctrl.GrantAccess("g1", "/carol", "/bob")
+	if contains(ctrl.GetGroup("g1", "/admin").Grants, "/carol") {
 		t.Fatal("non-creator grant must be rejected")
 	}
 	// Grant on a missing group is a no-op.
-	ctrl.GrantAccess("missing", "x", "admin")
+	ctrl.GrantAccess("missing", "x", "/admin")
 }
 
 func TestAuthorizedGroupOwnership(t *testing.T) {
 	ctrl := newCtrl(newFakeHub(nil))
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.CreatedBy = "alice" }), "alice")
-	if ctrl.GetGroup("g1", "alice") == nil {
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.CreatedBy = "/alice" }), "/alice")
+	if ctrl.GetGroup("g1", "/alice") == nil {
 		t.Fatal("creator should see group")
 	}
-	if ctrl.GetGroup("g1", "bob") != nil {
+	if ctrl.GetGroup("g1", "/bob") != nil {
 		t.Fatal("non-owner should get nil")
 	}
-	ctrl.GrantAccess("g1", "bob", "alice")
-	if ctrl.GetGroup("g1", "bob") == nil {
+	ctrl.GrantAccess("g1", "/bob", "/alice")
+	if ctrl.GetGroup("g1", "/bob") == nil {
 		t.Fatal("grantee should see group")
 	}
 }
@@ -198,7 +200,7 @@ func TestSendGroupNotFound(t *testing.T) {
 func TestSendUnauthorizedPrincipal(t *testing.T) {
 	fh := newFakeHub(nil, "w1")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.CreatedBy = "alice" }), "alice")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) { g.CreatedBy = "/alice" }), "/alice")
 	r := mustSend(t, ctrl, "g1", "cmd\n", "bob", 0, 0)
 	if len(r.Results) != 0 {
 		t.Fatalf("unauthorized send must be empty, got %+v", r)
@@ -240,7 +242,7 @@ func TestSendWaitsAsAsked(t *testing.T) {
 			ctrl := newCtrl(newFakeHub(hub.NewEventBus(hub.EventBusOptions{}), "w1"))
 			_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) {
 				g.QuiesceMS, g.MaxResponseMS = 20, 200
-			}), "admin")
+			}), "/admin")
 			started := time.Now()
 			_, err := ctrl.Send(t.Context(), "g1", "id\n", adminPrincipal("admin"), tc.quiesceMS, tc.maxResponseMS)
 			if waited := time.Since(started); err != nil || waited != tc.waits {
@@ -253,7 +255,7 @@ func TestSendWaitsAsAsked(t *testing.T) {
 func TestSendFailsClosedWithoutMemberAuthorizer(t *testing.T) {
 	fh := newFakeHub(nil, "w1")
 	ctrl := NewController(fh, Config{Clock: hub.NewManualClock(1234.5), IDGen: func() string { return "sid" }})
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
 
 	result, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), nil, nil)
 
@@ -274,7 +276,7 @@ func TestSendChecksOnlyStoredMembership(t *testing.T) {
 	ctrl := NewController(fh, Config{
 		Clock: hub.NewManualClock(1234.5), IDGen: func() string { return "sid" }, Authorizer: authz,
 	})
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
 
 	_, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), nil, nil)
 	if err != nil {
@@ -294,7 +296,7 @@ func TestSendChecksOnlyStoredMembership(t *testing.T) {
 func TestSendRejectsMissingAndNonGlobalAdminPrincipals(t *testing.T) {
 	fh := newFakeHub(nil, "w1")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
 	scope := "w1"
 	tests := []struct {
 		name      string
@@ -326,7 +328,7 @@ func TestSendRechecksRevokedStoredMember(t *testing.T) {
 	ctrl := NewController(fh, Config{
 		Clock: hub.NewManualClock(1234.5), IDGen: func() string { return "sid" }, Authorizer: authz,
 	})
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
 	authz.denied = map[string]bool{"w1": true}
 
 	result, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), nil, nil)
@@ -345,7 +347,7 @@ func TestSendParallelAllConnected(t *testing.T) {
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	fh := newFakeHub(bus, "w1", "w2", "w3")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, nil), "/admin")
 
 	for _, w := range []string{"w1", "w2", "w3"} {
 		go waitAndEmitTerm(bus, w, "ok\n")
@@ -383,7 +385,7 @@ func TestFanoutParallelCapturesImmediateOutput(t *testing.T) {
 		bus.Enqueue(workerID, map[string]any{"type": "term", "data": map[string]any{"data": "immediate-" + workerID}})
 	}
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, nil), "/admin")
 
 	result := mustSend(t, ctrl, "g1", "id\n", "admin", 5, 100)
 
@@ -396,7 +398,7 @@ func TestFanoutParallelCollectionDeadlineStartsAtAcceptedDispatch(t *testing.T) 
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	h := &blockingParallelHub{bus: bus, blockedStart: make(chan struct{})}
 	ctrl := newCtrl(h)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"fast", "blocked"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"fast", "blocked"}, nil), "/admin")
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 
@@ -425,7 +427,7 @@ func TestFanoutSequentialCapturesImmediateOutput(t *testing.T) {
 	ctrl := newCtrl(fh)
 	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, func(group *Group) {
 		group.Mode = "sequential"
-	}), "admin")
+	}), "/admin")
 
 	result := mustSend(t, ctrl, "g1", "id\n", "admin", 5, 100)
 
@@ -443,7 +445,7 @@ func TestFanoutCaptureOpenFailureBlocksMemberInput(t *testing.T) {
 	defer remove()
 	fh := newFakeHub(bus, "w1", "w2")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2"}, nil), "/admin")
 
 	result := mustSend(t, ctrl, "g1", "id\n", "admin", 5, 20)
 
@@ -476,7 +478,7 @@ func TestFanoutControllerClosesEveryPreparedCaptureExactlyOnce(t *testing.T) {
 			}
 			_, _ = ctrl.CreateGroup(newGroup(t, []string{"connected", "refused"}, func(group *Group) {
 				group.Mode = mode
-			}), "admin")
+			}), "/admin")
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
@@ -497,7 +499,7 @@ func TestSendParallelPartialFailure(t *testing.T) {
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	fh := newFakeHub(bus, "w1") // only w1 connected
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, nil), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, nil), "/admin")
 
 	go waitAndEmitTerm(bus, "w1", "output from w1")
 	r := mustSend(t, ctrl, "g1", "cmd\n", "admin", 0, 0)
@@ -524,7 +526,7 @@ func TestSendParallelDivergence(t *testing.T) {
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	fh := newFakeHub(bus, "w1", "w2", "w3")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, func(g *Group) { g.DivergenceThreshold = 0.9 }), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, func(g *Group) { g.DivergenceThreshold = 0.9 }), "/admin")
 
 	go waitAndEmitTerm(bus, "w1", "hello world")
 	go waitAndEmitTerm(bus, "w2", "hello world")
@@ -548,7 +550,7 @@ func TestSendSequentialInOrder(t *testing.T) {
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	fh := newFakeHub(bus, "w1", "w2", "w3")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, func(g *Group) { g.Mode = "sequential" }), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, func(g *Group) { g.Mode = "sequential" }), "/admin")
 
 	// Sequential collects w1 fully before sending w2, so emit per worker as its
 	// subscription appears.
@@ -583,7 +585,7 @@ func TestSendSequentialStopOnFirstError(t *testing.T) {
 		g.Mode = "sequential"
 		g.StopOnFirstError = true
 		g.ErrorPattern = "ERROR:"
-	}), "admin")
+	}), "/admin")
 
 	go waitAndEmitTerm(bus, "w1", "success")
 	go waitAndEmitTerm(bus, "w2", "ERROR: something failed")
@@ -616,7 +618,7 @@ func TestSendSequentialPartialFailure(t *testing.T) {
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	fh := newFakeHub(bus, "w1", "w3")
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, func(g *Group) { g.Mode = "sequential" }), "admin")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1", "w2", "w3"}, func(g *Group) { g.Mode = "sequential" }), "/admin")
 
 	go waitAndEmitTerm(bus, "w1", "out1")
 	go waitAndEmitTerm(bus, "w3", "out3")
@@ -639,7 +641,7 @@ func TestSendNotifiesObservers(t *testing.T) {
 	// broadcasts fanout_input to every target's observers.
 	fh := newFakeHub(nil)
 	ctrl := newCtrl(fh)
-	_, _ = ctrl.CreateGroup(newGroup(t, []string{"wa", "wb"}, func(g *Group) { g.CreatedBy = "alice" }), "alice")
+	_, _ = ctrl.CreateGroup(newGroup(t, []string{"wa", "wb"}, func(g *Group) { g.CreatedBy = "/alice" }), "/alice")
 
 	_ = mustSend(t, ctrl, "g1", "uptime\n", "alice", 0, 0)
 
@@ -662,7 +664,7 @@ func TestSendNotifiesObservers(t *testing.T) {
 func TestNewControllerDefaults(t *testing.T) {
 	// nil Store/Clock/IDGen must select working defaults.
 	ctrl := NewController(newFakeHub(nil), Config{Authorizer: allowAllAuthorizer()})
-	gid, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
+	gid, err := ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "/admin")
 	if err != nil || gid == "" {
 		t.Fatalf("default controller CreateGroup = %q, %v", gid, err)
 	}

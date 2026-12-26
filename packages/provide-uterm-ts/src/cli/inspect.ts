@@ -17,7 +17,7 @@
  *   pauses requests looks exactly like one that has hung.
  */
 
-import { resolveWsEndpoint } from "./share.ts";
+import { howLong, resolveWsEndpoint } from "./share.ts";
 
 /** What the caller asked to inspect. */
 export interface InspectArgs {
@@ -39,6 +39,7 @@ export interface InspectTunnelInfo {
   share_url?: unknown;
   ws_endpoint?: unknown;
   worker_token?: unknown;
+  expires_at?: unknown;
 }
 
 /** How long a paused request waits unless somebody says otherwise. */
@@ -110,7 +111,7 @@ export function planInspect(args: InspectArgs, info: InspectTunnelInfo): Inspect
 
   const output = [...created, `Inspecting HTTP traffic on localhost:${args.port}`];
   if (shareUrl !== "") {
-    output.push(`  Share: ${shareUrl}`);
+    output.push(`  Share: ${shareUrl}`, ...howLong(info));
   }
   if (intercept) {
     // Said out loud: a proxy that pauses requests looks exactly like one that

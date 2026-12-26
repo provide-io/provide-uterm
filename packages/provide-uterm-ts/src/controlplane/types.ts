@@ -108,6 +108,8 @@ export interface ResumeTokenRecord {
   expiresAt: number;
   wasHijackOwner?: boolean;
   revokedAt?: number | undefined;
+  /** Whom it was given to, as `holderOf` of the server has it. */
+  holder?: string | undefined;
 }
 
 /** A remote console that a session can be attached to. */

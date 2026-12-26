@@ -102,7 +102,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 // socket held by a share viewer it now refuses. Allowed to whoever may change
 // the session (session.control.update).
 func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
-	id, _, ok := s.gatedSession(w, r, "session.control.update")
+	id, def, ok := s.gatedSession(w, r, "session.control.update")
 	if !ok {
 		return
 	}
@@ -146,7 +146,7 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 	if subject != "" {
 		detail["subject"] = subject
 	}
-	s.audit(r, "session.viewers.revoke", id, detail)
+	s.audit(r, "session.viewers.revoke", id, def.TenantID, detail)
 	answer := map[string]any{
 		"session_id":   id,
 		"revoked_at":   revokedAt,
@@ -167,14 +167,15 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, id string) (float64, bool) {
 	authz := s.deps.Authz
 	// The embedder's service token is a global admin and revokes for everyone,
-	// so only other callers are held to a per-principal share of the table.
+	// so only other callers are held to a per-principal share of the table. An
+	// admin of a tenant is one of them: the table is the whole server's.
 	var revokedAt float64
 	var evicted string
 	var err error
-	if p := principalOf(r); authz.IsAdmin(p) {
+	if p := principalOf(r); p.TenantID == nil && authz.IsAdmin(p) {
 		revokedAt, err = authz.RevokeShareViewers(id, s.deps.Clock.Wall())
 	} else {
-		revokedAt, evicted, err = authz.RevokeShareViewersBy(id, s.deps.Clock.Wall(), p.SubjectID)
+		revokedAt, evicted, err = authz.RevokeShareViewersBy(id, s.deps.Clock.Wall(), identityOf(p))
 	}
 	if err != nil {
 		detailError(w, http.StatusTooManyRequests, "too many sessions with revoked viewers; try again later")
@@ -183,7 +184,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, id string
 	// The cap made room by dropping this principal's oldest cutoff, so that
 	// session's earlier share tokens are admitted again: say so.
 	if evicted != "" {
-		s.audit(r, "session.viewers.cutoff_evicted", evicted, map[string]any{"revoked_session_id": id})
+		s.audit(r, "session.viewers.cutoff_evicted", evicted, s.sessionTenant(evicted), map[string]any{"revoked_session_id": id})
 	}
 	return revokedAt, true
 }

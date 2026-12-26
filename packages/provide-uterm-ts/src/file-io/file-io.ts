@@ -31,6 +31,7 @@ import {
 import { dirname } from "node:path";
 import { DEFAULT_PALETTE } from "../ansi/index.ts";
 import { pyJsonLoads } from "../pycompat/index.ts";
+import { getLogger, type Logger } from "../telemetry/index.ts";
 
 /** Permission options for the secure-open helpers. */
 export interface SecureCreateOptions {
@@ -107,11 +108,19 @@ export function replacePrivateFile(path: string, text: string): void {
   }
 }
 
-/** Have nobody but its owner read the file at `path`, if there is one: it may be from before it was looked after. */
-export function keepPrivate(path: string): void {
+/**
+ * Have nobody but its owner read the file at `path`, if there is one: it may be from before it was looked after.
+ *
+ * One of another user stays as it is, and the log says so.
+ */
+export function keepPrivate(path: string, logger: Logger = getLogger("provide.uterm.file_io")): void {
   const mode = statSync(path, { throwIfNoEntry: false })?.mode;
   if (mode !== undefined && (mode & 0o077) !== 0) {
-    chmodSync(path, 0o600);
+    try {
+      chmodSync(path, 0o600);
+    } catch (error) {
+      logger.warn({ path, error: (error as Error).message }, "others_may_use_private_file");
+    }
   }
 }
 

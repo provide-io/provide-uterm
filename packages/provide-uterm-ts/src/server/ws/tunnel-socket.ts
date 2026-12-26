@@ -36,6 +36,7 @@ const HTTP_CONTROLS: ReadonlySet<unknown> = new Set(["http_action", "http_interc
 
 /** The program at the other end, as the hub writes to it. */
 class TunnelAgent implements WorkerSocket {
+  readonly isTunnel = true;
   readonly #connection: SocketConnection;
   readonly #decoder = new ControlFrameDecoder();
 

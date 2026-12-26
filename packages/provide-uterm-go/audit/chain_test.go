@@ -48,12 +48,16 @@ func TestAChainWritesTheReferencesRecords(t *testing.T) {
 	if chain.Head() != (Head{Hash: GenesisHash}) {
 		t.Errorf("a new chain starts at %+v", chain.Head())
 	}
-	if err := chain.Append(Event{"session.create", "böb", "s1", "10.0.0.1", map[string]any{"n": 3, "f": 2.5, "list": []string{"<x>"}}}); err != nil {
+	tenant := "acme"
+	if err := chain.Append(Event{
+		Action: "session.create", Principal: "böb", TenantID: &tenant, SessionID: "s1", SourceIP: "10.0.0.1",
+		Detail: map[string]any{"n": 3, "f": 2.5, "list": []string{"<x>"}},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	const hash = "d331642ff40dbba61a86875b150fc81e32c254e9ffd779082f5c9fa2dce34317" // pragma: allowlist secret
-	want := `{"seq":1,"ts":1800000000.25,"mono_ns":1500000000,"action":"session.create","principal":"böb",` +
-		`"session_id":"s1","source_ip":"10.0.0.1","detail":{"f":2.5,"list":["<x>"],"n":3},"prev_hash":"` + GenesisHash +
+	const hash = "fa62ac7ad6ceb4d5364129d9ee0c9ea1ed97932067a8a3d1c681c9512aca2db4" // pragma: allowlist secret
+	want := `{"seq":1,"ts":1800000000.25,"mono_ns":1500000000,"action":"session.create","principal":"böb","tenant_id":"acme",` +
+		`"session_id":"s1","session_tenant_id":null,"source_ip":"10.0.0.1","detail":{"f":2.5,"list":["<x>"],"n":3},"prev_hash":"` + GenesisHash +
 		`","record_hash":"` + hash + `"}` + "\n"
 	if got := read(t, path); got != want {
 		t.Errorf("wrote\n%swant\n%s", got, want)
@@ -74,6 +78,8 @@ func TestWrittenCorpus(t *testing.T) {
 		Written []struct {
 			Name, Action, Line string
 			Principal          string  `json:"principal_json"`
+			TenantID           *string `json:"tenant_id"`
+			SessionTenantID    *string `json:"session_tenant_id"`
 			Detail             string  `json:"detail_json"`
 			Wall               float64 `json:"ts"`
 			Nanoseconds        float64 `json:"mono_ns"`
@@ -84,7 +90,7 @@ func TestWrittenCorpus(t *testing.T) {
 	}
 	for _, row := range corpus.Written {
 		path := filepath.Join(t.TempDir(), "audit.log")
-		event := Event{Action: row.Action}
+		event := Event{Action: row.Action, TenantID: row.TenantID, SessionTenantID: row.SessionTenantID}
 		if json.Unmarshal([]byte(row.Principal), &event.Principal) != nil || json.Unmarshal([]byte(row.Detail), &event.Detail) != nil {
 			t.Fatal(row.Name)
 		}

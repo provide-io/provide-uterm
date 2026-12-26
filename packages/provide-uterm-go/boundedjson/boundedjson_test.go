@@ -6,7 +6,9 @@
 package boundedjson
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -57,5 +59,29 @@ func TestUnmarshalChecksNestingFirst(t *testing.T) {
 	}
 	if err := Unmarshal([]byte("["), &value); err == nil || errors.Is(err, ErrTooDeep) {
 		t.Errorf("a text that is no JSON: %v", err)
+	}
+}
+
+// TestTextsCorpus replays jsonnesting_golden § texts.
+func TestTextsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/jsonnesting_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Limits struct{ Other int }
+		Texts  []struct {
+			Name, Text string
+			Limit      int
+			OK         bool
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Texts) == 0 || corpus.Limits.Other != MaxDepth {
+		t.Fatalf("%d texts, %+v, %v", len(corpus.Texts), corpus.Limits, err)
+	}
+	for _, row := range corpus.Texts {
+		if got := Within(row.Text, row.Limit); got != row.OK {
+			t.Errorf("%s: within %d is %v", row.Name, row.Limit, got)
+		}
 	}
 }

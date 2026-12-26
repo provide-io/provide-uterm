@@ -50,6 +50,7 @@ func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra 
 	payload := map[string]any{
 		"principal": map[string]any{
 			"subject_id": p.SubjectID,
+			"tenant_id":  p.TenantID,
 			"roles":      roles,
 			"scopes":     scopes,
 			"claims":     p.Claims,
@@ -73,6 +74,7 @@ func (w *WebhookAuthorizationProvider) CapabilitiesFor(p *Principal) Set {
 	}
 	payload := map[string]any{
 		"subject_id": p.SubjectID,
+		"tenant_id":  p.TenantID,
 		"action":     "capabilities",
 	}
 	// Only string values: json.Marshal cannot fail.
@@ -161,6 +163,7 @@ func (w *WebhookAuthorizationProvider) ResolveBrowserRole(p *Principal, session 
 	payload := map[string]any{
 		"principal": map[string]any{
 			"subject_id": p.SubjectID,
+			"tenant_id":  p.TenantID,
 			"roles":      roles,
 		},
 		"session_id": sid,
