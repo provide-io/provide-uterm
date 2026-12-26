@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using Provide.Uterm.Client;
@@ -99,6 +100,34 @@ public sealed class HumanVncLeaseTests
             _client.Dispose();
             await _server.DisposeAsync();
         }
+    }
+
+    /// <summary>The socket is a second way to a console, and asks what attaching to one asks.</summary>
+    [Theory]
+    [InlineData("session.read session.control.hijack", false)]
+    [InlineData("session.read session.control.hijack graphical.session.attach", true)]
+    public async Task The_socket_is_for_whoever_may_attach_to_a_console(string scopes, bool allowed)
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
+        server.Hub.Conn.RegisterWorker(C100Server.Session, new Silent());
+        var opened = 0;
+        using var upstream = new ScriptedDuplexStream();
+        server.Server.HumanVncUpstreamFactory = _ =>
+        {
+            opened++;
+            return Task.FromResult<(Stream, IAsyncDisposable?)>((upstream, null));
+        };
+        var token = server.TokenWith("admin", null, ["admin"], scopes);
+        using var client = HijackClient.WithBearer(server.BaseUrl, token);
+        var lease = (string)(await client.AcquireAsync(C100Server.Session, owner: "me", leaseS: 60))["hijack_id"]!;
+        using var viewer = new ClientWebSocket();
+        viewer.Options.SetRequestHeader("Authorization", "Bearer " + token);
+        viewer.Options.CollectHttpResponseDetails = true;
+        var refused = await Record.ExceptionAsync(() => viewer.ConnectAsync(
+            new Uri($"ws{server.BaseUrl[4..]}/worker/{C100Server.Session}/hijack/{lease}/gui/vnc"), CancellationToken.None));
+
+        Assert.Equal((allowed, allowed ? 1 : 0), (refused is null, opened));
+        Assert.Equal(allowed ? HttpStatusCode.SwitchingProtocols : HttpStatusCode.Forbidden, viewer.HttpStatusCode);
     }
 
     private static async Task UntilAsync(Func<bool> done)

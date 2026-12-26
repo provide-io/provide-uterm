@@ -81,6 +81,13 @@ public sealed partial class UtermServer
             return;
         }
 
+        // As for attaching to a console by request (HandleGuiAttach).
+        if (!_deps.Authz.HasCapability(p, "graphical.session.attach"))
+        {
+            await DetailError(403, "insufficient privileges").ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
         var hs = _deps.Hub.GetRestSession(workerId, hijackId);
         if (hs is null)
         {
