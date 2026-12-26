@@ -5,6 +5,7 @@
 
 using System.Net.WebSockets;
 using System.Text;
+using Provide.Uterm.Cli;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
@@ -144,6 +145,34 @@ public sealed class OpenDoorsTests
         Assert.Equal((4410, "the token of this tunnel is no longer valid"), await ClosedAsync(agent));
         await agent.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
         await UntilAsync(() => server.Server.OpenVisits.All.Count == 0);
+    }
+
+    // -- the commands of the agent ----------------------------------------------------------
+
+    [Theory]
+    [InlineData("share", " the token\u001b[2J is no good ", ": the token[2J is no good")]
+    [InlineData("tunnel", "", "")]
+    public async Task A_command_says_that_the_server_has_ended_its_tunnel(string command, string why, string says)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        await using var server = await StartAsync();
+        var (said, waits) = (new StringWriter(), new ManualResetEventSlim());
+        var before = Root.WaitForCancel;
+        Root.WaitForCancel = waits.Wait;
+        try
+        {
+            string[] args = [command, "--url", $"ws{server.BaseUrl[4..]}/tunnel/{Session}", "--token", "run", "--command", "sleep 60"];
+            var code = Task.Run(() => Root.Execute(args, new StringWriter(), said));
+            await UntilAsync(() => server.Server.OpenVisits.Of(Session).SingleOrDefault()?.Watch is not null);
+            Assert.Single(server.Server.OpenVisits.Of(Session)).Finish(End.Tunnel with { Reason = why });
+            Assert.Equal(1, await code.WaitAsync(Soon));
+            Assert.Equal("error: the server has ended the tunnel" + says + Environment.NewLine, said.ToString());
+        }
+        finally
+        {
+            waits.Set();
+            Root.WaitForCancel = before;
+        }
     }
 
     // -- whoever judges ---------------------------------------------------------------------
