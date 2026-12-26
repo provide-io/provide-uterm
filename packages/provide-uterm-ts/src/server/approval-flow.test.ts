@@ -186,6 +186,8 @@ describe("typing under a policy", () => {
     expect(judged[0]?.[1]).toEqual({
       workerId: "w1",
       clientId: "eve",
+      tenantId: null,
+      sessionTenantId: "acme",
       role: "operator",
       action: "input",
       metadata: { principal: { subject_id: "eve", roles: ["operator", "viewer"] } },

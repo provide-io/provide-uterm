@@ -9,7 +9,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { ask, bearer, serve } from "../testing/served.ts";
 import { type OutputCapture, openOutputCapture } from "./collector.ts";
-import { type ApprovalIdentity, FanOutController, type FanOutControllerHub, type SendOptions } from "./controller.ts";
+import { FanOutController, type SendOptions } from "./controller.ts";
+import type { ApprovalIdentity, FanOutControllerHub } from "./host.ts";
 import { type FanOutResult, fanOutGroup, InMemoryFanOutStore } from "./models.ts";
 
 /**
@@ -118,6 +119,10 @@ class ScenarioHub implements FanOutControllerHub {
     this.accepted = accepted;
     this.immediate = immediate;
     this.continuous = continuous;
+  }
+
+  tenantOf(): null {
+    return null;
   }
 
   async sendWorker(workerId: string): Promise<boolean> {

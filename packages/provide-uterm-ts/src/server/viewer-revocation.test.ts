@@ -413,7 +413,9 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
         {
           action: "session.viewers.cutoff_evicted",
           principal: "owner1",
+          tenant_id: null,
           session_id: "mine-0",
+          session_tenant_id: null,
           source_ip: "unknown",
           detail: { revoked_session_id: "bb" },
         },

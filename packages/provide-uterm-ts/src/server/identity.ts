@@ -132,7 +132,7 @@ export class LocalIdentity implements IdentityProvider {
     try {
       const key = await this.#keySet?.key(unverifiedKeyId(token));
       const principal = principalFromJwtToken(token, auth, now, key);
-      audit.record({ action: "auth.success", principal: principal.subject_id });
+      audit.record({ action: "auth.success", principal: principal.subject_id, tenantId: principal.tenant_id });
       return principal;
     } catch (error) {
       const said = (error as Error).message;
@@ -165,7 +165,7 @@ export class LocalIdentity implements IdentityProvider {
       audit.record({ action: "auth.failure", detail: { method: "api_key", key_id: keyId, reason } });
       return undefined;
     }
-    audit.record({ action: "auth.success", principal: keyId, detail: { method: "api_key" } });
+    audit.record({ action: "auth.success", principal: keyId, tenantId: tenant, detail: { method: "api_key" } });
     return {
       ...anonymousPrincipal(),
       subject_id: `apikey:${keyId}`,

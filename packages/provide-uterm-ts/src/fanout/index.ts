@@ -12,5 +12,6 @@
 export * from "./collector.ts";
 export * from "./controller.ts";
 export * from "./divergence.ts";
+export * from "./host.ts";
 export * from "./models.ts";
 export * from "./routes.ts";

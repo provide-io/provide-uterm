@@ -105,6 +105,8 @@ describe("the audit of how browsers type", () => {
       {
         worker_id: "w1",
         client_id: "ada",
+        tenant_id: null,
+        session_tenant_id: null,
         heuristics: { cps: 7.5, jitter: 0.25, timestamp: NOW },
         thresholds,
         metadata: { principal: { subject_id: "ada", roles: ["admin", "viewer"] } },
@@ -112,6 +114,8 @@ describe("the audit of how browsers type", () => {
       {
         worker_id: "w1",
         client_id: "bob",
+        tenant_id: null,
+        session_tenant_id: null,
         heuristics: { cps: 0, jitter: 0, timestamp: NOW },
         thresholds,
         metadata: { principal: { subject_id: "bob", roles: ["viewer"] } },

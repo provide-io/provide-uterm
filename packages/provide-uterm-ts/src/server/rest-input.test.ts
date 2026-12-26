@@ -153,6 +153,8 @@ describe("typing through a lease", () => {
       {
         worker_id: "one",
         client_id: "dev-user",
+        tenant_id: null,
+        session_tenant_id: null,
         role: "admin",
         action: "input",
         data: "ls\n",

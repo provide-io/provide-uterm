@@ -83,8 +83,9 @@ import { identityOf } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
+import { inputContext } from "./browser-input.ts";
 import { typedKeys } from "./event-log.ts";
-import type { InputPolicyContext } from "./input-policy.ts";
+
 import { LEASE_READS } from "./lease-reads.ts";
 import { QueryReader } from "./query-params.ts";
 import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
@@ -617,18 +618,6 @@ async function heartbeat(
   });
 }
 
-/** Who is typing, as the input policy is told. */
-function typist(hub: SessionHub, principal: HijackPrincipal, workerId: string): InputPolicyContext {
-  return {
-    workerId,
-    clientId: principal.subject_id,
-    role: hub.policyRole(principal),
-    action: "input",
-    // These two and no more: the policy engine is not to have the token's claims.
-    metadata: { principal: { subject_id: principal.subject_id, roles: [...principal.roles].sort() } },
-  };
-}
-
 /** Type through the lease. */
 async function send(
   request: Request,
@@ -664,7 +653,7 @@ async function send(
     );
   }
   if (hub.inputPolicy !== undefined) {
-    const typing = { hub, hijackId, context: typist(hub, principal, workerId) };
+    const typing = { hub, hijackId, context: inputContext(hub, workerId, principal) };
     const admitted = await admitRestInput(hub.inputPolicy, typing, keys);
     if (admitted instanceof Response) {
       return admitted;

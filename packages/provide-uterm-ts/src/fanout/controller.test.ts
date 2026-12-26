@@ -38,6 +38,10 @@ class FakeHub implements FanOutControllerHub {
   readonly approvals: Array<Record<string, unknown>> = [];
   #nextApprovalRevision = 0;
 
+  tenantOf(): null {
+    return null;
+  }
+
   async sendWorker(workerId: string, message: Record<string, unknown>): Promise<boolean> {
     this.sent.push({ workerId, message });
     return !this.refusing.has(workerId);

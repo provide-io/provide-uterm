@@ -61,7 +61,15 @@ describe("a URL with credentials in it", () => {
       timeoutS: 1,
       resolve: () => Promise.reject(new Error("no such host")),
     });
-    const context = { workerId: "w1", clientId: "alice", role: null, action: "input", metadata: {} };
+    const context = {
+      workerId: "w1",
+      clientId: "alice",
+      tenantId: null,
+      sessionTenantId: null,
+      role: null,
+      action: "input",
+      metadata: {},
+    };
     expect(JSON.stringify(await gate.interceptInput("ls\n", context))).not.toContain(SECRET);
   });
 });

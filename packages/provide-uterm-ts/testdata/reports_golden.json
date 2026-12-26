@@ -101,7 +101,9 @@
             "to": "eve"
           },
           "principal": "root",
-          "session_id": "s1"
+          "session_id": "s1",
+          "session_tenant_id": null,
+          "tenant_id": null
         }
       ],
       "status": 200
@@ -118,7 +120,9 @@
             "to": null
           },
           "principal": "root",
-          "session_id": "s1"
+          "session_id": "s1",
+          "session_tenant_id": null,
+          "tenant_id": null
         }
       ],
       "status": 200
@@ -136,7 +140,9 @@
             "to": "eve"
           },
           "principal": "root",
-          "session_id": "s1"
+          "session_id": "s1",
+          "session_tenant_id": null,
+          "tenant_id": null
         }
       ],
       "status": 200

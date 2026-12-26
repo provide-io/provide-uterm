@@ -167,7 +167,7 @@ async function remove(app: AppServices, call: RouteCall): Promise<Response> {
     return session;
   }
   await app.sessions.remove(session.session_id);
-  auditEvent(app, call, "session.delete", session.session_id);
+  auditEvent(app, call, "session.delete", session);
   return Response.json({ ok: true });
 }
 
@@ -230,13 +230,15 @@ async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> 
   }
   const chosen = within
     .filter((status) => state === undefined || status.lifecycle_state === state)
-    .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS))
-    .map((status) => status.session_id);
-  for (const sessionId of chosen) {
-    await app.sessions.remove(sessionId);
-  }
-  if (chosen.length > 0) {
-    auditEvent(app, call, "session.bulk_delete", chosen.join(","), { count: chosen.length, filter });
+    .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS));
+  // An entry of the audit is about one tenant.
+  for (const tenant of new Set(chosen.map(({ tenant_id }) => tenant_id))) {
+    const sessionIds = chosen.filter(({ tenant_id }) => tenant_id === tenant).map(({ session_id }) => session_id);
+    for (const sessionId of sessionIds) {
+      await app.sessions.remove(sessionId);
+    }
+    const affected = { session_id: sessionIds.join(","), tenant_id: tenant };
+    auditEvent(app, call, "session.bulk_delete", affected, { count: sessionIds.length, filter });
   }
   return Response.json({ deleted: chosen.length });
 }

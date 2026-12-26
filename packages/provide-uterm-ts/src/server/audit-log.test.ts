@@ -63,6 +63,8 @@ function listening(now?: () => number) {
 }
 const settings = (heads: AuditHeadStore) => ({ path, heads, checkpointEveryS: 60 });
 
+const NOBODY = { principal: "", tenant_id: null, session_id: "", session_tenant_id: null };
+
 describe("what is written down", () => {
   it("is said under a name of its own", () => {
     new AuditLog();
@@ -71,15 +73,20 @@ describe("what is written down", () => {
 
   it("is said, and kept nowhere unless there is a chain", async () => {
     const { log, said } = listening();
-    log.record({ action: "session.create", principal: "ada", sessionId: "s1", sourceIp: "10.0.0.1", detail: { a: 1 } });
+    const session = { sessionId: "s1", sessionTenantId: "globex" };
+    const [sourceIp, detail] = ["10.0.0.1", { a: 1 }];
+    log.record({ action: "session.create", principal: "ada", tenantId: "acme", ...session, sourceIp, detail });
     log.record({ action: "session.delete" });
     expect(said).toEqual([
       [
         "info",
         "audit_event",
-        { action: "session.create", principal: "ada", session_id: "s1", source_ip: "10.0.0.1", detail: { a: 1 } },
+        {
+          ...{ action: "session.create", principal: "ada", tenant_id: "acme" },
+          ...{ session_id: "s1", session_tenant_id: "globex", source_ip: "10.0.0.1", detail: { a: 1 } },
+        },
       ],
-      ["info", "audit_event", { action: "session.delete", principal: "", session_id: "", source_ip: "", detail: {} }],
+      ["info", "audit_event", { action: "session.delete", ...NOBODY, source_ip: "", detail: {} }],
     ]);
     const heads = new MemoryControlPlane();
     await log.checkpoint(heads);

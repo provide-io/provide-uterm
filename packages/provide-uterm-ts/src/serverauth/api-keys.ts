@@ -161,6 +161,11 @@ export class ApiKeyStore {
     return [...this.#keys.values()];
   }
 
+  /** The tenant that a key was made in. */
+  tenantOf(keyId: string): string | undefined {
+    return this.#keys.get(keyId)?.tenantId;
+  }
+
   /** The live keys one tenant owns. Nothing for a tenant that is not one. */
   listKeysForTenant(tenantId: string): ApiKey[] {
     const tenant = canonicalTenantId(tenantId);

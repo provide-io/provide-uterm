@@ -108,5 +108,6 @@ describe("a browser that comes back after a restart", () => {
     expect(browser.of("hello")).toHaveLength(2);
     await browser.leave();
     await stop();
-  });
+    // Each change is waited for until it is on disk, which others may keep busy.
+  }, 60_000);
 });

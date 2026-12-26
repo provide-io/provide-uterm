@@ -133,7 +133,15 @@ const DOORS: Record<string, Door> = {
   "an input policy": {
     fields: { action: "allow" },
     answers: said(async () => {
-      const context = { workerId: "w1", clientId: "ada", role: "admin", action: "input", metadata: {} } as const;
+      const context = {
+        workerId: "w1",
+        clientId: "ada",
+        tenantId: null,
+        sessionTenantId: null,
+        role: "admin",
+        action: "input",
+        metadata: {},
+      } as const;
       return (await new WebhookInputPolicyGate(SERVICE).interceptInput("ls", context)).action;
     }),
   },

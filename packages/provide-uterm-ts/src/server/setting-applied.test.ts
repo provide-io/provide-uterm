@@ -95,7 +95,15 @@ const audited =
 
 /** What the policy says about a command. */
 const policy: Question = async ({ hub }) => {
-  const context = { workerId: "one", clientId: "a", role: "admin", action: "input", metadata: {} };
+  const context = {
+    workerId: "one",
+    clientId: "a",
+    tenantId: null,
+    sessionTenantId: null,
+    role: "admin",
+    action: "input",
+    metadata: {},
+  };
   return (await hub.inputPolicy?.interceptInput("ls", context))?.action;
 };
 

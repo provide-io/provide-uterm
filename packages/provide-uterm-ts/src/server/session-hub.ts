@@ -415,6 +415,11 @@ export class SessionHub {
     return Boolean(workerToken?.trim()) && digestsMatch(token, workerToken as string);
   }
 
+  /** The tenant that a session is of, or null for none. */
+  tenantOf(sessionId: string): string | null {
+    return this.sessionOf(sessionId)?.tenant_id ?? null;
+  }
+
   /** The session that a worker is of, if one describes it. */
   sessionOf(workerId: string): AuthorizableSession | undefined {
     return this.#options.sessionOf?.(workerId);
