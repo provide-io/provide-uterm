@@ -381,6 +381,12 @@ briefly, and `make mutation-gate` changes the security-critical modules one
 operator at a time and fails if the tests do not notice. Porting rules are in
 [`PORTING.md`](https://github.com/provide-io/provide-uterm/blob/main/packages/provide-uterm-rust/PORTING.md).
 
+The `server_browser_frame` and `server_worker_frame` fuzz targets open a
+loopback TCP connection for each input. On shared hosts, set
+`UTERM_FUZZ_SOCKET_DELAY_MS` to an integer from 1 to 1000 to pause before
+each connection. For example, 20 limits each process to at most 50 new
+connections per second. By default there is no pause.
+
 ## Licence
 
 AGPL-3.0-or-later. Copyright (c) 2025-2026 provide.io llc.
