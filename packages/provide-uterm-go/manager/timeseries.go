@@ -161,7 +161,7 @@ func (tm *TimeseriesManager) ReadTail(limit int) []map[string]any {
 	if err != nil {
 		return []map[string]any{}
 	}
-	lines := bytes.Split(buf, []byte("\n"))
+	lines := bytes.FieldsFunc(buf, func(r rune) bool { return r == '\n' })
 	if len(lines) > capped {
 		lines = lines[len(lines)-capped:]
 	}
@@ -172,7 +172,7 @@ func (tm *TimeseriesManager) ReadTail(limit int) []map[string]any {
 			continue
 		}
 		var row map[string]any
-		if err := json.Unmarshal(line, &row); err != nil {
+		if err := json.Unmarshal(line, &row); err != nil || row == nil {
 			continue
 		}
 		rows = append(rows, row)
@@ -183,14 +183,13 @@ func (tm *TimeseriesManager) ReadTail(limit int) []map[string]any {
 // asInt coerces a JSON number/int to int (JSON numbers decode as float64).
 func asInt(v any) int {
 	switch n := v.(type) {
-	case float64:
-		return int(n)
 	case int:
 		return n
 	case int64:
 		return int(n)
 	}
-	return 0
+	number, _ := wholeNumber(v)
+	return number
 }
 
 // trimToLatestEpoch trims rows to the latest continuous run epoch, mirroring
