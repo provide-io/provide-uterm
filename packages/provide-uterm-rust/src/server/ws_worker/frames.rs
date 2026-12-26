@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 use crate::bridge::coerce::safe_int;
 use crate::hub::Event;
-use crate::pycompat::{lax_int, parse_float, str_value, truthy};
+use crate::pycompat::{lax_number, parse_float, str_value, truthy};
 
 /// A frame that is not what its type says. The text is for the log.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -34,21 +34,6 @@ pub(super) fn safe_float(value: Option<&Value>, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
-/// An integer as pydantic reads one by default: whole floats, flags and texts
-/// count, fractions do not.
-#[allow(clippy::cast_possible_truncation)] // Checked to be whole; a huge one saturates.
-fn whole(value: &Value) -> Option<i64> {
-    match value {
-        Value::Bool(flag) => Some(i64::from(*flag)),
-        Value::Number(number) => number.as_i64().or_else(|| {
-            let number = number.as_f64()?;
-            (number.is_finite() && number.fract() == 0.0).then_some(number as i64)
-        }),
-        Value::String(text) => lax_int(text),
-        _ => None,
-    }
-}
-
 /// A worker's ingest counter. Anything but a number counts as absent: a worker
 /// without counters must not look like one that has read nothing.
 fn counter(value: Option<&Value>) -> Value {
@@ -71,7 +56,7 @@ fn cursor(value: Option<&Value>) -> Result<Value, InvalidFrame> {
     };
     let mut read = Map::new();
     for (axis, position) in cursor {
-        let Some(position) = whole(position) else {
+        let Some(position) = lax_number(position) else {
             return invalid("cursor", "not an integer");
         };
         read.insert(axis.clone(), position.into());

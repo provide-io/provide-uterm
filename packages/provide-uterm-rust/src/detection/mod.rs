@@ -20,6 +20,7 @@ mod error;
 mod extractor;
 mod flow;
 mod inputtype;
+mod lax;
 mod limits;
 mod loader;
 mod models;
@@ -62,6 +63,8 @@ mod test_support;
 mod tests_buffer_compat;
 #[cfg(test)]
 mod tests_corpora;
+#[cfg(test)]
+mod tests_corpora_prompts;
 #[cfg(test)]
 mod tests_detector;
 #[cfg(test)]

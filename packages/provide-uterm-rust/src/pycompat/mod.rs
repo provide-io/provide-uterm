@@ -33,7 +33,9 @@ pub(crate) use json::{
     has_lone_surrogate, json_number, loads_deep, loads_strict, nesting, replace_lone_surrogates,
     spelled_out, PARSER_MAX_NESTING,
 };
-pub(crate) use number::{int_text, lax_int, lax_int_text, parse_float, parse_int};
+pub(crate) use number::{
+    int_text, lax_flag, lax_int, lax_int_text, lax_number, parse_float, parse_int,
+};
 pub use repr::{float_repr, str_repr};
 pub use rounding::{round, round_to};
 pub(crate) use statistics::variance;

@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use serde_json::Value;
+
 use super::strip;
 
 /// `text` in ASCII and without underscores, or `None` where one of them is not
@@ -71,6 +73,39 @@ pub(crate) fn lax_int(text: &str) -> Option<i64> {
     lax_int_text(text).map(|digits| nearest(&digits))
 }
 
+/// An integer as Pydantic reads one: whole floats, flags and texts count,
+/// fractions do not. One that does not fit is the nearest that does.
+#[allow(clippy::cast_possible_truncation)] // Checked to be whole; a huge one saturates.
+pub(crate) fn lax_number(value: &Value) -> Option<i64> {
+    match value {
+        Value::Bool(flag) => Some(i64::from(*flag)),
+        Value::Number(number) => number.as_i64().or_else(|| {
+            let number = number.as_f64()?;
+            (number.is_finite() && number.fract() == 0.0).then_some(number as i64)
+        }),
+        Value::String(text) => lax_int(text),
+        _ => None,
+    }
+}
+
+/// A flag as Pydantic reads one: 0 and 1 count, and what people write for them.
+pub(crate) fn lax_flag(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(flag) => Some(*flag),
+        Value::Number(number) => match number.as_f64()? {
+            0.0 => Some(false),
+            1.0 => Some(true),
+            _ => None,
+        },
+        Value::String(text) => match text.to_ascii_lowercase().as_str() {
+            "1" | "true" | "t" | "yes" | "y" | "on" => Some(true),
+            "0" | "false" | "f" | "no" | "n" | "off" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// `float(text)`, or `None` where it raises. Infinities and what is no number
 /// are floats too.
 pub(crate) fn parse_float(text: &str) -> Option<f64> {
@@ -101,6 +136,8 @@ fn digit(c: char) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     /// By `int()` and by an `int` field of `Pydantic`.
@@ -135,6 +172,28 @@ mod tests {
             (&format!("-{nines}"), Some(i64::MIN), Some(i64::MIN)),
         ] {
             assert_eq!((parse_int(text), lax_int(text)), (int, lax), "{text:?}");
+        }
+    }
+
+    /// By an `int` and a `bool` field of `Pydantic`.
+    #[test]
+    fn numbers_and_flags_of_a_document() {
+        for (value, number, flag) in [
+            (json!(true), Some(1), Some(true)),
+            (json!(false), Some(0), Some(false)),
+            (json!(1), Some(1), Some(true)),
+            (json!(0.0), Some(0), Some(false)),
+            (json!(2), Some(2), None),
+            (json!(1.5), None, None),
+            (json!("1"), Some(1), Some(true)),
+            (json!("On"), None, Some(true)),
+            (json!("oFF"), None, Some(false)),
+            (json!(" true"), None, None),
+            (json!(null), None, None),
+            (json!([1]), None, None),
+        ] {
+            let read = (lax_number(&value), lax_flag(&value));
+            assert_eq!(read, (number, flag), "{value}");
         }
     }
 
