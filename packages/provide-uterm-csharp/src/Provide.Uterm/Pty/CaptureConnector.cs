@@ -11,6 +11,7 @@ using Provide.Uterm.CaptureState;
 using Provide.Uterm.Connectors;
 using Provide.Uterm.Emulator;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Platform;
 using Provide.Uterm.Screen;
 using Provide.Uterm.Shell;
 using FrameList = System.Collections.Generic.IReadOnlyList<System.Collections.Generic.Dictionary<string, object?>>;
@@ -224,22 +225,8 @@ internal sealed class CaptureConnector : IPolledConnector
     }
 
     // A producer may only name the conventional socket of its own login.
-    private bool IsLogin(int pid)
-    {
-        if (!OperatingSystem.IsLinux() || CaptureRecord.LoginOf(_id) is not { } login) return false;
-        try
-        {
-            for (var steps = 0; steps < 64 && pid > 0; steps++)
-            {
-                if (login.Pid == pid) return true;
-                var parent = File.ReadLines($"/proc/{pid}/status").FirstOrDefault(line => line.StartsWith("PPid:", StringComparison.Ordinal));
-                if (parent is null || !int.TryParse(parent.AsSpan(5), out pid)) break;
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-
-        return false;
-    }
+    private bool IsLogin(int pid) =>
+        CaptureRecord.LoginOf(_id) is { } login && LinuxProcessTree.Local?.BelongsTo(pid, login.Pid) == true;
 
     internal string? InputPath => _inputPath;
 
