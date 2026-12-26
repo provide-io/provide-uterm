@@ -130,7 +130,8 @@ export class FetchTransport implements HijackTransport {
     this.attempt.error = null;
 
     const headers: Record<string, string> = { ...this.#headers };
-    const init: RequestInit = { method, headers };
+    // The token is for the server that was named.
+    const init: RequestInit = { method, headers, redirect: "manual" };
     if (options.json !== undefined) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(options.json);

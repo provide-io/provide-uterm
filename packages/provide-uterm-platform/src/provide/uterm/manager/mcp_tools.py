@@ -60,6 +60,9 @@ async def _http_request(
         kwargs["headers"] = {"Authorization": f"Bearer {token}"}
     try:
         response = await _http.send_checked(method, f"{base_url}{path}", timeout=_REQUEST_TIMEOUT_S, **kwargs)
+        if 300 <= response.status_code < 400:
+            # Not followed, and not where it leads: that is not the manager's to choose.
+            return False, {"error": f"redirect refused: HTTP {response.status_code}"}
         data = response.json()
         if not response.ok:
             return False, data if isinstance(data, dict) else {"error": str(data)}

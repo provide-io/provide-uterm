@@ -71,6 +71,10 @@ export function askOverHttp({ baseUrl, token, onFirstRequest, ...way }: ManagerA
     }).catch((error: unknown) => {
       throw new Error(failureText(error, baseUrl));
     });
+    if (status >= 300 && status < 400) {
+      // Not followed, and not where it leads: that is not the manager's to choose.
+      return { status, data: { error: `redirect refused: HTTP ${status}` } };
+    }
     return { status, data: JSON.parse(said.toString()) };
   };
 }

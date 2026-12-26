@@ -358,7 +358,7 @@ class TermBridge:
         try:
             import websockets
 
-            from provide.uterm.transports.ws_dial import unquoted
+            from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
         except ImportError:  # pragma: no cover
             logger.warning("term_bridge_no_websockets worker_id=%s", self._worker_id)
             return
@@ -380,6 +380,7 @@ class TermBridge:
                     unquoted(url),
                     websockets.connect(
                         url,
+                        create_connection=NoRedirectConnection,
                         max_size=self._max_ws_message_bytes,
                         ping_interval=TerminalDefaults.WS_PING_INTERVAL,
                         ping_timeout=TerminalDefaults.WS_PING_TIMEOUT,

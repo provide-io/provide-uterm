@@ -21,6 +21,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
 
 from provide.uterm.transports import ws_transport
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 from provide.uterm.transports.ws_transport import WebSocketTransport
 
 
@@ -58,7 +59,7 @@ class TestConnect:
         t = WebSocketTransport()
         await t.connect("ignored", 0, url="wss://example.com/ws")
 
-        connect_mock.assert_awaited_once_with("wss://example.com/ws")
+        connect_mock.assert_awaited_once_with("wss://example.com/ws", create_connection=NoRedirectConnection)
         assert t._url == "wss://example.com/ws"
         assert t._connected is True
         assert t._ws is ws
@@ -71,7 +72,7 @@ class TestConnect:
         t = WebSocketTransport()
         await t.connect("host.example", 8443)
 
-        connect_mock.assert_awaited_once_with("wss://host.example:8443")
+        connect_mock.assert_awaited_once_with("wss://host.example:8443", create_connection=NoRedirectConnection)
         assert t._connected is True
 
     async def test_connect_forwards_keepalive_kwargs(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -92,6 +93,7 @@ class TestConnect:
 
         connect_mock.assert_awaited_once_with(
             "wss://example.com/ws",
+            create_connection=NoRedirectConnection,
             ping_interval=17,
             ping_timeout=23,
             max_size=2_097_152,
@@ -114,6 +116,7 @@ class TestConnect:
 
         connect_mock.assert_awaited_once_with(
             "wss://example.com/ws",
+            create_connection=NoRedirectConnection,
             origin="https://warp.undef.games",
             additional_headers={"User-Agent": "bot"},
         )
@@ -126,7 +129,7 @@ class TestConnect:
         t = WebSocketTransport()
         await t.connect("h", 1, url="wss://example.com/ws")
 
-        connect_mock.assert_awaited_once_with("wss://example.com/ws")
+        connect_mock.assert_awaited_once_with("wss://example.com/ws", create_connection=NoRedirectConnection)
 
     async def test_connect_failure_wraps_in_connection_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         connect_mock = AsyncMock(side_effect=OSError("boom"))

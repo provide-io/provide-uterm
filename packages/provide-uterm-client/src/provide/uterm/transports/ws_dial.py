@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from provide.uterm.shown_url import MASK, shown_url
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import InvalidProxy, InvalidStatus, InvalidURI, SecurityError
+from websockets.sync.client import ClientConnection as SyncClientConnection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -47,13 +48,34 @@ def _readable(url: str) -> bool:
     return True
 
 
+def _refuse_redirect(exc: InvalidStatus) -> None:
+    """Say which status it was, and not where it leads: that is the other side's to choose."""
+    status = exc.response.status_code
+    if 300 <= status < 400:
+        raise SecurityError(f"WebSocket upgrade redirect refused: HTTP {status}") from exc
+
+
 class NoRedirectConnection(ClientConnection):
-    """Stop redirects at the handshake, before the opener can follow them."""
+    """Stop redirects at the handshake, before the opener can follow them.
+
+    websockets takes the headers along to whatever host is named, and what a
+    client carries is for the one it was given.
+    """
 
     async def handshake(self, *args: Any, **kwargs: Any) -> None:
         try:
             await super().handshake(*args, **kwargs)
         except InvalidStatus as exc:
-            if 300 <= exc.response.status_code < 400:
-                raise SecurityError("WebSocket upgrade redirect refused") from exc
+            _refuse_redirect(exc)
+            raise
+
+
+class NoRedirectSyncConnection(SyncClientConnection):
+    """The same for the client that runs in a thread."""
+
+    def handshake(self, *args: Any, **kwargs: Any) -> None:
+        try:
+            super().handshake(*args, **kwargs)
+        except InvalidStatus as exc:
+            _refuse_redirect(exc)
             raise
