@@ -6,8 +6,10 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -81,6 +83,10 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, err := s.deps.Webhooks.Register(id, url, eventTypes, pattern, stringField(body, "secret"), view)
+	if errors.Is(err, hub.ErrTooManyWatchers) {
+		detailError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
