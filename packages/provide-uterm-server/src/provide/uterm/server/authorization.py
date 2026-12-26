@@ -476,8 +476,8 @@ class AuthorizationService:
             return True
         return not principal.is_only_a_link and await self.is_admin(principal)
 
-    async def can_configure_connector(self, principal: Principal, connector_type: str) -> bool:
-        """Whether *principal* may say what a session of this kind runs: make one, or change its configuration.
+    async def can_run_programs(self, principal: Principal, connector_type: str) -> bool:
+        """Whether *principal* may make a session of this kind, or change the configuration of one.
 
         Some run on the server's own machine. That is for its admins, who are of
         no tenant, not limited to one session and there by more than a link. A

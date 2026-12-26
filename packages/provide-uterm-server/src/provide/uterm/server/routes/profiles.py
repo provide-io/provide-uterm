@@ -86,9 +86,9 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         principal = _principal(request)
         authz = _authz(request)
         kind = str(payload.get("connector_type"))
-        await refuse_programs(request, kind)
         if not await authz.can_create_session(principal) or not await authz.can_use_connector(principal, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, kind)
         refuse_tenant(payload)
         store = _store(request)
         now = time.time()
@@ -166,9 +166,9 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         profile = await _profile(request, profile_id)
         if not await authz.can_read_profile(principal, profile):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        await refuse_programs(request, profile.connector_type)
         if not await authz.can_create_session(principal):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, profile.connector_type)
         refuse_tenant(payload)
         connector_config: dict[str, Any] = {}
         if profile.host:

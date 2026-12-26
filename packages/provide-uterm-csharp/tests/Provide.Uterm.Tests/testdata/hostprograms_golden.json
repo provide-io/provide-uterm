@@ -47,7 +47,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -87,7 +87,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -288,7 +288,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -328,7 +328,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -529,7 +529,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -569,7 +569,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -768,7 +768,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -808,7 +808,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -1007,7 +1007,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -1047,7 +1047,7 @@
             "status": 403
           },
           "viewer": {
-            "detail": "only an admin of the server may run programs on it",
+            "detail": "insufficient privileges",
             "status": 403
           }
         },
@@ -1684,6 +1684,488 @@
           },
           "viewer": {
             "status": 422
+          }
+        }
+      },
+      "method": "PATCH",
+      "path": "/api/sessions/their-{kind}",
+      "says_what_runs": true
+    },
+    {
+      "answers": {
+        "pty": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 422
+          },
+          "server's admin with the control link": {
+            "status": 422
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "insufficient privileges",
+            "status": 403
+          }
+        },
+        "pty_capture": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 422
+          },
+          "server's admin with the control link": {
+            "status": 422
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "insufficient privileges",
+            "status": 403
+          }
+        },
+        "shell": {
+          "admin of the session": {
+            "status": 422
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "owner": {
+            "status": 422
+          },
+          "owner with the control link": {
+            "status": 422
+          },
+          "server's admin": {
+            "status": 422
+          },
+          "server's admin with the control link": {
+            "status": 422
+          },
+          "tenant's admin": {
+            "status": 422
+          },
+          "viewer": {
+            "detail": "insufficient privileges",
+            "status": 403
+          }
+        }
+      },
+      "body": {
+        "connector_config": null
+      },
+      "engine_says_yes": {
+        "pty": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 422
+          },
+          "server's admin with the control link": {
+            "status": 422
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          }
+        },
+        "pty_capture": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 422
+          },
+          "server's admin with the control link": {
+            "status": 422
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          }
+        },
+        "shell": {
+          "admin of the session": {
+            "status": 422
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "status": 422
+          },
+          "operator of no tenant": {
+            "status": 422
+          },
+          "owner": {
+            "status": 422
+          },
+          "owner with the control link": {
+            "status": 422
+          },
+          "server's admin": {
+            "status": 422
+          },
+          "server's admin with the control link": {
+            "status": 422
+          },
+          "tenant's admin": {
+            "status": 422
+          },
+          "viewer": {
+            "status": 422
+          }
+        }
+      },
+      "method": "PATCH",
+      "path": "/api/sessions/their-{kind}",
+      "says_what_runs": true
+    },
+    {
+      "answers": {
+        "pty": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 200
+          },
+          "server's admin with the control link": {
+            "status": 200
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "insufficient privileges",
+            "status": 403
+          }
+        },
+        "pty_capture": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 200
+          },
+          "server's admin with the control link": {
+            "status": 200
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "insufficient privileges",
+            "status": 403
+          }
+        },
+        "shell": {
+          "admin of the session": {
+            "status": 200
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "owner": {
+            "status": 200
+          },
+          "owner with the control link": {
+            "status": 200
+          },
+          "server's admin": {
+            "status": 200
+          },
+          "server's admin with the control link": {
+            "status": 200
+          },
+          "tenant's admin": {
+            "status": 200
+          },
+          "viewer": {
+            "detail": "insufficient privileges",
+            "status": 403
+          }
+        }
+      },
+      "body": {
+        "connector_config": {}
+      },
+      "engine_says_yes": {
+        "pty": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 200
+          },
+          "server's admin with the control link": {
+            "status": 200
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          }
+        },
+        "pty_capture": {
+          "admin of the session": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "operator of no tenant": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "owner with the control link": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "server's admin": {
+            "status": 200
+          },
+          "server's admin with the control link": {
+            "status": 200
+          },
+          "tenant's admin": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          },
+          "viewer": {
+            "detail": "only an admin of the server may run programs on it",
+            "status": 403
+          }
+        },
+        "shell": {
+          "admin of the session": {
+            "status": 200
+          },
+          "control link": {
+            "detail": "insufficient privileges",
+            "status": 403
+          },
+          "operator": {
+            "status": 200
+          },
+          "operator of no tenant": {
+            "status": 200
+          },
+          "owner": {
+            "status": 200
+          },
+          "owner with the control link": {
+            "status": 200
+          },
+          "server's admin": {
+            "status": 200
+          },
+          "server's admin with the control link": {
+            "status": 200
+          },
+          "tenant's admin": {
+            "status": 200
+          },
+          "viewer": {
+            "status": 200
           }
         }
       },

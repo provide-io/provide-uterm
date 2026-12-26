@@ -84,7 +84,7 @@ async def session_definition(request: Request, session_id: str) -> SessionDefini
 
 async def refuse_programs(request: Request, connector_type: str) -> None:
     """Whoever is no admin of the server says nothing about what runs on it."""
-    if not await authz(request).can_configure_connector(principal(request), connector_type):
+    if not await authz(request).can_run_programs(principal(request), connector_type):
         raise HTTPException(status_code=403, detail="only an admin of the server may run programs on it")
 
 

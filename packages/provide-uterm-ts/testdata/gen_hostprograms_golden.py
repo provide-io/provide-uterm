@@ -25,7 +25,8 @@ policy engine that allows everybody everything and takes everybody for an admin.
 
 A body with ``"connector_config": "no config"`` cannot be used: whoever is
 refused is refused before that is seen. No profile can be of a host type, so an
-admin of the server gets a 422 for one.
+admin of the server gets a 422 for one. Who may not make or change any session
+is told that, as for every other type.
 
 Usage (from the repository root)::
 
@@ -85,6 +86,8 @@ DOORS: list[Door] = [
     ("POST", "/api/profiles", {"name": "mine", "connector_type": "{kind}"}, True),
     ("PATCH", _THEIRS, {"connector_config": CONFIG}, True),
     ("PATCH", _THEIRS, {"connector_config": "no config"}, True),
+    ("PATCH", _THEIRS, {"connector_config": None}, True),
+    ("PATCH", _THEIRS, {"connector_config": {}}, True),
     ("PATCH", _THEIRS, {"connector_config": CONFIG, "display_name": "renamed"}, True),
     ("PATCH", _THEIRS, {"display_name": "renamed"}, False),
     ("GET", _THEIRS, None, False),

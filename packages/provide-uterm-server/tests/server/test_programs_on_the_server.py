@@ -122,14 +122,20 @@ def test_nobody_else_makes_one(client: TestClient, kind: str, link: bool, engine
     for name, who in EVERYBODY_ELSE.items():
         for path, body in _makes(kind):
             answer = client.post(path, json=body, headers=_signed_in(who, link))
-            assert (answer.status_code, answer.json()) == (403, REFUSED), (name, path, body)
+            # Who makes no session at all is told so, as for any other kind.
+            told = UNPRIVILEGED if name == "a viewer" and not engine else REFUSED
+            assert (answer.status_code, answer.json()) == (403, told), (name, path, body)
     assert [one["session_id"] for one in client.get("/api/sessions", headers=_signed_in(ROOT)).json()] == ["theirs"]
 
 
 @pytest.mark.parametrize("link", [False, True], ids=["", "with a link"])
 def test_nobody_else_changes_what_one_runs(client: TestClient, link: bool) -> None:
     for name, who in EVERYBODY_ELSE.items():
-        for changes in ({"connector_config": {"command": "/bin/ls"}}, {"connector_config": None, "display_name": "x"}):
+        for changes in (
+            {"connector_config": {"command": "/bin/ls"}},
+            {"connector_config": None, "display_name": "x"},
+            {"connector_config": {}},
+        ):
             answer = client.patch("/api/sessions/theirs", json=changes, headers=_signed_in(who, link))
             told = REFUSED if name in MAY_CHANGE else UNPRIVILEGED
             # No session of theirs, for whoever has no tenant: they may only watch it.

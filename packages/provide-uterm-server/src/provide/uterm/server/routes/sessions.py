@@ -179,9 +179,9 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         kind = str(payload.get("connector_type"))
-        await refuse_programs(request, kind)
         if not await az.can_create_session(p) or not await az.can_use_connector(p, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, kind)
         refuse_tenant(payload)
         mutable_payload = {**payload, "tenant_id": p.tenant_id}
         requested_owner = mutable_payload.get("owner")
