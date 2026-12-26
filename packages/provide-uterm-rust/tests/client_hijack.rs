@@ -118,9 +118,11 @@ async fn invoke(c: &HijackClient, name: &str) -> Result<Value, ClientError> {
             };
             c.send("w1", "h1", "ls\n", &options).await
         }
-        "stepping" | "a refusal" | "a server fault" | "an answer that is not json" => {
-            c.step("w1", "h1").await
-        }
+        "stepping"
+        | "a refusal"
+        | "a server fault"
+        | "a redirect"
+        | "an answer that is not json" => c.step("w1", "h1").await,
         "releasing" | "an answer with no content" => c.release("w1", "h1").await,
         "a snapshot" => c.snapshot("w1", "h1", None).await,
         "a snapshot with a wait" => c.snapshot("w1", "h1", Some(10)).await,
@@ -170,13 +172,14 @@ async fn invoke(c: &HijackClient, name: &str) -> Result<Value, ClientError> {
 async fn requests_match_the_reference() {
     let corpus: Value = serde_json::from_str(&std::fs::read_to_string(GOLDEN).unwrap()).unwrap();
     let cases = corpus["calls"].as_array().unwrap();
-    assert_eq!(cases.len(), 41);
+    assert_eq!(cases.len(), 42);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let body = if case["no_json"] == true {
             String::new()
         } else {
-            case["answer"].to_string()
+            let served = case.get("served").unwrap_or(&case["answer"]);
+            served.to_string()
         };
         let status = u16::try_from(case["status"].as_u64().unwrap()).unwrap();
         let transport = Canned::new(status, body);
