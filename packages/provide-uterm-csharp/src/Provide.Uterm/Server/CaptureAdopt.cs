@@ -62,13 +62,16 @@ internal static class CaptureAdopt
 
     private static PamEvent? Read(string path)
     {
-        using var handle = UnixFiles.OpenToRead(path).File;
+        var opened = UnixFiles.OpenToRead(path);
+        using var handle = opened.File;
+        // A login can disappear between enumeration and open. Report other read failures.
+        if (handle.IsInvalid && opened.Error != UnixFiles.NotFound) throw new IOException(UnixFiles.ErrorName(opened.Error));
         if (handle.IsInvalid || !TrustedFile(UnixFiles.Look(handle).Found)) return null;
         using var file = new FileStream(handle, FileAccess.Read);
         return PamEvent.Read(file);
     }
 
-    internal static IEnumerable<(int, PamEvent?)> Records(string directory)
+    internal static IEnumerable<(int, PamEvent?)> Records(string directory, Action<string>? warn = null)
     {
         if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(directory)) yield break;
         var opened = UnixFiles.OpenToRead(directory);
@@ -80,10 +83,10 @@ internal static class CaptureAdopt
             throw new UnauthorizedAccessException("capture directory unavailable or untrusted");
         // Anchor every open to the directory checked above, even if its name changes.
         var pinned = $"/proc/self/fd/{dir.DangerousGetHandle()}";
-        foreach (var record in LoginFiles(pinned)) yield return record;
+        foreach (var record in LoginFiles(pinned, warn)) yield return record;
     }
 
-    internal static IEnumerable<(int, PamEvent?)> LoginFiles(string pinned)
+    internal static IEnumerable<(int, PamEvent?)> LoginFiles(string pinned, Action<string>? warn)
     {
         foreach (var path in Directory.EnumerateFiles(pinned, "uterm-cap-*.login").Order(StringComparer.Ordinal))
         {
@@ -91,7 +94,11 @@ internal static class CaptureAdopt
             if (name.Length <= 16 || !int.TryParse(name.AsSpan(10, name.Length - 16), NumberStyles.None, CultureInfo.InvariantCulture, out var pid)) continue;
             PamEvent? login;
             try { login = Read(path); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { login = null; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                warn?.Invoke($"pam_capture_adopt_skipped pid={pid} reason=record_unreadable");
+                login = null;
+            }
             yield return (pid, login);
         }
     }
