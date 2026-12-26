@@ -9,9 +9,11 @@ Such a session is one like any other for whoever watches it, types into it or re
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import time
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import jwt
 import pytest
@@ -20,6 +22,7 @@ from fastapi.testclient import TestClient
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.config_schema_base import HOST_CONNECTOR_TYPES
 from provide.uterm.server.config_schema_session import SessionDefinition
+from provide.uterm.server.connectors import registry as connectors
 from provide.uterm.server.dev_idp import setup_dev_idp
 from provide.uterm.server.profiles import ConnectionProfile
 from provide.uterm.server.runtime import HostedSessionRuntime
@@ -28,8 +31,6 @@ from provide.uterm.tunnel.token_hash import hash_token
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-pytest.importorskip("provide.uterm.pty.connector", reason="provide-uterm-platform not installed")
 
 SIGNED_WITH = "not-a-secret-of-anybody-just-32-bytes"
 REFUSED = {"detail": "only an admin of the server may run programs on it"}
@@ -63,6 +64,16 @@ def _signed_in(who: dict[str, Any], link: bool = False) -> dict[str, str]:
     claims = {"iss": "test", "aud": "uterm", "iat": now, "nbf": now, "exp": now + 600, **who}
     cookie = {"cookie": f"uterm_tunnel_theirs={LINK}"} if link else {}
     return {"authorization": f"Bearer {jwt.encode(claims, SIGNED_WITH, algorithm='HS256')}"} | cookie
+
+
+@pytest.fixture(autouse=True)
+def _such_kinds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The kinds that run programs are there, also where the package that has them is not installed."""
+    for module in ("connector", "capture_connector"):
+        with contextlib.suppress(ImportError):
+            importlib.import_module(f"provide.uterm.pty.{module}")
+    for kind in HOST_CONNECTOR_TYPES - connectors.registered_types():
+        monkeypatch.setitem(connectors._registry, kind, MagicMock())
 
 
 @pytest.fixture
