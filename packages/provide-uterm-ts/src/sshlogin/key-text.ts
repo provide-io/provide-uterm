@@ -129,7 +129,7 @@ function whyNot(first: string, others: readonly string[]): KeyRefusal {
 }
 
 /** The strings that `blob` is made of, each with its length before it; nothing if it is cut short. */
-function strings(blob: Buffer): Buffer[] | undefined {
+export function wireStrings(blob: Buffer): Buffer[] | undefined {
   const parts: Buffer[] = [];
   let rest = blob;
   while (rest.length > 0) {
@@ -170,7 +170,7 @@ function rsaComplaint(parts: readonly Buffer[]): KeyRefusal | undefined {
 
 /** What is wrong with the bytes of a key that says it is of the type `keyType`. */
 function complaint(keyType: string, shape: Shape, blob: Buffer): KeyRefusal | undefined {
-  const [type, ...parts] = strings(blob) ?? [];
+  const [type, ...parts] = wireStrings(blob) ?? [];
   if (type?.toString("latin1") !== keyType) {
     return "damaged";
   }
