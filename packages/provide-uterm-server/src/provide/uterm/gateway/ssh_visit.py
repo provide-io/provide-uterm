@@ -27,7 +27,7 @@ from provide.uterm.control_channel import (
     ControlFrameProtocolError,
     encode_terminal_data,
 )
-from provide.uterm.gateway.server_client import NoAnswerError, NotLetInError
+from provide.uterm.gateway.server_client import NoAnswerError, NotLetInError, NotOpenedError
 from provide.uterm.server.gateway_login import KEY_ENDED_CLOSE_CODE
 from provide.uterm.server.ssh_key_text import without_controls
 
@@ -168,6 +168,9 @@ async def _stay(terminal: Terminal, server: ServerClient, visitor: Visitor, sess
         try:
             async with server.terminal(visitor, session_id) as socket:
                 code, reason = await _relay(terminal, socket, screen, keyboard)
+        except NotOpenedError:
+            # Said before the upgrade; what a full server says comes after it.
+            code, reason = 1008, ""
         except NoAnswerError:
             code, reason = None, ""
         if code == 1000:

@@ -62,6 +62,10 @@ class NotLetInError(Exception):
     """The server does not let this person in, or no longer."""
 
 
+class NotOpenedError(Exception):
+    """The session is not for this person."""
+
+
 @dataclass(frozen=True, slots=True)
 class Visitor:
     """Somebody at the gateway: the key they hold, and where they are."""
@@ -226,6 +230,8 @@ class ServerClient:
         except InvalidStatus as exc:
             if exc.response.status_code == 401:
                 raise NotLetInError from None
+            if exc.response.status_code == 403:
+                raise NotOpenedError from None
             logger.warning("gateway_terminal_refused status=%d", exc.response.status_code)
             raise NoAnswerError from None
         except (OSError, WebSocketException, TimeoutError) as exc:

@@ -30,6 +30,7 @@ from provide.uterm.gateway import server_client
 from provide.uterm.gateway.server_client import (
     NoAnswerError,
     NotLetInError,
+    NotOpenedError,
     Person,
     ServerClient,
     Session,
@@ -275,6 +276,14 @@ async def test_what_is_no_answer_is_never_taken_for_a_yes(answer: bytes, monkeyp
                 pass
         # No redirect was followed. On a busy machine a request may not even arrive in time.
         assert "elsewhere" not in "".join(asked)
+
+
+async def test_a_terminal_that_is_not_for_the_visitor_is_not_opened() -> None:
+    """Which is known before the upgrade, and is no lost connection that comes back."""
+    async with _client(_answer(403, {"detail": "insufficient privileges"})) as (client, _asked):
+        with pytest.raises(NotOpenedError):
+            async with client.terminal(VISITOR, "s"):
+                pass
 
 
 async def test_a_server_that_is_not_there_gives_no_answer() -> None:
