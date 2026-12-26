@@ -118,7 +118,7 @@
 //!
 //! **WebSocket connections.** The handler takes a [`WsUpgrade`] and returns
 //! [`WsUpgrade::accept`], whose closure gets a [`WsSender`] and a [`WsReader`].
-//! [`AppState::admit_browser`] and [`worker_conn`] turn the sender into what
+//! `AppState::admit_browser` and [`worker_conn`] turn the sender into what
 //! the hub registers. [`encode_message`] and [`FrameReader`] do the framing.
 //! End with [`WsReader::close`]. The reader ends by itself when the server
 //! stops; a handler waiting for anything else must watch
