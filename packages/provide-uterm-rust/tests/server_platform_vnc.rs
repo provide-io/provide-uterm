@@ -457,9 +457,10 @@ async fn a_console_that_is_drawing_hears_the_last_of_it() {
         let (_server, mut socket, console) = watching().await;
         let (mut console, mut picture) = console.into_split();
         let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+        let pixels = vec![7; 65_536];
         let drawing = tokio::spawn(async move {
             // To the very end it draws, faster than it reads.
-            while stopped.try_recv().is_err() && picture.write_all(&[7; 65_536]).await.is_ok() {}
+            while stopped.try_recv().is_err() && picture.write_all(&pixels).await.is_ok() {}
         });
         // The picture is on its way, and more than fits.
         assert!(!binary(&mut socket).await.is_empty());
