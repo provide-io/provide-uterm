@@ -55,12 +55,16 @@ public sealed class WebSocketCloseHandlerTests
     [Fact]
     public async Task A_browser_that_never_accepts_the_close_frame_is_aborted()
     {
-        using var socket = new CloseSocket(completeClose: false);
-        var browser = new UtermServer.BrowserWsConn(socket);
-        await browser.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye")
-            .WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(socket.CloseOutputCalled);
-        Assert.True(socket.Aborted);
+        foreach (var row in SecurityCorpus.Rows("slowbrowser_golden.json", "blocked_close", 2))
+        {
+            using var socket = new CloseSocket(completeClose: false);
+            var browser = new UtermServer.BrowserWsConn(socket);
+            var code = (WebSocketCloseStatus)row[0].GetInt32();
+            var reason = row[1].GetString()!;
+            await browser.CloseOutputAsync(code, reason).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal((code, reason), socket.Attempted);
+            Assert.True(socket.Aborted);
+        }
     }
 
     [Fact]
@@ -97,7 +101,8 @@ public sealed class WebSocketCloseHandlerTests
             _closeOutputEndsSocket = closeOutputEndsSocket;
         }
 
-        public bool CloseOutputCalled { get; private set; }
+        public (WebSocketCloseStatus Code, string? Reason)? Attempted { get; private set; }
+        public bool CloseOutputCalled => Attempted.HasValue;
         public bool Aborted { get; private set; }
         public override WebSocketCloseStatus? CloseStatus => null;
         public override string? CloseStatusDescription => null;
@@ -116,7 +121,7 @@ public sealed class WebSocketCloseHandlerTests
         public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription,
             CancellationToken cancellationToken)
         {
-            CloseOutputCalled = true;
+            Attempted = (closeStatus, statusDescription);
             if (!_completeClose) return _never.Task;
             _state = _closeOutputEndsSocket ? WebSocketState.Closed : WebSocketState.CloseSent;
             return Task.CompletedTask;

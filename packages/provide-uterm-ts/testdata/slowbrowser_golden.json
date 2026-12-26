@@ -1,4 +1,14 @@
 {
+  "blocked_close": [
+    [
+      1000,
+      "bye"
+    ],
+    [
+      4410,
+      "revoked"
+    ]
+  ],
   "connecting": [
     {
       "asked": 0,
