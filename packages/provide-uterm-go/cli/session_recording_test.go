@@ -468,7 +468,7 @@ func TestStartedSessionRecordsPerItsDefinition(t *testing.T) {
 	defer cancel()
 	r.SetHubLink(bctx, newHubForTest(), "http://127.0.0.1:1", "")
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -492,7 +492,7 @@ func TestStartedSessionRecordsPerItsDefinition(t *testing.T) {
 	r.mu.Lock()
 	r.recDeflt = false
 	r.mu.Unlock()
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -511,7 +511,7 @@ func TestNoStoreNoRecorder(t *testing.T) {
 	bctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	r.SetHubLink(bctx, newHubForTest(), "http://127.0.0.1:1", "")
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _, _ = r.StopSession(ctx, "provide-shell") }()
@@ -586,7 +586,7 @@ func TestHostedSessionRecordingIsReadableOverHTTP(t *testing.T) {
 		token = *tok
 	}
 	reg.SetHubLink(ctx, bundle.hub, base, token)
-	if _, err := reg.StartSession(ctx, "s-telnet"); err != nil {
+	if _, err := startSession(ctx, reg, "s-telnet"); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _, _ = reg.StopSession(context.Background(), "s-telnet") }()

@@ -10,12 +10,13 @@ import (
 	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // orText is what the reference has of str(body.get(key) or otherwise).
 func orText(body map[string]any, key, otherwise string) string {
 	if value := body[key]; deckmux.PythonTruthy(value) {
-		return PythonStr(value)
+		return screen.PyStr(value)
 	}
 	return otherwise
 }

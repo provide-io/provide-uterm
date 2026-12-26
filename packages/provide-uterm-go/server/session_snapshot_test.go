@@ -189,6 +189,7 @@ func TestAQueryOutOfRangeIsRefused(t *testing.T) {
 		session + "events/watch?event_types=" + tooLong(501): 422,
 		session + "events/watch?pattern=" + tooLong(201):     422,
 		session + "events/watch?timeout_ms=100&max_events=1": 200,
+		session + "events/stream?pattern=" + tooLong(201):    422,
 		session + "recording/entries?limit=501":              422,
 		session + "recording/entries?offset=-1":              422,
 		session + "recording/entries?event=" + tooLong(101):  422,

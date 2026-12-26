@@ -116,9 +116,10 @@ func TestShellCorpus(t *testing.T) {
 	if shown := c.Snapshot(); shown.Screen != want.InitialSnapshot["screen"] || shown.ScreenHash != want.InitialSnapshot["screen_hash"] {
 		t.Errorf("to begin with: %+v", shown)
 	}
-	if err := c.Clear(); err != nil || !reflect.DeepEqual(timeless(t, c.Frame()), want.Cleared) || len(*said) != 0 {
+	if err := c.Clear(); err != nil || !reflect.DeepEqual(timeless(t, c.Frame()), want.Cleared) || !reflect.DeepEqual(timeless(t, *said...), want.Cleared) {
 		t.Errorf("cleared: %v, %v", c.Frame(), err)
 	}
+	*said = nil
 	if err := c.SetMode("hijack"); err != nil || !reflect.DeepEqual(timeless(t, *said...), want.Hijack) {
 		t.Errorf("hijack: %v, %v", *said, err)
 	}

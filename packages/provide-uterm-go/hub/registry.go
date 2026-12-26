@@ -43,6 +43,10 @@ type WorkerRegistry struct {
 	// that is another's now, is seen by others or is no more. They are set before
 	// anything is served; nil is for nobody.
 	OnSessionCreated, OnSessionChanged func(sessionID string)
+
+	// Now is the clock that idle workers are judged by. A worker that is new was active
+	// just now, not at the beginning of time.
+	Now func() float64
 }
 
 // sessionEnd is told of the end of one session, once.
@@ -88,6 +92,14 @@ func (r *WorkerRegistry) SetDefault(workerID string, state *WorkerTermState) *Wo
 	defer r.mu.Unlock()
 	if existing, ok := r.workers[workerID]; ok {
 		return existing
+	}
+	return r.addLocked(workerID, state)
+}
+
+// addLocked adds a worker that is new. The caller holds r.mu.
+func (r *WorkerRegistry) addLocked(workerID string, state *WorkerTermState) *WorkerTermState {
+	if r.Now != nil {
+		state.LastActivityAt = r.Now()
 	}
 	r.workers[workerID] = state
 	return state
@@ -150,8 +162,7 @@ func (r *WorkerRegistry) AttachConsole(workerID string, console gui.GraphicalSes
 	}
 	st := r.workers[workerID]
 	if st == nil {
-		st = NewWorkerTermState()
-		r.workers[workerID] = st
+		st = r.addLocked(workerID, NewWorkerTermState())
 	}
 	previous := takeConsole(st)
 	st.GraphicalSession = console

@@ -141,6 +141,9 @@ type Config struct {
 	// screenChanged): for a session that only passes on what somebody else's
 	// terminal shows, as the reference's capture connector does.
 	ScreensOnRequest bool
+	// NextWait, when set, says how long to wait before each further attempt to connect,
+	// however well the last one went; nil waits as the bridge does by itself.
+	NextWait func() time.Duration
 	// GaveUp, when set, is called when the bridge has stopped by itself, which it does
 	// when another connection cannot help. It must not call Stop, which waits for it.
 	GaveUp func(why error)
@@ -168,6 +171,7 @@ type TermBridge struct {
 	screensOnRequest  bool
 	gaveUp            func(why error)
 
+	nextWait func() time.Duration
 	// reconnectBackoff is the backoff schedule (overridable in tests).
 	reconnectBackoff []time.Duration
 	// settleTick is how often a recorded connection's settle loop offers the
@@ -255,6 +259,7 @@ func New(cfg Config) *TermBridge {
 		recordScreens:     cfg.RecordScreens && cfg.Observer != nil,
 		screensOnRequest:  cfg.ScreensOnRequest,
 		gaveUp:            cfg.GaveUp,
+		nextWait:          cfg.NextWait,
 		reconnectBackoff:  defaultReconnectBackoff,
 		settleTick:        defaultSettleTick,
 		pushDelay:         defaultPushDelay,
@@ -434,6 +439,9 @@ func (b *TermBridge) run(ctx context.Context) {
 		}
 		delay := b.reconnectBackoff[min(attempt, len(b.reconnectBackoff)-1)]
 		attempt++
+		if b.nextWait != nil {
+			delay = b.nextWait()
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-b.upstreamEnded():
