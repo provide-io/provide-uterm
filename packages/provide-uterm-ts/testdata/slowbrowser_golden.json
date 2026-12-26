@@ -2553,6 +2553,254 @@
       "browsers": {
         "a": {
           "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "name": "behind for a moment",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            18
+          ]
+        }
+      },
+      "name": "dropped output within a moment",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            1,
+            18
+          ]
+        }
+      },
+      "name": "dropped output within a moment, but for the rest",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
           "closed": [
             1013,
             "reading too slowly"

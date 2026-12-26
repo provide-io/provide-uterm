@@ -82,6 +82,11 @@ class Waiting:
         self.frames: deque[Held] = deque()
         self.chars = 0
 
+    @property
+    def left(self) -> bool:
+        """Whether there is anything to send, be it only the last screen."""
+        return self.missed or bool(self.frames)
+
     def keep(self, frame: Any, chars: int, *, output: bool) -> bool:
         """Let *frame* wait; false if there is too much even without the output."""
         if output and self.missed:
@@ -204,7 +209,7 @@ class BrowserOutbox:
         try:
             await asyncio.wait({sending}, timeout=_PATIENCE_S)
         finally:
-            if sending.done() and not self._waiting.frames:
+            if sending.done() and not self._waiting.left:
                 self._sending = None
             else:
                 self._writer = asyncio.create_task(self._write())
@@ -226,7 +231,7 @@ class BrowserOutbox:
         """Send what waits, one after the other, until nothing does."""
         try:
             await self._taken()
-            while not self._ended and (self._waiting.frames or self._waiting.missed):
+            while not self._ended and self._waiting.left:
                 if self._waiting.missed:
                     screen = await self._last_screen()
                     # What comes from here on is newer than that screen.
