@@ -62,6 +62,7 @@ const PARTICULAR: Readonly<Record<string, Document>> = {
   "session_persistence.previous_keep_days": { previous_keep_days: 1, state_dir: "/telltale" },
   "session_persistence.state_dir": { state_dir: "/telltale" },
   "audit.chain_enabled": { chain_enabled: true, chain_file: TELLTALE },
+  "pam.tenant_id": { tenant_id: "telltale" },
   "pam.capture_owner": { capture_owner: "none" },
   "pam.capture_socket_mode": { capture_socket_mode: 0o660 },
 };
@@ -135,21 +136,12 @@ describe("a setting that must not be ignored", () => {
     );
   });
 
-  it.each([[{ recording: { store_type: "webhook" } }, "recording.store_type", "local, memory, null"]])(
-    "is as much a value that is not served: %j",
-    (document, name, served) => {
-      expect(() => bootstrapServer({ document })).toThrow(
-        new ServerBootstrapError(`${name}: the TypeScript server does not implement this value: it serves ${served}`),
-      );
-    },
-  );
-
   it("is named with every other one, and none is warned about by then", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      recording: { screen_interval_s: 60 },
-      control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
+      session_persistence: { previous_keep_days: 7, state_dir: "/x" },
+      pam: { notify_socket: "/run/x" },
     };
     let message = "";
     try {
@@ -158,8 +150,8 @@ describe("a setting that must not be ignored", () => {
       ({ message } = error as Error);
     }
     expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "control_plane.backend",
-      "recording.screen_interval_s",
+      "pam.notify_socket",
+      "session_persistence.previous_keep_days",
     ]);
     expect(warn).not.toHaveBeenCalled();
   });

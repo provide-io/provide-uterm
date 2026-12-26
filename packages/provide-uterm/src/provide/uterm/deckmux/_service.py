@@ -33,8 +33,6 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from provide.uterm.identity import identity_of
-
 from provide.uterm.deckmux._names import (
     generate_color,
     generate_initials,
@@ -49,6 +47,7 @@ from provide.uterm.deckmux._protocol import (
     make_presence_leave,
 )
 from provide.uterm.deckmux._transfer import TransferManager
+from provide.uterm.identity import identity_of
 
 # Attribute name used to stash a stable per-connection anonymous identity on
 # the websocket object. Using a private dunder-ish name avoids clashing with
@@ -170,7 +169,9 @@ class DeckMuxPresence:
         if store.count > 1:
             await self._hub.broadcast(worker_id, result)
 
-        return result
+        # Only this browser is told that it is this person. The list does not say
+        # so: whoever has another tab open already is not the last one of it.
+        return {**result, "your_id": user_id}
 
     async def on_browser_disconnect(self, worker_id: str, ws: Any) -> None:
         """Called when a browser disconnects. Broadcasts presence_leave with a user's last one."""

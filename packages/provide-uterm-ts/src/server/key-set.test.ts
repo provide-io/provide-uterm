@@ -94,6 +94,21 @@ describe("when the keys are fetched", () => {
     expect(wire.arrived).toHaveLength(2);
   });
 
+  it("is again for a key that is not there, as soon as thirty seconds have gone by", async () => {
+    let at = 0;
+    const keys = keySet({ mono: () => at });
+    wire.answer = () => ({ body: published(["k1"]) });
+    for (const [seconds, fetches] of [
+      [0, 1],
+      [29.9, 1],
+      [30, 2],
+    ] as const) {
+      at = seconds;
+      expect(await has(keys, "k2")).toBe(false);
+      expect(wire.arrived).toHaveLength(fetches);
+    }
+  });
+
   it("is not for a token that names no key", async () => {
     for (const kid of [undefined, ""]) {
       await expect(keySet().key(kid)).rejects.toThrow("Unable to find a signing key that matches: ");
@@ -119,6 +134,23 @@ describe("what a fetch brings", () => {
     const keys = keySet();
     expect(await has(keys, "k255")).toBe(true);
     expect(await has(keys, "k256")).toBe(false);
+  });
+
+  it("is what can be used of it, beside what cannot", async () => {
+    const good = JSON.parse(published(["k1"])).keys[0];
+    wire.answer = () => ({ body: JSON.stringify({ keys: [{ kty: "none", kid: "k0" }, good] }) });
+    expect(await has(keySet(), "k1")).toBe(true);
+  });
+
+  it.each([
+    ["null", "the answer holds no usable key"],
+    ["{}", "the answer holds no usable key"],
+    ['{"keys": "k1"}', "the answer holds no usable key"],
+    ['{"keys": [{"kty": "none", "kid": "k1"}]}', "the answer holds no usable key"],
+    [Buffer.from(published(["k1\xff"]), "latin1"), "The encoded data was not valid for encoding utf-8"],
+  ])("may be nothing: %s", async (body, why) => {
+    wire.answer = () => ({ body });
+    await expect(keySet().key("k1")).rejects.toThrow(`the signing keys could not be fetched: ${why}`);
   });
 
   it("goes through the egress proxy", async () => {

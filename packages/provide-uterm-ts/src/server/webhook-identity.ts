@@ -13,6 +13,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import { displayUrl, failureText } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
@@ -144,7 +145,7 @@ function principalIn(body: Uint8Array, nonce: string, requireNonce: boolean): Se
     throw new Error("webhook IdP response is not a JSON object");
   }
   const { nonce: echoed = null, subject_id: subjectId, roles = [], scopes = [], claims = {} } = answer;
-  const { display_name: displayName = null } = answer;
+  const { display_name: displayName = null, tenant_id: tenantId = null } = answer;
   if (echoed === null ? requireNonce : !digestsMatch(pyStr(echoed), nonce)) {
     throw new Error("webhook IdP response nonce missing or mismatched");
   }
@@ -164,9 +165,13 @@ function principalIn(body: Uint8Array, nonce: string, requireNonce: boolean): Se
   if (displayName !== null && typeof displayName !== "string") {
     throw new Error("webhook IdP response display_name must be a string");
   }
+  if (tenantId !== null && (typeof tenantId !== "string" || canonicalTenantId(tenantId) !== tenantId)) {
+    throw new Error("webhook IdP response tenant_id must be the id of a tenant");
+  }
   return {
     ...anonymousPrincipal(),
     subject_id: subjectId,
+    tenant_id: tenantId,
     roles: filterKnownRoles(roles),
     scopes: new Set(scopes),
     claims,

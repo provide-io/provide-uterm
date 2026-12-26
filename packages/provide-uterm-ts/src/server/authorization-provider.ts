@@ -39,6 +39,8 @@ export interface Caller extends AuthorizablePrincipal {
 export interface AuthorizableProfile {
   profile_id: string;
   owner: string;
+  /** The tenant of its owner, if that is of one. */
+  tenant_id?: string | null | undefined;
   visibility: string;
   connector_type: string;
 }
@@ -129,9 +131,12 @@ export class WebhookAuthorization implements AuthorizationProvider {
     return this.#allows(caller, "profile.mutate", { profile_id });
   }
 
-  async browserRole({ subject_id, roles }: Caller, { session_id }: AuthorizableSession): Promise<BrowserRole> {
+  async browserRole(
+    { subject_id, tenant_id = null, roles }: Caller,
+    { session_id }: AuthorizableSession,
+  ): Promise<BrowserRole> {
     const answer = await this.#ask({
-      principal: { subject_id, roles: [...roles] },
+      principal: { subject_id, tenant_id, roles: [...roles] },
       session_id,
       action: "resolve_role",
     });
@@ -141,9 +146,9 @@ export class WebhookAuthorization implements AuthorizationProvider {
   }
 
   async #allows(caller: Caller, action: string, context: Readonly<Record<string, string>> = {}): Promise<boolean> {
-    const { subject_id, roles, scopes, claims = {} } = caller;
+    const { subject_id, tenant_id = null, roles, scopes, claims = {} } = caller;
     const answer = await this.#ask({
-      principal: { subject_id, roles: [...roles], scopes: [...scopes], claims },
+      principal: { subject_id, tenant_id, roles: [...roles], scopes: [...scopes], claims },
       action,
       context,
     });

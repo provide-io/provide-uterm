@@ -284,6 +284,11 @@ export class SessionLogger {
     return redactText(value, this.#redactor);
   }
 
+  /** Whether what is logged from now on is dropped. */
+  get quotaReached(): boolean {
+    return this.#maxBytes > 0 && this.#bytesWritten >= this.#maxBytes;
+  }
+
   /**
    * Whether the byte quota is exhausted, warning once.
    *
@@ -292,7 +297,7 @@ export class SessionLogger {
    * once its turn on the chain comes.
    */
   #quotaReached(): boolean {
-    if (this.#maxBytes > 0 && this.#bytesWritten >= this.#maxBytes) {
+    if (this.quotaReached) {
       if (!this.#quotaWarned) {
         this.#quotaWarned = true;
         this.#logger.warn(

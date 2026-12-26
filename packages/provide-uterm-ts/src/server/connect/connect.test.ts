@@ -628,6 +628,6 @@ describe("a program of this machine's", () => {
 
   it("is known by its name", () => {
     expect(program("true")).toBeInstanceOf(HostedPty);
-    expect([...CONNECTORS.keys()].sort()).toEqual(["pty", "ssh", "telnet", "ushell", "websocket"]);
+    expect([...CONNECTORS.keys()].sort()).toEqual(["pty", "pty_capture", "ssh", "telnet", "ushell", "websocket"]);
   });
 });

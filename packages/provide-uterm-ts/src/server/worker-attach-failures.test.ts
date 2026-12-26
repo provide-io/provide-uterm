@@ -272,6 +272,23 @@ describe("a recording store that fails under the poll loop", () => {
   });
 });
 
+describe("a failure that quotes a secret", () => {
+  it("is logged without it", async () => {
+    const connector = new EmittingConnector();
+    connector.pollMessages = async () => {
+      throw new Error("refused with password=hunter2"); // pragma: allowlist secret
+    };
+    const { logger, warnings } = capturingLogger();
+    const sleep = () => new Promise<void>(() => {});
+    const options = { now: () => 5, sleep, logger };
+    const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", options);
+    await vi.waitFor(() => expect(warnings).toHaveLength(1));
+    await attachment.detach();
+    expect(JSON.stringify(warnings)).toContain("refused with");
+    expect(JSON.stringify(warnings)).not.toContain("hunter2");
+  });
+});
+
 describe("a failure on the way back from the link", () => {
   it("is reported rather than left as an unhandled rejection", async () => {
     const store = new FailingStore();

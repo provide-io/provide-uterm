@@ -14,7 +14,7 @@ import jwt
 import pytest
 
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import ext
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider

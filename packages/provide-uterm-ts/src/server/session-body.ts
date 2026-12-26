@@ -102,7 +102,7 @@ export function sessionFromBody(
   if (!VISIBILITIES.has(visibility)) {
     throw new SessionValidationError(`${VISIBILITY_COMPLAINT}, got: ${pyRepr(visibility)}`);
   }
-  const { recording_enabled = null, owner = null } = payload;
+  const { recording_enabled = null, owner = null, tenant_id = null } = payload;
   return sessionDefinitionFrom(
     {
       session_id: sessionId,
@@ -114,6 +114,8 @@ export function sessionFromBody(
       tags: [...((payload.tags as string[] | undefined) ?? [])],
       recording_enabled: recording_enabled === null ? null : pyTruthy(recording_enabled),
       owner: owner === null ? null : pyStr(owner),
+      // The server's own word: a client that names one is refused before this.
+      tenant_id,
       visibility,
       ephemeral: pyTruthy(payload.ephemeral ?? null),
     },

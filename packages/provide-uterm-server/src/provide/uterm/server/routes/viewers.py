@@ -41,12 +41,7 @@ from provide.uterm.server.routes._helpers import (
     session_definition,
     source_ip,
 )
-from provide.uterm.server.viewer_revocation import (
-    VIEWER_REVOKED_CLOSE_CODE,
-    VIEWER_REVOKED_REASON,
-    close_revoked_viewers,
-    share_viewer_streams,
-)
+from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON
 
 VIEWERS_REVOKE_PATH = "/sessions/{session_id}/viewers/revoke"
 
@@ -119,8 +114,9 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
     are; the session's other viewers keep watching, and the answer echoes the
     ``subject`` it applied.
 
-    ``closed`` counts both: browser sockets closed with 4410 and event streams
-    ended with a ``viewer_access_revoked`` event.
+    ``closed`` counts whatever they had open: browser sockets closed with 4410,
+    event streams ended with a ``viewer_access_revoked`` event, and requests that
+    were waiting and are refused.
 
     Allowed to whoever may change the session (``session.control.update``): its
     owner, a session-scoped admin, a global admin. Tokens issued after the
@@ -154,8 +150,7 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
             ) from None
     # The close predicate is the same either way: the subject cutoff just
     # recorded refuses that subject's sockets and nobody else's.
-    closed = await close_revoked_viewers(request.app.state.uterm_hub, az, session_id)
-    closed += share_viewer_streams(request.app).revoke(az, session_id)
+    closed = len(request.app.state.uterm_visits.viewers_revoked(session_id))
     detail: dict[str, Any] = {"closed": closed, "revoked_at": revoked_at}
     if subject is not None:
         detail["subject"] = subject
@@ -172,8 +167,8 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
         "session_id": session_id,
         "revoked_at": revoked_at,
         "closed": closed,
-        "close_code": VIEWER_REVOKED_CLOSE_CODE,
-        "close_reason": VIEWER_REVOKED_REASON,
+        "close_code": LINK_ENDED_CLOSE_CODE,
+        "close_reason": LINK_ENDED_REASON,
     }
     # The subject that was applied, so a caller can see its body was honoured.
     # Absent for a whole-session revoke, whose answer keeps its original shape.

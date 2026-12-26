@@ -29,12 +29,15 @@ export class WebhookFanOutPolicyGate implements FanOutPolicyGate {
 
   interceptFanout(
     command: string,
-    { worker_id, client_id, role, metadata }: Record<string, unknown>,
+    { worker_id, client_id, tenant_id, role, metadata }: Record<string, unknown>,
     groupId: string,
   ): Promise<PolicyDecision> {
     const question = {
       worker_id,
       client_id,
+      tenant_id,
+      // A group is of no one tenant: those of its members are in the metadata.
+      session_tenant_id: null,
       role,
       command: withoutKnownSecrets(command),
       group_id: groupId,

@@ -16,6 +16,7 @@ import {
 import { type Send, UshellConnector } from "../../shell/index.ts";
 import type { Logger } from "../../telemetry/index.ts";
 import { loadCodec } from "../picture-codecs.ts";
+import { CaptureConnector } from "./capture.ts";
 import type { TargetPolicy } from "./dial-target.ts";
 import { HostedPty } from "./pty.ts";
 import { connectSsh } from "./ssh.ts";
@@ -51,6 +52,7 @@ export function hostedConnectors(logger: Logger): ReadonlyMap<string, SessionCon
       (id, name, config) =>
         new WebSocketSessionConnector(id, name, config, { connect: (url) => connectWebSocket(url, policyOf(config)) }),
     ],
+    ["pty_capture", (id, _name, config) => new CaptureConnector(id, config, logger)],
     ["pty", (id, name, config) => new HostedPty(id, name, config)],
     // What the server hands in, and nothing that a session says of itself.
     ["ushell", (id, _name, { send }) => new UshellConnector(id, { send: send as Send | undefined, codec: loadCodec })],

@@ -10,8 +10,8 @@
  * `provide.uterm.server.bridge.routes.browser_handlers`.
  */
 
-import type { ServerPrincipal } from "../serverauth/index.ts";
 import { typedKeys } from "./event-log.ts";
+import type { HijackPrincipal } from "./hijack-routes.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 import { splitCommand } from "./rest-input.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -36,10 +36,12 @@ export interface BrowserTyping {
 }
 
 /** Who types, as the policy is told. */
-export function inputContext(hub: SessionHub, workerId: string, principal: ServerPrincipal): InputPolicyContext {
+export function inputContext(hub: SessionHub, workerId: string, principal: HijackPrincipal): InputPolicyContext {
   return {
     workerId,
     clientId: principal.subject_id,
+    tenantId: principal.tenant_id ?? null,
+    sessionTenantId: hub.tenantOf(workerId),
     role: hub.policyRole(principal),
     action: "input",
     // These two and no more: the policy engine is not to have the token's claims.

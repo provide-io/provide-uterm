@@ -356,21 +356,6 @@ is there because the declared type asks every path to say so.\
 """
 
 [[equivalent]]
-file = "src/audit/chain.ts"
-mutator = "BlockStatement"
-code = '} catch {'
-original = """\
-{
-        return undefined;
-      }\
-"""
-replacement = '{}'
-reason = """\
-The arrow function that reads one line ends behind the emptied catch and so \
-returns `undefined` for a line that is not UTF-8, exactly as the block does.\
-"""
-
-[[equivalent]]
 file = "src/cloudflare/jwt-verify.ts"
 mutator = "BooleanLiteral"
 code = 'key = await crypto.subtle.importKey("jwk", jwk as never, WEB_CRYPTO_ALGORITHM, false, ["verify"]);'
@@ -416,4 +401,165 @@ reason = """\
 `elements` is used in this file alone, and only the `tag` of what it returns is \
 read before anything else. A text has none, and an undefined one joins to the \
 empty text, as no element at all does.\
+"""
+
+[[equivalent]]
+file = "src/deckmux/service.ts"
+mutator = "CallExpression"
+code = "this.#connections.delete(workerId);"
+original = "this.#connections.delete(workerId);"
+replacement = ";"
+reason = """\
+What is left is a map without entries, and an empty one is read as none is. The \
+next to join is added to it. Only its few bytes stay.\
+"""
+
+[[equivalent]]
+file = "src/patterns/bounded.ts"
+mutator = "StringLiteral"
+code = 'expression.test("");'
+original = '""'
+replacement = '"Stryker was here!"'
+reason = """\
+The search is there for the engine to refuse an expression that is too large. It \
+does so before it looks at the text, and what is found is not used.\
+"""
+
+[[equivalent]]
+file = "src/patterns/parser.ts"
+mutator = "ConditionalExpression"
+code = 'return one.op === "in" && !one.not ? one.members : undefined;'
+original = 'one.op === "in"'
+replacement = "true"
+reason = """\
+No other kind of part has `members`, so what is returned for one is undefined \
+all the same.\
+"""
+
+[[equivalent]]
+file = "src/patterns/parser.ts"
+mutator = "ConditionalExpression"
+code = 'return part.op === "subpattern" && part.group === undefined && part.on === 0 && part.off === 0;'
+original = 'part.op === "subpattern"'
+replacement = "true"
+reason = """\
+No other kind of part has `on` and `off`, and undefined is not 0.\
+"""
+
+[[equivalent]]
+file = "src/render/resample.ts"
+mutator = "EqualityOperator"
+code = "for (let channel = 0; channel < 4; channel += 1) {"
+original = "channel < 4"
+replacement = "channel <= 4"
+reason = """\
+The fifth byte is the first of the next pixel, which is mixed after this one and \
+written over it. After the last pixel there is none, and a typed array takes no \
+write past its end.\
+"""
+
+[[equivalent]]
+file = "src/render/resample.ts"
+mutator = "EqualityOperator"
+code = "for (let x = 0; x < width; x += 1) {"
+original = "x < width"
+replacement = "x <= width"
+reason = """\
+The pixel past the row is the first of the next one, which is mixed later and \
+written over it. After the last row a typed array takes no write.\
+"""
+
+[[equivalent]]
+file = "src/render/webp.ts"
+mutator = "EqualityOperator"
+code = "for (let i = 0; i < 3; i += 1) {"
+original = "i < 3"
+replacement = "i <= 3"
+reason = """\
+The fourth byte is the opacity, which is written right after the loop.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "EqualityOperator"
+code = "if (code < LZW_CLEAR) {"
+original = "code < LZW_CLEAR"
+replacement = "code <= LZW_CLEAR"
+reason = """\
+The code `LZW_CLEAR` itself is dealt with above, and never comes here.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "EqualityOperator"
+code = "for (let i = 0; i < piece.length; i += 1) {"
+original = "i < piece.length"
+replacement = "i <= piece.length"
+reason = """\
+One byte more is written, where the next piece begins and writes its own. After \
+the last piece a typed array takes no write past its end.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "EqualityOperator"
+code = "for (let i = step; i < count; i += 1) {"
+original = "i < count"
+replacement = "i <= count"
+reason = """\
+There is no sample past the last, and a typed array takes no write past its end.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "ArithmeticOperator"
+code = "for (let i = row.length - 2; i >= 0; i -= 2) {"
+original = "row.length - 2"
+replacement = "row.length + 2"
+reason = """\
+The two rounds more begin past the end of the row, where a typed array takes no \
+write.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "MethodExpression"
+code = "for (let y = top; y < Math.min(top + rows, down); y += 1) {"
+original = "Math.min(top + rows, down)"
+replacement = "Math.max(top + rows, down)"
+reason = """\
+The rows more hold nothing, and are those of the parts that come next, which \
+write their own over them, or lie past the end of the picture, where a typed \
+array takes no write.\
+"""
+
+[[equivalent]]
+file = "src/server/authorization-service.ts"
+mutator = "ArrayDeclaration"
+code = "const roles: BrowserRole[] = [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+What is returned is the last of the known roles that is in the list. A word that \
+is none is never found.\
+"""
+
+[[equivalent]]
+file = "src/server/background.ts"
+mutator = "EqualityOperator"
+code = "const timer = setInterval(next, pause < MAX_TIMER_MS ? pause : MAX_TIMER_MS);"
+original = "pause < MAX_TIMER_MS"
+replacement = "pause <= MAX_TIMER_MS"
+reason = """\
+When both are the same it does not matter which of them is taken.\
+"""
+
+[[equivalent]]
+file = "src/shell/dispatcher.ts"
+mutator = "EqualityOperator"
+code = ".sort(([left], [right]) => (left < right ? -1 : 1));"
+original = "left < right"
+replacement = "left <= right"
+reason = """\
+The names are the keys of an object, so no two of them are the same.\
 """

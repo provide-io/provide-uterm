@@ -111,8 +111,8 @@ class WorkerRegistry:
     def end_session(self, worker_id: str) -> None:
         """Close the graphical consoles of a session that is no more.
 
-        The state stays for as long as somebody is at the terminal, and the next
-        session under the id takes it over; the console it must not take over.
+        The state stays for as long as somebody is at the terminal, whom the next
+        session under the id turns away; a console ends with its session.
         """
         state = self._workers.get(worker_id)
         if state is not None:

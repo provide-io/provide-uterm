@@ -11,8 +11,12 @@
  * for the terminal: a share link shows it and a control link drives it. Whatever
  * is about the session itself, or outlives the link, is judged by who signed in,
  * so a method that does not ask about a link does not honour one by accident.
+ *
+ * Sessions and profiles belong to a tenant, and nobody reaches another's. That
+ * is asked ahead of whoever judges the rest.
  */
 
+import { belongsTo, type OfATenant } from "../auth/tenancy.ts";
 import type { BrowserRole } from "../hub/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
 import { ADMIN_ONLY_CONNECTOR_TYPES } from "../serverconfig/index.ts";
@@ -92,10 +96,33 @@ export class Authorization implements AuthorizationProvider {
     );
   }
 
+  /**
+   * Whether a session or a profile is of a caller's tenant.
+   *
+   * Without one, an admin is one of the whole server, and a grant that names
+   * one session is good for it, whichever tenant that is of.
+   */
+  belongs(caller: Caller, thing: OfATenant): Promise<boolean> {
+    return belongsTo(caller, thing, () => this.isAdmin(caller));
+  }
+
+  /** Whether a caller is of a session's tenant, or holds a link to the session. */
+  reaches(caller: Caller, session: AuthorizableSession): Promise<boolean> {
+    return anyOf(identities(caller), (one) => this.belongs(one, session));
+  }
+
+  /** Whether a session is there for a caller, who is told otherwise that there is none of that id. */
+  async canKnowOf(caller: Caller, session: AuthorizableSession): Promise<boolean> {
+    return session.visibility === "public" || (await this.reaches(caller, session));
+  }
+
+  /** Whether a caller may have to do with something of this kind and tenant, whatever they may do with it. */
+  async #mayDealWith(caller: Caller, thing: OfATenant & { connector_type: string }): Promise<boolean> {
+    return (await this.canUseConnector(caller, thing.connector_type)) && (await this.belongs(caller, thing));
+  }
+
   async isOwner(caller: Caller, session: AuthorizableSession): Promise<boolean> {
-    return (
-      (await this.canUseConnector(caller, session.connector_type)) && this.#judgeOf(caller).isOwner(caller, session)
-    );
+    return (await this.#mayDealWith(caller, session)) && this.#judgeOf(caller).isOwner(caller, session);
   }
 
   canCreateSession(caller: Caller): Promise<boolean> {
@@ -103,24 +130,17 @@ export class Authorization implements AuthorizationProvider {
   }
 
   async canReadProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
-    return (
-      (await this.canUseConnector(caller, profile.connector_type)) &&
-      this.#judgeOf(caller).canReadProfile(caller, profile)
-    );
+    return (await this.#mayDealWith(caller, profile)) && this.#judgeOf(caller).canReadProfile(caller, profile);
   }
 
   async canMutateProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
-    return (
-      (await this.canUseConnector(caller, profile.connector_type)) &&
-      this.#judgeOf(caller).canMutateProfile(caller, profile)
-    );
+    return (await this.#mayDealWith(caller, profile)) && this.#judgeOf(caller).canMutateProfile(caller, profile);
   }
 
   /** Whether a caller may do `action` to a session. A link counts for nothing here. */
   async canMutateSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
     return (
-      (await this.canUseConnector(caller, session.connector_type)) &&
-      this.#judgeOf(caller).canMutateSession(caller, session, action)
+      (await this.#mayDealWith(caller, session)) && this.#judgeOf(caller).canMutateSession(caller, session, action)
     );
   }
 
@@ -131,17 +151,36 @@ export class Authorization implements AuthorizationProvider {
   async canDriveSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
     return (
       (await this.canUseConnector(caller, session.connector_type)) &&
-      anyOf(identities(caller), (one) => this.#provider.canMutateSession(one, session, action))
+      anyOf(
+        identities(caller),
+        async (one) => (await this.belongs(one, session)) && this.#provider.canMutateSession(one, session, action),
+      )
     );
   }
 
-  /** Whether a caller may see a session, by who they are or, unless `byLink` is off, by a link. */
+  /**
+   * Whether a caller may see a session, by who they are or, unless `byLink` is off, by a link.
+   *
+   * Whoever is not of its tenant may watch a public one, and has no part in its past.
+   */
   canReadSession(caller: Caller, session: AuthorizableSession, { byLink = true } = {}): Promise<boolean> {
-    return this.#reads(caller, byLink, session, (one) => this.#provider.canReadSession(one, session));
+    return this.#reads(
+      caller,
+      byLink,
+      session,
+      async (one) =>
+        (session.visibility === "public" || (await this.belongs(one, session))) &&
+        this.#provider.canReadSession(one, session),
+    );
   }
 
   canReadRecording(caller: Caller, session: AuthorizableSession): Promise<boolean> {
-    return this.#reads(caller, true, session, (one) => this.#provider.canReadRecording(one, session));
+    return this.#reads(
+      caller,
+      true,
+      session,
+      async (one) => (await this.belongs(one, session)) && this.#provider.canReadRecording(one, session),
+    );
   }
 
   /** Asked before the provider, so that none lets a viewer in whose access was taken back. */
@@ -167,7 +206,7 @@ export class Authorization implements AuthorizationProvider {
     }
     const roles: BrowserRole[] = [];
     for (const one of identities(caller)) {
-      roles.push(await this.#provider.browserRole(one, session));
+      roles.push((await this.belongs(one, session)) ? await this.#provider.browserRole(one, session) : "viewer");
     }
     return BROWSER_ROLES.findLast((role) => roles.includes(role)) as BrowserRole;
   }

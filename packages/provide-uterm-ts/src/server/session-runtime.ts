@@ -43,12 +43,13 @@ import {
 } from "../connectors/index.ts";
 import { EgressBlockedError } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
+import { CAPTURE_SOCKET_MODE } from "../pty/capture.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
-import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import type { Send } from "../shell/web.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
+import { errorText } from "./error-text.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { type RecordingSettings, recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import type { SessionRegistry } from "./session-registry.ts";
@@ -98,6 +99,8 @@ export interface SessionRuntimeOptions {
   detector?: PatternDetector | undefined;
   /** `security.block_private_connector_targets`. Off unless supplied. */
   blockPrivateConnectorTargets?: boolean | undefined;
+  /** `pam.capture_socket_mode`. Its owner alone unless supplied. */
+  captureSocketMode?: number | undefined;
   /** What makes the requests of a shell's commands. The shell itself unless supplied. */
   ushellSend?: Send | undefined;
   /** How long to wait before each further attempt. */
@@ -113,6 +116,8 @@ const REMOTE_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ssh", "telnet", "w
 export interface ConnectorRules {
   /** `security.block_private_connector_targets`. */
   blockPrivate: boolean;
+  /** `pam.capture_socket_mode`: who may connect to a socket this server listens on. */
+  captureSocketMode?: number | undefined;
   /** What makes the requests of a shell's commands, if not the shell itself. */
   ushellSend?: Send | undefined;
 }
@@ -130,23 +135,15 @@ export function connectorSettings(definition: SessionDefinition, rules: Connecto
   if (definition.connector_type === "ushell") {
     return { ...settings, send: rules.ushellSend };
   }
+  if (definition.connector_type === "pty_capture") {
+    return { ...settings, socket_mode: rules.captureSocketMode ?? CAPTURE_SOCKET_MODE };
+  }
   return REMOTE_CONNECTOR_TYPES.has(definition.connector_type)
     ? {
         ...settings,
         block_private_connector_targets: rules.blockPrivate || pyTruthy(own.block_private_connector_targets),
       }
     : settings;
-}
-
-const ERROR_REDACTOR = new StreamRedactor(defaultRedactionRules());
-
-/**
- * What went wrong, as `last_error` and the log carry it.
- *
- * Without secrets: a connector's error can quote what the connector was given.
- */
-function errorText(error: unknown): string {
-  return ERROR_REDACTOR.redact(error instanceof Error ? error.message : String(error));
 }
 
 /** Whether trying again could change it. */
@@ -209,7 +206,8 @@ export class SessionRuntimes {
     this.#recordingSettings =
       options.recordingSettings ?? recordingSettingsFrom(SERVER_CONFIG_DEFAULTS.recording as Record<string, unknown>);
     this.#detector = options.detector;
-    this.#rules = { blockPrivate: options.blockPrivateConnectorTargets ?? false, ushellSend: options.ushellSend };
+    const { blockPrivateConnectorTargets: blockPrivate = false, captureSocketMode, ushellSend } = options;
+    this.#rules = { blockPrivate, captureSocketMode, ushellSend };
     this.#backoffMs = options.backoffMs ?? RETRY_BACKOFF_MS;
     this.#logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   }
@@ -246,6 +244,7 @@ export class SessionRuntimes {
     if (recording === undefined) {
       recording = new SessionRecording(sessionId, this.#recordingStore, this.#recordingSettings, {
         detector: this.#detector,
+        logger: this.#logger,
       });
       this.#recordings.set(sessionId, recording);
     }
@@ -572,6 +571,7 @@ export class SessionRuntimes {
   async stopAll(): Promise<void> {
     const outcomes = await Promise.allSettled([...this.#running.keys()].map((sessionId) => this.stop(sessionId)));
     await within(Promise.all(this.#leaving), LEAVING_TIMEOUT_MS);
+    await this.#recordingStore.close?.();
     for (const outcome of outcomes) {
       if (outcome.status === "rejected") {
         throw outcome.reason;

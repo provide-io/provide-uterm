@@ -12,6 +12,8 @@ import type { RoleHolder } from "./policy-role.ts";
 /** Whoever reads: a browser or a request, with the principal behind it. */
 export interface Reader {
   readonly principal: RoleHolder;
+  /** Whether it is there to watch a public session of a tenant that its person is not of. */
+  readonly onlyWatches?: boolean;
 }
 
 /** What `role` may not see of what `workerId` shows. The role is the one on this server, not the one in a session. */

@@ -12,11 +12,10 @@
 
 import { parseArgs } from "node:util";
 import { replacePrivateFile } from "../file-io/index.ts";
-import { bootstrapServer } from "../server/bootstrap.ts";
+import { type BootstrapOptions, bootstrapServer } from "../server/bootstrap.ts";
 import { devTokenPath } from "../server/dev-token-file.ts";
 import { requireFrontend } from "../server/frontend-files.ts";
 import { serveApp } from "../server/node-http.ts";
-import { movedTo } from "../server/public-url.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
 import { type Command, parsed, portOf, type Surroundings } from "./command.ts";
 
@@ -31,8 +30,8 @@ export const TEST_MODE_WARNING =
   `WARNING: ${TEST_MODE_ENV}=1 — websocket authentication is DISABLED and an admin principal is minted ` +
   "for any session. For tests only; never run a production server this way.";
 
-/** What `argv` asks for: the configuration it names, with what it says besides over it, and the frontend. */
-function optionsOf(argv: readonly string[]): { document: Record<string, unknown>; frontendDir: string | undefined } {
+/** What `argv` asks for: the configuration it names, where to listen in place of what that says, and the frontend. */
+function optionsOf(argv: readonly string[]): BootstrapOptions {
   const text = { type: "string" } as const;
   const options = { config: text, host: text, port: text, "frontend-dir": text } as const;
   const { values } = parsed(() => parseArgs({ args: [...argv], options }));
@@ -41,11 +40,8 @@ function optionsOf(argv: readonly string[]): { document: Record<string, unknown>
     requireFrontend(frontendDir);
   }
   const document = config === undefined ? {} : loadServerDocument(config);
-  const server = movedTo((document.server as Record<string, unknown> | undefined) ?? {}, {
-    ...(host && { host }),
-    ...(port !== undefined && { port: portOf("--port", port) }),
-  });
-  return { document: { ...document, server }, frontendDir };
+  const address = { ...(host && { host }), ...(port !== undefined && { port: portOf("--port", port) }) };
+  return { document, address, frontendDir };
 }
 
 /**

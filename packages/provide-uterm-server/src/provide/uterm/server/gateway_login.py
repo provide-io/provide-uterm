@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
@@ -33,30 +33,34 @@ from provide.uterm.server.gateway_pass import (
     pass_audience,
 )
 from provide.uterm.server.ssh_keys import EXPIRED_KEY, IDLE_KEY, UNKNOWN_KEY, SshKeys, lower_role
+from provide.uterm.server.withdrawal import CHANGED_CLOSE_CODE, End, Patience
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from provide.uterm.control.plane.ssh_key import SshKeyRecord
     from provide.uterm.server.config_schema import AuthConfig
+    from provide.uterm.server.withdrawal import Visit
 
 logger = get_logger(__name__)
 
 #: An application close code: the key that opened this socket opens it no more.
 #: 4403 echoes HTTP 403, and tells a gateway not to connect again.
-KEY_ENDED_CLOSE_CODE = 4403
+KEY_ENDED_CLOSE_CODE = CHANGED_CLOSE_CODE
 #: How many times a second each gateway may ask.
 LOOKUPS_PER_S = 100
 #: How often the keys of the open sockets are looked up again.
 RECHECK_EVERY_S = 0.5
 
 ROLE_CHANGED = "role_changed"
+UNCHECKED = "unchecked"
 # What the person at the other end is told when their connection ends.
 _ENDED = {
     UNKNOWN_KEY: "this SSH key was removed",
     EXPIRED_KEY: "this SSH key has expired",
     IDLE_KEY: "sign in to the web page to use this SSH key again",
     ROLE_CHANGED: "your role has changed: connect again",
+    UNCHECKED: "this SSH key cannot be checked at the moment",
 }
 
 _OPEN_DOOR = re.compile(r"/ws/browser/([\w\-]+)/term")
@@ -90,9 +94,6 @@ class GatewayLogin:
     said: GatewayPass
     record: SshKeyRecord
     role: str
-    # Set once the key opens no more what it opened: why.
-    ended: asyncio.Event = field(default_factory=asyncio.Event)
-    why: str = ""
 
     @property
     def principal(self) -> Principal:
@@ -104,10 +105,6 @@ class GatewayLogin:
             claims={"gateway": self.said.gateway, "ssh_key": self.record.fingerprint},
             gateway=self.said.gateway,
         )
-
-    @property
-    def close_reason(self) -> str:
-        return _ENDED[self.why]
 
 
 def door_of(kind: str, method: str, path: str) -> tuple[str, str | None] | None:
@@ -146,7 +143,7 @@ class GatewayLogins:
             started_at=clock(),
             allow=allow or (lambda gateway: buckets[gateway].allow()),
         )
-        self._open: dict[GatewayLogin, None] = {}
+        self._open: dict[GatewayLogin, Visit] = {}
 
     async def admit(self, knock: Knock) -> GatewayLogin | None:
         """Who knocks; None at the door ``key`` for a key that opens nothing.
@@ -210,11 +207,12 @@ class GatewayLogins:
 
     # -- the sockets that were opened ----------------------------------
 
-    def opened(self, login: GatewayLogin) -> None:
-        """Watch the key of *login* until :meth:`closed`."""
-        self._open[login] = None
+    def opened(self, login: GatewayLogin, visit: Visit) -> None:
+        """Watch the key of *login*, with which *visit* was opened, until that is over."""
+        self._open[login] = visit
+        visit.when_over.append(lambda: self._closed(login))
 
-    def closed(self, login: GatewayLogin) -> None:
+    def _closed(self, login: GatewayLogin) -> None:
         self._open.pop(login, None)
 
     async def recheck(self, fingerprints: Iterable[str] | None = None) -> int:
@@ -229,12 +227,13 @@ class GatewayLogins:
             why = self._why_ended(login, records[login.record.fingerprint])
             if why is None or login not in self._open:
                 continue
-            login.why = why
-            login.ended.set()
-            self._open.pop(login)
-            self._audit("gateway.closed", login.said, login.record, peer="", reason=why)
+            self._end(login, why)
             ended += 1
         return ended
+
+    def _end(self, login: GatewayLogin, why: str) -> None:
+        self._open.pop(login).finish(End(KEY_ENDED_CLOSE_CODE, _ENDED[why]))
+        self._audit("gateway.closed", login.said, login.record, peer="", reason=why)
 
     def _why_ended(self, login: GatewayLogin, record: SshKeyRecord | None) -> str | None:
         was = login.record
@@ -251,10 +250,22 @@ class GatewayLogins:
         return why
 
     async def keep_rechecking(self) -> None:
-        """Look the keys of the open sockets up again and again, until cancelled."""
+        """Look the keys of the open sockets up again and again, until cancelled.
+
+        Keys that cannot be looked up have not ended, but not for ever.
+        """
+        patience, pause = Patience(), RECHECK_EVERY_S
         while True:
-            await asyncio.sleep(RECHECK_EVERY_S)
+            await asyncio.sleep(pause)
             try:
                 await self.recheck()
             except Exception:
-                logger.error("gateway_recheck_failed", exc_info=True)
+                left = patience.pause()
+                logger.error("gateway_recheck_failed again_in_s=%s", left, exc_info=True)
+                if left is None:
+                    for login in list(self._open):
+                        self._end(login, UNCHECKED)
+                pause = left or RECHECK_EVERY_S
+            else:
+                patience.answered()
+                pause = RECHECK_EVERY_S

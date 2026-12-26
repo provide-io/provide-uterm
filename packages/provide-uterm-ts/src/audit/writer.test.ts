@@ -22,6 +22,8 @@ const { written: ROWS } = loadGolden<{
     mono_ns: number;
     action: string;
     principal_json: string;
+    tenant_id: string | null;
+    session_tenant_id: string | null;
     detail_json: string;
     line: string;
   }[];
@@ -45,7 +47,7 @@ const details = () =>
 
 describe("a record", () => {
   it("has every row", () => {
-    expect(ROWS).toHaveLength(7);
+    expect(ROWS).toHaveLength(10);
   });
 
   it.each(ROWS)("is written as the reference writes it: $name", (row) => {
@@ -53,6 +55,8 @@ describe("a record", () => {
     chain.append({
       action: row.action,
       principal: JSON.parse(row.principal_json) as string,
+      tenantId: row.tenant_id,
+      sessionTenantId: row.session_tenant_id,
       detail: JSON.parse(row.detail_json) as Record<string, unknown>,
     });
     expect(log().toString()).toBe(row.line);
@@ -71,7 +75,8 @@ describe("a record", () => {
     expect(Math.abs((line.ts as number) - Date.now() / 1000)).toBeLessThan(60);
     expect(line.mono_ns).toBeGreaterThan(0);
     const other = JSON.parse(log().toString().split("\n")[1] as string) as Record<string, unknown>;
-    expect(other).toMatchObject({ principal: "", session_id: "", source_ip: "" });
+    const nobody = { principal: "", tenant_id: null, session_id: "", session_tenant_id: null, source_ip: "" };
+    expect(other).toMatchObject(nobody);
   });
 
   it.each([

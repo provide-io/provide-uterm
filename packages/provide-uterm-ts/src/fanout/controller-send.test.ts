@@ -35,6 +35,10 @@ class FakeHub implements FanOutControllerHub {
   outputRules: (workerId: string, principal: AuthorizablePrincipal) => RedactionRule[] = () => [];
   onApprovalExpired: ((approval: ApprovalIdentity) => void) | undefined;
 
+  tenantOf(sessionId: string): string | null {
+    return { one: "acme", two: "globex" }[sessionId] ?? null;
+  }
+
   async sendWorker(workerId: string, message: Record<string, unknown>): Promise<boolean> {
     this.sent.push({ workerId, message });
     const immediate = this.immediateOutputs.get(workerId);
@@ -111,12 +115,41 @@ async function seed(
   overrides: Partial<FanOutGroup> = {},
 ): Promise<FanOutGroup> {
   const record = {
-    ...fanOutGroup({ groupId: "g1", name: "fleet", workerIds, createdBy: "alice", createdAt: NOW }),
+    ...fanOutGroup({ groupId: "g1", name: "fleet", workerIds, createdBy: "/alice", createdAt: NOW }),
     ...overrides,
   };
-  await controller.createGroup(record, "alice");
+  await controller.createGroup(record, "/alice");
   return record;
 }
+
+describe("the policy for groups", () => {
+  it("is told whose tenant it is, and that of each session which is typed in", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const interceptFanout = async (_command: string, context: Record<string, unknown>) => {
+      asked.push(context);
+      return { action: "deny" } as const;
+    };
+    const gated = { hub: new FakeHub(), ...security(), policyGate: { interceptFanout } };
+    const controller = new FanOutController({ ...gated, now: () => NOW });
+    await seed(controller, ["one", "two", "three"], { grants: ["acme/boss"] });
+    const roles = new Set(["admin"]);
+    await controller.send("g1", "ls", { subject_id: "boss", tenant_id: "acme", roles, scopes: new Set() });
+    expect(asked).toEqual([
+      {
+        worker_id: "group:g1",
+        client_id: "boss",
+        tenant_id: "acme",
+        role: "admin",
+        action: "fanout_send",
+        metadata: {
+          is_fanout: true,
+          group_id: "g1",
+          session_tenant_ids: { one: "acme", two: "globex", three: null },
+        },
+      },
+    ]);
+  });
+});
 
 describe("what the sender reads of the answers", () => {
   const { output_policy: policy } = loadGolden<{
@@ -286,7 +319,7 @@ describe("FanOutController parallel send", () => {
       resolveSession: async (workerId) => ({ workerId }),
       canReadSession: async () => false,
     });
-    await seed(controller, ["w1"], { grants: ["bob"] });
+    await seed(controller, ["w1"], { grants: ["/bob"] });
 
     const result = await controller.send("g1", "uptime", actor("bob"));
 
@@ -463,6 +496,7 @@ describe("FanOutController parallel send", () => {
     let seen: { quiesceMs: number; maxMs: number } | undefined;
     const spy = new FanOutController({
       hub: {
+        tenantOf: () => null,
         sendWorker: async () => true,
         broadcast: async () => {},
         appendEvent: async () => {},
@@ -482,8 +516,8 @@ describe("FanOutController parallel send", () => {
       newId: () => "id",
     });
     await spy.createGroup(
-      { ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "alice", createdAt: NOW }) },
-      "alice",
+      { ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "/alice", createdAt: NOW }) },
+      "/alice",
     );
     await spy.send("g1", "x", actor("alice"), { quiesceMs: 11, maxResponseMs: 22 });
     expect(seen).toMatchObject({ quiesceMs: 11, maxMs: 22 });
@@ -493,6 +527,7 @@ describe("FanOutController parallel send", () => {
     let seen: { quiesceMs: number; maxMs: number } | undefined;
     const controller = new FanOutController({
       hub: {
+        tenantOf: () => null,
         sendWorker: async () => true,
         broadcast: async () => {},
         appendEvent: async () => {},
@@ -513,11 +548,11 @@ describe("FanOutController parallel send", () => {
     });
     await controller.createGroup(
       {
-        ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "alice", createdAt: NOW }),
+        ...fanOutGroup({ groupId: "g1", name: "f", workerIds: ["w1"], createdBy: "/alice", createdAt: NOW }),
         quiesceMs: 33,
         maxResponseMs: 44,
       },
-      "alice",
+      "/alice",
     );
     await controller.send("g1", "x", actor("alice"));
     expect(seen).toMatchObject({ quiesceMs: 33, maxMs: 44 });

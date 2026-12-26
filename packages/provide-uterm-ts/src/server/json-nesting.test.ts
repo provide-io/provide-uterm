@@ -26,6 +26,7 @@ import { decodeControl } from "../tunnel/index.ts";
 import { AuditLog } from "./audit-log.ts";
 import { WebhookInputPolicyGate } from "./input-policy.ts";
 import { KeySet } from "./key-set.ts";
+import { WebhookRecordingStore } from "./recording-webhook.ts";
 import { WebhookIdentity } from "./webhook-identity.ts";
 import { answerTo } from "./webhook-question.ts";
 import { httpMessage } from "./ws/tunnel-socket.ts";
@@ -133,13 +134,29 @@ const DOORS: Record<string, Door> = {
   "an input policy": {
     fields: { action: "allow" },
     answers: said(async () => {
-      const context = { workerId: "w1", clientId: "ada", role: "admin", action: "input", metadata: {} } as const;
+      const context = {
+        workerId: "w1",
+        clientId: "ada",
+        tenantId: null,
+        sessionTenantId: null,
+        role: "admin",
+        action: "input",
+        metadata: {},
+      } as const;
       return (await new WebhookInputPolicyGate(SERVICE).interceptInput("ls", context)).action;
     }),
   },
   "a service that is asked": {
     fields: { allow: true },
     answers: said(async () => (await answerTo({ ...SERVICE, secret: null }, {})).allow),
+  },
+  "a service that keeps recordings": {
+    fields: { exists: true },
+    answers: said(async () => {
+      const { logger } = recording();
+      const store = new WebhookRecordingStore({ ...SERVICE, secret: null, logger, onMetric: () => undefined });
+      return (await store.recordingMeta("s1")).exists;
+    }),
   },
   "a decision": { fields: { allow: true }, answers: webhookAllows },
   "a recording": {

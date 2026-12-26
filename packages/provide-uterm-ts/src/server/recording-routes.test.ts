@@ -226,7 +226,6 @@ describe("what the reference's probes cannot reach", () => {
         flushRecording: () => recording.flush(),
       },
       version: "0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
     });
     const response = await app.handle(
@@ -278,7 +277,6 @@ describe("what the reference's probes cannot reach", () => {
       ...stillSessions(registry),
       recordings: { recordingStore: store, recordingDirectory: join(scratch, "gone"), flushRecording: async () => {} },
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
     });
     const download = await app.handle(request({ ...whole, request_headers: {} }, tokens));
@@ -296,7 +294,6 @@ describe("what the reference's probes cannot reach", () => {
       ...stillSessions(registry),
       recordings: { recordingStore: new NullRecordingStore(), recordingDirectory: ".", flushRecording: async () => {} },
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
     });
     const download = await app.handle(request({ ...whole, request_headers: {} }, tokens));
@@ -319,7 +316,6 @@ describe("what the reference's probes cannot reach", () => {
       ...stillSessions(registry),
       recordings: { recordingStore: store, recordingDirectory: recordings, flushRecording: async () => {} },
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
     });
     await app.handle(request({ ...whole, path: "/api/sessions/recorded/recording/entries" }, tokens));

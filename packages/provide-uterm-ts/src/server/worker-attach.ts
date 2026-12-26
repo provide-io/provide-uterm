@@ -38,6 +38,7 @@ import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import type { InputMode, WorkerSocket } from "../hub/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { errorText, rawErrorText } from "./error-text.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRecording } from "./session-recording.ts";
 import { acceptWorkerFrame, acceptWorkerOutput } from "./worker-inbound.ts";
@@ -103,11 +104,6 @@ function idle(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms).unref();
   });
-}
-
-/** What went wrong, as a recorded `runtime_error` carries it. */
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -261,8 +257,9 @@ export async function attachConnector(
    * one it would be written to, and its failing again is logged, not thrown.
    */
   async function report(error: unknown): Promise<void> {
-    const text = errorText(error);
-    logger.warn({ session_id: sessionId, error: text }, "hosted_session_runtime_failed");
+    // As it is, for whoever is told of it and for the recording, which both take the secrets out of it.
+    const text = rawErrorText(error);
+    logger.warn({ session_id: sessionId, error: errorText(error) }, "hosted_session_runtime_failed");
     options.onError?.(text);
     try {
       await recording?.logEvent("runtime_error", { error: text });
@@ -288,7 +285,7 @@ export async function attachConnector(
     try {
       await write();
     } catch (error) {
-      const text = errorText(error);
+      const text = rawErrorText(error);
       const at = now();
       if (lastRecordingReport?.text === text && at - lastRecordingReport.at < RECORDING_REPORT_INTERVAL_S) {
         return;
@@ -418,6 +415,7 @@ export async function attachConnector(
         if (messages.length > 0) {
           await inbound(messages);
         }
+        await record(() => recording?.logSettledScreen(() => connector.getSnapshot()));
         if (failures > 0) {
           failures = 0;
           options.onRecovered?.();

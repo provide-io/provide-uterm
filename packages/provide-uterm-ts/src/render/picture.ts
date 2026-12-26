@@ -136,7 +136,7 @@ function sourceOf(data: Uint8Array, codec: LoadCodec | undefined): Source {
     // Every page has a size of its own.
     const pages = readTiff(own, MAX_FRAMES);
     return {
-      costs: pages.map((page) => Math.max(page.cost, page.width * page.height)),
+      costs: pages.map((page) => page.cost),
       delay: 0,
       screens: (pause) => tiffScreens(own, pages, pause),
     };

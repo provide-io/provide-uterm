@@ -9,7 +9,15 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { FakeController, golden, harness, OTHER, PRINCIPAL, request } from "../testing/fanout-routes-harness.ts";
+import {
+  FakeController,
+  golden,
+  harness,
+  OTHER,
+  PERSON,
+  PRINCIPAL,
+  request,
+} from "../testing/fanout-routes-harness.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { createFanoutRoutes, FANOUT_ROUTE_PATHS, type FanoutRoutesController, fanOutGroup } from "./index.ts";
 
@@ -26,6 +34,7 @@ describe("the global-admin boundary", () => {
       controller: new FakeController(),
       registry: { getDefinition: async () => undefined },
       authz: {
+        canKnowOf: async () => true,
         isAdmin: async () => {
           throw new Error("authorizer unavailable");
         },
@@ -42,12 +51,13 @@ describe("the global-admin boundary", () => {
     const controller = new FakeController();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: [], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: [], createdBy: PERSON, createdAt: 1 }),
     );
     const routes = createFanoutRoutes({
       controller,
       registry: { getDefinition: async () => undefined },
       authz: {
+        canKnowOf: async () => true,
         isAdmin: async () => false,
         canReadSession: async () => true,
       },
@@ -55,10 +65,10 @@ describe("the global-admin boundary", () => {
     const viewer = {
       subjectId: PRINCIPAL,
       subject_id: PRINCIPAL,
+      tenant_id: "acme",
       roles: new Set(["viewer"]),
       scopes: new Set<string>(),
       claims: {},
-      tenant_id: null,
     };
     const request = { principal: viewer, body: { data: "id", grantee: OTHER } };
 
@@ -93,6 +103,7 @@ describe("the global-admin boundary", () => {
       controller,
       registry: { getDefinition: async () => undefined },
       authz: {
+        canKnowOf: async () => true,
         isAdmin: async (candidate) => candidate.roles.has("admin") && (candidate.admin_session_scope ?? null) === null,
         canReadSession: async () => true,
       },
@@ -112,7 +123,7 @@ describe("when the feature is off", () => {
     const { routes } = harness({ controller: undefined as unknown as FanoutRoutesController });
     const off = createFanoutRoutes({
       registry: { getDefinition: async () => undefined },
-      authz: { isAdmin: async () => true, canReadSession: async () => true },
+      authz: { canKnowOf: async () => true, isAdmin: async () => true, canReadSession: async () => true },
     });
     void routes;
     const responses = [
@@ -134,7 +145,7 @@ describe("a body that is not an object", () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     // What is not JSON at all reaches a route as no body.
     for (const body of [["not", "an", "object"], "a string", 42, null, undefined]) {
@@ -169,7 +180,7 @@ describe("a body that is not an object", () => {
     const { routes, controller } = harness({ readable: ["w1", "s1"] });
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     const asked = request(PRINCIPAL, parsed(body));
     const served = {
@@ -189,7 +200,7 @@ describe("a body that is not an object", () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PERSON, createdAt: 1 }),
     );
     expect((await routes.listGroups(request(PRINCIPAL))).status).toBe(200);
     expect((await routes.deleteGroup(request(PRINCIPAL), "g1")).status).toBe(204);
@@ -203,7 +214,7 @@ describe("listing groups", () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1", "w2"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1", "w2"], createdBy: PERSON, createdAt: 1 }),
     );
     const response = await routes.listGroups(request(PRINCIPAL));
     expect(response.status).toBe(golden.list.status);
@@ -213,7 +224,7 @@ describe("listing groups", () => {
   it("asks the controller for the caller's groups", async () => {
     const { routes, controller } = harness();
     await routes.listGroups(request(PRINCIPAL));
-    expect(controller.calls.at(-1)).toStrictEqual(["list_groups", PRINCIPAL]);
+    expect(controller.calls.at(-1)).toStrictEqual(["list_groups", PERSON]);
   });
 
   it("is empty when there are none", async () => {
@@ -253,12 +264,12 @@ describe("a group that is not there", () => {
       groupId: "g1",
       name: "",
       workerIds: [],
-      createdBy: PRINCIPAL,
+      createdBy: PERSON,
       createdAt: 1,
     });
     controller.groups.set("g1", hidden);
     controller.getGroup = async (groupId: string, principal: string) =>
-      principal === PRINCIPAL ? controller.groups.get(groupId) : undefined;
+      principal === PERSON ? controller.groups.get(groupId) : undefined;
     const { routes } = harness({ controller });
     expect(await routes.deleteGroup(request(OTHER), "g1")).toStrictEqual(golden.missing.delete);
     expect(await routes.sendToGroup(request(OTHER, { data: "ls" }), "g1")).toStrictEqual(golden.missing.send);
@@ -271,7 +282,7 @@ describe("a group the caller did not create", () => {
   function existing(controller: FakeController): string {
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     return "g1";
   }
@@ -309,7 +320,7 @@ describe("sending to a group", () => {
     const harnessed = harness();
     harnessed.controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1", "w2"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1", "w2"], createdBy: PERSON, createdAt: 1 }),
     );
     return harnessed;
   }
@@ -416,7 +427,7 @@ describe("sending to a group", () => {
         groupId: "g1",
         name: "private-member",
         workerIds: ["w1", "secret"],
-        createdBy: PRINCIPAL,
+        createdBy: PERSON,
         createdAt: 1000,
       }),
     );
@@ -433,7 +444,7 @@ describe("granting access", () => {
     const harnessed = harness();
     harnessed.controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     return harnessed;
   }
@@ -446,13 +457,13 @@ describe("granting access", () => {
   it("passes the grantee through", async () => {
     const { routes, controller } = withGroup();
     await routes.grantAccess(request(PRINCIPAL, { grantee: OTHER }), "g1");
-    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", OTHER, PRINCIPAL]);
+    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", `acme/${OTHER}`, PERSON]);
   });
 
   it("defaults an absent grantee to nobody rather than everybody", async () => {
     const { routes, controller } = withGroup();
     await routes.grantAccess(request(PRINCIPAL, {}), "g1");
-    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", golden.grant_default_call[2], PRINCIPAL]);
+    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", golden.grant_default_call[2], PERSON]);
   });
 });
 
@@ -461,7 +472,7 @@ describe("deleting a group", () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PERSON, createdAt: 1 }),
     );
     expect(await routes.deleteGroup(request(PRINCIPAL), "g1")).toStrictEqual(golden.delete);
     expect(controller.groups.has("g1")).toBe(!golden.delete_removed_it);
@@ -495,7 +506,7 @@ describe("the audit trail", () => {
     const { routes, controller, audited } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     await routes.sendToGroup(request(PRINCIPAL, { data }), "g1");
     expect(audited.map((record) => record.detail)).toStrictEqual([{ group_id: "g1", send_id: "send-1", command }]);
@@ -514,7 +525,7 @@ describe("the audit trail", () => {
     const { routes, controller, audited } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     await routes.sendToGroup(request(PRINCIPAL, { data: "x".repeat(300) }), "g1");
     expect((must(audited.at(-1), "the last audit entry").detail.command as string).length).toBe(
@@ -526,7 +537,7 @@ describe("the audit trail", () => {
     const { routes, controller, audited } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     await routes.grantAccess(request(PRINCIPAL, { grantee: OTHER }), "g1");
     const recorded = golden.audit.find((record) => record.event === "fanout.grant_access");
@@ -539,7 +550,7 @@ describe("the audit trail", () => {
     const routes = createFanoutRoutes({
       controller: new FakeController(),
       registry: { getDefinition: async () => undefined },
-      authz: { isAdmin: async () => true, canReadSession: async () => true },
+      authz: { canKnowOf: async () => true, isAdmin: async () => true, canReadSession: async () => true },
     });
     const { status, body } = await routes.createGroup(request(PRINCIPAL, {}));
     expect(status).toBe(200);

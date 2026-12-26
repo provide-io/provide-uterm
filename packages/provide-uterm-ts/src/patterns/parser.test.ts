@@ -144,6 +144,7 @@ const READ: readonly (readonly [pattern: string, parts: readonly Part[]])[] = [
   ["a{2", [literal("a"), literal("{"), literal("2")]],
   ["a+", [{ op: "repeat", greed: "max", least: 1, most: Number.POSITIVE_INFINITY, parts: [literal("a")] }]],
   ["a??", [{ op: "repeat", greed: "min", least: 0, most: 1, parts: [literal("a")] }]],
+  ["(?x)a # to the end", [literal("a")]],
   ["a{2}+", [{ op: "repeat", greed: "possessive", least: 2, most: 2, parts: [literal("a")] }]],
 ];
 
@@ -200,6 +201,11 @@ describe("reading a pattern", () => {
       [0, 0],
       [2, 3],
     ]);
+  });
+
+  it("has a conditional that asks for nothing without its group", () => {
+    const [, conditional] = parsePattern("(a)(?(1)b)").parts;
+    expect(conditional).toEqual({ op: "conditional", group: 1, yes: [literal("b")], no: [] });
   });
 
   it("knows which flags it has", () => {

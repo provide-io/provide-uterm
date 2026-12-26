@@ -158,6 +158,7 @@ def _later_case(who: str) -> dict[str, Any]:
             request_id,
             worker_id,
             "bob",
+            None,
             f"echo {request_id}\n",
             status,
             now,

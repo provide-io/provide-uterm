@@ -64,7 +64,9 @@ describe("the bytes a record is hashed over", () => {
         mono_ns: 1000,
         action: "session_create",
         principal: "ada",
+        tenant_id: "acme",
         session_id: "sess-1",
+        session_tenant_id: null,
         source_ip: "203.0.113.7",
         detail: { z: 1, a: { nested: true } },
         prev_hash: GENESIS_HASH,
@@ -357,9 +359,10 @@ describe("verifying a log as it was written", () => {
     // Written by the reference: a line separator inside a string ends no line,
     // an integer past 2**53 keeps its last digit, and `1.0` stays a float.
     const line =
-      '{"seq":1,"ts":1.5,"mono_ns":9007199254740993,"action":"x\u2028y","principal":"","session_id":"","source_ip":"",' +
+      '{"seq":1,"ts":1.5,"mono_ns":9007199254740993,"action":"x\u2028y","principal":"","tenant_id":null,' +
+      '"session_id":"","session_tenant_id":null,"source_ip":"",' +
       `"detail":{"r":1.0,"n":1152921504606846976},"prev_hash":"${GENESIS_HASH}",` +
-      '"record_hash":"f71328a740439a1a7addb16af7f8e5db898d408dafa384bb8aac978d45edc7ab"}'; // pragma: allowlist secret
+      '"record_hash":"2dae712a697ea70ff173c9108533a77791caf174cabcc4fb3fc5d91cded8834d"}'; // pragma: allowlist secret
     expect(verifyAuditLog(line).ok).toBe(true);
     // What `str.strip` takes for space, and what it does not.
     expect(verifyAuditLog(`\x1c${line}\n`).ok).toBe(true);

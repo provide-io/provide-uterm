@@ -109,6 +109,7 @@ async def test_resolve_approval_paused_browser_resumed_without_hold_buffer() -> 
             id="r-noh",
             worker_id="w1",
             submitter_id="a",
+            submitter_tenant_id=None,
             command="x",
             status=ApprovalStatus.PENDING,
             created_at=_time.time(),

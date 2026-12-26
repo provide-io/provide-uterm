@@ -15,6 +15,7 @@
  * exactly even when registration fails halfway through.
  */
 
+import { identityIn } from "../auth/tenancy.ts";
 import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/contracts.ts";
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
 import { redactForRecipient } from "./output-redaction.ts";
@@ -155,16 +156,17 @@ export function scanEventsForResume(state: WorkerTermState): boolean {
   return true;
 }
 
-/** The subject id a browser should be counted against, if any. */
-function principalSubjectId(ws: Connection): string | undefined {
-  const principal = (ws as { state?: { utermPrincipal?: { subjectId?: unknown } } }).state?.utermPrincipal;
+/** Whom a browser is counted against, among the people of every tenant, if anybody. */
+function countedPerson(ws: Connection): string | undefined {
+  const principal = (ws as { state?: { utermPrincipal?: { subjectId?: unknown; tenantId?: string | null } } }).state
+    ?.utermPrincipal;
   const subjectId = principal?.subjectId;
   // Anonymous and unauthenticated connections are the auth layer's problem,
   // not the quota's.
   if (typeof subjectId !== "string" || subjectId === "" || subjectId === "anonymous") {
     return undefined;
   }
-  return subjectId;
+  return identityIn(principal?.tenantId, subjectId);
 }
 
 /** Worker and browser connection lifecycle. */
@@ -314,15 +316,15 @@ export class ConnectionManager {
     role: BrowserRole,
     options: RegisterBrowserOptions = {},
   ): Promise<BrowserRegistration> {
-    const subjectId = principalSubjectId(ws);
-    if (subjectId !== undefined) {
-      const held = this.#principalBrowsers.get(subjectId) ?? new Set<Connection>();
+    const person = countedPerson(ws);
+    if (person !== undefined) {
+      const held = this.#principalBrowsers.get(person) ?? new Set<Connection>();
       if (held.size >= this.#hub.maxConnectionsPerPrincipal) {
         throw new ConnectionQuotaError();
       }
       held.add(ws);
-      this.#principalBrowsers.set(subjectId, held);
-      this.#wsPrincipal.set(ws, subjectId);
+      this.#principalBrowsers.set(person, held);
+      this.#wsPrincipal.set(ws, person);
     }
 
     try {
@@ -403,9 +405,9 @@ export class ConnectionManager {
     return { wasOwner, restStillActive, resumeWithoutOwner };
   }
 
-  /** How many browsers `subjectId` currently holds, for inspection. */
-  principalConnectionCount(subjectId: string): number {
-    return this.#principalBrowsers.get(subjectId)?.size ?? 0;
+  /** How many browsers `person`, which is a name within a tenant, currently holds, for inspection. */
+  principalConnectionCount(person: string): number {
+    return this.#principalBrowsers.get(person)?.size ?? 0;
   }
 
   /**
@@ -415,17 +417,17 @@ export class ConnectionManager {
    * and by a clean disconnect, so the two can never drift apart.
    */
   #releaseQuota(ws: Connection): void {
-    const subjectId = this.#wsPrincipal.get(ws);
-    if (subjectId === undefined) {
+    const person = this.#wsPrincipal.get(ws);
+    if (person === undefined) {
       return;
     }
     this.#wsPrincipal.delete(ws);
-    const held = this.#principalBrowsers.get(subjectId);
+    const held = this.#principalBrowsers.get(person);
     held?.delete(ws);
     if (held?.size === 0) {
       // Drop the empty set rather than leaving it: a hub that has seen many
       // principals would otherwise keep one entry each, forever.
-      this.#principalBrowsers.delete(subjectId);
+      this.#principalBrowsers.delete(person);
     }
   }
 }

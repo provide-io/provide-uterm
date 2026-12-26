@@ -11,6 +11,22 @@
  * by this, so nothing here needs Node.
  */
 
+import { pyStrip } from "../pycompat/str.ts";
+
+/** What a tenant's id looks like in every implementation. */
+export const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+/**
+ * The trimmed tenant id when it is one, or nothing.
+ *
+ * Empty or whitespace-only is absent rather than invalid, which only the caller
+ * can tell apart; anything else has to match the shared pattern.
+ */
+export function canonicalTenantId(tenantId: string): string | undefined {
+  const text = pyStrip(tenantId);
+  return TENANT_PATTERN.test(text) ? text : undefined;
+}
+
 /** As much of somebody as says whose they are. */
 export interface TenantMember {
   subject_id: string;

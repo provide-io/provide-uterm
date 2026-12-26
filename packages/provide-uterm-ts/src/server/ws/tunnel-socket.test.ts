@@ -7,9 +7,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { workerArrival } from "../../hub/index.ts";
-import { loadGolden } from "../../testing/golden.ts";
+import { loadGolden, must } from "../../testing/golden.ts";
 import { recording } from "../../testing/recording-logger.ts";
-import { FakeSocket, joinBrowser, settled } from "../../testing/socket-harness.ts";
+import { FakeSocket, joinBrowser, joinWorker, settled, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import {
   CHANNEL_CONTROL,
   CHANNEL_DATA,
@@ -113,6 +113,25 @@ describe("a program that shares a session", () => {
     await browser.leave();
   });
 
+  it("is never there when the hub has no place for it", async () => {
+    const hub = new SessionHub({ maxWorkers: 1, workerToken: WORKER_TOKEN });
+    const other = await joinWorker(hub, "w2");
+    const { agent, told } = await share(hub);
+    await agent.leave();
+    expect(agent.closed?.code).toBe(1008);
+    expect(told).toEqual([]);
+    await other.leave();
+  });
+
+  it("is heard no more once its session is taken away", async () => {
+    const { hub, browser, agent } = await build();
+    vi.spyOn(hub.registry, "get").mockReturnValue(undefined);
+    await agent.type(output("stale"));
+    expect(browser.news()).toEqual([]);
+    vi.restoreAllMocks();
+    await agent.leave();
+  });
+
   it("is heard no more once another has its place", async () => {
     const { hub, browser, agent } = await build();
     vi.spyOn(agent, "close").mockImplementation(() => undefined);
@@ -140,13 +159,17 @@ describe("what the program sends", () => {
 
   it("is output of the terminal on whatever other channel, also when a character is split", async () => {
     const { hub, browser, agent } = await build();
+    const tell = vi.spyOn(hub, "tell");
     for (const byte of bytes("\ufeffhé😀!")) {
       await agent.type(encodeFrame(CHANNEL_DATA, Uint8Array.of(byte)));
     }
     await agent.type(encodeFrame(CHANNEL_TCP, Uint8Array.of(0xff)));
     const seen = browser.news();
     expect(seen.map(({ data }) => data).join("")).toBe("\ufeffhé😀!\ufffd");
-    expect(seen.every(({ data }) => data !== "")).toBe(true);
+    // Nothing is told of a byte that is no character yet.
+    expect(tell.mock.calls).toEqual(
+      ["\ufeff", "h", "é", "😀", "!", "\ufffd"].map((data) => ["w1", { type: "term", data, ts: NOW }]),
+    );
     expect(await hub.recentEvents("w1", 100, { principal: undefined } as never)).not.toContainEqual(
       expect.objectContaining({ type: "term" }),
     );
@@ -191,26 +214,33 @@ describe("what the program sends", () => {
     await agent.type(encodeControl({ type: "snapshot", raw_tail: 7 }));
     await agent.type(http("{"));
     expect(browser.news()).toEqual([]);
-    expect(lines.map(({ event }) => event)).toEqual([
-      "tunnel_text_message",
-      "tunnel_eof",
-      "tunnel_resize",
-      "tunnel_close",
-      "tunnel_unknown_control",
-      "tunnel_bad_control",
-      "tunnel_bad_snapshot",
-      "tunnel_bad_http_frame",
+    const about = { worker_id: "w1" };
+    const error = expect.any(String);
+    expect(lines.map(({ event, fields }) => [event, fields])).toEqual([
+      ["tunnel_text_message", about],
+      ["tunnel_eof", { ...about, channel: CHANNEL_HTTP }],
+      ["tunnel_resize", about],
+      ["tunnel_close", about],
+      ["tunnel_unknown_control", about],
+      ["tunnel_bad_control", about],
+      ["tunnel_bad_snapshot", { ...about, error }],
+      ["tunnel_bad_http_frame", { ...about, error }],
     ]);
     expect(agent.closed).toBeUndefined();
     await agent.leave();
   });
 
   it("cannot be what only the server says", async () => {
-    const { hub, browser, agent } = await build();
-    for (const type of ["hijack_state", "term", "", " http_req", "HTTP_REQ"]) {
+    const { hub, browser, agent, lines } = await build();
+    const types = ["hijack_state", "term", "", " http_req", "HTTP_REQ", 7];
+    for (const type of types) {
       await agent.type(http(JSON.stringify({ type, hijacked: true, owner: "me" })));
     }
     expect(browser.news()).toEqual([]);
+    const refused = { worker_id: "w1", error: "not a message about HTTP" };
+    expect(lines.filter(({ event }) => event === "tunnel_bad_http_frame").map(({ fields }) => fields)).toEqual(
+      types.map(() => refused),
+    );
     await agent.type(http(JSON.stringify({ type: "http_res", _channel: "x" })));
     expect(browser.news()).toEqual([{ type: "http_res", _channel: "http" }]);
     const events = await hub.recentEvents("w1", 100, { principal: undefined } as never);
@@ -228,7 +258,7 @@ describe("what the program sends", () => {
   });
 
   it("says who may type, `open` unless it says otherwise", async () => {
-    const { hub, agent } = await build();
+    const { hub, agent, lines } = await build();
     const mode = async (message: Record<string, unknown>) => {
       await agent.type(encodeControl({ type: "open", ...message }));
       return hub.registry.get("w1")?.inputMode;
@@ -236,6 +266,18 @@ describe("what the program sends", () => {
     expect(await mode({ input_mode: "hijack" })).toBe("hijack");
     expect(await mode({ input_mode: "root" })).toBe("hijack");
     expect(await mode({})).toBe("open");
+    expect(lines.filter(({ event }) => event === "tunnel_open")).toHaveLength(3);
+    await agent.leave();
+  });
+
+  it("keeps the session from being idle, output and exchanges alike", async () => {
+    const { hub, agent } = await build();
+    const state = must(hub.registry.get("w1"), "the worker");
+    for (const message of [output("x"), http('{"type":"http_req"}')]) {
+      state.lastActivityAt = -1;
+      await agent.type(message);
+      expect(state.lastActivityAt).toBeGreaterThan(-1);
+    }
     await agent.leave();
   });
 

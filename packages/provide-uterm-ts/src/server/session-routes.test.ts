@@ -445,7 +445,9 @@ describe("what is written down of who did what", () => {
     const server = serve([{ session_id: "s1", owner: "ada" }], {}, { logger });
     expect((await ask(server, "PATCH", S1, body, bearer("root", ["admin"]))).status).toBe(status);
     expect(
-      said.map(({ action, detail, principal, session_id }) => ({ action, detail, principal, session_id })),
+      said.map(({ action, detail, principal, tenant_id, session_id, session_tenant_id }) => ({
+        ...{ action, detail, principal, tenant_id, session_id, session_tenant_id },
+      })),
     ).toEqual(records);
   });
 });

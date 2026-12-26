@@ -18,11 +18,10 @@
  */
 
 import { type AddressInfo, createServer, type Socket } from "node:net";
-import type { Connection, ServerChannel } from "ssh2";
+import type { AuthContext, Connection, ServerChannel } from "ssh2";
 import ssh2 from "ssh2";
 import { BIND_ALL, SSH_PORT } from "../defaults/index.ts";
 import { type SshProcess, SshStreamReader, SshStreamWriter } from "../transports/index.ts";
-import { ClientAuthentication, type ClientAuthOptions, type SshClient } from "./client-auth.ts";
 import { generateHostKey, getOrCreateHostKey } from "./host-key.ts";
 import {
   assertAuthenticationConfigured,
@@ -30,18 +29,20 @@ import {
   type ConnectionSlot,
   DEFAULT_MAX_CONNECTIONS_PER_IP,
   peerFrom,
+  validatePassword,
+  validatePublicKey,
 } from "./ssh-policy.ts";
+import { accept, isSignedByItsKey } from "./ssh-signature.ts";
 
 // `ssh2` is CommonJS. Node's native ESM loader exposes its complete API on
 // the default export; named imports only appear to work to TypeScript because
 // the declaration package models the CommonJS properties as named exports.
 const { Server } = ssh2;
 
-/** What a session does with its two halves, and for whom. */
+/** What a session does with its two halves, on which terminal. */
 export type SshConnectionHandler = (
   reader: SshStreamReader,
   writer: SshStreamWriter,
-  client: SshClient,
   terminal: SshTerminal,
 ) => Promise<void>;
 
@@ -53,7 +54,10 @@ export interface SshTerminal {
 }
 
 /** How to start the server. */
-export interface SshServerOptions extends ClientAuthOptions {
+export interface SshServerOptions {
+  /** Who gets in with a password, and who with a key. */
+  credentialsValidator?: ((user: string, password: string) => boolean) | undefined;
+  publicKeyValidator?: ((user: string, key: unknown) => boolean) | undefined;
   /** The bind address. Anything but loopback needs a validator or an opt-in. */
   host?: string;
   /** The port, or zero to take whatever the system gives. */
@@ -129,6 +133,33 @@ const MAX_DESCRIPTION_LENGTH = 256;
 
 /** The variables that say which colours a terminal shows. */
 const COLOR_VARIABLES: ReadonlySet<string> = new Set(["TERM", "COLORTERM"]);
+
+/**
+ * Whether to accept one request to log in.
+ *
+ * Accepting a key that nothing was signed with only invites the client to sign
+ * with it; `ssh2` answers such a request without letting anybody in.
+ */
+function accepts(context: AuthContext, options: SshServerOptions): boolean {
+  const { credentialsValidator, publicKeyValidator } = options;
+  switch (context.method) {
+    case "none":
+      // How a client asks what there is. Let in here, it would never show its key.
+      return false;
+    case "password":
+      return validatePassword(context.username, context.password, credentialsValidator);
+    case "publickey":
+      return (
+        validatePublicKey(context.username, context.key, publicKeyValidator) &&
+        (context.signature === undefined || isSignedByItsKey(context))
+      );
+    default:
+      // Any other method, as keyboard-interactive is, is accepted only where
+      // nothing is being checked at all, which `assertAuthenticationConfigured`
+      // has already confined to a loopback bind or an explicit opt-in.
+      return credentialsValidator === undefined && publicKeyValidator === undefined;
+  }
+}
 
 /** Adapt a channel to the process shape the byte adapters expect. */
 function processFor(channel: ServerChannel, peer: readonly [string, number] | undefined): SshProcess {
@@ -206,7 +237,6 @@ export async function startSshServer(
 
   /** Speak with one client, who has been let through to here. */
   const serve = (client: Connection, idle: Idle, peer: readonly [string, number] | undefined): void => {
-    const authentication = new ClientAuthentication(options);
     let refusals = 0;
     let open = 0;
     let active = 0;
@@ -215,13 +245,13 @@ export async function startSshServer(
       const { username: user, method } = context;
       let accepted = false;
       try {
-        accepted = authentication.accepts(context);
+        accepted = accepts(context, options);
       } catch (error) {
         // A validator that fails has vouched for nobody.
         report("authentication_failed", { user, method, error: (error as Error).message });
       }
       if (accepted) {
-        context.accept();
+        accept(context);
         return;
       }
       report("authentication_rejected", { user, method });
@@ -251,7 +281,7 @@ export async function startSshServer(
         idle.stop();
         const process = processFor(channel, peer);
         const writer = new SshStreamWriter(process);
-        const held = handler(new SshStreamReader(process), writer, authentication.client, terminal)
+        const held = handler(new SshStreamReader(process), writer, terminal)
           .catch((error: unknown) => {
             // A handler that throws ends its own session and nothing else: one
             // session's failure must not take the server down.

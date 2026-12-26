@@ -80,20 +80,22 @@ describe("a session from which nothing comes", () => {
   });
 
   it("stays without a timeout", async () => {
-    const { app, workers } = await silent(0, 200);
+    const { app, log, workers } = await silent(0, 200);
     await disconnectIdle(app);
     expect(workers[0]?.closed).toBeUndefined();
+    expect(log.lines.filter(({ event }) => event.startsWith("session_idle"))).toEqual([]);
   });
 });
 
 describe("a session that was stopped", () => {
   it.each([
-    [0, NAMES],
-    [100, ["s2", "s3"]],
-    [101, NAMES],
-  ])("is removed after %i seconds, and no other", async (retentionS, left) => {
+    [0, 100.5, NAMES],
+    [100, 100.5, ["s2", "s3"]],
+    [100, 100, ["s2", "s3"]],
+    [101, 100.5, NAMES],
+  ])("is removed after %i seconds when it was stopped for %f, and no other", async (retentionS, ageS, left) => {
     const { server, app, log } = build({ session_retention_s: retentionS });
-    server.registry.setState("s1", { lifecycle_state: "stopped", stopped_at: NOW - 100.5 });
+    server.registry.setState("s1", { lifecycle_state: "stopped", stopped_at: NOW - ageS });
     server.registry.setState("s2", { lifecycle_state: "error", stopped_at: NOW - 200 });
     server.registry.setState("s3", { lifecycle_state: "stopped", stopped_at: null });
     await removeStopped(app);
@@ -173,10 +175,19 @@ describe("a recording", () => {
     expect(log.events("recording_retention_sweep_error")).toEqual([]);
   });
 
+  it("may be deleted by somebody else before", async () => {
+    const { directory, app, log } = recorded({ retention_s: 1 }, ["a.jsonl", "b.jsonl"], 50);
+    const info = vi.spyOn(app.hub.logger, "info");
+    info.mockImplementationOnce(() => rmSync(join(directory, "b.jsonl")));
+    await deleteOldRecordings(app);
+    expect(info).toHaveBeenCalledTimes(2);
+    expect(log.events("recording_retention_sweep_error")).toEqual([]);
+  });
+
   it("need not be there, nor the directory they are in", async () => {
     const { directory, app, log } = recorded({ retention_s: 1 }, [], 0);
     rmSync(directory, { recursive: true });
     await deleteOldRecordings(app);
-    expect(log.events("recording_retention_sweep_error")).toEqual([]);
+    expect(log.lines.filter(({ event }) => event.startsWith("recording_"))).toEqual([]);
   });
 });

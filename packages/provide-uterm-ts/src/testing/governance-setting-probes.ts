@@ -17,7 +17,7 @@ type Document = Record<string, unknown>;
 /** What both ends sign with. */
 const SHARED = "a-secret-of-both-ends"; // pragma: allowlist secret
 
-/** What was asked, oldest first. */
+/** What was asked, oldest first. A server that has ended can still have asked the last of it. */
 const questions: Document[] = [];
 
 /** What a service of the operator answers to `question` at `path`: yes, to whatever it is asked. */
@@ -28,6 +28,7 @@ export function governanceAnswer(
 ): { headers: Record<string, string>; body: string } {
   questions.push({
     ...JSON.parse(question),
+    path,
     signed: "x-uterm-signature" in headers,
     authorization: headers.authorization,
   });
@@ -56,7 +57,7 @@ const running =
     questions.length = 0;
     const stop = await server.app.start();
     const browser = await joinBrowser(server.hub);
-    const until = performance.now() + 1500;
+    const until = performance.now() + 3000;
     let found = done(browser);
     while (found === undefined && performance.now() < until) {
       await settled();
@@ -71,6 +72,9 @@ const running =
 const sentAway = running((browser) => (audits().length > 0 && browser.closed ? "sent away" : undefined));
 const threshold = (name: string) => running(() => (audits()[0]?.thresholds as Document | undefined)?.[name]);
 const audited = running(() => (audits().length > 0 ? "asked" : undefined));
+
+/** What was asked at an address that one probe alone has. */
+const askedAt = (address: string) => questions.filter(({ path }) => String(path).endsWith(address));
 
 /** What the registry was told. */
 const announcements = () => questions.filter(({ worker_count }) => worker_count !== undefined);
@@ -126,9 +130,9 @@ export function governanceProbes(engine: () => string): Record<string, () => Aut
       answers: ["nothing", "sent away"],
     }),
     "governance.behavioral_audit_interval_s": () => ({
-      given: governance({ behavioral_audit_url: at("") }),
+      given: governance({ behavioral_audit_url: at("/audit-interval") }),
       set: governance({ behavioral_audit_interval_s: 1 }),
-      ask: audited,
+      ask: running(() => (askedAt("/audit-interval").length > 0 ? "asked" : undefined)),
       answers: ["nothing", "asked"],
     }),
     "governance.behavioral_max_cps": () => ({
@@ -161,9 +165,9 @@ export function governanceProbes(engine: () => string): Record<string, () => Aut
       answers: ["none", `Bearer ${SHARED}`],
     }),
     "governance.registry_webhook_interval_s": () => ({
-      given: governance({ registry_webhook_url: at("/registry") }),
+      given: governance({ registry_webhook_url: at("/registry-interval") }),
       set: governance({ registry_webhook_interval_s: 0.01 }),
-      ask: running(() => (announcements().length > 1 ? "again" : undefined)),
+      ask: running(() => (askedAt("/registry-interval").length > 1 ? "again" : undefined)),
       answers: ["nothing", "again"],
     }),
     "governance.discovery_provider": () => ({

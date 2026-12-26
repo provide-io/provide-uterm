@@ -9,6 +9,9 @@
  * Port of the Python package `provide.uterm.control.plane`.
  */
 
+export * from "./bootstrap.ts";
 export * from "./errors.ts";
 export * from "./memory.ts";
+export * from "./sqlite.ts";
+export * from "./sqlite-url.ts";
 export * from "./types.ts";

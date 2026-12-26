@@ -104,6 +104,7 @@ async def test_in_memory_approval_store_awaits_async_on_expired() -> None:
             id="r1",
             worker_id="w1",
             submitter_id="alice",
+            submitter_tenant_id=None,
             command="ls",
             status=ApprovalStatus.PENDING,
             created_at=_time.time() - 100,
@@ -171,6 +172,7 @@ async def test_approvals_router_error_paths() -> None:
         id="r2",
         worker_id="w1",
         submitter_id="alice",
+        submitter_tenant_id=None,
         command="ls",
         status=ApprovalStatus.APPROVED,  # already terminal
         created_at=_time.time(),
