@@ -15,7 +15,6 @@ from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.api.http_routes._shared import (
     _wait_for_analysis,
-    _wait_for_prompt,
 )
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 
@@ -109,21 +108,6 @@ def _body(resp: object) -> dict:
 # ---------------------------------------------------------------------------
 # _wait_for_prompt — timeout path (lines 75-76)
 # ---------------------------------------------------------------------------
-
-
-async def test_wait_for_prompt_timeout_returns_last_snapshot() -> None:
-    """_wait_for_prompt returns last_snapshot when no match within timeout."""
-    runtime = _Runtime()
-    runtime.last_snapshot = {"type": "snapshot", "screen": "other"}
-    result = await _wait_for_prompt(
-        runtime,
-        expect_prompt_id="shell_prompt",
-        expect_regex=None,
-        timeout_ms=100,
-        poll_interval_ms=50,
-    )
-    # Returns last_snapshot even on timeout (no match)
-    assert result == runtime.last_snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -224,19 +208,6 @@ async def test_session_mode_blocked_when_hijack_active() -> None:
 # ---------------------------------------------------------------------------
 # /api/sessions/{id}/clear — with worker connected sends snapshot_req (line 406)
 # ---------------------------------------------------------------------------
-
-
-async def test_session_clear_with_worker_sends_snapshot_req() -> None:
-    """POST /api/sessions/{id}/clear with live worker sends snapshot_req frame."""
-    mock_ws = object()
-    runtime = _Runtime(worker_ws=mock_ws)
-    resp = await route_http(
-        runtime,
-        _Req("https://x/api/sessions/w/clear", method="POST"),
-    )
-    assert resp.status == 200
-    assert runtime.last_snapshot is None
-    assert any(f.get("type") == "snapshot_req" for f in runtime._sent)
 
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,12 @@
 
 /** A WebSocket without a network, held at the peer's end. */
 
-import { type ControlFrameChunk, ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
+import {
+  type ControlFrameChunk,
+  ControlFrameDecoder,
+  encodeControlFrame,
+  wsFrameToChannelStr,
+} from "../control-channel/index.ts";
 import type { BrowserRole } from "../hub/index.ts";
 import type { SessionHub } from "../server/session-hub.ts";
 import { type Dismissal, serveBrowser } from "../server/ws/browser-socket.ts";
@@ -19,11 +24,13 @@ type Frame = Record<string, unknown>;
 export class FakeSocket implements SocketConnection {
   /** Every frame the server sent, and its raw output as `{type: "data"}`. */
   readonly received: Frame[] = [];
+  /** Every byte the server sent outside the control channel. */
+  readonly bytes: number[] = [];
   /** How the server ended it, if it did. */
   closed: { code: number; reason: string } | undefined;
   /** Whether what is sent to the peer still arrives. */
   broken = false;
-  readonly #said: string[] = [];
+  readonly #said: (string | Uint8Array)[] = [];
   readonly #decoder = new ControlFrameDecoder();
   #over = false;
   #wake: () => void = () => undefined;
@@ -38,6 +45,11 @@ export class FakeSocket implements SocketConnection {
   }
 
   async receive(): Promise<string | undefined> {
+    const message = await this.receiveMessage();
+    return message === undefined ? undefined : wsFrameToChannelStr(message);
+  }
+
+  async receiveMessage(): Promise<string | Uint8Array | undefined> {
     while (this.#said.length === 0 && !this.#over) {
       await new Promise<void>((resolve) => {
         this.#wake = resolve;
@@ -53,15 +65,22 @@ export class FakeSocket implements SocketConnection {
     this.received.push(...this.#decoder.feed(payload).map(asFrame));
   }
 
+  async sendBytes(payload: Uint8Array): Promise<void> {
+    if (this.broken || this.#over) {
+      throw new Error("connection closed");
+    }
+    this.bytes.push(...payload);
+  }
+
   close(code: number, reason = ""): void {
     this.closed ??= { code, reason };
     this.#over = true;
     this.#wake();
   }
 
-  /** Send raw text, as a peer does. */
-  type(text: string): Promise<void> {
-    this.#said.push(text);
+  /** Send raw text or bytes, as a peer does. */
+  type(message: string | Uint8Array): Promise<void> {
+    this.#said.push(message);
     this.#wake();
     return settled();
   }
@@ -131,14 +150,16 @@ export interface Joining {
   broken?: boolean;
 }
 
+/** Where the browsers here connect from. */
+export const BROWSER_ADDRESS = "198.51.100.7";
+
 /** Connect a browser to `hub`. */
 export async function joinBrowser(hub: SessionHub, joining: Joining = {}): Promise<FakeSocket> {
   const { workerId = "w1", role = "admin", principal = known("alice", [role]) } = joining;
   const socket = new FakeSocket();
   socket.broken = joining.broken ?? false;
-  socket.serve((connection) =>
-    serveBrowser(hub, workerId, connection, principal, role, joining.dismissed ?? (() => undefined)),
-  );
+  const { dismissed = () => undefined } = joining;
+  socket.serve((connection) => serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS));
   await settled();
   return socket;
 }

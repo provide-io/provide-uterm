@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cf_session_doubles import Edge, Registry, signed_in
+from cf_session_doubles import Edge, Registry, request, signed_in
 
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -39,6 +39,7 @@ MANAGES: list[tuple[str, str, dict[str, Any]]] = [
     ("POST", "/webhooks", HOOK),
     ("GET", "/webhooks", {}),
     ("DELETE", "/webhooks/w1", {}),
+    ("POST", "/worker/s1/disconnect_worker", {}),
 ]
 
 
@@ -60,7 +61,8 @@ async def _tunnel() -> Edge:
 
 async def _ask(edge: Edge, route: tuple[str, str, dict[str, Any]], who: dict[str, str]) -> int:
     method, path, body = route
-    return (await edge.ask(f"/api/sessions/s1{path}", method=method, body=body, headers=who))[0]
+    path = path if path.startswith("/worker/") else f"/api/sessions/s1{path}"
+    return (await edge.ask(path, method=method, body=body, headers=who))[0]
 
 
 @pytest.mark.parametrize("who", NOBODY.values(), ids=NOBODY)
@@ -102,6 +104,42 @@ async def test_a_share_link_does_not(who: dict[str, str]) -> None:
     guest = {**LINKS["share"], **who}
     assert await _ask(edge, ("POST", "/mode", {"input_mode": "open"}), guest) == 403
     assert (await edge.ask("/worker/s1/hijack/acquire", method="POST", body={}, headers=guest))[0] == 403
+
+
+@pytest.mark.parametrize(
+    ("who", "role"),
+    [
+        ({}, "viewer"),
+        (signed_in("viewer", "bob"), "viewer"),
+        (signed_in("operator", "bob"), "operator"),
+        (signed_in("viewer", "alice"), "operator"),
+        (signed_in("admin", "carol"), "admin"),
+        ({"authorization": "Bearer not.a.token"}, "viewer"),
+    ],
+    ids=["nobody", "a viewer", "an operator", "the owner", "an admin", "no token of ours"],
+)
+async def test_a_share_link_takes_nothing_from_who_signed_in(who: dict[str, str], role: str) -> None:
+    # At the terminal the higher of the two roles counts.
+    edge = await _tunnel()
+    guest = {**LINKS["share"], **who}
+    browser = await edge.join("/ws/browser/s1/term", guest)
+    assert next(frame for frame in browser.take() if frame["type"] == "hello")["role"] == role
+    status, _ = await edge.ask("/worker/s1/hijack/acquire", method="POST", body={}, headers=guest)
+    assert status == (200 if role == "admin" else 403)
+
+
+async def test_a_link_is_good_while_no_sign_in_can_be_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def out_of_reach(*_args: object) -> None:
+        raise ConnectionError("the JWKS endpoint answered 503")
+
+    edge = await _tunnel()
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.auth.decode_jwt", out_of_reach)
+    browser = await edge.join("/ws/browser/s1/term", {**LINKS["share"], **signed_in("admin", "carol")})
+    assert next(frame for frame in browser.take() if frame["type"] == "hello")["role"] == "viewer"
+    # Without a link nobody is taken for somebody who did not sign in.
+    asked: Any = request("/ws/browser/s1/term", headers=signed_in("admin", "carol"))
+    with pytest.raises(ConnectionError):
+        await edge.runtime.browser_role_for_request(asked)
 
 
 async def _release(who: dict[str, str]) -> tuple[Edge, int]:

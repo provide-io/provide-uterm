@@ -51,6 +51,13 @@ describe("the next event", () => {
     hub.events.closeWorker("w");
     expect(await last).toBe("ended");
 
+    const { hub: next, events: staying } = watched({ everyWorker: true });
+    next.events.closeWorker("w");
+    await next.appendEvent("w", "after");
+    expect(typeOf(await staying.next(0))).toBe("after");
+    staying.close();
+    expect(next.events.watcherCount("w")).toBe(0);
+
     const { hub: other, events: left } = watched();
     const nobody = left.next(60_000);
     left.close();
@@ -99,7 +106,7 @@ describe("the next event", () => {
 });
 
 describe("a pattern that could be searched for for ever, or is none", () => {
-  it.each(["(a+)+$", "(a|b)*", "(", "["])("is refused: %s", (pattern) => {
+  it.each(["(a+)+$", "(a|b|ab)*c", "(", "["])("is refused: %s", (pattern) => {
     expect(() => compileWatchPattern(pattern)).toThrow();
   });
 });

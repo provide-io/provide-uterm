@@ -16,7 +16,7 @@ import { TLSSocket } from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeGraphicalTarget } from "../graphical/index.ts";
 import { certificateAddress, certificateName, selfSigned } from "../testing/tls-cert.ts";
-import { type GuiDeps, type GuiWorkerState, guiAttach } from "./index.ts";
+import { type GraphicalSession, type GuiDeps, guiAttach } from "./index.ts";
 import { rfbDialOf } from "./rfb-dial.ts";
 
 const NAME = "console.example";
@@ -74,13 +74,13 @@ async function consoleThat(speaks: Speaks) {
 /** Attach the console at `endpoint` with these settings. */
 async function attach(endpoint: string, config: Record<string, unknown>, more: Partial<GuiDeps> = {}) {
   const target = makeGraphicalTarget({ targetId: "t", tenantId: "acme", protocol: "rfb", endpoint, config });
-  const workers = new Map<string, GuiWorkerState>();
+  const consoles = new Map<string, GraphicalSession>();
   const answer = await guiAttach(
     {
       hub: {
-        registry: { get: (id) => workers.get(id), put: (id, state) => void workers.set(id, state) },
         getRestSession: async () => null,
       },
+      consoles,
       authz: { hasCapability: async () => true },
       targets: { get: () => target },
       resolve: async () => ["127.0.0.1"],
@@ -90,7 +90,7 @@ async function attach(endpoint: string, config: Record<string, unknown>, more: P
     { principal: { tenantId: "acme", subjectId: "alice" }, body: { target_id: "t" } },
     "w1",
   );
-  return { status: answer.status, console: workers.get("w1")?.graphicalSession?.screenshot() };
+  return { status: answer.status, console: consoles.get("w1")?.screenshot() };
 }
 
 const ATTACHED = { status: 200, console: { width: 8, height: 4 } };
@@ -189,7 +189,8 @@ describe("what a target's settings say", () => {
     ["soon", 5],
     [null, 5],
     [Number.NaN, 5],
-    ["inf", 5],
+    ["inf", 60],
+    [1e300, 60],
     [[3], 5],
   ])("is a wait of %j read as %d", (value, seconds) => {
     expect(dial({ connect_timeout_s: value }).connectTimeoutS).toBe(seconds);

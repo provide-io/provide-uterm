@@ -65,7 +65,7 @@ export const watchEvents: SessionHandler = async ({ session, url: { searchParams
   const types = new Set((query.get("event_types") ?? "").split(",").filter((type) => type !== ""));
   const found = store
     .listEventsSince(workerId, 0, count(query.get("max_events"), WATCH), MAX_EVENT_PAGE_CHARS)
-    .filter((event) => (types.size === 0 || types.has(event.type)) && filter.test(pyStr(event)));
+    .filter((event) => (types.size === 0 || types.has(event.type)) && filter.isIn(pyStr(event)));
   // An object that waited would be kept awake, so nobody waits here.
   return jsonResponse({ events: found, dropped_count: 0, timed_out: false });
 };

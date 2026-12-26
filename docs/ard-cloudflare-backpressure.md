@@ -69,9 +69,19 @@ trust the possibly-stale `last_snapshot`.
 
 ### The silent-client trap
 A client that never ACKs (old frontend, stuck tab) must **not** XOFF the worker
-forever. If no ACK arrives within a grace window, treat that consumer as
-best-effort (Tier-B drop or disconnect), never a deadlock. Backward-compat:
-non-ACKing clients fall back to a time/count safety cap.
+forever. ACKs are an offer, not a duty: a client that never sent one, or none
+within the grace window, is sent everything, as every client is by the hosted
+server. Nothing is dropped for it, since nobody could tell when it has caught up
+and needs a fresh screen. A client that falls silent while frames are being
+dropped for it gets the screen first, and all output from then on.
+
+While the worker is paused it prints nothing, so no output comes that would have
+the decision made again. The object therefore looks again by itself until the
+pause ends, looks again when a browser leaves, and tells every worker that
+connects whether to wait.
+
+The counts live in memory, and a browser's go on over a hibernation. An ACK of
+more bytes than were counted as sent says that at least so many were sent.
 
 ### Why not alternatives
 - `bufferedAmount` polling — unavailable (#988).

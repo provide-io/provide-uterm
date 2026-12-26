@@ -60,6 +60,11 @@ def unbatched(tests: list[str], substrings: list[str]) -> dict[str, int]:
     return missed
 
 
+def idle(tests: list[str], substrings: list[str]) -> list[str]:
+    """Filter clauses that select no test: of a class that is gone or was renamed."""
+    return [substring for substring in substrings if not any(substring in test for test in tests)]
+
+
 def main(argv: list[str]) -> int:
     makefile = Path(argv[1] if len(argv) > 1 else "Makefile").read_text(encoding="utf-8")
     substrings = batch_substrings(makefile)
@@ -73,6 +78,10 @@ def main(argv: list[str]) -> int:
         for cls, count in sorted(missed.items()):
             print(f"  {cls} ({count} test(s))", file=sys.stderr)
         print("Add a FullyQualifiedName~<ClassName> clause to a TEST_BATCH_* in the Makefile.", file=sys.stderr)
+        return 1
+    unused = idle(tests, substrings)
+    if unused:
+        print(f"test-batch check FAILED: these clauses select no test: {', '.join(unused)}", file=sys.stderr)
         return 1
     print(f"test-batch check: all {len(tests)} tests are selected by a TEST_BATCH_* filter")
     return 0

@@ -201,6 +201,7 @@ public sealed partial class TermHub
                     if (admission.Text is { } text)
                     {
                         yield return text;
+                        hub.RecordBrowserInput(request.WorkerId, text); // It has been sent, or nobody would ask for more.
                     }
                 }
             }
@@ -213,6 +214,15 @@ public sealed partial class TermHub
             }
         }
     }
+
+    /// <summary>Keep what a browser typed as an event of its session.</summary>
+    internal void RecordBrowserInput(string workerId, string typed) =>
+        AppendEventData(workerId, "input_send", new() { ["owner"] = "dashboard_ws", ["keys"] = LoggedKeys(typed) });
+
+    private const int MaxLoggedKeys = 120;
+
+    /// <summary>Keys as an event shows them: the start of them, without their secrets.</summary>
+    internal static string LoggedKeys(string keys) => CodePoints.First(WithoutSecrets(keys), MaxLoggedKeys);
 
     /// <summary>Forget what a browser that is gone was typing.</summary>
     internal void ForgetBrowserInput(object ws)

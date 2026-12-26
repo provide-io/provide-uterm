@@ -102,29 +102,31 @@ public sealed class FanoutPolicyTests
     [Fact]
     public async Task A_held_fan_out_is_an_event_of_every_session_it_would_reach()
     {
-        var recorded = Golden("security_identity_golden.json", "fanout_hold");
-        var unreadable = recorded.GetProperty("unreadable").EnumerateArray().Select(member => member.GetString()!).ToList();
-        var events = recorded.GetProperty("events").EnumerateObject().ToList();
-        Assert.Equal(3, events.Count);
-        var s = Create([.. events.Select(member => member.Name)]);
-        foreach (var member in events) s.Hub.Conn.RegisterWorker(member.Name, s.Worker);
-        s.Authorizer.Unreadable.UnionWith(unreadable);
-
-        var held = await s.Controller.SendAsync("g1", Text(recorded, "command")!, Alice);
-        foreach (var member in events)
+        foreach (var recorded in Rows("security_identity_golden.json", "fanout_hold", 3))
         {
-            var seen = s.Hub.Router.GetRecentEvents(member.Name, 10).Where(e => (string)e["type"]! == "terminal.fanout.hold").Select(e =>
-            {
-                var data = Assert.IsType<Dictionary<string, object?>>(e["data"]);
-                Assert.True(data.Remove("request_id", out var id));
-                Assert.Equal(held.ApprovalId, id);
-                return new { data, type = e["type"] };
-            }).ToList();
-            Assert.True(
-                JsonElement.DeepEquals(member.Value, JsonSerializer.SerializeToElement(seen)), $"{member.Name}: {JsonSerializer.Serialize(seen)}");
-        }
+            var unreadable = recorded.GetProperty("unreadable").EnumerateArray().Select(member => member.GetString()!).ToList();
+            var events = recorded.GetProperty("events").EnumerateObject().ToList();
+            Assert.Equal(3, events.Count);
+            var s = Create([.. events.Select(member => member.Name)]);
+            foreach (var member in events) s.Hub.Conn.RegisterWorker(member.Name, s.Worker);
+            s.Authorizer.Unreadable.UnionWith(unreadable);
 
-        Assert.Empty(s.Hub.Router.GetRecentEvents("group:g1", 10));
+            var held = await s.Controller.SendAsync("g1", Text(recorded, "command")!, Alice);
+            foreach (var member in events)
+            {
+                var seen = s.Hub.Router.GetRecentEvents(member.Name, 10).Where(e => (string)e["type"]! == "terminal.fanout.hold").Select(e =>
+                {
+                    var data = Assert.IsType<Dictionary<string, object?>>(e["data"]);
+                    Assert.True(data.Remove("request_id", out var id));
+                    Assert.Equal(held.ApprovalId, id);
+                    return new { data, type = e["type"] };
+                }).ToList();
+                Assert.True(
+                    JsonElement.DeepEquals(member.Value, JsonSerializer.SerializeToElement(seen)), $"{member.Name}: {JsonSerializer.Serialize(seen)}");
+            }
+
+            Assert.Empty(s.Hub.Router.GetRecentEvents("group:g1", 10));
+        }
     }
 
     /// <summary>The event shows the start of a long command, and no half of a character.</summary>
@@ -319,10 +321,19 @@ public sealed class FanoutPolicyTests
         Assert.Empty(worker.Inputs);
 
         using var alice = await s.BrowserAsync(s.Token("alice", "admin"));
-        foreach (var wrong in new object[] { new { type = "fanout_send", group_id = 5 }, new { type = "fanout_send", group_id = id, data = new[] { "ls" } } })
+        foreach (var (wrong, refusal) in new (object, string)[]
+                 {
+                     (new { type = "fanout_send", group_id = 5, data = 5 }, "group_id must be a string"),
+                     (new { type = "fanout_send", group_id = (string?)null, data = "ls" }, "group_id must be a string"),
+                     (new { type = "fanout_send", group_id = id, data = new[] { "ls" } }, "data must be a string"),
+                     (new { type = "fanout_send", group_id = "no-such-group", data = (string?)null }, "data must be a string"),
+                 })
         {
-            Assert.Equal("invalid fanout_send", Text((await AskAsync(alice, wrong))!.Value, "message"));
+            Assert.Equal(refusal, Text((await AskAsync(alice, wrong))!.Value, "message"));
         }
+
+        Assert.Empty(policy.Questions);
+        Assert.Empty(worker.Inputs);
 
         Assert.Null(await AskAsync(alice, new { type = "fanout_send" }));
         var sent = (await AskAsync(alice, send))!.Value;
@@ -345,5 +356,36 @@ public sealed class FanoutPolicyTests
         var gone = (await AskAsync(alice, send))!.Value;
         Assert.Equal(["demo"], gone.GetProperty("failed_sessions").EnumerateArray().Select(one => one.GetString()));
         Assert.Equal(["ls\n"], worker.Inputs);
+    }
+
+    /// <summary>A send by a socket is in the audit log like one by the route.</summary>
+    [Fact]
+    public async Task A_send_by_a_socket_is_recorded()
+    {
+        var recorded = Golden("fanout_routes_golden.json", "audit_over_socket");
+        var records = new List<IReadOnlyDictionary<string, object?>>();
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Deps = (config, hub) => C100Server.Default(config, hub, audit: new() { OnAction = records.Add }),
+        });
+        var who = Text(recorded.GetProperty("records")[0], "principal")!;
+        using var http = s.Http(s.Token(who, "admin"));
+        var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"name":"g","worker_ids":["demo"],"quiesce_ms":1,"max_response_ms":200}""");
+        var id = Text(group, "group_id")!;
+        records.Clear();
+        using var socket = await s.BrowserAsync(s.Token(who, "admin"));
+        var frame = new Dictionary<string, object?> { ["type"] = "fanout_send", ["group_id"] = id, ["data"] = Text(recorded, "data") };
+        await socket.SendAsync(
+            Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(frame)), WebSocketMessageType.Text, true, CancellationToken.None);
+        Dictionary<string, object?>? answer = null;
+        while (answer is null)
+        {
+            answer = new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(socket))!).OfType<ControlChunk>()
+                .Select(one => one.Control).FirstOrDefault(one => one["type"] is "fanout_result");
+        }
+
+        var seen = JsonSerializer.Serialize(records.Select(record => new { detail = record["detail"], @event = record["action"], principal = record["principal"] }))
+            .Replace(id, "g-long", StringComparison.Ordinal).Replace((string)answer["send_id"]!, "send-1", StringComparison.Ordinal);
+        Assert.True(JsonElement.DeepEquals(recorded.GetProperty("records"), JsonElement.Parse(seen)), seen);
     }
 }

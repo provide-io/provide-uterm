@@ -20,7 +20,6 @@ export * from "./fleet.ts";
 export * from "./flow-control.ts";
 export * from "./frame-stream.ts";
 export * from "./global-access.ts";
-export * from "./guards.ts";
 export * from "./hijack-routes.ts";
 export * from "./http.ts";
 export * from "./jwt.ts";

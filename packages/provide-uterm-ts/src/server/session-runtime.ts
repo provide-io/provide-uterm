@@ -26,7 +26,10 @@
  * what tells it from a session nobody started.
  *
  * A session whose connection the hub ended comes back by itself, with the
- * connector it had if that is still good.
+ * connector it had. It does not when another worker took its place, since the
+ * two would displace each other for ever, nor when its program or its peer
+ * ended: to run that again would be a second command, which nobody has asked
+ * for.
  */
 
 import { setTimeout as delay } from "node:timers/promises";
@@ -59,6 +62,12 @@ const LEAVING_TIMEOUT_MS = 5000;
 
 /** What a session without a connector answers when it is asked how it is. */
 export const CONNECTOR_OFFLINE = "connector offline";
+
+/** `last_error` of a session that nobody stopped. */
+const UPSTREAM_ENDED = "the session's program or peer ended";
+
+/** `last_error` of a session whose place another worker has. */
+const REPLACED = "another worker took over this session";
 
 /** How a connector is built for one session. The connector registry's shape. */
 export type ConnectorBuilder = (
@@ -130,6 +139,9 @@ function errorText(error: unknown): string {
 function isFinal(error: unknown): boolean {
   return error instanceof ConnectorRefusedError || error instanceof EgressBlockedError;
 }
+
+/** Another worker has the session's place. */
+class ReplacedError extends Error {}
 
 /** A session from its start to its stop, however often it is connected meanwhile. */
 interface Running {
@@ -320,7 +332,7 @@ export class SessionRuntimes {
     for (let attempt = 0; !signal.aborted; attempt += 1) {
       this.#tell(sessionId, running, { lifecycle_state: "starting" });
       const { error, closing } = await this.#connect(sessionId, running, decided);
-      if (signal.aborted) {
+      if (signal.aborted || this.#isOver(sessionId, running, error)) {
         break;
       }
       const why = closing === undefined ? errorText(error) : `${errorText(error)}; ${errorText(closing)}`;
@@ -332,6 +344,9 @@ export class SessionRuntimes {
       decided();
       const waitMs = this.#backoffMs[Math.min(attempt, this.#backoffMs.length - 1)] as number;
       await delay(waitMs, undefined, { signal, ref: false }).catch(() => undefined);
+      if (!signal.aborted && this.#isOver(sessionId, running)) {
+        break;
+      }
     }
     await this.#discardConnector(sessionId, running);
     const { failure } = running;
@@ -341,6 +356,21 @@ export class SessionRuntimes {
       stopped_at: this.#now(),
       ...(failure === undefined ? {} : { last_error: errorText(failure.error) }),
     });
+  }
+
+  /** Whether the session came to an end of its own, which is then said. */
+  #isOver(sessionId: string, running: Running, error?: unknown): boolean {
+    if (error instanceof ReplacedError) {
+      this.#logger.warn({ session_id: sessionId }, "hosted_session_replaced");
+      this.#tell(sessionId, running, { last_error: REPLACED });
+      return true;
+    }
+    if (running.connector?.isConnected() === false) {
+      this.#logger.info({ session_id: sessionId }, "hosted_session_upstream_ended");
+      this.#tell(sessionId, running, { last_error: UPSTREAM_ENDED });
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -356,10 +386,13 @@ export class SessionRuntimes {
     const { signal } = running.abort;
     let recording: SessionRecording | undefined;
     let ended: unknown;
+    /** What the attachment has survived meanwhile. */
+    let lastError: string | null = null;
+    const wentWrong = (error: string | null) => {
+      lastError = error === null ? null : errorText(error);
+      this.#tell(sessionId, running, { last_error: lastError });
+    };
     try {
-      if (running.connector?.isConnected() === false) {
-        await this.#discardConnector(sessionId, running);
-      }
       // Read each time: a change made since the last attempt counts.
       const definition = this.#registry.definition(sessionId) as SessionDefinition;
       running.connector ??= await this.#startConnector(definition, signal);
@@ -376,13 +409,14 @@ export class SessionRuntimes {
         logger: this.#logger,
         // A failure the attachment survives is kept as `last_error`: the
         // session stays up, and a client can still see what went wrong.
-        onError: (error) => this.#tell(sessionId, running, { last_error: errorText(error) }),
+        onError: wentWrong,
+        onRecovered: () => wentWrong(null),
       });
       signal.throwIfAborted();
-      this.#tell(sessionId, running, { lifecycle_state: "running", connected: true });
+      this.#tell(sessionId, running, { lifecycle_state: "running", connected: true, last_error: lastError });
       decided();
-      await untilAborted(running.attached.dropped, signal);
-      ended = new Error("the hub closed the worker's connection");
+      const why = await untilAborted(running.attached.dropped, signal);
+      ended = why === "replaced" ? new ReplacedError() : new Error("the hub closed the worker's connection");
     } catch (error) {
       ended = error;
     }
@@ -476,6 +510,16 @@ export class SessionRuntimes {
     if (running.failure !== undefined) {
       throw running.failure.error;
     }
+  }
+
+  /** Say whether the program that shares a session by a tunnel is there: such a session has no connector here. */
+  setTunnelConnected(sessionId: string, connected: boolean): void {
+    this.#registry.setState(
+      sessionId,
+      connected
+        ? { lifecycle_state: "running", connected, last_error: null, stopped_at: null }
+        : { lifecycle_state: "stopped", connected, stopped_at: this.#now() },
+    );
   }
 
   /**

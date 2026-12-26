@@ -76,11 +76,6 @@ export interface RouteResponse {
   body: unknown;
 }
 
-/** As much of a worker's state as these handlers touch. */
-export interface GuiWorkerState {
-  graphicalSession: GraphicalSession | null;
-}
-
 /** The hijack lease behind a request. */
 export interface GuiLease {
   /** When the lease runs out, on a clock that only counts forward. */
@@ -91,10 +86,6 @@ export interface GuiLease {
 
 /** The hub surface these handlers drive. */
 export interface GuiHub {
-  registry: {
-    get(workerId: string): GuiWorkerState | undefined;
-    put(workerId: string, state: GuiWorkerState): void;
-  };
   getRestSession(workerId: string, hijackId: string): Promise<GuiLease | null>;
 }
 
@@ -109,6 +100,8 @@ export interface Clocks {
 /** Everything a handler reaches outside the request. */
 export interface GuiDeps {
   hub: GuiHub;
+  /** The console attached to each worker. */
+  consoles: Pick<Map<string, GraphicalSession>, "get" | "set">;
   authz: { hasCapability(principal: unknown, capability: string): Promise<boolean> };
   targets: { get(scope: GraphicalTargetScope, targetId: string): GraphicalTarget | null };
   clock?: () => Clocks;
@@ -251,24 +244,14 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     // worse than serving something small.
     session = new MemoryGraphicalSession(Math.max(1, target.width), Math.max(1, target.height));
   }
-  let state = deps.hub.registry.get(workerId);
-  if (state === undefined) {
-    state = { graphicalSession: null };
-    deps.hub.registry.put(workerId, state);
-  }
   try {
     // Or its socket stays open for as long as this process runs.
-    state.graphicalSession?.close?.();
+    deps.consoles.get(workerId)?.close?.();
   } catch (error) {
     attachLogger(deps).debug({ error: errorText(error) }, "gui_attach_previous_close_failed");
   }
-  state.graphicalSession = session;
+  deps.consoles.set(workerId, session);
   return { status: 200, body: { ok: true, target_id: targetId } };
-}
-
-/** The console attached to a worker, or nothing. */
-function graphicalSession(deps: GuiDeps, workerId: string): GraphicalSession | null {
-  return deps.hub.registry.get(workerId)?.graphicalSession ?? null;
 }
 
 /** Capture the console behind an active lease the caller owns. */
@@ -329,8 +312,8 @@ async function requireSession(
   if (lease.acquiredBy !== null && requester !== lease.acquiredBy) {
     return { status: 403, body: { error: "hijack lease not owned by caller" } };
   }
-  const gui = graphicalSession(deps, workerId);
-  if (gui === null) {
+  const gui = deps.consoles.get(workerId);
+  if (gui === undefined) {
     return { status: 404, body: { error: "No graphical session attached." } };
   }
   return { gui, lease };

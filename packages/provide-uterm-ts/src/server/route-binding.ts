@@ -205,9 +205,24 @@ export function decoded(segment: string): string {
 }
 
 /**
+ * A path with each of its segments as it was meant.
+ *
+ * One that holds a slash stays as it is written: it is one segment, and no id.
+ */
+export function decodedPath(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => (decoded(segment).includes("/") ? segment : decoded(segment)))
+    .join("/");
+}
+
+/**
  * What a session is called in the paths that are not of the shared contract.
  *
  * The reference's `^[\w\-]+$` as its framework reads it, whose `\w` is any
  * script's: a session that may be called `café` is reached by that name.
  */
 export const SESSION_IN_PATH = /^[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}-]+$/u;
+
+/** What a hijack id may be. A UUID's alphabet, and nothing wider. */
+export const HIJACK_IN_PATH = /^[0-9a-f-]{1,64}$/;

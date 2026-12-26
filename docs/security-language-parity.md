@@ -29,66 +29,54 @@ serves a control.
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
 
 TypeScript has no column in this table, because its server has few of these
-surfaces: it authenticates with `dev_token` and `jwt` (HS256), applies the local
-role rules on every route and WebSocket, and lets a pending hijack block the
+surfaces: it authenticates in every mode, with key sets, Cloudflare Access tokens
+(read as Go does), API keys and the signed identity webhook, applies the local role
+rules or the authorization webhook on every route and WebSocket, and lets a pending hijack block the
 next one. A setting for a protection it does
 not implement stops it at startup, rather than being ignored; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 ## Fan-out authorization and governance
 
-Cloudflare has no fan-out surface (`N/A`). TypeScript has a tested
-route/controller module but its Node server does not mount it, so the whole
-surface is `unserved` and is not a security capability of that port.
+Cloudflare has no fan-out surface (`N/A`).
 
 The five group operations — create, list, delete, send, and grant — are
 global-admin-only. Session-scoped admins and all other authenticated
 principals are rejected before request parsing or group lookup. Group access
 never substitutes for current authorization to each target session.
 
-Label definitions: [`docs/parity-labels.md`](./parity-labels.md). Every `Y` in
-the TypeScript column describes the module, which no running server mounts.
+Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 
-| Control | Python FastAPI | Go | C# | Rust | TypeScript module |
+| Control | Python FastAPI | Go | C# | Rust | TypeScript |
 |---|:---:|:---:|:---:|:---:|:---:|
-| REST routes served by a running server | Y | Y | Y | Y | N — unserved |
-| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y — unserved |
-| Browser-WS fan-out send served | Y | Y | Y | Y | N — not implemented (REST module only) |
-| Unknown members rejected by default | Y | Y | Y | Y | Y — unserved |
-| Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
-| Current session authz checked on every send | Y | Y | Y | Y | Y — unserved |
-| Current session authz checked on approval release | Y | Y | Y | Y | Y — unserved |
+| REST routes served by a running server | Y | Y | Y | Y | Y |
+| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y |
+| Browser-WS fan-out send served | Y | Y | Y | Y | Y |
+| Unknown members rejected by default | Y | Y | Y | Y | Y |
+| Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` |
+| Current session authz checked on every send | Y | Y | Y | Y | Y |
+| Current session authz checked on approval release | Y | Y | Y | Y | Y |
 | Group grantee without session access receives input | N | N | N | N | N |
 | Configured policy may be silently bypassed | N | N | N | N | N |
-| Policy deny / hold / release surface | served | served | served | served | unserved |
-| Policy transport/error failure | fail closed | fail closed | fail closed | fail closed | unserved — fails closed in module |
+| Policy deny / hold / release surface | served | served | served | served | served |
+| Policy transport/error failure | fail closed | fail closed | fail closed | fail closed | fail closed |
 
-Go, C#, and Rust ask the webhook of `governance.policy_webhook_url` as Python does,
-for REST and browser-WS sends alike (Go: `server/policy_webhook.go`; C#:
+Go, C#, Rust, and TypeScript ask the webhook of `governance.policy_webhook_url` as
+Python does, for REST and browser-WS sends alike (Go: `server/policy_webhook.go`; C#:
 `Fanout/Controller.Policy.cs`, `FanoutPolicyTests.cs`; Rust:
-`src/serverauth/webhook_policy.rs`, `tests/server_policy_webhook.rs`). An
+`src/serverauth/webhook_policy.rs`, `tests/server_policy_webhook.rs`; TypeScript:
+`src/server/fanout-policy.ts`, `src/server/fanout.test.ts`). An
 approved command is judged once more when it is released, and refused if the
 policy denies it by then. Keys sent with REST `hijack send` are judged like a
 browser's.
 
-The TypeScript server asks that webhook too, for keys from a browser and from
-REST `hijack send`. A denied command is a 403 there and a held one a 202, and
-the answer must be signed when a secret is set
+In the TypeScript server a denied command of REST `hijack send` is a 403 and a
+held one a 202, and the answer must be signed when a secret is set
 (`packages/provide-uterm-ts/src/server/rest-input.test.ts`,
 `packages/provide-uterm-ts/src/server/session-lifecycle-scenarios.test.ts`). It serves the routes
 that list and decide held commands
 (`packages/provide-uterm-ts/src/server/approval-routes.test.ts`); as in Python,
 nobody approves a command of their own.
-
-The browser-WS row reads "not implemented" rather than `unserved` because
-nothing exists to mount. Python dispatches a `fanout_send` control message on
-the browser socket (`bridge/routes/websockets_browser.py`) and Go has
-`server/ws_browser_fanout.go`, as have Rust (`src/server/ws_browser/`) and C#
-(`Server/UtermServer.Fanout.cs`). TypeScript's fan-out code is the REST
-controller module (`src/fanout/controller.ts`), with no browser-WS send path.
-It is not `N/A`: that port has a browser socket and a fan-out controller, which
-simply have not been wired together. See
-[`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
 
 The dormant-member option changes creation only. A dormant ID that later
 registers is still resolved and authorized against the principal who performs
@@ -98,11 +86,8 @@ reported as failed and no input or `fanout_input` observer event is emitted.
 Before launching a client, the live matrix intersects each scenario's
 requirements with the selected client's registered static capabilities and the
 running server's announced capabilities. It validates the capabilities in the
-client result again after the run. Python, Go, C#, and Rust servers announce
-`fanout.rest.strict`; the TypeScript client participates through raw HTTP, but
-its server announces no fan-out capability. A manually selected TypeScript
-fan-out server cell is therefore reported as `unsupported` and the client is
-not launched.
+client result again after the run. All five servers announce
+`fanout.rest.strict`.
 
 Policy, authorization-mutation, capture, storage, and deadline behavior is
 defined by `spec/fanout_security_scenarios.json` and executed across the native
@@ -121,7 +106,7 @@ is not a synthetic skipped result. Label definitions:
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | Fragmented browser WebSocket message | served | served | served | served | served | served |
 | Fragmented worker WebSocket message | served | served | served | served | served | served |
-| Fragmented tunnel WebSocket message | served | served | served | served | unserved | unserved |
+| Fragmented tunnel WebSocket message | served | served | served | served | unserved | served |
 | Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | served |
 | Signed governance allow | served | served | served | served | unsupported (501) | served |
 | Signed governance deny | served | served | served | served | unsupported (501) | served |
@@ -133,8 +118,7 @@ is not a synthetic skipped result. Label definitions:
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
-normalized observations from native handlers. The TypeScript server has no
-tunnel route, so that cell is `unserved`; its adapter,
+normalized observations from native handlers. TypeScript's adapter,
 `src/server/session-lifecycle-scenarios.test.ts`, also checks that no route of
 an `unserved` cell answers. Cloudflare does not silently simulate per-principal quotas or
 signed governance.
@@ -221,6 +205,7 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 - **C#**: `RfbInputFilter` + `HumanRelay`; ASP.NET WS route (RFB TCP dial)
 - **Go**: `vnc.ServeHumanRelay` (litevirt ProxyVNC) mounted on the same path
 - **Rust**: `src/server/routes_platform/vnc.rs` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
+- **TypeScript**: `src/server/vnc-socket.ts` on the same path (RFB TCP dial; a litevirt target is answered `1013`)
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
 

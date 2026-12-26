@@ -5,20 +5,22 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING
+from itertools import islice
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
-from provide.uterm.cloudflare.api._patterns import compile_filter
+from provide.uterm.cloudflare.api._numbers import int_or
+from provide.uterm.cloudflare.api._redaction_rules import redact
 from provide.uterm.cloudflare.state.registry import is_described
+
+from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 
 from ._recording import route_recording
 from ._shared import (
     _extract_prompt_id,
-    _safe_int,
     _session_status_item,
     _wait_for_analysis,
 )
@@ -83,8 +85,8 @@ async def _events(
     runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     qs = parse_qs(urlparse(url).query)
-    after_seq = _safe_int(qs.get("after_seq", ["0"])[0], 0)
-    limit = _safe_int(qs.get("limit", ["100"])[0], 100, min_val=1, max_val=500)
+    after_seq = int_or(0, qs.get("after_seq", ["0"])[0])
+    limit = int_or(100, qs.get("limit", ["100"])[0], min_val=1, max_val=500)
     rows = runtime.store.list_events_since(runtime.worker_id, after_seq, limit)
     latest_seq = runtime.store.current_event_seq(runtime.worker_id)
     min_event_seq = runtime.store.min_event_seq(runtime.worker_id)
@@ -103,21 +105,22 @@ async def _events(
 async def _events_watch(
     runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    """Return an immediate event batch; DO hibernation cannot safely long-poll."""
+    """The newest events that are wanted, at once: an object that waited for more would be kept awake."""
     qs = parse_qs(urlparse(url).query)
-    max_events = _safe_int(qs.get("max_events", ["50"])[0], 50, min_val=1, max_val=200)
-    events = runtime.store.list_events_since(runtime.worker_id, 0, max_events)
+    max_events = int_or(50, qs.get("max_events", ["50"])[0], min_val=1, max_val=200)
     event_types = {item for item in qs.get("event_types", [""])[0].split(",") if item}
+    events = runtime.store.newest_events(runtime.worker_id)
     if event_types:
-        events = [event for event in events if event.get("type") in event_types]
+        events = (event for event in events if event["type"] in event_types)
     pattern = qs.get("pattern", [None])[0]
     if pattern:
         try:
-            regex = compile_filter(pattern, _MAX_WATCH_PATTERN_CHARS)
+            regex = compile_bounded(pattern, _MAX_WATCH_PATTERN_CHARS)
         except ValueError as exc:
             return json_response({"error": f"invalid pattern: {exc}"}, status=422)
-        events = [event for event in events if regex.search(str(event))]
-    return json_response({"events": events, "dropped_count": 0, "timed_out": False})
+        events = (event for event in events if regex.search(str(event["data"].get("screen", ""))[:MAX_SEARCHED_CHARS]))
+    newest = list(islice(events, max_events))
+    return json_response({"events": newest[::-1], "dropped_count": 0, "timed_out": False})
 
 
 async def _set_mode(
@@ -138,14 +141,19 @@ async def _set_mode(
     return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
 
 
+def _forget_screen(runtime: RuntimeProtocol) -> None:
+    """Forget the screen, also what is put away of it: that would be shown again."""
+    runtime.last_snapshot = None
+    runtime.store.save_snapshot(runtime.worker_id, None)
+
+
 async def _clear(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    runtime.last_snapshot = None
-    if runtime.worker_ws is not None:
-        await runtime.send_ws(runtime.worker_ws, {"type": "snapshot_req", "ts": time.monotonic()})
+    _forget_screen(runtime)
+    await runtime.request_snapshot()
     return json_response(_session_status_item(runtime))
 
 
@@ -154,7 +162,9 @@ async def _analyze(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    if not await runtime.push_worker_control("analyze", owner="", lease_s=0):
+    # What the worker said before is no answer to this.
+    runtime.last_analysis = None
+    if not await runtime.request_analysis():
         return json_response({"error": "no_worker"}, status=409)
     analysis = await _wait_for_analysis(runtime, timeout_ms=5_000)
     return json_response({"ok": True, "analysis": analysis, "worker_id": runtime.worker_id})
@@ -165,6 +175,12 @@ async def _delete(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
+    await delete_session(runtime)
+    return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
+
+
+async def delete_session(runtime: RuntimeProtocol) -> None:
+    """Erase the session, and end it for everybody."""
     async with runtime.input_delivery_guard():
         deleted_at = time.time()
         # First: a session that cannot be erased would be back after a while.
@@ -195,7 +211,6 @@ async def _delete(
         with contextlib.suppress(Exception):
             await ushell.stop()
     runtime._ushell_started = False
-    return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
 
 
 async def _restart(
@@ -203,7 +218,7 @@ async def _restart(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    runtime.last_snapshot = None
+    _forget_screen(runtime)
     async with runtime.input_delivery_guard():
         worker_ws = runtime.worker_ws
         runtime.worker_ws = None
@@ -288,13 +303,10 @@ async def _update(
     return json_response(_session_status_item(runtime))
 
 
-@functools.cache
-def _annotation_redactor() -> Callable[[str], str]:
-    """The server-default ruleset, built once (imported lazily, like ``_shared``'s server helpers)."""
-    from provide.uterm.server.bridge.hub.redaction import StreamRedactor
-    from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
-
-    return StreamRedactor(default_rules()).redact
+def _text(payload: dict[str, Any], name: str) -> str:
+    """A field as text. One that is null is one that was left out."""
+    value = payload.get(name)
+    return "" if value is None else str(value)
 
 
 async def _annotate(
@@ -303,10 +315,10 @@ async def _annotate(
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
-    label = str(payload.get("label", "")).strip()
+    label = _text(payload, "label").strip()
     if not label:
         return json_response({"error": "label is required"}, status=400)
-    severity = str(payload.get("severity", "info"))
+    severity = _text(payload, "severity") or "info"
     if severity not in {"info", "warning", "high", "critical"}:
         return json_response({"error": f"invalid severity: {severity}"}, status=400)
     from provide.uterm.redaction import redact_structure
@@ -319,11 +331,11 @@ async def _annotate(
         {
             "type": "annotation",
             "label": label,
-            "description": str(payload.get("description", "")),
+            "description": _text(payload, "description"),
             "severity": severity,
             "ts": time.time(),
         },
-        _annotation_redactor(),
+        redact,
         key_aware=True,
     )
     await runtime.broadcast_worker_frame(event)

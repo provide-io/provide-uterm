@@ -31,6 +31,7 @@ async function withServer(app: ServerApp, body: (server: RunningServer) => Promi
 /** What an application has besides answering requests. */
 const IDLE: Omit<ServerApp, "handle"> = {
   ready: true,
+  routes: [],
   upgrade: async () => Response.json({ detail: "Not Found" }, { status: 404 }),
   start: async () => async () => undefined,
 };
@@ -127,6 +128,23 @@ describe("serving over a socket", () => {
       expect(response.status).toBe(418);
       expect(response.headers.get("x-teapot")).toBe("yes");
       expect(await response.text()).toBe("no");
+    });
+  });
+
+  it("carries every cookie of an answer that sets several", async () => {
+    const cookies = ["a=1; Path=/", "b=2; Expires=Wed, 21 Oct 2015 07:28:00 GMT", "c=3"];
+    const app: ServerApp = {
+      ...IDLE,
+      handle: async () => {
+        const response = new Response("ok");
+        for (const cookie of cookies) {
+          response.headers.append("set-cookie", cookie);
+        }
+        return response;
+      },
+    };
+    await withServer(app, async (server) => {
+      expect((await fetch(server.baseUrl)).headers.getSetCookie()).toEqual(cookies);
     });
   });
 

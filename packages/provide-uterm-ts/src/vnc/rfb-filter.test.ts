@@ -43,7 +43,7 @@ const UPDATE_REQUEST = 3;
 function source(bytes: Uint8Array): ByteSource {
   let offset = 0;
   return {
-    read(size: number): Uint8Array {
+    async read(size: number): Promise<Uint8Array> {
       const chunk = bytes.subarray(offset, offset + size);
       offset += chunk.length;
       return chunk;
@@ -70,7 +70,7 @@ function sink(): ByteSink & { readonly written: number[] } {
       }
       return out;
     },
-    write: (data) => {
+    write: async (data) => {
       chunks.push(Uint8Array.from(data));
     },
   };
@@ -92,7 +92,7 @@ function cutText(length: number, sent: number): number[] {
 }
 
 /** Run one stream through and record it in the shape the corpus does. */
-function run(body: number[], allow: boolean | null, handshake = golden.handshake): Outcome {
+async function run(body: number[], allow: boolean | null, handshake = golden.handshake): Promise<Outcome> {
   const out = sink();
   let ready = 0;
   const options = {
@@ -106,7 +106,7 @@ function run(body: number[], allow: boolean | null, handshake = golden.handshake
     },
   };
   try {
-    filterRfbClientInput(out, source(Uint8Array.from([...handshake, ...body])), options);
+    await filterRfbClientInput(out, source(Uint8Array.from([...handshake, ...body])), options);
     return { out: out.written, ready, error: null };
   } catch (error) {
     return {
@@ -118,32 +118,32 @@ function run(body: number[], allow: boolean | null, handshake = golden.handshake
 }
 
 describe("what a viewer may send", () => {
-  it.each(golden.streams)("$name", (record) => {
-    expect(run(record.body, true)).toEqual(record.allowed);
-    expect(run(record.body, false)).toEqual(record.refused);
-    expect(run(record.body, null)).toEqual(record.no_checker);
+  it.each(golden.streams)("$name", async (record) => {
+    expect(await run(record.body, true)).toEqual(record.allowed);
+    expect(await run(record.body, false)).toEqual(record.refused);
+    expect(await run(record.body, null)).toEqual(record.no_checker);
   });
 
-  it("passes the handshake through untouched", () => {
-    expect(run([], true).out).toEqual(golden.handshake);
+  it("passes the handshake through untouched", async () => {
+    expect((await run([], true)).out).toEqual(golden.handshake);
   });
 
-  it("forwards everything that only reads the screen", () => {
+  it("forwards everything that only reads the screen", async () => {
     // A viewer with no permission to act still has to see the session.
     const readOnly = [UPDATE_REQUEST, ...new Array(9).fill(0)];
-    expect(run(readOnly, false).out).toEqual(run(readOnly, true).out);
+    expect((await run(readOnly, false)).out).toEqual((await run(readOnly, true)).out);
   });
 
-  it("drops a keystroke a viewer may not send", () => {
+  it("drops a keystroke a viewer may not send", async () => {
     // Dropped rather than refused: the stream is a byte protocol with no room
     // for an error, so the session stays up and the viewer sees nothing
     // happen.
     const keystroke = [KEY_EVENT, ...new Array(7).fill(0)];
-    expect(run(keystroke, false).out).toEqual(golden.handshake);
-    expect(run(keystroke, true).out.length).toBeGreaterThan(golden.handshake.length);
+    expect((await run(keystroke, false)).out).toEqual(golden.handshake);
+    expect((await run(keystroke, true)).out.length).toBeGreaterThan(golden.handshake.length);
   });
 
-  it("fails closed with no permission check at all", () => {
+  it("fails closed with no permission check at all", async () => {
     // A relay wired up without one would otherwise forward keystrokes from
     // anybody.
     for (const message of [
@@ -151,96 +151,96 @@ describe("what a viewer may send", () => {
       [5, ...new Array(5).fill(0)],
       [6, 0, 0, 0, 0, 0, 0, 1, 120],
     ]) {
-      expect(run(message, null).out).toEqual(golden.handshake);
+      expect((await run(message, null)).out).toEqual(golden.handshake);
     }
   });
 
-  it("announces readiness once, after the first update request", () => {
+  it("announces readiness once, after the first update request", async () => {
     // The client's pixel format and encodings precede it; a driver injecting
     // requests earlier would have the server answer in its own format and the
     // client render those frames with swapped colours.
     const one = [UPDATE_REQUEST, ...new Array(9).fill(0)];
-    expect(run(one, true).ready).toBe(1);
-    expect(run([...one, ...one], true).ready).toBe(1);
-    expect(run([], true).ready).toBe(0);
+    expect((await run(one, true)).ready).toBe(1);
+    expect((await run([...one, ...one], true)).ready).toBe(1);
+    expect((await run([], true)).ready).toBe(0);
   });
 });
 
 describe("a clipboard write", () => {
-  it("strips the extended-clipboard bit from the length", () => {
+  it("strips the extended-clipboard bit from the length", async () => {
     // RFB's extended clipboard sets the top bit and the rest is the real
     // size; reading the field whole would make every extended write look like
     // two gigabytes and be dropped.
     const extended = golden.streams.find((entry) => entry.name === "an extended clipboard write");
-    expect(run(extended?.body as number[], true).out).toEqual(extended?.allowed.out);
-    expect(run(extended?.body as number[], true).out.length).toBeGreaterThan(golden.handshake.length);
+    expect((await run(extended?.body as number[], true)).out).toEqual(extended?.allowed.out);
+    expect((await run(extended?.body as number[], true)).out.length).toBeGreaterThan(golden.handshake.length);
   });
 
-  it("drops one larger than the cap without tearing the relay down", () => {
+  it("drops one larger than the cap without tearing the relay down", async () => {
     // Raising would black the framebuffer for everyone watching, which is a
     // worse answer to one hostile message.
-    expect(run(cutText(MAX_CUT_TEXT + 1, 64), true)).toEqual(golden.oversized_clipboard);
+    expect(await run(cutText(MAX_CUT_TEXT + 1, 64), true)).toEqual(golden.oversized_clipboard);
     expect(golden.oversized_clipboard.error).toBeNull();
     expect(golden.oversized_clipboard.out).toEqual(golden.handshake);
     expect(MAX_CUT_TEXT).toBe(golden.max_cut_text);
   });
 
-  it("carries on once an oversized write is fully drained", () => {
+  it("carries on once an oversized write is fully drained", async () => {
     // Which is what the cap is for: a client that sends every byte it
     // declared has its clipboard dropped and its session left running, and
     // the update request after it still gets through.
     const declared = golden.max_cut_text + 1;
     const body = [...cutText(declared, declared), 3, ...new Array(9).fill(0)];
-    expect(run(body, true)).toEqual(golden.oversized_fully_sent);
+    expect(await run(body, true)).toEqual(golden.oversized_fully_sent);
     expect(golden.oversized_fully_sent.error).toBeNull();
     expect(golden.oversized_fully_sent.ready).toBe(1);
     expect(golden.oversized_fully_sent.out.length).toBeGreaterThan(golden.handshake.length);
   });
 
-  it("forwards a write exactly at the cap", () => {
+  it("forwards a write exactly at the cap", async () => {
     // The boundary is inclusive, so the largest permitted paste is not the
     // first one dropped.
     const cap = golden.max_cut_text;
-    expect(run(cutText(cap, cap), true)).toEqual(golden.clipboard_at_the_cap);
+    expect(await run(cutText(cap, cap), true)).toEqual(golden.clipboard_at_the_cap);
     expect(golden.clipboard_at_the_cap.error).toBeNull();
     expect(golden.clipboard_at_the_cap.out.length).toBeGreaterThan(golden.max_cut_text);
   });
 
-  it("drains to the end when a client declares more than it sends", () => {
+  it("drains to the end when a client declares more than it sends", async () => {
     // The drain trusts the declared length, so the rest of the stream goes
     // with it and the session's input ends there. The reference's behaviour,
     // pinned because it is the kind of thing a port would 'fix' into a
     // difference.
     const body = [...cutText(MAX_CUT_TEXT + 1, 64), 3, ...new Array(9).fill(0)];
-    expect(run(body, true)).toEqual(golden.oversized_then_more);
+    expect(await run(body, true)).toEqual(golden.oversized_then_more);
     expect(golden.oversized_then_more.error).toBeNull();
     expect(golden.oversized_then_more.out).toEqual(golden.handshake);
   });
 });
 
 describe("a stream the filter refuses", () => {
-  it("refuses a security type it does not implement", () => {
-    const outcome = run([], true, [...golden.handshake.slice(0, 12), 2, 1]);
+  it("refuses a security type it does not implement", async () => {
+    const outcome = await run([], true, [...golden.handshake.slice(0, 12), 2, 1]);
     expect(outcome).toEqual(golden.bad_security_type);
     expect(outcome.error).toBe("ValueError");
   });
 
-  it("refuses a message type nobody sends", () => {
+  it("refuses a message type nobody sends", async () => {
     // Rather than skipping it: the length is unknown, so there is no way to
     // find the next message and everything after would be misread.
-    expect(run([99], true)).toEqual(golden.unknown_message);
+    expect(await run([99], true)).toEqual(golden.unknown_message);
   });
 
-  it("refuses a stream that stops mid-message", () => {
-    expect(run([KEY_EVENT, 0, 0, 0], true)).toEqual(golden.short_message);
+  it("refuses a stream that stops mid-message", async () => {
+    expect(await run([KEY_EVENT, 0, 0, 0], true)).toEqual(golden.short_message);
   });
 
-  it("refuses a handshake that stops short", () => {
-    expect(run([], true, [...Buffer.from("RFB 003.")])).toEqual(golden.short_handshake);
+  it("refuses a handshake that stops short", async () => {
+    expect(await run([], true, [...Buffer.from("RFB 003.")])).toEqual(golden.short_handshake);
   });
 
-  it("ends quietly when the client hangs up between messages", () => {
+  it("ends quietly when the client hangs up between messages", async () => {
     // Which is how a session ordinarily ends.
-    expect(run([], true).error).toBeNull();
+    expect((await run([], true)).error).toBeNull();
   });
 });

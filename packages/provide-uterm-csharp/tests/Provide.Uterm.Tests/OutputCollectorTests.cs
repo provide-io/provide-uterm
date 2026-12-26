@@ -189,4 +189,29 @@ public sealed class OutputCollectorTests
 
         Assert.Equal("", output);
     }
+
+    /// <summary>A member that floods is cut to the newest mebibyte, and no character is cut in two.</summary>
+    [Theory]
+    [InlineData("term", 1)]
+    [InlineData("term", 5)]
+    [InlineData("snapshot", 1)]
+    public async Task Keeps_The_Newest_Mebibyte(string type, int times)
+    {
+        // Three bytes each, which do not divide the limit.
+        var many = new string('\u20ac', 600_000) + "end";
+        var subscription = new QueuedSubscription([.. Enumerable.Repeat(new FanoutOutputEvent(type, many), times)]);
+
+        var (output, _, _) = await OutputCollector.CollectAsync(subscription, quiesceMs: 1, maxResponseMs: 20_000, CancellationToken.None);
+
+        Assert.Equal(new string('\u20ac', (OutputCollector.MaxOutputBytes - 3) / 3) + "end", output);
+    }
+
+    [Fact]
+    public async Task Keeps_All_Of_What_Fits()
+    {
+        var all = new string('a', OutputCollector.MaxOutputBytes);
+        var (output, _, _) = await OutputCollector.CollectAsync(
+            new QueuedSubscription(new FanoutOutputEvent("term", all)), quiesceMs: 1, maxResponseMs: 20_000, CancellationToken.None);
+        Assert.Equal(all, output);
+    }
 }

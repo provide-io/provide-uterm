@@ -28,21 +28,25 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
-import { ANONYMOUS_SUBJECT } from "../serverauth/index.ts";
+import type { OutboundWay } from "../egress/index.ts";
+import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
+import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
+
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
+import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
-import { type RequestAuthSettings, requestPrincipal, upgradePrincipal } from "./request-auth.ts";
+import { identityProviderFor, type RequestAuthSettings, requestCaller, upgradeCaller } from "./request-auth.ts";
+import { loggedRequest } from "./request-log.ts";
 import { matchesShape } from "./route-binding.ts";
-import { pathParams, routesAt } from "./server-routes.ts";
+import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import type { SessionRegistry } from "./session-registry.ts";
-import { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 import { OriginGate } from "./ws/origin-gate.ts";
 
@@ -65,6 +69,8 @@ export interface ServerAppOptions {
   controlPlaneBackend: string;
   /** When the process started, in seconds. */
   startupTime: number;
+  /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
+  outbound?: OutboundWay | undefined;
   /** The clock, in seconds. The runtime's own unless a test says otherwise. */
   now?: (() => number) | undefined;
   /** Where audit records go. The runtime's own logger unless one is supplied. */
@@ -77,6 +83,16 @@ export interface ServerAppOptions {
   allowAdhocBrowserObservers?: boolean | undefined;
   /** Every WebSocket is an admin's. For end-to-end tests of a browser; never for a server others can reach. */
   testMode?: boolean | undefined;
+  /** The whole configuration, as the schema reads it. The defaults unless given. */
+  config?: Readonly<Record<string, unknown>> | undefined;
+  /** Every counter there is, live. */
+  metrics?: ReadonlyMap<string, number> | undefined;
+  /** What the server says about its own settings. Read off `config` unless given. */
+  posture?: SecurityPosture | undefined;
+  /** Let session webhooks go to this machine: the effective permission, which only bootstrap works out. */
+  allowLoopbackDestinations?: boolean | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
   /** What every response carries besides its own headers. */
   securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
@@ -114,6 +130,8 @@ export interface ServerApp {
    * could not yet serve.
    */
   ready: boolean;
+  /** Every route there is, and which of them anybody may ask. */
+  readonly routes: readonly ServerRoute[];
 }
 
 /** The parts of the app an operational handler reads. */
@@ -144,25 +162,45 @@ const PROBES = new Map<string, Probe>([
   ["/readyz", (app) => readinessReport(app.ready)],
 ]);
 
-const FEATURE_ROUTES = FEATURES.flatMap(({ routes = [] }) => routes);
 const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
   const app: BuiltApp = { options, ready: true };
-  const revocations = new ShareViewerRevocations();
-  const services: AppServices = {
+  const { revocations } = options.hub.authorization;
+  const clock = options.now ?? (() => Date.now() / 1000);
+  const parts: Omit<AppServices, "identity"> = {
     ...options,
     audit: new AuditLog(options.logger, options.now),
     revocations,
     streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
-    clock: options.now ?? (() => Date.now() / 1000),
+    apiKeys: new ApiKeyStore({ now: clock }),
+    clock,
+    shareEnds: [],
+    config: options.config ?? coerceServerConfig(SERVER_CONFIG_DEFAULTS),
   };
+  const services: AppServices = { ...parts, identity: identityProviderFor(parts) };
+  for (const feature of FEATURES) {
+    feature.install?.(services);
+  }
+  const probes = [...PROBES].map(
+    ([template, probe]): FeatureRoute => ({
+      method: "GET",
+      template,
+      public: true,
+      handle: async () => {
+        const { status, body } = probe(app);
+        return Response.json(body, { status });
+      },
+    }),
+  );
+  const routes = [...probes, ...featureRoutes(services)];
   const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
+  const requestLogger = options.logger ?? getLogger("provide.uterm.server.http");
 
   async function handle(request: Request, clientAddress?: string): Promise<Response> {
-    return secured(await answer(request, clientAddress));
+    return secured(await loggedRequest(request, () => answer(request, clientAddress), options.hub, requestLogger));
   }
 
   /** Every answer carries these, whatever it is. */
@@ -182,7 +220,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     // below would make of it, and nothing in it that is not public before
     // the caller is known: neither whether a session exists nor the grammar
     // of an id is for an anonymous caller to probe.
-    const here = routesAt(path).filter((one) => one.method !== "WS");
+    const here = routes.filter((one) => isAt(path, one.template));
     if (here.length === 0) {
       return refusal(404, "Not Found");
     }
@@ -191,24 +229,26 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       const allowed = here.map((one) => one.method).sort();
       return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
     }
+    const params = pathParams(path, route.template);
     if (route.public === true) {
-      // Present, because nothing else is public.
-      const { status, body } = (PROBES.get(path) as Probe)(app);
-      return Response.json(body, { status });
+      return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
     }
-    // The app's own clock, not the runtime's: a server built with a pinned one
-    // must verify tokens against the same instant it mints them with.
-    const principal = requestPrincipal(request.headers, options);
+    const known = await requestCaller(services, { headers: request.headers, clientAddress }, path);
+    const { principal } = known;
     if (principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_http_total");
       return refusal(401, UNAUTHENTICATED_DETAIL);
     }
-    // Present, because what is not public is a feature's.
-    const feature = FEATURE_ROUTES.find(
-      (one) => one.method === method && one.template === route.template,
-    ) as FeatureRoute;
-    const params = pathParams(path, route.template);
-    return feature.handle(services, { request, url, params, principal, clientAddress });
+    try {
+      return await route.handle(services, { request, url, params, ...known, clientAddress });
+    } catch (error) {
+      if (!(error instanceof OutputPolicyUnavailableError)) {
+        throw error;
+      }
+      // The request is in order, and it is no fault of this server's.
+      requestLogger.warn({ worker_id: error.workerId, error: error.message }, "output_policy_failed");
+      return refusal(503, "output policy unavailable");
+    }
   }
 
   /**
@@ -228,7 +268,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       logger.warn({ origin: request.headers.get("origin") }, "websocket_origin_rejected");
       return refusal(403, "origin not allowed");
     }
-    const principal = upgradePrincipal(request.headers, url.pathname, options);
+    const known = await upgradeCaller(services, { headers: request.headers, clientAddress }, url.pathname);
+    const { principal } = known;
     if (principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_ws_total");
       return refusal(401, UNAUTHENTICATED_DETAIL, { "WWW-Authenticate": "Bearer" });
@@ -238,7 +279,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return refusal(404, "Not Found");
     }
     const params = pathParams(url.pathname, socket.template);
-    return socket.open(services, { request, url, params, principal, clientAddress });
+    return socket.open(services, { request, url, params, ...known, clientAddress });
   }
 
   async function start(): Promise<Stop> {
@@ -259,6 +300,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
 
   return {
+    routes: [...routes, ...SOCKET_ROUTES],
     handle,
     upgrade,
     start,

@@ -94,9 +94,6 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     """Derive support from the served surface and scenario semantics."""
     input_data = _dict(scenario.get("input"))
     operation = input_data.get("operation")
-    if backend == "typescript":
-        # The Node server has no tunnel route.
-        return "unserved" if input_data.get("transport") == "tunnel" else "served"
     if backend == "cloudflare":
         if operation == "fragment_message" and input_data.get("transport") == "tunnel":
             return "unserved"

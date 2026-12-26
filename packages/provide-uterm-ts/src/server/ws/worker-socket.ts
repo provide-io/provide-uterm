@@ -11,7 +11,7 @@
  */
 
 import { ControlFrameDecoder, ControlFrameProtocolError, encodeControlFrame } from "../../control-channel/index.ts";
-import { WorkerCapacityError, WorkerReplacedError } from "../../hub/index.ts";
+import { closeReplaced, WorkerCapacityError, WorkerReplacedError, type WorkerSocket } from "../../hub/index.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { acceptWorkerFrame, acceptWorkerOutput, InvalidWorkerFrameError } from "../worker-inbound.ts";
 import { workerJoined, workerLeft } from "../worker-presence.ts";
@@ -35,29 +35,42 @@ export async function serveWorker(
     connection.close(1008, "authentication required");
     return;
   }
+  await attachWorker(hub, workerId, connection, arrival, async () => {
+    await hub.presence.requestSnapshot(workerId);
+    await converse(hub, workerId, connection);
+  });
+}
+
+/** Have `socket` be the worker for as long as `serve` takes. The browsers are told when it comes and goes. */
+export async function attachWorker(
+  hub: SessionHub,
+  workerId: string,
+  socket: Required<WorkerSocket>,
+  arrival: number | undefined,
+  serve: () => Promise<void>,
+): Promise<void> {
   let wasHijacked: boolean;
   try {
-    wasHijacked = hub.connections.registerWorker(workerId, connection, arrival);
+    wasHijacked = hub.joinWorker(workerId, socket, arrival);
   } catch (error) {
     if (error instanceof WorkerReplacedError) {
       hub.logger.info({ worker_id: workerId }, "worker_replaced_before_registration");
-      connection.close(1000);
+      closeReplaced(socket);
       return;
     }
     if (!(error instanceof WorkerCapacityError)) {
       throw error;
     }
-    connection.close(1008, error.message);
+    socket.close(1008, error.message);
     return;
   }
   const stopWatching = watchLeases(hub, workerId);
   try {
     await workerJoined(hub, workerId, wasHijacked);
-    await hub.presence.requestSnapshot(workerId);
-    await converse(hub, workerId, connection);
+    await serve();
   } finally {
     stopWatching();
-    await workerLeft(hub, workerId, connection);
+    await workerLeft(hub, workerId, socket);
   }
 }
 

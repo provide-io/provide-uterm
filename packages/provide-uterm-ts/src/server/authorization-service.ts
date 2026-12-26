@@ -1,0 +1,174 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * What a caller may do here, by their own sign-in and by the tunnel link they
+ * hold beside it.
+ *
+ * Port of `provide.uterm.server.authorization.AuthorizationService`. A link is
+ * for the terminal: a share link shows it and a control link drives it. Whatever
+ * is about the session itself, or outlives the link, is judged by who signed in,
+ * so a method that does not ask about a link does not honour one by accident.
+ */
+
+import type { BrowserRole } from "../hub/index.ts";
+import { pyStrip } from "../pycompat/index.ts";
+import { ADMIN_ONLY_CONNECTOR_TYPES } from "../serverconfig/index.ts";
+import type { AuthorizableSession, Capability } from "./authorization.ts";
+import {
+  type AuthorizableProfile,
+  type AuthorizationProvider,
+  type Caller,
+  LOCAL_AUTHORIZATION,
+} from "./authorization-provider.ts";
+import { ShareViewerRevocations } from "./viewer-revocation.ts";
+
+const BROWSER_ROLES: readonly BrowserRole[] = ["viewer", "operator", "admin"];
+
+/** Whether a caller holds a tunnel link and did not sign in: they go by the link's name. */
+function isOnlyALink({ link, subject_id }: Caller): boolean {
+  return link !== undefined && link.subject_id === subject_id;
+}
+
+/** Who a caller is: whoever signed in and, unless it does not count, the holder of their link. */
+function identities(caller: Caller, byLink = true): readonly Caller[] {
+  const { link, ...own } = caller;
+  if (link === undefined) {
+    return [caller];
+  }
+  return [...(byLink ? [link] : []), ...(isOnlyALink(caller) ? [] : [own])];
+}
+
+/** Whether one of `callers` may, asked one after the other. */
+async function anyOf(callers: readonly Caller[], may: (caller: Caller) => Promise<boolean>): Promise<boolean> {
+  for (const caller of callers) {
+    if (await may(caller)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Decides for the server, by the rules of `provider`. */
+export class Authorization implements AuthorizationProvider {
+  /** The share viewers whose access was taken back. */
+  readonly revocations = new ShareViewerRevocations();
+  readonly #provider: AuthorizationProvider;
+
+  constructor(provider: AuthorizationProvider = LOCAL_AUTHORIZATION) {
+    this.#provider = provider;
+  }
+
+  /**
+   * Who judges a caller by their own sign-in.
+   *
+   * Nobody signed in when all there is is a link. That is no case for a policy
+   * engine: the server's own rules allow nothing to somebody without a role.
+   */
+  #judgeOf(caller: Caller): AuthorizationProvider {
+    return isOnlyALink(caller) ? LOCAL_AUTHORIZATION : this.#provider;
+  }
+
+  hasCapability(caller: Caller, capability: Capability): Promise<boolean> {
+    return this.#judgeOf(caller).hasCapability(caller, capability);
+  }
+
+  isAdmin(caller: Caller): Promise<boolean> {
+    return this.#judgeOf(caller).isAdmin(caller);
+  }
+
+  /**
+   * Whether a caller may have to do with sessions of this kind at all.
+   *
+   * Some are for admins alone, whoever owns such a session and whatever its
+   * visibility, and no link opens one. Asked ahead of the provider, so that none
+   * lets anybody else in.
+   */
+  async canUseConnector(caller: Caller, connectorType: string): Promise<boolean> {
+    return (
+      !ADMIN_ONLY_CONNECTOR_TYPES.has(pyStrip(connectorType)) || (!isOnlyALink(caller) && (await this.isAdmin(caller)))
+    );
+  }
+
+  async isOwner(caller: Caller, session: AuthorizableSession): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) && this.#judgeOf(caller).isOwner(caller, session)
+    );
+  }
+
+  canCreateSession(caller: Caller): Promise<boolean> {
+    return this.#judgeOf(caller).canCreateSession(caller);
+  }
+
+  async canReadProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, profile.connector_type)) &&
+      this.#judgeOf(caller).canReadProfile(caller, profile)
+    );
+  }
+
+  async canMutateProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, profile.connector_type)) &&
+      this.#judgeOf(caller).canMutateProfile(caller, profile)
+    );
+  }
+
+  /** Whether a caller may do `action` to a session. A link counts for nothing here. */
+  async canMutateSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) &&
+      this.#judgeOf(caller).canMutateSession(caller, session, action)
+    );
+  }
+
+  /**
+   * Whether a caller may do `action` at a session's terminal, by a control link
+   * or by who they are: hijacking, typing and the input mode.
+   */
+  async canDriveSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) &&
+      anyOf(identities(caller), (one) => this.#provider.canMutateSession(one, session, action))
+    );
+  }
+
+  /** Whether a caller may see a session, by who they are or, unless `byLink` is off, by a link. */
+  canReadSession(caller: Caller, session: AuthorizableSession, { byLink = true } = {}): Promise<boolean> {
+    return this.#reads(caller, byLink, session, (one) => this.#provider.canReadSession(one, session));
+  }
+
+  canReadRecording(caller: Caller, session: AuthorizableSession): Promise<boolean> {
+    return this.#reads(caller, true, session, (one) => this.#provider.canReadRecording(one, session));
+  }
+
+  /** Asked before the provider, so that none lets a viewer in whose access was taken back. */
+  async #reads(
+    caller: Caller,
+    byLink: boolean,
+    session: AuthorizableSession,
+    may: (caller: Caller) => Promise<boolean>,
+  ): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) &&
+      anyOf(
+        identities(caller, byLink),
+        async (one) => !this.revocations.revoked(one, session.session_id) && (await may(one)),
+      )
+    );
+  }
+
+  /** The higher of what a browser is by its caller's sign-in and by their link. */
+  async browserRole(caller: Caller, session: AuthorizableSession): Promise<BrowserRole> {
+    if (!(await this.canUseConnector(caller, session.connector_type))) {
+      return "viewer";
+    }
+    const roles: BrowserRole[] = [];
+    for (const one of identities(caller)) {
+      roles.push(await this.#provider.browserRole(one, session));
+    }
+    return BROWSER_ROLES.findLast((role) => roles.includes(role)) as BrowserRole;
+  }
+}

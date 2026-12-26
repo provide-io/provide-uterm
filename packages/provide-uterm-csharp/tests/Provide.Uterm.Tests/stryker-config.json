@@ -59,6 +59,6 @@
     "ignore-mutations": [],
     "ignore-methods": [],
     "report-file-name": "mutation-report",
-    "break-on-initial-test-failure": false
+    "break-on-initial-test-failure": true
   }
 }

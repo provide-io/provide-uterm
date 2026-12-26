@@ -590,6 +590,19 @@ describe("FanOutController sequential send", () => {
     expect(result.results[0]?.ok).toBe(true);
   });
 
+  it("looks for the pattern in all of a long output, in the case it is written in", async () => {
+    for (const [said, asked] of [
+      ["FAILED", ["w1"]],
+      ["Failed", ["w1", "w2"]],
+    ] as const) {
+      const { hub, controller } = build();
+      await seed(controller, ["w1", "w2"], { mode: "sequential", stopOnFirstError: true, errorPattern: "FAILED" });
+      hub.outputs.set("w1", `${"x".repeat(20_000)}${said}${"x".repeat(20_000)}`);
+      await controller.send("g1", "deploy", actor("alice"));
+      expect(hub.sent.map((entry) => entry.workerId)).toStrictEqual(asked);
+    }
+  });
+
   it("keeps going when the pattern does not match", async () => {
     const { hub, controller } = build();
     await seed(controller, ["w1", "w2"], { mode: "sequential", stopOnFirstError: true, errorPattern: "FAILED" });

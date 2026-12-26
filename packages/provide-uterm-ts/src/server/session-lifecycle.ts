@@ -59,8 +59,6 @@ export interface SessionLifecycleOptions {
   /** `security.block_private_connector_targets`. */
   blockPrivateConnectorTargets?: boolean | undefined;
   resolve?: Resolver | undefined;
-  /** Told as a session goes, in the same step: no other can have its id yet. */
-  onRemoved?: ((sessionId: string) => void) | undefined;
   /** Wall seconds. */
   now?: (() => number) | undefined;
   logger?: Logger | undefined;
@@ -70,6 +68,8 @@ export interface SessionLifecycleOptions {
 }
 
 export class SessionLifecycle {
+  /** Told as a session goes, in the same step: no other can have its id yet. */
+  readonly onRemoved: ((sessionId: string) => void)[] = [];
   readonly #options: SessionLifecycleOptions;
   readonly #registry: SessionRegistry;
   readonly #hub: SessionHub;
@@ -159,14 +159,21 @@ export class SessionLifecycle {
   /**
    * Add a session, and start it if it asks for that.
    *
+   * @param options.dials Whether it has a connector that goes somewhere. The
+   *   program that shares a session by a tunnel comes here instead.
    * @throws {SessionValidationError} When `payload` is no session.
    * @throws {SessionConflictError} When there is one of that name, or no room.
    */
-  async create(payload: Readonly<Record<string, unknown>>): Promise<SessionRuntimeStatus> {
+  async create(
+    payload: Readonly<Record<string, unknown>>,
+    { dials = true }: { dials?: boolean } = {},
+  ): Promise<SessionRuntimeStatus> {
     const createdAt = new Date(Math.trunc((this.#options.now ?? (() => Date.now() / 1000))() * 1000)).toISOString();
     const definition = sessionFromBody(payload, this.#options.defaultVisibility ?? "public", createdAt);
     const sessionId = definition.session_id;
-    await this.#mayReach(definition.connector_type, definition.connector_config);
+    if (dials) {
+      await this.#mayReach(definition.connector_type, definition.connector_config);
+    }
     const release = await this.#reserve(sessionId);
     try {
       // A recording left under this id, by a session from before a restart,
@@ -241,7 +248,9 @@ export class SessionLifecycle {
     clearTimeout(this.#lingering.get(sessionId));
     this.#lingering.delete(sessionId);
     this.#registry.remove(sessionId);
-    this.#options.onRemoved?.(sessionId);
+    for (const told of this.onRemoved) {
+      told(sessionId);
+    }
     const release = this.#hold(sessionId);
     try {
       const timeoutMs = this.#options.removalStopTimeoutMs ?? REMOVAL_STOP_TIMEOUT_MS;
@@ -280,6 +289,11 @@ export class SessionLifecycle {
       }
     }, this.#options.ephemeralGraceMs ?? EPHEMERAL_GRACE_MS);
     this.#lingering.set(sessionId, timer);
+  }
+
+  /** Say whether the program that shares a session by a tunnel is there. */
+  setTunnelConnected(sessionId: string, connected: boolean): void {
+    this.#runtimes.setTunnelConnected(sessionId, connected);
   }
 
   /** Begin a session. It is `starting` at once, and up some time after. */

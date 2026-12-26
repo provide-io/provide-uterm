@@ -16,16 +16,21 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { registerConnector, type SessionConnector } from "../connectors/index.ts";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { deepMerge, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
+import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
 import { must } from "../testing/golden.ts";
+import { governanceAnswer, governanceProbes } from "../testing/governance-setting-probes.ts";
+import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
+import { tunnelProbes } from "../testing/tunnel-setting-probes.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { EPHEMERAL_GRACE_MS } from "./session-lifecycle.ts";
 import { SETTING_SUPPORT } from "./setting-support-table.ts";
@@ -53,11 +58,15 @@ const REFUSED = "refused";
 /** What a server is given, over what every one here is. */
 const over = (...documents: Document[]): Document => documents.reduce((whole, one) => deepMerge(whole, one), {});
 
+/** What every token here says unless it says otherwise. */
+function usual() {
+  const now = Math.trunc(Date.now() / 1000);
+  return { sub: "alice", iss: "provide-uterm", aud: "provide-uterm-server", iat: now - 60, exp: now + 60 };
+}
+
 /** The status `path` answers a caller with these claims, or the server's own token. */
 async function status(server: BootstrappedServer, claims: Document | undefined, path = "/api/sessions/one") {
-  const now = Math.trunc(Date.now() / 1000);
-  const usual = { sub: "alice", iss: "provide-uterm", aud: "provide-uterm-server", iat: now - 60, exp: now + 60 };
-  const token = claims === undefined ? server.token : encodeJwt({ ...usual, ...claims }, JWT_SECRET);
+  const token = claims === undefined ? server.token : encodeJwt({ ...usual(), ...claims }, JWT_SECRET);
   const headers = { authorization: `Bearer ${token}` };
   return (await server.app.handle(new Request(`${BASE}${path}`, { headers }))).status;
 }
@@ -136,12 +145,26 @@ const second =
 
 const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): string => {
   const now = Math.trunc(Date.now() / 1000);
-  const claims = { sub, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: now, exp: now + 60 };
+  const claims = {
+    sub,
+    roles,
+    tenant_id: "acme",
+    iss: "provide-uterm",
+    aud: "provide-uterm-server",
+    iat: now,
+    exp: now + 60,
+  };
   return encodeJwt(claims, server.auth.jwt_public_key_pem as string);
 };
 const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
   authorization: `Bearer ${tokenFor(server, sub, roles)}`,
 });
+
+/** What `part` finds in the page at `path`, with the cookies it sets. */
+const page = (path: string, part: RegExp) => async (server: BootstrappedServer) => {
+  const answer = await server.app.handle(new Request(`${BASE}${path}`, { headers: bearer(server) }));
+  return part.exec([...answer.headers.getSetCookie(), await answer.text()].join("\n"))?.[1];
+};
 
 /** Connect to the session as a worker or a browser, and stay until the test is over. */
 async function connect(server: BootstrappedServer, as: "worker" | "browser", headers: Record<string, string>) {
@@ -158,12 +181,28 @@ const sockets: FakeSocket[] = [];
 
 const directories = [0, 1].map(() => mkdtempSync(join(tmpdir(), "uterm-setting-"))) as [string, string];
 let engine: Server;
+const issuer = new Issuer();
 let engineUrl: string;
 /** The settings the last telnet session was built with. */
 let built: Document = {};
 beforeAll(async () => {
-  engine = createServer((request, response) => {
-    setTimeout(() => response.end('{"action": "allow"}'), request.url === "/slow" ? 250 : 0);
+  engine = createServer(async (request, response) => {
+    const path = request.url as string;
+    const question = await text(request);
+    if (path.endsWith("/slow")) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (path === "/jwks") {
+      response.end(issuer.keySet());
+    } else if (path.startsWith("/idp")) {
+      const { status: code, headers, body } = idpAnswer(path, question);
+      response.writeHead(code, headers).end(body);
+    } else if (path.startsWith("/governance")) {
+      const { headers, body } = governanceAnswer(path, question, request.headers);
+      response.writeHead(200, headers).end(body);
+    } else {
+      response.end('{"action": "allow"}');
+    }
   });
   engine.on("connect", (_request, socket) => {
     proxied = true;
@@ -193,6 +232,13 @@ const session = (fields: Document): Document => ({ sessions: [{ session_id: "one
 
 /** Built once the listeners are up: some rows name one. */
 const PROBES: Readonly<Record<string, () => Probe>> = {
+  ...tunnelProbes,
+  ...governanceProbes(() => engineUrl),
+  ...authProbes(
+    () => engineUrl,
+    issuer,
+    (claims) => encodeJwt({ ...usual(), ...claims }, JWT_SECRET),
+  ),
   "server.host": () => ({ set: { server: { host: "0.0.0.0" } }, ask: started, answers: ["started", REFUSED] }),
   "auth.mode": () => ({ set: JWT, ask: ({ token }) => token !== "", answers: [true, false] }),
   "auth.jwt_issuer": () => ({
@@ -210,6 +256,12 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   "auth.jwt_public_key_pem": () => ({
     given: JWT,
     set: { auth: { jwt_public_key_pem: OTHER } },
+    ask: asking({ roles: ["admin"] }, "/api/sessions"),
+    answers: [200, 401],
+  }),
+  "auth.jwt_algorithms": () => ({
+    given: JWT,
+    set: { auth: { jwt_algorithms: ["HS512"] } },
     ask: asking({ roles: ["admin"] }, "/api/sessions"),
     answers: [200, 401],
   }),
@@ -371,6 +423,104 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [false, true],
   }),
 
+  fanout_allow_unknown_members: () => ({
+    given: JWT,
+    set: { fanout_allow_unknown_members: true },
+    ask: async (server) =>
+      (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["ghost"] }, bearer(server))).status,
+    answers: [400, 200],
+  }),
+
+  "server.title": () => ({
+    given: JWT,
+    set: { server: { title: "Elsewhere" } },
+    ask: page("/app/", /<title>(.*?)</),
+    answers: ["provide-uterm-server", "Elsewhere"],
+  }),
+  "auth.principal_cookie": () => ({
+    given: JWT,
+    set: { auth: { principal_cookie: "who" } },
+    ask: page("/app/", /(\w+)=alice/),
+    answers: ["uterm_principal", "who"],
+  }),
+  "auth.surface_cookie": () => ({
+    given: JWT,
+    set: { auth: { surface_cookie: "side" } },
+    ask: page("/app/", /(\w+)=operator;/),
+    answers: ["uterm_surface", "side"],
+  }),
+  "ui.app_path": () => ({
+    given: JWT,
+    set: { ui: { app_path: "/elsewhere" } },
+    ask: page("/elsewhere/", /"app_path": "(.*?)"/),
+    answers: [undefined, "/elsewhere"],
+  }),
+  "ui.assets_path": () => ({
+    given: JWT,
+    set: { ui: { assets_path: "/elsewhere" } },
+    ask: page("/app/", /"assets_path": "(.*?)"/),
+    answers: ["/_terminal", "/elsewhere"],
+  }),
+  "ui.xterm_cdn": () => ({
+    given: JWT,
+    set: { ui: { xterm_cdn: "/x" } },
+    ask: page("/app/", /src='([^']*)\/lib\/xterm.js'/),
+    answers: [expect.stringContaining("@xterm/xterm@"), "/x"],
+  }),
+  "ui.fitaddon_cdn": () => ({
+    given: JWT,
+    set: { ui: { fitaddon_cdn: "/x" } },
+    ask: page("/app/", /src='([^']*)\/lib\/addon-fit.js'/),
+    answers: [expect.stringContaining("@xterm/addon-fit@"), "/x"],
+  }),
+  "ui.fonts_cdn": () => ({
+    given: JWT,
+    set: { ui: { fonts_cdn: "/x" } },
+    ask: page("/app/", /<link href='([^']*)' rel/),
+    answers: [expect.stringContaining("family="), "/x"],
+  }),
+  "ui.xterm_cdn_integrity": () => ({
+    given: JWT,
+    set: { ui: { xterm_cdn_integrity: "sha384-x" } },
+    ask: page("/app/", /xterm.js' integrity='(.*?)'/),
+    answers: [undefined, "sha384-x"],
+  }),
+  "ui.fitaddon_cdn_integrity": () => ({
+    given: JWT,
+    set: { ui: { fitaddon_cdn_integrity: "sha384-x" } },
+    ask: page("/app/", /addon-fit.js' integrity='(.*?)'/),
+    answers: [undefined, "sha384-x"],
+  }),
+
+  graphical_targets: () => ({
+    given: JWT,
+    set: { graphical_targets: [{ target_id: "t", tenant_id: "acme", protocol: "memory" }] },
+    ask: async (server) => (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server))).body.total,
+    answers: [0, 1],
+  }),
+
+  "profiles.directory": () => ({
+    given: { ...JWT, profiles: { directory: directories[0] } },
+    set: { profiles: { directory: directories[1] } },
+    ask: async (server) => {
+      await ask(server, "POST", "/api/profiles", {}, bearer(server));
+      return directories.map((path) => readdirSync(path).includes("profiles.json"));
+    },
+    // What the first one wrote stays.
+    answers: [
+      [true, false],
+      [true, true],
+    ],
+  }),
+
+  "webhooks.allow_loopback_destinations": () => ({
+    given: { ...JWT, server: { host: "0.0.0.0" } },
+    set: { webhooks: { allow_loopback_destinations: true } },
+    ask: async (server) =>
+      (await ask(server, "POST", "/api/sessions/provide-shell/webhooks", { url: engineUrl }, bearer(server))).status,
+    answers: [422, 200],
+  }),
+
   "governance.policy_webhook_url": () => ({
     set: { governance: { policy_webhook_url: engineUrl } },
     ask: policy,
@@ -456,7 +606,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     given: session({ auto_start: false }),
     set: session({ auto_start: false, ephemeral: true }),
     ask: async ({ hub, registry }) => {
-      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       hub.browserLeft("one");
       await vi.advanceTimersByTimeAsync(EPHEMERAL_GRACE_MS);
       vi.useRealTimers();

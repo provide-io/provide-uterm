@@ -25,13 +25,17 @@ const MAX_CLOSE_REASON_BYTES = 123;
 /** One open WebSocket. */
 export interface SocketConnection extends WorkerSocket {
   /**
-   * The next message, as control-channel text.
+   * The next message, as control-channel text: a binary one has a character for each byte.
    *
    * Nothing once the connection is over, or when none came in `idleS` seconds.
    */
   receive(idleS: number): Promise<string | undefined>;
+  /** The next message as it came, text or bytes, by the rules of {@link receive}. */
+  receiveMessage(idleS: number): Promise<string | Uint8Array | undefined>;
   /** Write one message. Rejects when the connection is over or its peer has stopped reading. */
   sendText(payload: string): Promise<void>;
+  /** Write one binary message, and wait until it is on its way. Rejects when the connection is over. */
+  sendBytes(payload: Uint8Array): Promise<void>;
   /** End the connection. What was sent before goes out first. */
   close(code: number, reason?: string): void;
 }

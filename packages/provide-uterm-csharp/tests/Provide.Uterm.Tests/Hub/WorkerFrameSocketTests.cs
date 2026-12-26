@@ -1,0 +1,96 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.TunnelClient;
+using static Provide.Uterm.Tests.SecurityCorpus;
+
+namespace Provide.Uterm.Tests.Hub;
+
+/// <summary>
+/// What comes of a frame that nobody can read, over the sockets of a worker, a tunnel and
+/// a viewer, against testdata/workerframes_golden.json, a copy of the TypeScript corpus
+/// that is recorded from Python.
+/// </summary>
+public sealed class WorkerFrameSocketTests
+{
+    private const string Corpus = "workerframes_golden.json";
+
+    [Theory]
+    [InlineData("worker", 19)]
+    [InlineData("tunnel_http", 14)]
+    [InlineData("tunnel_control", 8)]
+    public async Task One_bad_frame_ends_nothing(string section, int count)
+    {
+        var said = Golden(Corpus, "still_here").GetString()!;
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Clock = new ManualClock(Golden(Corpus, "now").GetDouble()),
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, clock: hub.Clock),
+        });
+        var number = 0;
+        foreach (var row in Rows(Corpus, section, count))
+        {
+            var id = $"w{number++}";
+            var payload = Encoding.UTF8.GetBytes(Text(row, "payload")!);
+            using var worker = await WorkerAsync(s, section == "worker" ? $"/ws/worker/{id}/term" : $"/tunnel/{id}");
+            while (s.Hub.Registry.Get(id)?.WorkerWs is null) await Task.Delay(5);
+            using var viewer = await s.BrowserAsync(s.AdminToken, id);
+            var state = "";
+            while (state != "hijack_state") state = (string)(await FramesAsync(viewer))[^1]["type"]!;
+            await s.Hub.BrowsersStartedAsync();
+
+            if (section == "worker")
+            {
+                await worker.SendAsync(
+                    Encoding.UTF8.GetBytes($"\u0010\u0002{payload.Length:x8}:{Text(row, "payload")}"), WebSocketMessageType.Text, true, default);
+                if (row.GetProperty("closed").ValueKind == JsonValueKind.Null) await worker.SendAsync(Encoding.UTF8.GetBytes(said), WebSocketMessageType.Text, true, default);
+            }
+            else
+            {
+                var channel = section == "tunnel_http" ? TunnelProtocol.ChannelHttp : TunnelProtocol.ChannelControl;
+                await worker.SendAsync(TunnelCodec.EncodeFrame(channel, payload), WebSocketMessageType.Binary, true, default);
+                await worker.SendAsync(
+                    TunnelCodec.EncodeFrame(TunnelProtocol.ChannelData, Encoding.UTF8.GetBytes(said)), WebSocketMessageType.Binary, true, default);
+            }
+
+            var seen = new List<Dictionary<string, object?>>();
+            var over = false;
+            while (!over)
+            {
+                foreach (var frame in await FramesAsync(viewer))
+                {
+                    over = frame.GetValueOrDefault("type") is "worker_disconnected" || Equals(frame.GetValueOrDefault("data"), said);
+                    if (over) Assert.Equal((id, row.GetProperty("closed").ValueKind != JsonValueKind.Null), (id, frame["type"] is "worker_disconnected"));
+                    else if (frame.GetValueOrDefault("type") is not "presence_sync") seen.Add(frame); // Who else is here, which the recorded hub had no part for.
+                }
+            }
+
+            var actual = JsonSerializer.SerializeToElement(seen);
+            Assert.True(JsonElement.DeepEquals(row.GetProperty("viewer"), actual), $"{Text(row, "name")}\nexpected {row.GetProperty("viewer")}\nactual   {actual}");
+            if (row.GetProperty("closed") is { ValueKind: JsonValueKind.Number } closed)
+            {
+                while (await C100Server.NextMessageAsync(worker) is not null) { }
+                Assert.Equal(closed.GetInt32(), (int)worker.CloseStatus!.Value);
+            }
+        }
+    }
+
+    private static async Task<ClientWebSocket> WorkerAsync(C100Server s, string path)
+    {
+        var worker = new ClientWebSocket();
+        worker.Options.SetRequestHeader("Authorization", "Bearer " + s.Config.Auth.WorkerBearerToken);
+        await worker.ConnectAsync(new Uri($"ws{s.BaseUrl[4..]}{path}"), CancellationToken.None);
+        return worker;
+    }
+
+    private static async Task<List<Dictionary<string, object?>>> FramesAsync(ClientWebSocket viewer) =>
+        [.. new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(viewer))!).OfType<ControlChunk>().Select(one => one.Control)];
+}

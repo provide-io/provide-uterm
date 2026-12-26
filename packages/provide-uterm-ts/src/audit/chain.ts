@@ -232,8 +232,29 @@ export function verifyRecords(
   return { ok: true, count, head_seq: lastSeq, head_hash: lastHash, first_bad_seq: undefined, reason: undefined };
 }
 
-/** A string — with the colon after it, where it names a field — or a bracket. */
-const FIELD_OR_BRACKET = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}[\]]/g;
+/**
+ * Where the text ends that `json` has at `start`, its quotes included.
+ *
+ * Looked for from one escape to the next: a pattern of the whole text gives up
+ * on one with millions of them. Text that has no end goes to the end of `json`.
+ */
+export function endOfText(json: string, start: number): number {
+  const special = /["\\]/g;
+  special.lastIndex = start + 1;
+  for (let found = special.exec(json); found !== null; found = special.exec(json)) {
+    if (found[0] === '"') {
+      return special.lastIndex;
+    }
+    special.lastIndex += 1;
+  }
+  return json.length;
+}
+
+const isColonNext = (json: string, at: number): boolean => {
+  const colon = /\s*:/y;
+  colon.lastIndex = at;
+  return colon.test(json);
+};
 
 /**
  * How deep `json` nests, or nothing when an object in it names a field twice.
@@ -246,20 +267,25 @@ const FIELD_OR_BRACKET = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}[\]]/g;
 function nestingOf(json: string): number | undefined {
   const open: Set<string>[] = [];
   let deepest = 0;
-  for (const [token, name, colon] of json.matchAll(FIELD_OR_BRACKET)) {
+  const next = /["{}[\]]/g;
+  for (let found = next.exec(json); found !== null; found = next.exec(json)) {
+    const token = found[0];
     if (token === "{" || token === "[") {
       open.push(new Set());
       deepest = Math.max(deepest, open.length);
     } else if (token === "}" || token === "]") {
       open.pop();
-    } else if (colon !== undefined) {
-      const fields = open.at(-1) as Set<string>;
-      // Decoded, since an escape spells the same name another way.
-      const field = JSON.parse(name as string) as string;
-      if (fields.has(field)) {
-        return undefined;
+    } else {
+      next.lastIndex = endOfText(json, found.index);
+      if (isColonNext(json, next.lastIndex)) {
+        const fields = open.at(-1) as Set<string>;
+        // Decoded, since an escape spells the same name another way.
+        const field = JSON.parse(json.slice(found.index, next.lastIndex)) as string;
+        if (fields.has(field)) {
+          return undefined;
+        }
+        fields.add(field);
       }
-      fields.add(field);
     }
   }
   return deepest;

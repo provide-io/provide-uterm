@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { AuditChain, type LogFile, MAX_AUDIT_LINE_BYTES, openLog, verifyAuditLog } from "./index.ts";
+import { AuditChain, GENESIS_HASH, type LogFile, openLog, resumeAuditLog, verifyAuditLog } from "./index.ts";
 
 const { written: ROWS } = loadGolden<{
   written: {
@@ -71,38 +71,48 @@ describe("a record", () => {
     ["a number that is none", { a: Number.NaN }, "it has no JSON form"],
     ["two names that would be one", { "\ud800": 1, "\udfff": 2 }, '{"\\ud800":1,"\\udfff":2}'],
     ["a long text", { a: "x".repeat(600) }, undefined],
-    ["a line that is too long", { a: "x".repeat(1000) }, "it is too long"],
-    ["a line that is too long in bytes only", { a: "\u2603".repeat(400) }, "it is too long"],
   ])("does not break the log: %s", (_name, detail, text) => {
-    const chain = new AuditChain(path, { maxLineBytes: 1000 });
+    const chain = new AuditChain(path);
     chain.append({ action: "a", detail });
     chain.append({ action: "b" });
     expect(verifyAuditLog(log(), { expectedHead: chain.head })).toMatchObject({ ok: true, count: 2 });
     expect(details()).toEqual([text === undefined ? detail : { unrepresentable: text }, {}]);
   });
 
-  it("is refused when not even its names fit on a line", () => {
-    const chain = new AuditChain(path, { maxLineBytes: 1000 });
-    expect(() => chain.append({ action: "a", principal: "p".repeat(1000) })).toThrow(
-      "the record is too long for a line",
-    );
+  it("is refused when nothing of it could be read back", () => {
+    let now = Number.NaN;
+    const chain = new AuditChain(path, { now: () => now });
+    expect(() => chain.append({ action: "a" })).toThrow("the record has no JSON form");
     expect(existsSync(path)).toBe(false);
+    now = 1;
     chain.append({ action: "b" });
     expect(verifyAuditLog(log())).toMatchObject({ ok: true, count: 1 });
   });
 });
 
-it("writes a line no longer than any reader has to take", () => {
-  expect(MAX_AUDIT_LINE_BYTES).toBe(16 * 1024 * 1024);
-  const line = (chars: number, maxLineBytes: number) => {
-    rmSync(path, { force: true });
-    const chain = new AuditChain(path, { maxLineBytes, now: () => 1, mono: () => 1n });
-    chain.append({ action: "a", detail: { a: "x".repeat(chars) } });
-    return log();
-  };
-  const whole = line(400, 10_000);
-  expect(line(400, whole.length)).toEqual(whole);
-  expect(line(400, whole.length - 1).toString()).toContain('"unrepresentable"');
+describe("a record of any length", () => {
+  const MANY = 17 * 1024 * 1024;
+
+  it.each([
+    ["of plain text", { a: "x".repeat(MANY) }],
+    ["of text that is escaped", { a: '\n"'.repeat(MANY / 4) }],
+    ["of text outside of ASCII", { a: "\u2603".repeat(MANY / 3) }],
+    ["of many values", { a: Array.from({ length: 200_000 }, (_, index) => `${index}`) }],
+    ["of many names", Object.fromEntries(Array.from({ length: 100_000 }, (_, index) => [`n${index}`, "x"]))],
+  ])("is written whole and verifies, and so does the one behind it: %s", { timeout: 60_000 }, (_name, detail) => {
+    const chain = new AuditChain(path);
+    chain.append({ action: "a", detail });
+    chain.append({ action: "b" });
+    const contents = log();
+    expect(contents.includes("unrepresentable")).toBe(false);
+    expect(verifyAuditLog(contents, { expectedHead: chain.head })).toMatchObject({ ok: true, count: 2 });
+    expect(AuditChain.resume(path, chain.head)).toMatchObject({ alarm: undefined, torn: undefined });
+    // The crash that cuts it short is no tampering.
+    const cut = contents.subarray(0, contents.indexOf(10) - 80);
+    const { torn, ...resumed } = resumeAuditLog(cut, undefined);
+    expect(resumed).toMatchObject({ alarm: undefined, head: [0, GENESIS_HASH] });
+    expect(torn?.length).toBe(cut.length);
+  });
 });
 
 describe("the file", () => {

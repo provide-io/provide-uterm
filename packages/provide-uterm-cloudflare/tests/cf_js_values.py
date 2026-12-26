@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 
 class JsNull:
@@ -46,9 +46,79 @@ class JsArray(list[Any]):
     """What ``to_js`` makes of a list."""
 
 
-def to_js(value: object) -> JsArray:
+class JsProxy:
+    """A function of Python in the hands of JavaScript, until it is destroyed."""
+
+    alive: ClassVar[set[JsProxy]] = set()
+
+    def __init__(self, function: Callable[..., Any]) -> None:
+        self._function = function
+        self.alive.add(self)
+
+    def __call__(self, *args: Any) -> Any:
+        assert self in self.alive, "called after it was destroyed"
+        return self._function(*args)
+
+    def destroy(self) -> None:
+        self.alive.remove(self)
+
+
+class JsObject:
+    """``Object``, of which the Worker uses ``fromEntries`` only."""
+
+    @staticmethod
+    def fromEntries(entries: Any) -> SimpleNamespace:  # noqa: N802
+        return SimpleNamespace(**dict(entries))
+
+
+def to_js(value: object, *, dict_converter: Callable[[Any], Any] | None = None) -> Any:
+    if isinstance(value, dict):
+        assert dict_converter is not None, "a dict without a converter becomes a Map"
+        for part in value.values():
+            assert isinstance(part, JsProxy), "a bare function is gone when the call that made it returns"
+        return dict_converter(value.items())
     assert isinstance(value, list), "only lists are converted without a dict_converter"
     return JsArray(value)
+
+
+class JsTextEncoder:
+    @classmethod
+    def new(cls) -> JsTextEncoder:
+        return cls()
+
+    def encode(self, text: str) -> bytes:
+        return text.encode()
+
+
+class JsReadableStream:
+    """``ReadableStream``: asks its source for the next piece when somebody reads."""
+
+    _source: SimpleNamespace
+    _open: bool
+
+    @classmethod
+    def new(cls, source: SimpleNamespace) -> JsReadableStream:
+        made = cls()
+        made._source = source
+        made._open = True
+        return made
+
+    def read(self) -> bytes | None:
+        """The next piece, or ``None`` at the end."""
+        pieces: list[bytes] = []
+        if self._open:
+            self._source.pull(SimpleNamespace(enqueue=pieces.append, close=self._close))
+        return pieces[0] if pieces else None
+
+    def cancel(self) -> None:
+        self._close()
+        self._source.cancel("not wanted any more")
+
+    def text(self) -> str:
+        return b"".join(iter(self.read, None)).decode()
+
+    def _close(self) -> None:
+        self._open = False
 
 
 class JsRequest:

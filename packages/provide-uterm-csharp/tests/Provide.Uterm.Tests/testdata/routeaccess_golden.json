@@ -1,0 +1,786 @@
+{
+  "manager": [
+    {
+      "method": "DELETE",
+      "path": "/agent/{agent_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/cancel-command",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/agent/{agent_id}/details",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/agent/{agent_id}/events",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/pause",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/register",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/restart",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/resume",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/agent/{agent_id}/session-data",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/set-directive",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/set-goal",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/agent/{agent_id}/status",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/agent/{agent_id}/status",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/agents",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/docs",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/docs",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/docs/oauth2-redirect",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/docs/oauth2-redirect",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/openapi.json",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/openapi.json",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/redoc",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/redoc",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/bust-respawn",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/clear",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/kill-all",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/prune",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/resume",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/spawn",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/swarm/spawn-batch",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/swarm/status",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/swarm/timeseries/info",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/swarm/timeseries/recent",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/swarm/timeseries/summary",
+      "status": 401
+    },
+    {
+      "method": "WS",
+      "path": "/ws/mcp-client",
+      "status": 4403
+    },
+    {
+      "method": "WS",
+      "path": "/ws/swarm",
+      "status": 4403
+    }
+  ],
+  "server": [
+    {
+      "method": "GET",
+      "path": "/_terminal/{path}",
+      "status": 404
+    },
+    {
+      "method": "GET",
+      "path": "/api/approvals",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/{request_id}/approve",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/{request_id}/reject",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/connect",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/durability/capabilities",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/fanout/groups",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/fanout/groups",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/fanout/groups/{group_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/fanout/groups/{group_id}/grants",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/fanout/groups/{group_id}/send",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/graphical-targets",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/graphical-targets",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/graphical-targets/{target_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/graphical-targets/{target_id}",
+      "status": 401
+    },
+    {
+      "method": "PUT",
+      "path": "/api/graphical-targets/{target_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/keys",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/keys",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/keys/{key_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/pam-events",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/previous-sessions",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/previous-sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/previous-sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "PUT",
+      "path": "/api/profiles",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "PUT",
+      "path": "/api/profiles/{profile_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/profiles/{profile_id}/connect",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/security-posture",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "PUT",
+      "path": "/api/sessions",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "PUT",
+      "path": "/api/sessions/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/analyze",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/annotate",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/clear",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/connect",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/disconnect",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/events",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/events/stream",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/events/watch",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/mode",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/recording",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/recording/download",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/recording/entries",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/restart",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/snapshot",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/viewers/revoke",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "PUT",
+      "path": "/api/sessions/{session_id}/webhooks",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}/webhooks/{webhook_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/tunnels",
+      "status": 401
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/tunnels/{tunnel_id}/tokens",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/tunnels/{tunnel_id}/tokens/rotate",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/app/",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/app/connect",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/app/inspect/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/app/operator/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/app/replay/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/app/session/{session_id}",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/docs",
+      "status": 200
+    },
+    {
+      "method": "HEAD",
+      "path": "/docs",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/docs/oauth2-redirect",
+      "status": 200
+    },
+    {
+      "method": "HEAD",
+      "path": "/docs/oauth2-redirect",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/openapi.json",
+      "status": 200
+    },
+    {
+      "method": "HEAD",
+      "path": "/openapi.json",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/readyz",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/redoc",
+      "status": 200
+    },
+    {
+      "method": "HEAD",
+      "path": "/redoc",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/s/{session_id}",
+      "status": 302
+    },
+    {
+      "method": "WS",
+      "path": "/tunnel/{worker_id}",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/disconnect_worker",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/gui/attach",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/acquire",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/events",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/drag",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/key",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/type",
+      "status": 401
+    },
+    {
+      "method": "WS",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/heartbeat",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/release",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/send",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/snapshot",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/step",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/worker/{worker_id}/input_mode",
+      "status": 401
+    },
+    {
+      "method": "WS",
+      "path": "/ws/browser/{worker_id}/term",
+      "status": 401
+    },
+    {
+      "method": "WS",
+      "path": "/ws/worker/{worker_id}/term",
+      "status": 401
+    }
+  ]
+}

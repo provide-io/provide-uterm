@@ -123,6 +123,30 @@ async def test_a_person_who_did_or_was_invited_gets_through(headers: dict[str, s
 async def test_a_guest_whose_time_is_up_wakes_nothing() -> None:
     front = Front(_tunnel(expires_at=time.time() - 1))
     assert await front.ask("/ws/browser/s1/term", {**UPGRADE, **_cookie("guest")}) == 401
+    assert await front.ask("/api/sessions/s1", _cookie("guest")) == 401
+    assert front.woken == []
+
+
+@pytest.mark.parametrize("token", ["guest", "driver"])
+async def test_a_guest_may_ask_how_the_session_is(token: str) -> None:
+    front = Front(_tunnel())
+    assert await front.ask("/api/sessions/s1", _cookie(token)) == 101
+    assert front.woken == ["s1"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/sessions/s1/events"),
+        ("GET", "/api/sessions/s1/recording/download"),
+        ("DELETE", "/api/sessions/s1"),
+        ("GET", "/api/sessions/s2"),
+        ("GET", "/api/sessions"),
+    ],
+)
+async def test_a_guest_who_did_not_sign_in_may_ask_nothing_else(method: str, path: str) -> None:
+    front = Front(_tunnel())
+    assert await front.ask(path, _cookie("driver"), method) == 401
     assert front.woken == []
 
 

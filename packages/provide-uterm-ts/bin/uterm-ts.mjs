@@ -15,5 +15,6 @@ import { shutdownSignal } from "../src/cli/shutdown.ts";
 process.exitCode = await runUterm(process.argv.slice(2), {
   env: process.env,
   say: (line) => process.stderr.write(`${line}\n`),
+  print: (line) => process.stdout.write(`${line}\n`),
   until: shutdownSignal,
 });

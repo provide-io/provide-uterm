@@ -14,7 +14,6 @@ import {
   GUI_KEY_SYMS,
   type GuiDeps,
   type GuiRequest,
-  type GuiWorkerState,
   guiAttach,
   guiClick,
   guiDrag,
@@ -116,36 +115,18 @@ function seededTargets(): InMemoryGraphicalTargetRegistry {
   return registry;
 }
 
-/** A worker registry as much as these handlers use one. */
-function workerRegistry(): {
-  get(id: string): GuiWorkerState | undefined;
-  put(id: string, state: GuiWorkerState): void;
-} {
-  const workers = new Map<string, GuiWorkerState>();
-  return {
-    get: (id) => workers.get(id),
-    put: (id, state) => {
-      workers.set(id, state);
-    },
-  };
-}
-
 /** Everything a case needs, wired the way the corpus was recorded. */
 function depsFor(record: Case): { deps: GuiDeps; console: RecordingSession | null } {
-  const registry = workerRegistry();
+  const consoles = new Map<string, GraphicalSession>();
   let console: RecordingSession | null = null;
-  if (record.attached === true || record.known_worker === true) {
-    const state: GuiWorkerState = { graphicalSession: null };
-    if (record.attached === true) {
-      const [width, height] = golden.console;
-      console = new RecordingSession(width, height);
-      for (const [x, y] of record.drawn ?? []) {
-        console.injectPointer(x, y, 1);
-      }
-      console.calls.length = 0;
-      state.graphicalSession = console;
+  if (record.attached === true) {
+    const [width, height] = golden.console;
+    console = new RecordingSession(width, height);
+    for (const [x, y] of record.drawn ?? []) {
+      console.injectPointer(x, y, 1);
     }
-    registry.put(WORKER, state);
+    console.calls.length = 0;
+    consoles.set(WORKER, console);
   }
 
   const lease =
@@ -155,7 +136,8 @@ function depsFor(record: Case): { deps: GuiDeps; console: RecordingSession | nul
 
   return {
     deps: {
-      hub: { registry, getRestSession: async () => lease },
+      hub: { getRestSession: async () => lease },
+      consoles,
       authz: { hasCapability: async () => record.allow !== false },
       targets: seededTargets(),
       clock: () => ({ wall: golden.mono_to_wall.wall_now, monotonic: golden.mono_to_wall.mono_now }),
@@ -304,7 +286,7 @@ describe("the gui routes", () => {
     const { deps } = depsFor({ allow: false } as Case);
     const answer = await guiAttach(deps, { principal: { tenantId: "acme", subjectId: "u1" } }, WORKER);
     expect(answer.status).toBe(403);
-    expect(deps.hub.registry.get(WORKER)).toBeUndefined();
+    expect(deps.consoles.get(WORKER)).toBeUndefined();
   });
 
   it("says a target it may not see is not there, not that it is forbidden", async () => {
@@ -326,7 +308,7 @@ describe("the gui routes", () => {
     const { deps } = depsFor({} as Case);
     const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-mem" } };
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
-    const attached = deps.hub.registry.get(WORKER)?.graphicalSession as GraphicalSession;
+    const attached = deps.consoles.get(WORKER) as GraphicalSession;
     const shot = attached.screenshot();
     expect([shot.width, shot.height]).toEqual(golden.console);
   });
@@ -342,9 +324,7 @@ describe("the gui routes", () => {
     deps.targets = { get: () => flat };
     const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-flat" } };
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
-    const shot = (
-      must(deps.hub.registry.get(WORKER), "the worker state").graphicalSession as GraphicalSession
-    ).screenshot();
+    const shot = must(deps.consoles.get(WORKER), "the console").screenshot();
     expect([shot.width, shot.height]).toEqual([1, 1]);
   });
 
@@ -372,14 +352,6 @@ describe("the gui routes", () => {
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(501);
     expect(answer.body).toEqual({ error: "graphical protocol not supported: litevirt" });
-  });
-
-  it("keeps a worker's other state when it attaches a console", async () => {
-    const { deps } = depsFor({ known_worker: true } as Case);
-    const before = deps.hub.registry.get(WORKER) as GuiWorkerState;
-    const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-mem" } };
-    await guiAttach(deps, request, WORKER);
-    expect(deps.hub.registry.get(WORKER)).toBe(before);
   });
 
   it("binds injection to whoever took the lease", async () => {
@@ -692,11 +664,10 @@ describe("attaching an rfb console", () => {
         throw new Error("socket already gone");
       },
     });
-    const state: GuiWorkerState = { graphicalSession: broken };
-    deps.hub.registry.put(WORKER, state);
+    deps.consoles.set(WORKER, broken);
 
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
-    expect(state.graphicalSession).toBeInstanceOf(RfbGraphicalSession);
+    expect(deps.consoles.get(WORKER)).toBeInstanceOf(RfbGraphicalSession);
     expect(records).toEqual([{ fields: { error: "socket already gone" }, msg: "gui_attach_previous_close_failed" }]);
   });
 });

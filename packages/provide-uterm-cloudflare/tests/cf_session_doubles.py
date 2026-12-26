@@ -23,6 +23,7 @@ from cf_js_values import JsNull, sql_exec
 from cf_lifecycle_ws import decode
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
+from provide.uterm.cloudflare.entry import Default
 
 from provide.uterm.control_channel import encode_control_frame
 
@@ -37,6 +38,7 @@ class Registry:
         self.data = {f"session:{name}": json.dumps(entry) for name, entry in (entries or {}).items()}
         self.fails = False
         self.reads = 0
+        self.page_size = 1000
 
     async def get(self, key: str) -> str | JsNull:
         self.reads += 1
@@ -50,8 +52,14 @@ class Registry:
     async def delete(self, key: str) -> None:
         self.data.pop(key, None)
 
-    async def list(self, prefix: str = "") -> SimpleNamespace:
-        return SimpleNamespace(keys=[SimpleNamespace(name=key) for key in self.data if key.startswith(prefix)])
+    async def list(self, prefix: str = "", cursor: str = "0") -> SimpleNamespace:
+        """The keys, a page at a time."""
+        keys = sorted(key for key in self.data if key.startswith(prefix))
+        end = int(cursor) + self.page_size
+        page = [SimpleNamespace(name=key) for key in keys[int(cursor) : end]]
+        if end >= len(keys):
+            return SimpleNamespace(keys=page, list_complete=True)
+        return SimpleNamespace(keys=page, list_complete=False, cursor=str(end))
 
     def entry(self, name: str) -> dict[str, Any] | None:
         raw = self.data.get(f"session:{name}")
@@ -183,6 +191,12 @@ class Edge:
         await self.runtime.webSocketMessage(socket, encode_control_frame(frame))
 
     async def worker(self) -> Socket:
+        """A worker that was told what every worker is, that it may go on printing."""
+        worker = await self.arriving_worker()
+        worker.sent = [message for message in worker.sent if '"flow_resume"' not in message]
+        return worker
+
+    async def arriving_worker(self) -> Socket:
         return await self.join(f"/ws/worker/{self.name}/term", bearer(WORKER_BEARER))
 
     async def raw(self) -> Socket:
@@ -190,6 +204,30 @@ class Edge:
 
     async def browser(self, role: str = "admin", subject: str = "someone") -> Socket:
         return await self.join(f"/ws/browser/{self.name}/term", signed_in(role, subject))
+
+
+class Fleet:
+    """The Worker before real objects."""
+
+    def __init__(self) -> None:
+        self.registry = Registry()
+        self.objects: dict[str, Edge] = {}
+        env = SimpleNamespace(
+            AUTH_MODE="jwt",
+            JWT_JWKS_URL=JWKS_URL,
+            WORKER_BEARER_TOKEN=WORKER_BEARER,
+            SESSION_REGISTRY=self.registry,
+            SESSION_RUNTIME=SimpleNamespace(idFromName=lambda name: name, get=self._object),
+        )
+        self.worker = Default(None, env)
+
+    def _object(self, name: str) -> Any:
+        if name not in self.objects:
+            self.objects[name] = Edge(name, self.registry)
+        return SimpleNamespace(fetch=self.objects[name].runtime.fetch)
+
+    async def ask(self, path: str, headers: dict[str, str], method: str = "GET", body: object = None) -> Any:
+        return await self.worker.fetch(request(path, method=method, body=body, headers=headers))
 
 
 @contextmanager
@@ -213,7 +251,7 @@ def request(
         return "" if body is None else json.dumps(body)
 
     async def read_json() -> object:
-        return body
+        return json.loads(await text())
 
     sent = {"Content-Type": "application/json", **(headers or {})}
     return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)

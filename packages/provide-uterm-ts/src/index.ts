@@ -48,6 +48,7 @@ export * as hub from "./hub/index.ts";
 export * as lineEditor from "./line-editor/index.ts";
 export * as manager from "./manager/index.ts";
 export * as mcp from "./mcp/index.ts";
+export * as patterns from "./patterns/index.ts";
 export * as policy from "./policy/index.ts";
 export * as pty from "./pty/index.ts";
 export * as pycompat from "./pycompat/index.ts";

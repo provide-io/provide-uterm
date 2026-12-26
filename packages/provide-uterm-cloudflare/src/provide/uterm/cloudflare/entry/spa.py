@@ -5,6 +5,7 @@ from __future__ import annotations
 import json as _json
 import re
 
+from provide.uterm.cloudflare._session_ids import SESSION_ID, names_a_session
 from provide.uterm.cloudflare.entry.fallback_stubs import Response
 
 _XTERM_CDN = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0"
@@ -21,8 +22,8 @@ _XTERM_JS_INTEGRITY: str = ""
 _FITADDON_JS_INTEGRITY: str = ""
 
 # SPA route patterns → (page_kind, needs_session_id, extra_scripts).
-_SPA_SESSION_RE = re.compile(r"^/app/(?P<kind>session|operator|replay|inspect)/(?P<sid>[a-zA-Z0-9_-]{1,64})$")
-_SHARE_ROUTE_RE = re.compile(r"^/s/(?P<sid>[a-zA-Z0-9_-]{1,64})$")
+_SPA_SESSION_RE = re.compile(rf"^/app/(?P<kind>session|operator|replay|inspect)/(?P<sid>{SESSION_ID})$")
+_SHARE_ROUTE_RE = re.compile(rf"^/s/(?P<sid>{SESSION_ID})$")
 
 
 def _resolve_spa_route(path: str) -> tuple[str, dict[str, object]] | None:
@@ -31,11 +32,11 @@ def _resolve_spa_route(path: str) -> tuple[str, dict[str, object]] | None:
         return ("dashboard", {})
     if path in {"/app/connect", "/app/connect/"}:
         return ("connect", {})
-    share_match = _SHARE_ROUTE_RE.match(path)
-    if share_match:
+    share_match = _SHARE_ROUTE_RE.fullmatch(path)
+    if share_match and names_a_session(share_match.group("sid")):
         return ("share", {"session_id": share_match.group("sid"), "surface": "user"})
-    m = _SPA_SESSION_RE.match(path)
-    if m:
+    m = _SPA_SESSION_RE.fullmatch(path)
+    if m and names_a_session(m.group("sid")):
         kind = m.group("kind")
         sid = m.group("sid")
         extra: dict[str, object] = {"session_id": sid, "surface": "operator" if kind != "session" else "user"}

@@ -11,13 +11,17 @@
  */
 
 import { parseArgs } from "node:util";
-import { type BootstrappedServer, bootstrapServer } from "../server/bootstrap.ts";
-import { devTokenPath, writeDevToken } from "../server/dev-token-file.ts";
-import { type RunningServer, serveApp } from "../server/node-http.ts";
+import { replacePrivateFile } from "../file-io/index.ts";
+import { bootstrapServer } from "../server/bootstrap.ts";
+import { devTokenPath } from "../server/dev-token-file.ts";
+import { requireFrontend } from "../server/frontend-files.ts";
+import { serveApp } from "../server/node-http.ts";
+import { movedTo } from "../server/public-url.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
+import { type Command, parsed, type Surroundings, UsageError } from "./command.ts";
 
 /** How to run it. */
-export const SERVER_USAGE = "usage: uterm-ts server [--config FILE] [--host HOST] [--port PORT]";
+export const SERVER_USAGE = "usage: uterm-ts server [--config FILE] [--host HOST] [--port PORT] [--frontend-dir DIR]";
 
 /** The variable that lets every WebSocket in as an admin's. Only `1` does. */
 export const TEST_MODE_ENV = "UTERM_TEST_MODE";
@@ -30,65 +34,39 @@ export const TEST_MODE_WARNING =
 /** The highest port there is. */
 const MAX_PORT = 65_535;
 
-/** What the command runs in. */
-export interface ServerSurroundings {
-  env: Readonly<Record<string, string | undefined>>;
-  /** Tell whoever started it something. */
-  say(line: string): void;
-  /** Resolves when it is time to stop. */
-  until(): Promise<void>;
-}
-
-/** Something wrong with how the command was called. */
-class UsageError extends Error {}
-
-/** The configuration `argv` names, with what it says besides over it. */
-function documentOf(argv: readonly string[]): Record<string, unknown> {
-  let values: { config?: string; host?: string; port?: string };
-  try {
-    const options = { config: { type: "string" }, host: { type: "string" }, port: { type: "string" } } as const;
-    ({ values } = parseArgs({ args: [...argv], options }));
-  } catch (error) {
-    throw new UsageError((error as Error).message);
-  }
-  const { config, host, port } = values;
+/** What `argv` asks for: the configuration it names, with what it says besides over it, and the frontend. */
+function optionsOf(argv: readonly string[]): { document: Record<string, unknown>; frontendDir: string | undefined } {
+  const text = { type: "string" } as const;
+  const options = { config: text, host: text, port: text, "frontend-dir": text } as const;
+  const { values } = parsed(() => parseArgs({ args: [...argv], options }));
+  const { config, host, port, "frontend-dir": frontendDir } = values;
   if (port !== undefined && !(/^\d+$/.test(port) && Number(port) <= MAX_PORT)) {
     throw new UsageError(`--port must be a number from 0 to ${MAX_PORT}, got ${JSON.stringify(port)}`);
   }
+  if (frontendDir !== undefined) {
+    requireFrontend(frontendDir);
+  }
   const document = config === undefined ? {} : loadServerDocument(config);
-  const server = {
-    ...(document.server as Record<string, unknown> | undefined),
+  const server = movedTo((document.server as Record<string, unknown> | undefined) ?? {}, {
     ...(host && { host }),
     ...(port !== undefined && { port: Number(port) }),
-  };
-  return { ...document, server };
+  });
+  return { document: { ...document, server }, frontendDir };
 }
 
 /**
  * Serve until it is time to stop.
  *
- * @returns The exit code: zero for a server that ran, one for one that could
- *   not start, two for a command nobody can make sense of.
+ * @returns The exit code: zero for a server that ran, one for one that failed.
+ * @throws When it could not start.
  */
-export async function runServer(argv: readonly string[], { env, say, until }: ServerSurroundings): Promise<number> {
-  let built: BootstrappedServer;
-  let running: RunningServer;
-  try {
-    const testMode = env[TEST_MODE_ENV] === "1";
-    built = bootstrapServer({ document: documentOf(argv), testMode });
-    if (testMode) {
-      say(TEST_MODE_WARNING);
-    }
-    running = await serveApp(built.app, built.listen);
-  } catch (error) {
-    if (error instanceof UsageError) {
-      say(error.message);
-      say(SERVER_USAGE);
-      return 2;
-    }
-    say(`uterm-ts server: ${(error as Error).message}`);
-    return 1;
+async function runServer(argv: readonly string[], { env, say, until }: Surroundings): Promise<number> {
+  const testMode = env[TEST_MODE_ENV] === "1";
+  const built = bootstrapServer({ ...optionsOf(argv), testMode });
+  if (testMode) {
+    say(TEST_MODE_WARNING);
   }
+  const running = await serveApp(built.app, built.listen);
   const { runtimes, token } = built;
   let code = 0;
   let started: Promise<void> | undefined;
@@ -96,7 +74,7 @@ export async function runServer(argv: readonly string[], { env, say, until }: Se
     say(`uterm server listening on ${running.baseUrl}`);
     if (token !== "") {
       const path = devTokenPath(env);
-      writeDevToken(path, token);
+      replacePrivateFile(path, token);
       say(`development token in ${path}`);
     }
     // Not waited for: a host that does not answer keeps nobody from the others.
@@ -113,3 +91,5 @@ export async function runServer(argv: readonly string[], { env, say, until }: Se
   await started;
   return code;
 }
+
+export const SERVER: Command = { usage: SERVER_USAGE, run: runServer };

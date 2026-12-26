@@ -26,11 +26,12 @@ import { secure } from "./tls.ts";
 export const MAX_ANSWER_BYTES = 1_048_576;
 
 /** What to send, and how long it may take. */
-export interface OutboundPost {
+export interface OutboundRequest {
+  method: "GET" | "POST";
   url: string;
   /** From the egress guard that checked the URL's host. */
   route: EgressRoute;
-  body: string;
+  body?: string | undefined;
   headers?: Readonly<Record<string, string>>;
   /** For each connection attempt, and for the whole of what follows one. */
   timeoutS: number;
@@ -38,6 +39,15 @@ export interface OutboundPost {
   dial?: ((address: string, port: number, timeoutS: number) => Promise<Duplex>) | undefined;
   /** Certificates to trust instead of the platform's. */
   ca?: string | undefined;
+  /** Only the status is wanted: what else the answer says is not read, and may be of any length. */
+  statusOnly?: boolean | undefined;
+  /** Ends it, wherever it has got to. */
+  signal?: AbortSignal | undefined;
+}
+
+/** A webhook's request. */
+export interface OutboundPost extends Omit<OutboundRequest, "method"> {
+  body: string;
 }
 
 /** An answer, whatever its status. A redirect is one, and is not followed. */
@@ -102,22 +112,22 @@ function tunnel(connection: Duplex, authority: string, headers: Record<string, s
   });
 }
 
-/** Write one request to `connection` and read the answer. */
+/** Write one request to `connection` and read as much of the answer as is wanted. */
 async function exchange(
   connection: Duplex,
   path: string,
   headers: Record<string, string>,
-  body: string,
+  { method, body, statusOnly = false }: OutboundRequest,
 ): Promise<OutboundAnswer> {
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    const request = httpRequest({ createConnection: () => connection, method: "POST", path, headers });
+    const request = httpRequest({ createConnection: () => connection, method, path, headers });
     request.on("error", reject);
     request.once("response", resolve);
     request.end(body);
   });
   const chunks: Buffer[] = [];
   let length = 0;
-  for await (const chunk of response) {
+  for await (const chunk of statusOnly ? [] : response) {
     length += (chunk as Buffer).length;
     if (length > MAX_ANSWER_BYTES) {
       throw new Error(`the answer is longer than ${MAX_ANSWER_BYTES} bytes`);
@@ -128,39 +138,39 @@ async function exchange(
 }
 
 /** Send over an open connection to the route's address. */
-async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, proxy: Peer | undefined) {
+async function sendOver(connection: Duplex, post: OutboundRequest, target: Peer, proxy: Peer | undefined) {
   const headers: Record<string, string> = {
     Host: target.authority,
-    "Content-Length": String(Buffer.byteLength(post.body)),
+    ...(post.body === undefined ? {} : { "Content-Length": String(Buffer.byteLength(post.body)) }),
     ...(target.credentials === undefined ? {} : { Authorization: target.credentials }),
     ...post.headers,
   };
   if (proxy === undefined) {
     const direct = target.tls ? await secure(connection, { host: target.host, ca: post.ca }) : connection;
-    return exchange(direct, target.path, headers, post.body);
+    return exchange(direct, target.path, headers, post);
   }
   const toProxy = proxy.tls ? await secure(connection, { host: proxy.host, ca: post.ca }) : connection;
   const known: Record<string, string> =
     proxy.credentials === undefined ? {} : { "Proxy-Authorization": proxy.credentials };
   if (!target.tls) {
     const absolute = `http://${target.authority}${target.path}`;
-    return exchange(toProxy, absolute, { ...headers, ...known }, post.body);
+    return exchange(toProxy, absolute, { ...headers, ...known }, post);
   }
   // End to end: the proxy carries the bytes and reads none of them.
   await tunnel(toProxy, `${target.name}:${target.port}`, known, post.route.proxy as string);
-  return exchange(await secure(toProxy, { host: target.host, ca: post.ca }), target.path, headers, post.body);
+  return exchange(await secure(toProxy, { host: target.host, ca: post.ca }), target.path, headers, post);
 }
 
 /**
- * POST along the route, to the first of its addresses that accepts.
+ * Send along the route, to the first of its addresses that accepts.
  *
  * Through the proxy when the route names one, and never around it.
  *
  * @throws When nothing accepts, the peer is not who it should be, the proxy
- *   refuses, the answer is too long, or it takes too long.
+ *   refuses, the answer is too long, it takes too long, or `signal` ends it.
  */
-export async function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer> {
-  const { route, timeoutS, dial = dialTcp } = post;
+export async function sendAlongRoute(post: OutboundRequest): Promise<OutboundAnswer> {
+  const { route, timeoutS, dial = dialTcp, signal } = post;
   const target = peerOf(post.url);
   const proxy = route.proxy === undefined ? undefined : peerOf(route.proxy);
   const { port } = proxy ?? target;
@@ -170,10 +180,19 @@ export async function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer
     connection.on("error", reject);
     timer = setTimeout(() => reject(new Error("timed out waiting for an answer")), timeoutS * 1000);
   });
+  const hangUp = () => connection.destroy(new Error("ended by its sender"));
+  signal?.addEventListener("abort", hangUp);
   try {
+    signal?.throwIfAborted();
     return await Promise.race([sendOver(connection, post, target, proxy), broken]);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", hangUp);
     connection.destroy();
   }
+}
+
+/** POST along the route. */
+export function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer> {
+  return sendAlongRoute({ ...post, method: "POST" });
 }

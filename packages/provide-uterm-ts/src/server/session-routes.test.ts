@@ -15,7 +15,6 @@ import { loadGolden } from "../testing/golden.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { matchesShape } from "./route-binding.ts";
-import { SERVER_ROUTES } from "./server-routes.ts";
 
 const { unusable: UNUSABLE, mode_changes: MODE_CHANGES } = loadGolden<{
   unusable: {
@@ -39,8 +38,10 @@ const { unusable: UNUSABLE, mode_changes: MODE_CHANGES } = loadGolden<{
   }[];
 }>("security_requests_golden.json");
 
+/** The routes of the API keys are tested beside them. */
 const isServed = ({ method, path }: { method: string; path: string }) =>
-  SERVER_ROUTES.some((one) => one.method === method && matchesShape(path.split("?")[0] as string, one.template));
+  path !== "/api/keys" &&
+  serve().app.routes.some((one) => one.method === method && matchesShape(path.split("?")[0] as string, one.template));
 
 const S1 = "/api/sessions/s1";
 const ids = async (server: BootstrappedServer) =>
@@ -50,10 +51,13 @@ const ids = async (server: BootstrappedServer) =>
 
 describe("a request nobody can make sense of", () => {
   it.each(UNUSABLE.filter(isServed))("is told why: $name", async ({ method, path, body, status, detail, sessions }) => {
-    const server = serve();
+    const directory = mkdtempSync(join(tmpdir(), "uterm-profiles-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const server = serve(undefined, { profiles: { directory } });
     server.registry.setState("s1", { stopped_at: NOW - 3600 });
-    const answer = await ask(server, method, path, body ?? undefined);
-    expect([answer.status, answer.body.detail ?? null]).toEqual([status, detail]);
+    const group = (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["s1"] })).body.group_id;
+    const answer = await ask(server, method, path.replace("{group}", group), body ?? undefined);
+    expect([answer.status, answer.body?.detail ?? null]).toEqual([status, detail]);
     expect(await ids(server)).toEqual(sessions);
   });
 
@@ -401,7 +405,8 @@ describe("what is written down of who did what", () => {
       debug: quiet,
       warn: quiet,
       error: quiet,
-      info: (fields, message) => void (message === "audit_event" && said.push(fields)),
+      info: (fields, message) =>
+        void (message === "audit_event" && fields.action !== "auth.success" && said.push(fields)),
       child: () => logger,
     };
     const server = serve([], {}, { logger });
