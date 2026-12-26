@@ -17,6 +17,7 @@ import type { IPty } from "node-pty";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { PtyBackend } from "./connector.ts";
 import { childEnvironment } from "./environment.ts";
+import { nodePty } from "./spawn-helper.ts";
 
 /** How much unread output is kept before the oldest is dropped. */
 export const QUEUE_CAP = 1 << 20;
@@ -137,9 +138,7 @@ export class TerminalInput {
  * @throws {Error} If a terminal cannot be allocated.
  */
 export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & { pid: number }> {
-  // Imported here rather than at module load: node-pty is a native module, and
-  // a runtime without it should still be able to use everything else.
-  const pty = await import("node-pty");
+  const pty = await nodePty();
 
   const { command, args = [], echo = true } = options;
   const child: IPty = pty.spawn(echo ? command : SHELL, echo ? [...args] : [...WITHOUT_ECHO, command, ...args], {

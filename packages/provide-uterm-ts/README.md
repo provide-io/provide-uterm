@@ -107,6 +107,12 @@ TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused.
 
+On macOS, `node-pty` starts every program through its `spawn-helper`, which npm
+unpacks without the permission to run it, and by default npm does not run the
+install script that gives it one. The first local terminal, of the `pty` connector or
+of `uterm-ts share`, does so if the file belongs to the account it runs as.
+Otherwise the terminal fails and names the `chmod` command that is needed.
+
 ### The manager
 
 `uterm-ts manager [--host HOST] [--port PORT]` starts agents, watches them,
