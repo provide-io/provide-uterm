@@ -33,7 +33,7 @@ export type ShellCommand = (argument: string) => Promise<CommandOutput> | Comman
 
 /** What the dispatcher is built with. */
 export interface DispatcherOptions {
-  /** The commands that reach outside: `py`, `kv`, `fetch`, `storage`, and so on. */
+  /** The commands that reach outside: `kv`, `fetch`, `storage`, and so on. */
   commands?: Readonly<Record<string, ShellCommand>>;
   /** The help text shown by a bare `help`. */
   help?: string;

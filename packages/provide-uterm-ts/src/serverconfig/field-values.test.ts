@@ -20,7 +20,7 @@ interface Row {
 const { field_values: rows } = loadGolden<{ field_values: Row[] }>("configloader_golden.json");
 
 describe("the value of a configuration field", () => {
-  it("has every row", () => expect(rows).toHaveLength(302));
+  it("has every row", () => expect(rows).toHaveLength(321));
 
   it.each(rows)("$section.$field = $value", ({ section, field, value, accepted, becomes }) => {
     const listed = section === "sessions";

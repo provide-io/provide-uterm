@@ -1,0 +1,263 @@
+{
+  "event_types": [
+    {
+      "event_types": null,
+      "status": 200,
+      "listed": 1
+    },
+    {
+      "event_types": [
+        "snapshot"
+      ],
+      "status": 200,
+      "listed": 1
+    },
+    {
+      "event_types": [
+        "snapshot",
+        "term"
+      ],
+      "status": 200,
+      "listed": 1
+    },
+    {
+      "event_types": [
+        "snapshot",
+        "snapshot"
+      ],
+      "status": 200,
+      "listed": 1
+    },
+    {
+      "event_types": [
+        "no_such_event"
+      ],
+      "status": 200,
+      "listed": 1
+    },
+    {
+      "event_types": [],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": [
+        ""
+      ],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": [
+        "snapshot",
+        ""
+      ],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": [
+        7
+      ],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": [
+        "snapshot",
+        null
+      ],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": [
+        [
+          "snapshot"
+        ]
+      ],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": [
+        {}
+      ],
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": "snapshot",
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": {},
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    },
+    {
+      "event_types": 7,
+      "status": 422,
+      "detail": "event_types must be a list of event types",
+      "listed": 0
+    }
+  ],
+  "lives": [
+    {
+      "name": "one worker",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "show b"
+      ],
+      "delivered": [
+        "a",
+        "b"
+      ],
+      "listed": true
+    },
+    {
+      "name": "two workers, one after the other",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "disconnect",
+        "connect",
+        "show b"
+      ],
+      "delivered": [
+        "a",
+        "b"
+      ],
+      "listed": true
+    },
+    {
+      "name": "three workers",
+      "event_types": null,
+      "steps": [
+        "connect",
+        "show a",
+        "disconnect",
+        "connect",
+        "disconnect",
+        "connect",
+        "show b"
+      ],
+      "delivered": [
+        "a",
+        "b"
+      ],
+      "listed": true
+    },
+    {
+      "name": "a worker that is told to go",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "kick",
+        "connect",
+        "show b"
+      ],
+      "delivered": [
+        "a",
+        "b"
+      ],
+      "listed": true
+    },
+    {
+      "name": "a worker that takes over",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "connect",
+        "show b"
+      ],
+      "delivered": [
+        "a",
+        "b"
+      ],
+      "listed": true
+    },
+    {
+      "name": "no worker yet",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "wait"
+      ],
+      "delivered": [],
+      "listed": true
+    },
+    {
+      "name": "the second one shows something at once",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "disconnect at once",
+        "show b"
+      ],
+      "delivered": [
+        "a",
+        "b"
+      ],
+      "listed": true
+    },
+    {
+      "name": "another type of event",
+      "event_types": [
+        "term"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "disconnect",
+        "connect",
+        "show b"
+      ],
+      "delivered": [],
+      "listed": true
+    },
+    {
+      "name": "the session is deleted",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "disconnect",
+        "delete"
+      ],
+      "delivered": [
+        "a"
+      ],
+      "listed": false
+    }
+  ]
+}

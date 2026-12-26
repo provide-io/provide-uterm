@@ -285,8 +285,8 @@ describe("a session from a profile", () => {
 
   it("is refused like any other that could not be", async () => {
     const server = build();
-    const { profile_id: id } = await saved(server, { connector_type: "ushell" });
-    const { status, body } = await ask(server, "POST", `${PROFILES}/${id}/connect`, {}, OPERATOR);
+    const { profile_id: id } = await saved(server, { connector_type: "ushell" }, ADMIN);
+    const { status, body } = await ask(server, "POST", `${PROFILES}/${id}/connect`, {});
     expect(status).toBe(422);
     expect(body.detail).toMatch(/^connector_type must be one of /);
   });

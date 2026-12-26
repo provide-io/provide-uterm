@@ -40,6 +40,7 @@ export interface AuthorizableProfile {
   profile_id: string;
   owner: string;
   visibility: string;
+  connector_type: string;
 }
 
 /** Decides. Every method answers, and one that cannot answers no. */

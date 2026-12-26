@@ -106,7 +106,7 @@ is not a synthetic skipped result. Label definitions:
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | Fragmented browser WebSocket message | served | served | served | served | served | served |
 | Fragmented worker WebSocket message | served | served | served | served | served | served |
-| Fragmented tunnel WebSocket message | served | served | served | served | unserved | unserved |
+| Fragmented tunnel WebSocket message | served | served | served | served | unserved | served |
 | Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | served |
 | Signed governance allow | served | served | served | served | unsupported (501) | served |
 | Signed governance deny | served | served | served | served | unsupported (501) | served |
@@ -118,8 +118,7 @@ is not a synthetic skipped result. Label definitions:
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
-normalized observations from native handlers. The TypeScript server has no
-tunnel route, so that cell is `unserved`; its adapter,
+normalized observations from native handlers. TypeScript's adapter,
 `src/server/session-lifecycle-scenarios.test.ts`, also checks that no route of
 an `unserved` cell answers. Cloudflare does not silently simulate per-principal quotas or
 signed governance.

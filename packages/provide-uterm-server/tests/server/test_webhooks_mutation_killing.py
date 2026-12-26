@@ -751,7 +751,7 @@ class TestDeliveryLoop:
             await asyncio.wait_for(mgr._delivery_loop(cfg, bus), timeout=5.0)
         # delivered the queued event AND passed the real cfg (kills _deliver(None, item))
         assert delivered == [(cfg, ev)]
-        bus.watch.assert_called_once_with("sess-X", event_types=["snapshot"], pattern=r"\$")
+        bus.watch.assert_called_once_with("sess-X", event_types=["snapshot"], pattern=r"\$", beyond_worker=True)
 
     async def test_event_types_none_passes_none_to_watch(self) -> None:
         mgr = _make_manager()
@@ -767,7 +767,7 @@ class TestDeliveryLoop:
         # bounded: the `is None`→`is not None` sentinel mutant would hang here on the
         # now-empty queue; wait_for turns that into a fast TimeoutError kill.
         await asyncio.wait_for(mgr._delivery_loop(_cfg(), bus), timeout=5.0)  # cfg.event_types is None
-        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None)
+        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None, beyond_worker=True)
 
     async def test_with_a_view_only_what_it_shows_is_delivered(self) -> None:
         """Its failure is logged and skips that event alone: nobody can say what to hide in it."""
@@ -790,7 +790,7 @@ class TestDeliveryLoop:
         assert [call.args for call in view.show.await_args_list] == [({"n": n},) for n in (1, 2, 3, 4)]
         log.warning.assert_called_once_with("webhook_output_policy_failed webhook_id=%s error=%s", "wh1", down)
         # The pattern is the view's to apply: matching here would tell what it hides.
-        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None)
+        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None, beyond_worker=True)
 
 
 # ===========================================================================

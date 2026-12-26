@@ -24,6 +24,12 @@ three things decide whether one tenant can see another's screen:
 And what leaves the server: a definition crossing the REST boundary has every
 secret stripped, so a target's password is never in a listing.
 
+* ``updates``: a target created with ``created``, and the answer to a PUT of
+  ``body``, both on top of the fields in ``target``. A secret that is set and not
+  named in the update refuses it: whoever sends back what they were shown does not
+  know of it, and it is neither dropped nor sent to the address in the update.
+  ``stored`` is what the target holds of the four afterwards.
+
 This is the one subsystem where C# is canonical — the Python rules say so —
 so what is recorded here is Python's reading of them.
 
@@ -38,11 +44,19 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from unittest import mock
+
+from starlette.testclient import TestClient
 
 from provide.uterm.server import graphical_targets as gt
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 OUT = Path(__file__).resolve().parent / "graphicaltargets_golden.json"
 
@@ -591,6 +605,70 @@ def _definition(fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+UPDATED = {"protocol": "rfb", "endpoint": "vm.example:5900"}
+SECRETS = {
+    "secret": "one",
+    "ca_secret_ref": "env:CA",
+    "client_cert_secret_ref": "env:CERT",
+    "client_key_secret_ref": "env:KEY",
+}
+UPDATES: list[tuple[dict[str, Any], dict[str, Any]]] = [
+    ({}, {}),
+    ({}, {"secret": "two"}),
+    *(({name: value}, {}) for name, value in SECRETS.items()),
+    ({"secret": "one"}, {"endpoint": "other.example:5900"}),
+    ({"secret": "one"}, {"secret": "two"}),
+    ({"secret": "one"}, {"secret": "one"}),
+    ({"secret": "one"}, {"secret": None}),
+    ({"secret": "one"}, {"secret": ""}),
+    ({"secret": "one"}, {"ca_secret_ref": "env:CA"}),
+    (SECRETS, {}),
+    (SECRETS, {"client_cert_secret_ref": None}),
+    (SECRETS, {**SECRETS, "ca_secret_ref": None}),
+    (SECRETS, dict.fromkeys(SECRETS)),
+]
+
+
+def _updates() -> list[dict[str, Any]]:
+    from provide.uterm.server.app import create_server_app
+    from provide.uterm.server.config import config_from_mapping
+
+    auth = {"mode": "header", "header_mode_acknowledged": True, "worker_bearer_token": "w" * 40}
+    app = create_server_app(config_from_mapping({"auth": auth}), api_only=True)
+    who = {"x-uterm-principal": "u1", "x-uterm-role": "operator", "x-uterm-tenant": "acme"}
+    client = TestClient(app, headers=who)
+    scope, _ = gt.scope_for_tenant("acme")
+    assert scope is not None
+    rows = []
+    for created, body in UPDATES:
+        made = client.post("/api/graphical-targets", json={**UPDATED, **created}).raise_for_status().json()
+        answer = client.put(f"/api/graphical-targets/{made['target_id']}", json={**UPDATED, **body})
+        target = app.state.uterm_graphical_targets.get(scope, made["target_id"])
+        rows.append(
+            {
+                "created": created,
+                "body": body,
+                "status": answer.status_code,
+                "detail": answer.json().get("detail"),
+                "stored": {name: getattr(target, name) for name in SECRETS},
+            }
+        )
+    return rows
+
+
+def _isolated(record: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """What *record* returns when the server it starts cannot find the operator's own files."""
+    with tempfile.TemporaryDirectory() as home:
+        isolated = {
+            "HOME": home,
+            "XDG_CACHE_HOME": f"{home}/cache",
+            "XDG_CONFIG_HOME": f"{home}/config",
+            "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
+        }
+        with mock.patch.dict(os.environ, isolated):
+            return record()
+
+
 def main() -> None:
     corpus = {
         "protocols": sorted(gt.SUPPORTED_PROTOCOLS),
@@ -625,6 +703,7 @@ def main() -> None:
             for scope, ok in [gt.scope_for_tenant(tenant)]
         ],
         "scenarios": [{"name": name, "steps": _run_scenario(steps)} for name, steps in SCENARIOS],
+        "updates": {"target": UPDATED, "cases": _isolated(_updates)},
         "system_scope": {"tenant_id": gt.system_scope().tenant_id, "is_system": gt.system_scope().is_system},
         "public_copy": _error(
             lambda: (
