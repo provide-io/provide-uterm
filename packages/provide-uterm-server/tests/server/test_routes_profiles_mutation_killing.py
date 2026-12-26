@@ -501,6 +501,7 @@ class TestConnectFromProfile:
             await _connect({}, authz_obj=_authz(can_read_profile=False))
 
         assert exc.value.status_code == 403
+        assert exc.value.detail == "insufficient privileges"
 
     async def test_read_alone_is_not_enough_to_start_a_session(self) -> None:
         """Both grants are required: seeing a saved target is not permission to
