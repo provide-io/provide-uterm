@@ -32,9 +32,9 @@ import { wallNow } from "./workerd.ts";
 /** How long somebody can follow a link, in seconds. */
 export const TUNNEL_INVITE_TTL_S = 300;
 
-/** The shortest and the longest that a tunnel's tokens can be asked to be good for, in seconds. */
+/** The shortest that a tunnel's tokens can be asked to be good for, in seconds, and how many times the usual the longest is. */
 const MIN_TTL_S = 60;
-const MAX_TTL_S = 86_400;
+const MAX_TTL_TIMES = 24;
 
 /** How many random bytes a tunnel's id and a token have. */
 const TUNNEL_ID_BYTES = 6;
@@ -60,7 +60,7 @@ function requestedTtl(asked: unknown, usual: number): number | undefined {
     return undefined;
   }
   const seconds = pyInt(asked ?? usual);
-  return seconds === undefined ? undefined : Math.max(MIN_TTL_S, Math.min(seconds, MAX_TTL_S));
+  return seconds === undefined ? undefined : Math.max(MIN_TTL_S, Math.min(seconds, usual * MAX_TTL_TIMES));
 }
 
 /** Give an entry new tokens and invitations, in the place of any it had, and say what they are. */

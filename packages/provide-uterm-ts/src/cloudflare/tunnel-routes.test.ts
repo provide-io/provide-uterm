@@ -156,6 +156,11 @@ describe("a tunnel that is made", () => {
   });
 });
 
+    // Somebody may ask for up to 24 times of it, whatever that is.
+    expect((await create(edge, { ttl_s: 2880 }))[1].expires_at).toBe(NOW_S + 2880);
+    expect((await create(edge, { ttl_s: 2881 }))[1].expires_at).toBe(NOW_S + 2880);
+    const lasting = new Edge({ TUNNEL_TOKEN_TTL_S: "172800" });
+    expect((await create(lasting, {}))[1].expires_at).toBe(NOW_S + 172_800);
 describe("a tunnel's tokens", () => {
   const made = async (edge: Edge, body: unknown = {}) => String((await create(edge, body))[1].tunnel_id);
 
