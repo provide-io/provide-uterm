@@ -16,7 +16,7 @@ import { TLSSocket } from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeGraphicalTarget } from "../graphical/index.ts";
 import { certificateAddress, certificateName, selfSigned } from "../testing/tls-cert.ts";
-import { type GraphicalSession, type GuiDeps, guiAttach } from "./index.ts";
+import { dialConsole, type GraphicalSession, type GuiDeps, guiAttach } from "./index.ts";
 import { rfbDialOf } from "./rfb-dial.ts";
 
 const NAME = "console.example";
@@ -137,6 +137,31 @@ describe("a console behind TLS", () => {
     if (!(sockets[0] as Socket).destroyed) {
       await once(sockets[0] as Socket, "close");
     }
+  });
+
+  it("stays when it has answered in time", async () => {
+    const { port } = await consoleThat("tls");
+    const target = makeGraphicalTarget({
+      endpoint: `127.0.0.1:${port}`,
+      config: { tls: true, connect_timeout_s: 0.3 },
+    });
+    const console = await dialConsole({ get: () => target }, "acme", "t", {
+      blockPrivate: false,
+      ca: certificate.cert,
+    });
+    closing.push(() => console.destroy());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(console.destroyed).toBe(false);
+  });
+
+  it("says that it was the time that ran out", async () => {
+    const { port } = await consoleThat("nothing");
+    const target = makeGraphicalTarget({
+      endpoint: `127.0.0.1:${port}`,
+      config: { tls: true, connect_timeout_s: 0.05 },
+    });
+    const dialled = dialConsole({ get: () => target }, "acme", "t", { blockPrivate: false });
+    await expect(dialled).rejects.toThrow("timed out securing the connection");
   });
 
   it("is given up on when it does not answer in time", async () => {

@@ -21,7 +21,7 @@ import {
   parseLitevirtEndpoint,
   scopeForTenant,
 } from "../graphical/index.ts";
-import { ipAddress, isLoopback, pyStrip } from "../pycompat/index.ts";
+import { type IpAddress, ipAddress, isLoopback, pyStrip } from "../pycompat/index.ts";
 import { type ConnectOptions, type ConsoleAddress, connectConsole } from "./connect.ts";
 import { HTTP2_PROTOCOL, proxyVnc } from "./proxy-vnc.ts";
 import { rfbDialOf } from "./rfb-dial.ts";
@@ -51,13 +51,12 @@ export interface ConsoleDial {
 }
 
 function checked(host: string, { blockPrivate, resolve }: ConsoleDialOptions): Promise<readonly string[]> {
-  return assertConnectorTargetAllowed(host, { blockPrivate, ...(resolve === undefined ? {} : { resolve }) });
+  return assertConnectorTargetAllowed(host, { blockPrivate, resolve });
 }
 
-/** Whether `address` never leaves this machine. */
+/** Whether `address`, which is one, never leaves this machine. */
 function isHere(address: string): boolean {
-  const parsed = ipAddress(address);
-  return parsed !== undefined && isLoopback(parsed);
+  return isLoopback(ipAddress(address) as IpAddress);
 }
 
 function litevirtDialOf({ endpoint, config }: GraphicalTarget): ConsoleDial {
@@ -97,20 +96,16 @@ function litevirtDialOf({ endpoint, config }: GraphicalTarget): ConsoleDial {
  * @throws When its endpoint names no host and port.
  */
 export function consoleDialOf(target: GraphicalTarget): ConsoleDial | undefined {
-  switch (target.protocol.trim().toLowerCase()) {
-    case PROTOCOL_RFB: {
-      const to = rfbDialOf(target);
-      return {
-        host: to.host,
-        addresses: (options) => checked(to.host, options),
-        open: (addresses, options) => connectConsole(addresses, to, options),
-      };
-    }
-    case PROTOCOL_LITEVIRT:
-      return litevirtDialOf(target);
-    default:
-      return undefined;
+  const protocol = target.protocol.trim().toLowerCase();
+  if (protocol === PROTOCOL_RFB) {
+    const to = rfbDialOf(target);
+    return {
+      host: to.host,
+      addresses: (options) => checked(to.host, options),
+      open: (addresses, options) => connectConsole(addresses, to, options),
+    };
   }
+  return protocol === PROTOCOL_LITEVIRT ? litevirtDialOf(target) : undefined;
 }
 
 /**
@@ -125,9 +120,9 @@ export async function dialConsole(
   targetId: string | null,
   options: ConsoleDialOptions,
 ): Promise<Duplex> {
-  const scope = scopeForTenant(tenantId ?? "");
+  const scope = tenantId === null ? null : scopeForTenant(tenantId);
   // Another tenant's is as absent as one that never was.
-  const target = scope && targets.get(scope, pyStrip(targetId ?? ""));
+  const target = scope && targetId !== null && targets.get(scope, pyStrip(targetId));
   if (!target) {
     throw new Error("the caller has no such target");
   }

@@ -13,8 +13,8 @@
  * the point of a port is that it refuses the same things.
  */
 
-import { describe, expect, it, vi } from "vitest";
-
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { type LogRecord, setLogSink } from "../telemetry/index.ts";
 import {
   ByteReader,
   ENCODING_COPY_RECT,
@@ -114,6 +114,17 @@ function rawUpdate(x: number, y: number, w: number, h: number, pixels: Buffer): 
   rect.writeUInt16BE(h, 6);
   rect.writeInt32BE(ENCODING_RAW, 8);
   return Buffer.concat([head, rect, pixels]);
+}
+
+/** An update of one rectangle, `[x, y, width, height]`, without what its encoding puts behind it. */
+function oneRect(rect: [number, number, number, number], encoding: number): Buffer {
+  const update = Buffer.alloc(16);
+  update.writeUInt16BE(1, 2);
+  for (const [index, value] of rect.entries()) {
+    update.writeUInt16BE(value, 4 + 2 * index);
+  }
+  update.writeInt32BE(encoding, 12);
+  return update;
 }
 
 /** A full handshake script ending in ServerInit. */
@@ -411,6 +422,53 @@ describe("the session", () => {
     const update = rawUpdate(0, 0, 1, 1, Buffer.from([10, 20, 30, 0]));
     const session = await settled(Buffer.concat([message, update]));
     expect(session.screenshot().pixels[0]).toBe(0);
+  });
+
+  it.each([
+    ["too many rectangles", Buffer.from([0, 0, 0x10, 0x01]), "RFB rectangle count too large: 4097"],
+    ["a message it does not know", Buffer.from([250]), "unknown RFB server message: 250"],
+    ["a cut text over the limit", cutText((1 << 20) + 1, Buffer.alloc(0)), "ServerCutText too large: 1048577"],
+    ["a rectangle off the screen", oneRect([3, 0, 2, 1], ENCODING_RAW), "RFB rect out of bounds: 3,0 2x1"],
+    ["another encoding", oneRect([0, 0, 1, 1], 7), "RFB encoding not negotiated: 7"],
+    [
+      "a copy of what is off the screen",
+      Buffer.concat([oneRect([0, 0, 2, 1], ENCODING_COPY_RECT), Buffer.from([0, 3, 0, 1])]),
+      "RFB copy source out of bounds: 3,1 2x1",
+    ],
+    ["the end", Buffer.alloc(0), "RFB stream ended"],
+  ])("says in the log what it stopped for: %s", async (_what, message, error) => {
+    const lines: LogRecord[] = [];
+    onTestFinished(setLogSink((line) => void lines.push(line)));
+    await settled(message);
+    expect(lines).toMatchObject([
+      { name: "provide.uterm.server.gui", level: "info", msg: "rfb_read_loop_ended", fields: { error } },
+    ]);
+  });
+
+  it("says nothing when it was told to stop", async () => {
+    const lines: LogRecord[] = [];
+    onTestFinished(setLogSink((line) => void lines.push(line)));
+    const stream = new ScriptedStream();
+    const session = new RfbGraphicalSession(stream, new ByteReader(stream), 4, 2);
+    session.close();
+    await session.settled;
+    expect(lines).toEqual([]);
+  });
+
+  it("passes over an empty rectangle in whatever encoding, as those that only tell something are", async () => {
+    const update = rawUpdate(0, 0, 1, 1, Buffer.from([10, 20, 30, 0]));
+    const session = await settled(Buffer.concat([oneRect([0, 0, 0, 0], -239), update]));
+    expect(session.screenshot().pixels[0]).toBe(30);
+  });
+
+  it("reads nothing where nothing is left of a cut text", async () => {
+    const stream = new ScriptedStream(cutText(131_072, Buffer.alloc(131_072)));
+    const reader = new ByteReader(stream);
+    const read = vi.spyOn(reader, "read");
+    const session = new RfbGraphicalSession(stream, reader, 4, 2);
+    stream.end();
+    await session.settled;
+    expect(read.mock.calls.flat()).toEqual([1, 7, 65_536, 65_536, 1]);
   });
 
   it("holds no more than one chunk of a cut text it is reading past", async () => {
