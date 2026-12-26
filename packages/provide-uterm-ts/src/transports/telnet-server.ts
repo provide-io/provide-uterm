@@ -16,6 +16,7 @@
  */
 
 import { createServer, type Server, type Socket } from "node:net";
+import { listenOn } from "./listen.ts";
 
 /** The telnet vocabulary the preamble needs. */
 const IAC = 255;
@@ -72,19 +73,6 @@ export function resolveBind(options: Pick<TelnetServerOptions, "host" | "port">)
   return { host: options.host ?? BIND_ALL, port: options.port ?? DEFAULT_TELNET_SERVER_PORT };
 }
 
-/**
- * The port a listening server ended up on.
- *
- * @throws {Error} When the server is not on a network address — a caller
- *   asking a Unix socket for its port has asked the wrong question.
- */
-export function portOf(address: ReturnType<Server["address"]>): number {
-  if (address === null || typeof address !== "object") {
-    throw new Error("server is not listening on a network address");
-  }
-  return address.port;
-}
-
 /** A running telnet server. */
 export interface RunningTelnetServer {
   /** The port it got, which matters when it was asked for zero. */
@@ -136,18 +124,12 @@ export async function startTelnetServer(options: TelnetServerOptions): Promise<R
   });
 
   const bind = resolveBind(options);
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(bind.port, bind.host, () => {
-      server.removeListener("error", reject);
-      resolve();
-    });
-  });
+  const address = await listenOn(server, bind.port, bind.host);
 
   return {
     // Asked of the server rather than assumed: a caller that asked for port
     // zero needs the one it actually got.
-    port: portOf(server.address()),
+    port: address.port,
     get connections(): number {
       return sockets.size;
     },
