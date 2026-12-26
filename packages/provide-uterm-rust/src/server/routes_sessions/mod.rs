@@ -33,6 +33,7 @@ use super::models::SessionStatus;
 use super::registry::RegistryResult;
 use super::routes::RouteGroup;
 use super::state::AppState;
+use crate::serverauth::Principal;
 
 /// This group's routes.
 pub(crate) fn routes(state: &AppState) -> RouteGroup {
@@ -86,6 +87,22 @@ pub(super) fn refuse_tenant(payload: &Map<String, Value>) -> Result<(), ApiError
         ));
     }
     Ok(())
+}
+
+/// Refuses whoever may not say what a session of this kind runs. Asked before
+/// anybody looks at what that is.
+pub(super) async fn require_set_up(
+    state: &AppState,
+    principal: &Principal,
+    connector_type: &str,
+) -> Result<(), ApiError> {
+    let may = state.authz.can_set_up_connector(principal, connector_type);
+    if may.await {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "only an admin of the server may run programs on it",
+    ))
 }
 
 /// The answer to a call that leaves a session with a status.

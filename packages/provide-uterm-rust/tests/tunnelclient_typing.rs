@@ -245,7 +245,7 @@ async fn the_agent_unframes_every_message_as_the_reference_does() {
             end = None;
         }
         let ended = within(sharing).await.unwrap();
-        assert_eq!(matches!(ended, Err(ShareError::Lost)), is_lost);
+        assert_eq!(matches!(ended, Err(ShareError::Lost(_))), is_lost);
         assert_eq!(ended.is_ok(), !is_lost, "{ended:?}");
         drop((end, server));
     }

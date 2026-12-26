@@ -142,34 +142,53 @@ pub(in crate::server) fn resolve_share_principal(
     Some((principal, ShareLink { role, token }))
 }
 
+/// As whom a request may serve a tunnel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::server) enum Agent {
+    /// The tunnel's own, with the token it has.
+    Own(String),
+    /// Any worker of the hub.
+    Worker,
+}
+
 /// Whether the request may serve the tunnel `id`: with the hub's worker token
 /// or the tunnel's own, or as any worker of a hub without a token where the
 /// tunnel has none either.
-pub(super) fn serves_tunnel(state: &AppState, id: &str, request: &AuthRequest) -> bool {
+pub(in crate::server) fn agent_of(
+    state: &AppState,
+    id: &str,
+    request: &AuthRequest,
+) -> Option<Agent> {
     let presented = extract_bearer_token(request).unwrap_or_default();
     // One that has expired still is a tunnel with a token.
     if state.tunnels.get_token(id).is_none() {
-        return state.hub.admits_worker(presented);
+        return state.hub.admits_worker(presented).then_some(Agent::Worker);
     }
-    state.hub.is_worker_token(presented)
-        || live_record(state, id, request)
-            .is_some_and(|record| verify_token(presented, &record.worker_token_hash))
+    if state.hub.is_worker_token(presented) {
+        return Some(Agent::Worker);
+    }
+    let record = live_record(state, id, request)?;
+    // To the second when no other one is let in with it.
+    let is_own = state.clock.wall() < record.expires_at
+        && verify_token(presented, &record.worker_token_hash);
+    is_own.then(|| Agent::Own(presented.to_owned()))
 }
 
-/// Who a tunnel's worker token makes the caller, on `/tunnel/{worker_id}`.
-/// Asked for WebSocket connections only.
+/// Who a tunnel's worker token makes the caller, on `/tunnel/{worker_id}`, and
+/// that token if it is the tunnel's own. Asked for WebSocket connections only.
 pub(in crate::server) fn resolve_tunnel_worker(
     state: &AppState,
     path: &str,
     request: &AuthRequest,
-) -> Option<Principal> {
-    let id = path.strip_prefix("/tunnel/")?;
-    if !is_valid_id(id) || !serves_tunnel(state, id, request) {
-        return None;
-    }
+) -> Option<(Principal, Option<String>)> {
+    let id = path.strip_prefix("/tunnel/").filter(|id| is_valid_id(id))?;
+    let own_token = match agent_of(state, id, request)? {
+        Agent::Own(token) => Some(token),
+        Agent::Worker => None,
+    };
     let mut principal = Principal::new("worker", [Role::Admin]);
     principal.scopes.insert("*".to_owned());
-    Some(principal)
+    Some((principal, own_token))
 }
 
 /// `GET /s/{session_id}?invite=…`: trades a one-time invite for the share

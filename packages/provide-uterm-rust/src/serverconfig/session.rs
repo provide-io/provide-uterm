@@ -28,6 +28,11 @@ pub const BUILTIN_CONNECTOR_TYPES: [&str; 5] = ["shell", "ssh", "telnet", "ushel
 /// rights: they fetch whatever address they are told.
 pub const ADMIN_ONLY_CONNECTOR_TYPES: [&str; 1] = ["ushell"];
 
+/// Those that reach the server's own machine, where the files of every tenant
+/// are. Only an admin of the whole server sets such a session up; whoever else
+/// has to do with it is judged as for any other.
+pub const HOST_CONNECTOR_TYPES: [&str; 2] = ["pty", "pty_capture"];
+
 /// Letters and digits of any script, `_` and `-`. A combining mark is none of
 /// them, nor is a number that is no digit, such as `²`: the
 /// terminal's routes do not take it.

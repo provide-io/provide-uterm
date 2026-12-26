@@ -4,8 +4,6 @@
 //! Taking a session's share links back (Go `routes_viewers.go`, Python
 //! `routes/viewers.py`).
 
-use std::collections::HashSet;
-
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -13,21 +11,15 @@ use axum::response::Response;
 use axum::routing::post;
 use serde_json::{json, Value};
 
-use crate::hub::BrowserConn;
 use crate::pycompat::loads_strict;
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::visits::{LINK_ENDED_CODE, LINK_ENDED_REASON};
 use crate::server::{
     json_response, read_body, ApiError, AppState, AuthPrincipal, RouteGroup, SessionId,
 };
 use crate::serverauth::{
     is_share_subject_of, Capability, ShareViewerRevocationError, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
 };
-
-/// How the socket of a revoked viewer is closed. The code is one for
-/// applications, so that a client can tell this from a dropped connection and
-/// stop reconnecting; it echoes HTTP 410.
-const CLOSE_CODE: u16 = 4410;
-const CLOSE_REASON: &str = "viewer access revoked";
 
 pub(super) fn routes(group: RouteGroup) -> RouteGroup {
     group.route("/api/sessions/{session_id}/viewers/revoke", post(revoke))
@@ -95,8 +87,7 @@ async fn revoke(
         Some(subject) => revoke_subject(&state, &session_id, subject)?,
         None => revoke_everyone(&state, &principal, &source, &session_id).await?,
     };
-    let sockets = close_revoked(&state, &session_id).await;
-    let closed = sockets.saturating_add(state.end_revoked_streams(&session_id));
+    let closed = state.visits.viewers_revoked(&session_id);
 
     let mut detail = json!({"closed": closed, "revoked_at": revoked_at});
     if let (Some(subject), Some(detail)) = (&subject, detail.as_object_mut()) {
@@ -118,8 +109,8 @@ async fn revoke(
         "session_id": session_id,
         "revoked_at": revoked_at,
         "closed": closed,
-        "close_code": CLOSE_CODE,
-        "close_reason": CLOSE_REASON,
+        "close_code": LINK_ENDED_CODE,
+        "close_reason": LINK_ENDED_REASON,
     });
     if let (Some(subject), Some(answer)) = (subject, answer.as_object_mut()) {
         answer.insert("subject".to_owned(), subject.into());
@@ -185,29 +176,6 @@ async fn revoke_everyone(
         .await;
     }
     Ok(revoked.cutoff)
-}
-
-/// Closes the sockets of the viewers the cutoffs now refuse. The token decides
-/// that and not the role, which a provider can resolve to more than viewer.
-async fn close_revoked(state: &AppState, session_id: &str) -> usize {
-    let revoked: HashSet<BrowserConn> = state
-        .roles
-        .admitted()
-        .iter()
-        .filter(|(_, caller)| {
-            let authz = &state.authz;
-            authz.share_viewer_revoked(&caller.principal, session_id)
-        })
-        .map(|(conn, _)| conn.clone())
-        .collect();
-    let hub = &state.hub;
-    hub.close_browsers_where(
-        session_id,
-        |conn, _| revoked.contains(conn),
-        CLOSE_CODE,
-        CLOSE_REASON,
-    )
-    .await
 }
 
 #[cfg(test)]

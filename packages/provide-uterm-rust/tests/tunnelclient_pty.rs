@@ -284,13 +284,13 @@ async fn share_ends_on_shutdown_an_empty_message_or_a_lost_tunnel() {
             "empty" => {
                 peer.send(Message::text("")).await;
                 let ended = within(bridge).await.expect("join");
-                assert!(matches!(ended, Err(ShareError::Lost)), "{ended:?}");
+                assert!(matches!(ended, Err(ShareError::Lost(_))), "{ended:?}");
                 drop(stop);
             }
             _ => {
                 drop(peer);
                 let ended = within(bridge).await.expect("join");
-                assert!(matches!(ended, Err(ShareError::Lost)), "{ended:?}");
+                assert!(matches!(ended, Err(ShareError::Lost(_))), "{ended:?}");
                 drop(stop);
             }
         }

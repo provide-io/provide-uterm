@@ -117,11 +117,14 @@ fn second_connect_broadcasts_sync_with_distinct_colors() {
     let (d, hub) = service();
     connect(&d, &AnonConn::default(), "admin");
     let result = connect(&d, &AnonConn::default(), "viewer");
-    let users = result["users"].as_array().expect("users");
+    let users = result["users"].as_array().expect("users").clone();
     assert_eq!(users.len(), 2);
     assert_ne!(users[0]["color"], users[1]["color"]);
     assert_eq!(hub.count(), 1);
-    assert_eq!(hub.last(), ("w1".to_owned(), result));
+    // Everybody learns who is there, and the newcomer alone who they are.
+    let mut told = result;
+    assert_eq!(told.remove("your_id"), Some(users[1]["user_id"].clone()));
+    assert_eq!(hub.last(), ("w1".to_owned(), told));
 }
 
 #[test]

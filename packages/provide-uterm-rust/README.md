@@ -25,7 +25,8 @@ cargo install provide-uterm   # the binaries
 
 The minimum supported Rust version is **1.89** (`rust-version` in
 `Cargo.toml`). The crate declares no feature flags. The `pty` module, the
-`pty_capture` connector and `uterm share` need Unix. What is async runs on
+`pty` and `pty_capture` connectors and `uterm share` need Unix; only an admin of
+the whole server sets up a session of those two, since they reach its machine. What is async runs on
 [`tokio`](https://docs.rs/tokio), and JSON is
 [`serde_json`](https://docs.rs/serde_json)'s: most programs need both beside
 this crate.

@@ -72,6 +72,7 @@ pub(super) async fn connect(
                 reader.close(NORMAL, SESSION_ENDED).await;
                 return;
             }
+            _ = sender.has_ended() => Err(DialError::Refused("the viewer may look no more")),
             // Nobody is left to show it to.
             () = state.stopping() => Err(DialError::Refused("the server is stopping")),
         };
