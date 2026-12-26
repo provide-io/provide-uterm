@@ -49,13 +49,21 @@ These are layered: (1) protects the RCE path structurally, (2) is the general
 guard for all mutating routes, and (3) is belt-and-suspenders that also forces a
 preflight. None requires CORS handlers or anti-CSRF tokens to be added.
 
+## An admin of one session only
+
+An issuer can confine the admin role of a token to one session with the claim
+`admin_session_scope`, as on the hosted server. Whoever holds such a token is an
+admin of that session and has no admin role anywhere else. A token whose claim is
+not a session id is refused with a 401, because it was meant to be confined.
+
 ## The shell of the edge is for admins
 
 A session with the connector type `ushell` runs its commands in the Durable
 Object itself, and its id begins with `ushell-`. The commands reach every
 session and the registry (`sessions kill`, `kv set`, `kv delete`) without asking
-who types them. So only the admin role, by the caller's own sign-in, makes such a
-session, connects to it, or gets anything of it: its terminal, its status, its
+who types them. So only an admin of the whole deployment, by the caller's own
+sign-in and not by the claim `admin_session_scope`, makes such a session or a
+profile of one, connects to it, or gets anything of it: its terminal, its status, its
 events, its recording. That holds whoever owns it, whatever its visibility, for
 sessions from before this rule, and for ids that the registry does not know.
 Share and control links and invitations never open one, no worker or raw socket

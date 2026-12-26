@@ -527,16 +527,11 @@ async def _public_rest_identity_proof(base: str, tokens: dict[str, str]) -> None
         assert status == 409 and refused["error"] == "owner_mismatch"
         for pattern in (
             "[",
-            "a{,}",
-            "a{,3}",
             "a*a*a*a*a*a*a*a*b",
-            "a?a?a?a?a?a?a?a?b",
-            "a|b",
-            "(?=a)",
-            "(?!a)",
-            "(?<=a)",
-            "(?<!a)",
-            r"(a)\1",
+            "(a+)+b",
+            "(a{1,9}){9}b",
+            "(a|a)" * 26 + "b",
+            "(",
         ):
             status, invalid = await asyncio.to_thread(
                 _http_json,

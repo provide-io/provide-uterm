@@ -186,8 +186,8 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     )
 
 
-def _principal_can_manage_tunnel(principal: object | None, entry: dict[str, Any]) -> bool:
-    """Return True if ``principal`` is admin or the tunnel's owner.
+def _principal_can_manage_tunnel(principal: Any, tunnel_id: str, entry: dict[str, Any]) -> bool:
+    """Return True if ``principal`` is an admin of the tunnel or its owner.
 
     ``principal=None`` (open-access / none/dev mode) is permitted so that
     local development without JWT config keeps working.  In JWT mode a
@@ -195,12 +195,10 @@ def _principal_can_manage_tunnel(principal: object | None, entry: dict[str, Any]
     """
     if principal is None:
         return True
-    roles = tuple(getattr(principal, "roles", ()) or ())
-    if "admin" in roles:
+    if principal.is_admin_of(tunnel_id):
         return True
-    subject_id = getattr(principal, "subject_id", None)
     owner = entry.get("owner")
-    return owner is not None and subject_id == owner
+    return owner is not None and principal.subject_id == owner
 
 
 async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
@@ -246,7 +244,7 @@ async def handle_tunnel_revoke_tokens(
         entry = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, entry):
+    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
         return json_response({"error": "forbidden"}, status=403)
     entry["worker_token_hash"] = None
     entry["share_token_hash"] = None
@@ -282,7 +280,7 @@ async def handle_tunnel_rotate_tokens(
         entry = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
-    if not _principal_can_manage_tunnel(principal, entry):
+    if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
         return json_response({"error": "forbidden"}, status=403)
 
     new_worker = secrets.token_urlsafe(32)

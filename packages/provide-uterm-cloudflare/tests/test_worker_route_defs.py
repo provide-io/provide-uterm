@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from provide.uterm.api_routes import API_ROUTES, RouteScope
+from provide.uterm.cloudflare.auth.jwt import Principal
 from provide.uterm.cloudflare.config import CloudflareConfig
 
 
@@ -184,7 +185,7 @@ async def test_invalid_route_def_parameter_returns_422() -> None:
 async def test_pam_route_def_denies_viewer_before_capability() -> None:
     from provide.uterm.cloudflare.entry.handlers import _route_request
 
-    viewer = SimpleNamespace(subject_id="viewer", roles=("viewer",))
+    viewer = Principal(subject_id="viewer", roles=("viewer",))
     with patch("provide.uterm.cloudflare.entry.auth._decode_jwt_principal", new=AsyncMock(return_value=viewer)):
         response = await _route_request(_request("/api/pam-events", "POST"), SimpleNamespace(), _config())
 
@@ -201,7 +202,7 @@ async def test_worker_pam_route_def_enforces_declared_roles(roles: tuple[str, ..
 
     pam_route = next(route for route in API_ROUTES if route.operation == "pam_events.ingest")
     handler = AsyncMock(return_value=SimpleNamespace(status=200, body="ok"))
-    principal = SimpleNamespace(subject_id="test", roles=roles)
+    principal = Principal(subject_id="test", roles=roles)
     with (
         patch.object(route_defs, "_require_jwt", new=AsyncMock(return_value=None)),
         patch("provide.uterm.cloudflare.entry.auth._decode_jwt_principal", new=AsyncMock(return_value=principal)),

@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from provide.uterm.cloudflare.auth.jwt import Principal
 
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -46,7 +47,7 @@ class TestTunnelAuthz:
         request.url = "https://example.com/api/tunnels"
         request.json = AsyncMock(return_value={"tunnel_type": "terminal"})
 
-        principal = SimpleNamespace(subject_id="alice", roles=("viewer",))
+        principal = Principal(subject_id="alice", roles=("viewer",))
         resp = await handle_tunnels(request, env, principal)
         assert resp.status == 200
         stored = json.loads(kv.put.call_args[0][1])
@@ -89,7 +90,7 @@ class TestTunnelAuthz:
         kv.put = AsyncMock()
         env = MagicMock()
         env.SESSION_REGISTRY = kv
-        bob = SimpleNamespace(subject_id="bob", roles=("viewer",))
+        bob = Principal(subject_id="bob", roles=("viewer",))
         resp = await handle_tunnel_revoke_tokens(MagicMock(), env, "tunnel-abc", bob)
         assert resp.status == 403
         kv.put.assert_not_called()
@@ -109,7 +110,7 @@ class TestTunnelAuthz:
         kv.put = AsyncMock()
         env = MagicMock()
         env.SESSION_REGISTRY = kv
-        alice = SimpleNamespace(subject_id="alice", roles=("viewer",))
+        alice = Principal(subject_id="alice", roles=("viewer",))
         resp = await handle_tunnel_revoke_tokens(MagicMock(), env, "tunnel-abc", alice)
         assert resp.status == 200
 
@@ -129,7 +130,7 @@ class TestTunnelAuthz:
         kv.put = AsyncMock()
         env = MagicMock()
         env.SESSION_REGISTRY = kv
-        admin = SimpleNamespace(subject_id="svc:ops", roles=("admin",))
+        admin = Principal(subject_id="svc:ops", roles=("admin",))
         resp = await handle_tunnel_revoke_tokens(MagicMock(), env, "tunnel-abc", admin)
         assert resp.status == 200
 
@@ -153,7 +154,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.url = "https://example.com/api/tunnels/tunnel-abc/tokens/rotate"
 
-        bob = SimpleNamespace(subject_id="bob", roles=("viewer",))
+        bob = Principal(subject_id="bob", roles=("viewer",))
         resp = await handle_tunnel_rotate_tokens(request, env, "tunnel-abc", bob, ttl_s=3600)
         assert resp.status == 403
         kv.put.assert_not_called()
@@ -178,7 +179,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.url = "https://example.com/api/tunnels/tunnel-abc/tokens/rotate"
 
-        alice = SimpleNamespace(subject_id="alice", roles=("viewer",))
+        alice = Principal(subject_id="alice", roles=("viewer",))
         resp = await handle_tunnel_rotate_tokens(request, env, "tunnel-abc", alice, ttl_s=3600)
         assert resp.status == 200
 
