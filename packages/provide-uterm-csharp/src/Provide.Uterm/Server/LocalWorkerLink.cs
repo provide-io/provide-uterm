@@ -185,31 +185,31 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// <summary>
     /// Answer one payload when those <paramref name="before"/> it are answered, record it, then
     /// publish the replies: the reference logs a send before the frames it produced go out.
+    /// The next one's <paramref name="turn"/> comes once they are out, or its replies could pass them.
     /// </summary>
     private async Task AnswerAndPublishAsync(Task before, TaskCompletionSource turn, string payload)
     {
-        List<Dictionary<string, object?>> responses;
         await before.ConfigureAwait(false);
         try
         {
             var entries = new List<Event>();
-            responses = await AnswerAsync(payload, entries).ConfigureAwait(false);
+            var responses = await AnswerAsync(payload, entries).ConfigureAwait(false);
             if (_recorder is not null)
             {
                 await _recorder.WriteAsync(entries).ConfigureAwait(false);
             }
+
+            await PublishAsync(responses, CancellationToken.None).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!_isActive)
         {
-            return; // The worker left in the middle of a command.
+            // The worker left in the middle of a command.
         }
         finally
         {
             Interlocked.Add(ref _waitingChars, -payload.Length);
             turn.SetResult();
         }
-
-        await PublishAsync(responses, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>
