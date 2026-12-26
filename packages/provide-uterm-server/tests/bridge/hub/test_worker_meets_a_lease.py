@@ -23,7 +23,7 @@ LEASE_S = 60
 class _Socket:
     """The server's end of a worker's connection, or of a tunnel's."""
 
-    def __init__(self, hub: TermHub | None = None) -> None:
+    def __init__(self, hub: Any) -> None:
         self.hub = hub
         self.sent: list[Any] = []
         self.stood_when_told: list[bool] = []
@@ -31,20 +31,24 @@ class _Socket:
 
     async def send_text(self, text: str) -> None:
         if self.hub is not None:
-            self.stood_when_told.append(await self.hub.is_active_worker("w1", self))  # type: ignore[arg-type]
+            self.stood_when_told.append(await self.hub.is_active_worker("w1", self))
         (event,) = ControlFrameDecoder().feed(text)
         assert isinstance(event, ControlChunk)
         self.sent.append(event.control)
 
 
-def _hub(*, rest_s: float | None = None, dashboard_s: float | None = None) -> tuple[TermHub, WorkerTermState]:
+def _socket(hub: TermHub | None = None) -> Any:
+    return _Socket(hub)
+
+
+def _hub(*, rest_s: float | None = None, dashboard_s: float | None = None) -> tuple[TermHub, Any]:
     """A hub with a session that has had a worker, and the leases of it that end in so many seconds."""
     hub, now = TermHub(), time.monotonic()
-    state = WorkerTermState(worker_ws=_Socket())  # type: ignore[arg-type]
+    state = WorkerTermState(worker_ws=_socket())
     if rest_s is not None:
         state.hijack_session = HijackSession(hijack_id="h1", owner="alice", lease_expires_at=now + rest_s)
     if dashboard_s is not None:
-        state.hijack_owner = _Socket()  # type: ignore[assignment]
+        state.hijack_owner = _socket()
         state.hijack_owner_expires_at = now + dashboard_s
     hub.registry.put("w1", state)
     return hub, state
@@ -68,9 +72,9 @@ async def _connects(hub: TermHub, socket: Any, **how: Any) -> bool:
 )
 async def test_a_worker_is_told_to_pause_before_it_stands(leases: dict[str, float], told: dict[str, Any]) -> None:
     hub, state = _hub(**leases)
-    owner, generation, newcomer = state.hijack_owner, state.ownership_generation, _Socket(hub)
+    owner, generation, newcomer = state.hijack_owner, state.ownership_generation, _socket(hub)
 
-    with patch.object(lease.time, "time", return_value=1234.5):
+    with patch("provide.uterm.server.bridge.hub.lease.time.time", return_value=1234.5):
         assert await _connects(hub, newcomer) is False
 
     assert newcomer.sent == [{"type": "control", "action": "pause", "ts": 1234.5} | told]
@@ -87,7 +91,7 @@ async def test_a_worker_is_told_to_pause_before_it_stands(leases: dict[str, floa
 @pytest.mark.parametrize("leases", [{}, {"rest_s": -1}, {"dashboard_s": -1}, {"rest_s": -1, "dashboard_s": -1}])
 async def test_a_worker_is_told_nothing_if_nobody_has_the_lease(leases: dict[str, float]) -> None:
     hub, state = _hub(**leases)
-    newcomer = _Socket()
+    newcomer = _socket()
 
     assert await _connects(hub, newcomer) is bool(leases)
 
@@ -97,7 +101,7 @@ async def test_a_worker_is_told_nothing_if_nobody_has_the_lease(leases: dict[str
 
 
 async def test_the_first_worker_of_a_session_is_told_nothing() -> None:
-    hub, newcomer = TermHub(), _Socket()
+    hub, newcomer = TermHub(), _socket()
     assert await _connects(hub, newcomer) is False
     assert newcomer.sent == []
 
@@ -105,7 +109,7 @@ async def test_the_first_worker_of_a_session_is_told_nothing() -> None:
 @pytest.mark.parametrize("leases", [{"rest_s": LEASE_S}, {"dashboard_s": LEASE_S}])
 async def test_a_tunnel_is_told_nothing_and_the_lease_lives_on(leases: dict[str, float]) -> None:
     hub, state = _hub(**leases)
-    tunnel = _Socket()
+    tunnel = _socket()
 
     assert await _connects(hub, tunnel, is_tunnel_worker=True) is False
 
@@ -113,7 +117,7 @@ async def test_a_tunnel_is_told_nothing_and_the_lease_lives_on(leases: dict[str,
     assert (state.worker_ws, state.is_tunnel_worker) == (tunnel, True)
     assert hub.is_hijacked(state)
     # The worker that takes its place is told.
-    worker = _Socket()
+    worker = _socket()
     assert await _connects(hub, worker) is False
     assert [frame["action"] for frame in worker.sent] == ["pause"]
     assert (state.worker_ws, state.is_tunnel_worker) == (worker, False)
@@ -122,29 +126,29 @@ async def test_a_tunnel_is_told_nothing_and_the_lease_lives_on(leases: dict[str,
 async def test_one_that_arrived_before_is_not_told() -> None:
     hub, state = _hub(rest_s=LEASE_S)
     state.worker_arrival = 7
-    older = _Socket()
+    older = _socket()
     with pytest.raises(connection.WorkerReplacedError):
-        await hub.register_worker("w1", older, arrival=6)  # type: ignore[arg-type]
+        await hub.register_worker("w1", older, arrival=6)
     assert older.sent == []
 
 
 async def test_a_worker_that_cannot_be_told_stands_all_the_same() -> None:
     """Its connection is gone, or does not read: whoever serves it finds that out."""
     hub, state = _hub(rest_s=LEASE_S)
-    gone = _Socket()
-    gone.send_text = AsyncMock(side_effect=RuntimeError("is closed"))  # type: ignore[method-assign]
+    gone = _socket()
+    gone.send_text = AsyncMock(side_effect=RuntimeError("is closed"))
     with patch.object(connection, "logger") as logger:
         await _connects(hub, gone)
     assert state.worker_ws is gone
     ((message, worker_id, why), _) = logger.debug.call_args
     assert (message % (worker_id, why)) == "pause_worker_failed worker_id=w1: is closed"
 
-    deaf, never = _Socket(), asyncio.Event()
+    deaf, never = _socket(), asyncio.Event()
 
     async def hangs(_text: str) -> None:
         await never.wait()
 
-    deaf.send_text = hangs  # type: ignore[method-assign]
+    deaf.send_text = hangs
     with patch.object(lease, "_OWNED_INPUT_SEND_TIMEOUT_S", 0.01):
         await asyncio.wait_for(_connects(hub, deaf), 5)
     assert state.worker_ws is deaf
@@ -152,7 +156,7 @@ async def test_a_worker_that_cannot_be_told_stands_all_the_same() -> None:
 
 async def test_nobody_types_into_a_worker_that_is_being_told() -> None:
     hub, state = _hub(rest_s=LEASE_S)
-    newcomer, told, go_on = _Socket(), asyncio.Event(), asyncio.Event()
+    newcomer, told, go_on = _socket(), asyncio.Event(), asyncio.Event()
     keep = newcomer.send_text
 
     async def slowly(text: str) -> None:
@@ -160,8 +164,8 @@ async def test_nobody_types_into_a_worker_that_is_being_told() -> None:
         await go_on.wait()
         await keep(text)
 
-    newcomer.send_text = slowly  # type: ignore[method-assign]
-    connecting = asyncio.create_task(hub.register_worker("w1", newcomer))  # type: ignore[arg-type]
+    newcomer.send_text = slowly
+    connecting = asyncio.create_task(hub.register_worker("w1", newcomer))
     await told.wait()
     typing = asyncio.create_task(hub.send_owned_worker("w1", {"type": "status"}, rest_hijack_id="h1"))
     release = asyncio.create_task(hub.release_rest_hijack("w1", "h1"))
@@ -169,21 +173,21 @@ async def test_nobody_types_into_a_worker_that_is_being_told() -> None:
     assert not typing.done()
     assert not release.done()
     go_on.set()
-    newcomer.send_text = keep  # type: ignore[method-assign]
+    newcomer.send_text = keep
     await asyncio.gather(connecting, typing, release)
     assert [frame.get("action") for frame in newcomer.sent] == ["pause", None]
 
 
 async def test_a_worker_that_is_gone_while_it_is_told_does_not_stand() -> None:
     hub, state = _hub(rest_s=LEASE_S)
-    stood, newcomer, told = state.worker_ws, _Socket(), asyncio.Event()
+    stood, newcomer, told = state.worker_ws, _socket(), asyncio.Event()
 
     async def hangs(_text: str) -> None:
         told.set()
         await asyncio.Event().wait()
 
-    newcomer.send_text = hangs  # type: ignore[method-assign]
-    connecting = asyncio.create_task(hub.register_worker("w1", newcomer))  # type: ignore[arg-type]
+    newcomer.send_text = hangs
+    connecting = asyncio.create_task(hub.register_worker("w1", newcomer))
     await told.wait()
     connecting.cancel()
     with pytest.raises(asyncio.CancelledError):

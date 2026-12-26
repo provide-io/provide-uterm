@@ -135,7 +135,7 @@ def test_the_cap_is_the_value_the_boundary_tests_are_written_against() -> None:
 
 def test_an_event_without_the_people_says_all_the_rest() -> None:
     who = {"owner": "alice", "principal": "bob", "tenant_id": "acme"}
-    event = {"seq": 1, "type": "t", "data": {**who, "keys": "ls", "in": {"owner": "x"}}}
+    event: dict[str, Any] = {"seq": 1, "type": "t", "data": {**who, "keys": "ls", "in": {"owner": "x"}}}
     assert without_people(event) == {"seq": 1, "type": "t", "data": {"keys": "ls", "in": {"owner": "x"}}}
     assert event["data"]["owner"] == "alice"
 
