@@ -8,8 +8,16 @@
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { listeningConsole, takenOver } from "../testing/console.ts";
-import { ask, bearer, NOW, serve, VIEWER } from "../testing/served.ts";
+import { loadGolden, must } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { ask, bearer, converse, NOW, serve, VIEWER } from "../testing/served.ts";
+import { type FakeSocket, joinWorker, WORKER_TOKEN } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
+
+const { ends: ENDS, deleted_while_dialled: DELETED } = loadGolden<{
+  deleted_while_dialled: { status: number; response: Record<string, unknown> };
+  ends: { name: string; there: string[]; event: string; console_open: boolean; attached_afterwards: boolean }[];
+}>("guiroutes_golden.json");
 
 const ROOT = bearer("root", ["admin"], "acme");
 const ATTACH = "/worker/s1/gui/attach";
@@ -137,6 +145,33 @@ describe("the connection to a console", () => {
     await stopped;
   });
 
+  it.each(ENDS)("$name", async ({ there, event, console_open, attached_afterwards }) => {
+    const { endpoint, sockets } = await listeningConsole();
+    const server = build(endpoint, { auth: { ...JWT_AUTH, worker_bearer_token: WORKER_TOKEN } });
+    const worker = there.includes("worker") ? await joinWorker(server.hub, "s1") : undefined;
+    const browser = there.includes("browser") ? await converse(server, "/ws/browser/s1/term", ROOT) : undefined;
+    const lease = there.includes("lease")
+      ? must((await ask(server, "POST", "/worker/s1/hijack/acquire", {}, ROOT)).body.hijack_id, "a lease")
+      : undefined;
+    expect(await attach(server)).toEqual(ATTACHED);
+    const events: Record<string, () => Promise<unknown> | undefined> = {
+      "session deleted": () => ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT),
+      "worker gone": () => worker?.leave(),
+      "browser gone": () => (browser as FakeSocket).leave(),
+      "lease released": () => ask(server, "POST", `/worker/s1/hijack/${lease}/release`, {}, ROOT),
+      "attached again": () => attach(server),
+    };
+    await must(events[event], "what happens")();
+    const [first] = sockets as [(typeof sockets)[0]];
+    if (!console_open && !first.closed) {
+      await once(first, "close");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(first.closed).toBe(!console_open);
+    expect(sockets.some(({ closed }) => !closed)).toBe(attached_afterwards);
+    await worker?.leave();
+  });
+
   it("is not kept for a session that went while it was made", async () => {
     // It says nothing until it is told to, so that there is a while.
     const { endpoint, sockets } = await listeningConsole(Buffer.alloc(0));
@@ -148,7 +183,7 @@ describe("the connection to a console", () => {
     const ended = once(socket, "close");
     const { RFB_GREETING } = await import("../testing/console.ts");
     socket.write(RFB_GREETING);
-    expect(await attaching).toEqual({ status: 404, body: { detail: "unknown session: s1" } });
+    expect(await attaching).toEqual({ status: DELETED.status, body: DELETED.response });
     await ended;
   });
 });

@@ -25,6 +25,8 @@
 
 /** Registry of worker states, keyed by worker id. */
 export class WorkerRegistry<T> {
+  /** Told of every worker that is removed, in the same step. */
+  readonly onRemoved: ((workerId: string) => void)[] = [];
   readonly #workers = new Map<string, T>();
 
   /** How many workers are registered. */
@@ -74,13 +76,19 @@ export class WorkerRegistry<T> {
   /** Remove and return the state for `workerId`, if it was present. */
   pop(workerId: string): T | undefined {
     const state = this.#workers.get(workerId);
-    this.#workers.delete(workerId);
+    this.discard(workerId);
     return state;
   }
 
   /** Remove `workerId`, reporting whether anything was removed. */
   discard(workerId: string): boolean {
-    return this.#workers.delete(workerId);
+    const removed = this.#workers.delete(workerId);
+    if (removed) {
+      for (const told of this.onRemoved) {
+        told(workerId);
+      }
+    }
+    return removed;
   }
 
   /** Whether `workerId` is registered. */
