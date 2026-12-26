@@ -268,7 +268,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `cli` | The `uterm` command line, the hosted server behind `uterm server`, audit-log verification |
 | `client` | `HijackClient` (REST) and `ControlWsClient` (control-channel WebSocket) |
 | `colors` | Truecolor SGR to 256-colour or 16-colour downgrades |
-| `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a demonstration in memory (`shell`), a capture socket, or a type of your own |
+| `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a demonstration in memory (`shell`), a program of this machine (`pty`), a capture socket (`pty_capture`), a small command shell for admins (`ushell`), or a type of your own |
 | `controlchannel` | The DLE/STX codec for control messages inline with terminal data |
 | `controlplane` | Session, token, approval, lease and graphical-target records, in memory or `SQLite` |
 | `ctrlmsg` | Control-message builders and the link-pattern registry |
@@ -304,7 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `serverconfig` | The TOML server configuration: schema, defaults, validation |
 | `session` | Terminal-session interfaces, prompt waiting, send-and-expect |
 | `sessionlogger` | The JSONL session logger |
-| `shell` | `ushell`, a command shell inside the terminal; host it with `server::ushell_web`, which keeps to `security.ushell_block_private_addresses` |
+| `shell` | `ushell`, a small command shell inside the terminal; `uterm server` hosts it as a session of that type, and keeps it to `security.ushell_block_private_addresses` |
 | `termsession` | A transport and an emulator joined into a session |
 | `transports` | Telnet, WebSocket and SSH client transports |
 | `tunnel` | The tunnel token and invite lifecycle |

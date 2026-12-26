@@ -24,7 +24,7 @@ fn watched(connector: &dyn Connector) -> Told {
     let telling = Arc::clone(&told);
     connector.add_watch(Box::new(move |notice| {
         lock(&telling).push(match notice {
-            Notice::Output(_) => "output",
+            Notice::Output(_) | Notice::Text(_) => "output",
             Notice::Repaint => "snapshot",
             Notice::Mode(InputMode::Open) => "open",
             Notice::Mode(InputMode::Hijack) => "hijack",
