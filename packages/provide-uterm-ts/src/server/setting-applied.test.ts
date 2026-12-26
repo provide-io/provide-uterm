@@ -24,6 +24,7 @@ import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
 import { controlPlaneProbes } from "../testing/control-plane-probes.ts";
+import { GATEWAY_PROBES } from "../testing/gateway.ts";
 import { must } from "../testing/golden.ts";
 import { governanceAnswer, governanceProbes } from "../testing/governance-setting-probes.ts";
 import { Issuer } from "../testing/issuer.ts";
@@ -562,6 +563,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     },
     answers: [[], ["rate_limited"]],
   }),
+  ...GATEWAY_PROBES,
   worker_frame_on_invalid: () => ({
     set: { worker_frame_on_invalid: "reject" },
     ask: async (server) => {

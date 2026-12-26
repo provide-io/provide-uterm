@@ -5,10 +5,11 @@
 
 /** What the server keeps across a restart: it says so, and clears away what is out of date. */
 
-import { type ControlPlane, databasePath } from "../controlplane/index.ts";
+import { databasePath } from "../controlplane/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { every } from "./background.ts";
 import { type AppServices, type ServerFeature, settingsOf } from "./feature.ts";
+import { gatewayLoginsOf } from "./gateways.ts";
 
 /** What programs are given by those that run more than one copy of them. */
 const REPLICATING: Readonly<Record<string, string>> = {
@@ -27,10 +28,14 @@ export function replicators(environment: Readonly<Record<string, string | undefi
 }
 
 /** What is there after a restart, and what is not. Port of `_build_durability_capabilities`. */
-function durability({ backend }: ControlPlane): Record<string, unknown> {
+function durability(app: AppServices): Record<string, unknown> {
+  const { backend } = app.controlPlane;
+  const isStored = backend === "sqlite";
+  // Without a gateway there are no registered SSH keys, kept or not.
+  const sshKeys = gatewayLoginsOf(app) === undefined ? [] : ["ssh_keys"];
   return {
     control_plane_backend: backend,
-    durable_state: backend === "sqlite" ? ["resume_tokens"] : [],
+    durable_state: isStored ? ["resume_tokens", ...sshKeys] : [],
     process_local_state: [
       "tunnel_tokens",
       "webhook_registrations",
@@ -39,10 +44,11 @@ function durability({ backend }: ControlPlane): Record<string, unknown> {
       "leases",
       "live_session_arbitration",
       "session_registry_runtime_state",
+      ...(isStored ? [] : sshKeys),
     ],
     ha_safe: false,
     notes: [
-      "SQLite mode persists only the resume-token store.",
+      `SQLite mode persists only the resume-token store${sshKeys.length > 0 ? " and the registered SSH keys" : ""}.`,
       "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
       "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
       "Run one active instance of this server.",
@@ -79,7 +85,7 @@ export const CONTROL_PLANE: ServerFeature = {
     {
       method: "GET",
       template: "/api/durability/capabilities",
-      handle: async ({ controlPlane }) => Response.json(durability(controlPlane)),
+      handle: async (app) => Response.json(durability(app)),
     },
   ],
   services: [

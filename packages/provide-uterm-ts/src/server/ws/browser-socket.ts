@@ -213,7 +213,8 @@ async function dispatch(
 
 /** Whether a fan-out command may go on to whatever sends them. */
 async function mayFanOut({ hub, peer }: BrowserSession, { group_id = "", data = "" }: Record<string, unknown>) {
-  if (!(await hub.authorization.isAdmin(peer.principal))) {
+  // A gateway's pass is good for the session it names, not for a group.
+  if (peer.principal.gateway !== undefined || !(await hub.authorization.isAdmin(peer.principal))) {
     await peer.complain("global admin role required");
     return false;
   }

@@ -23,6 +23,7 @@ import { type Duplex, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
+import { carriesPass } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { ServerApp } from "./app.ts";
 import { NodeSockets, type ReadMessage, refuseUpgrade } from "./node-socket.ts";
@@ -80,7 +81,11 @@ export async function toRequest(message: IncomingMessage, baseUrl: string, signa
 
 function headersOf(message: IncomingMessage): Headers {
   const headers = new Headers();
-  for (const [name, value] of Object.entries(message.headers)) {
+  // Of two of this name the platform keeps the first. A gateway's pass is good
+  // only alone, so what came beside one must not vanish.
+  const { authorization = [] } = message.headersDistinct;
+  const sent = carriesPass(authorization) ? { ...message.headers, authorization } : message.headers;
+  for (const [name, value] of Object.entries(sent)) {
     if (value === undefined) {
       continue;
     }

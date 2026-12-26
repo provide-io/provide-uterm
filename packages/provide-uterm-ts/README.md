@@ -185,7 +185,6 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.gateways` | lets nobody in through an SSH gateway |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
 | `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |

@@ -83,6 +83,8 @@ export interface ServerPrincipal {
   tunnel_share?: boolean | undefined;
   /** Who the tunnel link stands for that the caller holds besides, which is good for the terminal only. */
   link?: ServerPrincipal | undefined;
+  /** The SSH gateway this person came through, by its configured id. */
+  gateway?: string | undefined;
 }
 
 /**

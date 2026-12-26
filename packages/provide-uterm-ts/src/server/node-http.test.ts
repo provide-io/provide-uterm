@@ -100,6 +100,7 @@ describe("serving over a socket", () => {
       method: "GET",
       url: "/",
       headers: { "set-cookie": ["a=1", "b=2"], "x-one": "1", "x-absent": undefined },
+      headersDistinct: {},
     } as unknown as IncomingMessage;
     const request = await toRequest(message, "http://127.0.0.1:1");
     expect(request.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
@@ -109,12 +110,12 @@ describe("serving over a socket", () => {
   });
 
   it("has a path even when Node reports none", async () => {
-    const message = { method: "GET", headers: {} } as unknown as IncomingMessage;
+    const message = { method: "GET", headers: {}, headersDistinct: {} } as unknown as IncomingMessage;
     expect(new URL((await toRequest(message, "http://127.0.0.1:1")).url).pathname).toBe("/");
   });
 
   it("has a method even when Node reports none", async () => {
-    const message = { url: "/", headers: {} } as unknown as IncomingMessage;
+    const message = { url: "/", headers: {}, headersDistinct: {} } as unknown as IncomingMessage;
     expect((await toRequest(message, "http://127.0.0.1:1")).method).toBe("GET");
   });
 

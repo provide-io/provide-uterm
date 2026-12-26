@@ -42,7 +42,9 @@ import {
   authModeComplaint,
   authSecretsComplaint,
   devHeadersComplaint,
+  type GatewayBounds,
   type GuardedAuthSettings,
+  gatewaysComplaint,
   unsignedIdentityComplaint,
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
@@ -51,6 +53,7 @@ import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts"
 import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
 import { policyWebhookOf } from "./policy-webhook.ts";
+import { movedTo } from "./public-url.ts";
 import { ControlPlaneResumeStore } from "./resume-store.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
@@ -79,6 +82,8 @@ export class ServerBootstrapError extends Error {}
 export interface BootstrapOptions {
   /** A configuration document, merged over the defaults. */
   document?: Readonly<Record<string, unknown>> | undefined;
+  /** Where to listen in place of where the document says, as a command line has it. Every link names it then. */
+  address?: { host?: string; port?: number } | undefined;
   /** Overrides the document's `auth.mode`, as a command line would. */
   authMode?: string | undefined;
   /** Where the built frontend is. Without it the pages are there and its files are not. */
@@ -217,13 +222,23 @@ function section<T = Record<string, unknown>>(config: Readonly<Record<string, un
  *   that silently does nothing.
  */
 function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
-  const merged = deepMerge(SERVER_CONFIG_DEFAULTS, normalizeDocument(options.document ?? {}));
+  const document = normalizeDocument(options.document ?? {});
+  if (options.address !== undefined) {
+    document.server = movedTo((document.server ?? {}) as Record<string, unknown>, options.address);
+  }
+  const merged = deepMerge(SERVER_CONFIG_DEFAULTS, document);
   if (options.authMode !== undefined) {
     merged.auth = { ...section<object>(merged, "auth"), mode: options.authMode };
   }
   const wrong = validateServerConfig(merged).map(({ loc, msg }) => `${loc.join(".")}: ${msg}`);
   refuse(wrong.length === 0 ? undefined : wrong.join("\n"));
   return coerceServerConfig(merged);
+}
+
+/** Whether the operator wrote out where the server is, and it listens there. */
+function writesAddress({ document, address = {} }: BootstrapOptions): boolean {
+  const { public_base_url: url } = (document?.server ?? {}) as { public_base_url?: string };
+  return Boolean(url) && Object.keys(address).length === 0;
 }
 
 /** Where state is kept. A database is opened when the server starts. */
@@ -284,6 +299,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const security = section<SecuritySettings>(config, "security");
   refuse(devHeadersComplaint(security, host));
   refuse(unsignedIdentityComplaint(auth, config.environment as string, host));
+  refuse(gatewaysComplaint(config as unknown as GatewayBounds, host, writesAddress(options)));
   if (auth.mode === "header") {
     const trusted = auth.trusted_proxy_ips.length > 0 ? auth.trusted_proxy_ips : "all callers";
     logger.warn(

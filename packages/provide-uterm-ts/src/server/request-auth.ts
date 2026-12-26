@@ -20,6 +20,7 @@ import {
 } from "../serverauth/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { type AppServices, outboundWay } from "./feature.ts";
+import { admitThroughGateway, followSignIn } from "./gateways.ts";
 import { type Caller, type IdentityProvider, LocalIdentity, type LocalIdentitySettings } from "./identity.ts";
 import { decodedPath } from "./route-binding.ts";
 import { type Known, withLink } from "./share-link.ts";
@@ -81,9 +82,25 @@ export function identityProviderFor(app: Omit<AppServices, "identity">): Identit
   });
 }
 
-/** Who a request to `path` is from, with the tunnel link they hold. */
-export async function requestCaller(app: AppServices, caller: Caller, path: string): Promise<Known> {
-  return withLink(app, caller, path, await app.identity.principal(caller));
+/** Who signed in, with the tunnel link they hold. */
+async function signedIn(app: AppServices, caller: Caller, path: string): Promise<Known> {
+  const principal = await app.identity.principal(caller);
+  await followSignIn(app, caller, principal);
+  return withLink(app, caller, path, principal);
+}
+
+/** Judge the pass of a gateway before anything else: whatever comes with one counts for nothing. */
+const byPass = (app: AppServices, caller: Caller, method: string, path: string) =>
+  admitThroughGateway(app, caller, method, path, anonymousPrincipal());
+
+/** Who a request to `path` is from, or the refusal of the pass it carries. */
+export async function requestCaller(
+  app: AppServices,
+  caller: Caller,
+  method: string,
+  path: string,
+): Promise<Known | Response> {
+  return (await byPass(app, caller, method, path)) ?? signedIn(app, caller, path);
 }
 
 /** Whether what an upgrade to `path` brings is a worker's token, which is no JWT. */
@@ -102,10 +119,14 @@ function isWorker(app: AppServices, { headers, clientAddress }: Caller, path: st
   return isTunnel && tunnelsOf(app).holderOf(tunnelId, token, clientAddress) === "worker";
 }
 
-/** Who an upgrade to `path` is from. */
-export async function upgradeCaller(app: AppServices, caller: Caller, path: string): Promise<Known> {
+/** Who an upgrade to `path` is from, or the refusal of the pass it carries. */
+export async function upgradeCaller(app: AppServices, caller: Caller, path: string): Promise<Known | Response> {
+  const admitted = await byPass(app, caller, "WS", path);
+  if (admitted !== undefined) {
+    return admitted;
+  }
   if (app.testMode === true) {
     return { principal: admin("test-admin") };
   }
-  return isWorker(app, caller, path) ? { principal: admin("worker") } : requestCaller(app, caller, path);
+  return isWorker(app, caller, path) ? { principal: admin("worker") } : signedIn(app, caller, path);
 }

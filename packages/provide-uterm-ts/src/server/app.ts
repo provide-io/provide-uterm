@@ -38,6 +38,7 @@ import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
 import { FEATURES } from "./features.ts";
+import { whileKeyOpens } from "./gateways.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
@@ -237,9 +238,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (route.public === true) {
       return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
     }
-    const known = await requestCaller(services, { headers: request.headers, clientAddress }, path);
-    const { principal } = known;
-    if (principal.subject_id === ANONYMOUS_SUBJECT) {
+    const known = await requestCaller(services, { headers: request.headers, clientAddress }, method, path);
+    if (known instanceof Response) {
+      return known;
+    }
+    // A pass for a key that opens nothing is still a pass.
+    if (known.principal.subject_id === ANONYMOUS_SUBJECT && known.gateway === undefined) {
       options.hub.store.metric("auth_failures_http_total");
       return refusal(401, UNAUTHENTICATED_DETAIL);
     }
@@ -273,8 +277,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return refusal(403, "origin not allowed");
     }
     const known = await upgradeCaller(services, { headers: request.headers, clientAddress }, url.pathname);
-    const { principal } = known;
-    if (principal.subject_id === ANONYMOUS_SUBJECT) {
+    if (known instanceof Response) {
+      return known;
+    }
+    if (known.principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_ws_total");
       return refusal(401, UNAUTHENTICATED_DETAIL, { "WWW-Authenticate": "Bearer" });
     }
@@ -283,7 +289,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return refusal(404, "Not Found");
     }
     const params = pathParams(url.pathname, socket.template);
-    return socket.open(services, { request, url, params, ...known, clientAddress });
+    const opened = socket.open(services, { request, url, params, ...known, clientAddress });
+    const { gateway } = known;
+    return opened instanceof Response || !gateway ? opened : whileKeyOpens(services, gateway, opened);
   }
 
   async function start(): Promise<Stop> {

@@ -14,6 +14,7 @@ import { CONTROL_PLANE } from "./control-plane.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import { FANOUT } from "./fanout.ts";
 import type { ServerFeature } from "./feature.ts";
+import { GATEWAYS } from "./gateways.ts";
 import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
 import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
@@ -27,6 +28,7 @@ import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
 import { SESSION_SWEEPS } from "./session-sweeps.ts";
 import { SESSION_WEBHOOKS } from "./session-webhooks.ts";
+import { SSH_KEYS } from "./ssh-key-routes.ts";
 import { TELEMETRY_WEBHOOK } from "./telemetry-webhook.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
 import { TUNNELS } from "./tunnel-routes.ts";
@@ -46,6 +48,8 @@ export const FEATURES: readonly ServerFeature[] = [
   TERMINAL_SOCKETS,
   APPROVALS,
   APPROVALS_SWEEP,
+  GATEWAYS,
+  SSH_KEYS,
   AUDIT_CHAIN,
   CONTROL_PLANE,
   TUNNEL_TOKENS,

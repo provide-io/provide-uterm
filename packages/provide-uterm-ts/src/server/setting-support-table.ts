@@ -100,8 +100,8 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.allow_adhoc_browser_observers": applied(
     "whether others than a global admin may watch a worker that has no session",
   ),
-  "auth.gateways": refused("it lets nobody in through an SSH gateway"),
-  "auth.ssh_key_max_idle_days": warned("it lets nobody in through an SSH gateway"),
+  "auth.gateways": applied("which SSH gateways people may log in through"),
+  "auth.ssh_key_max_idle_days": applied("how long the SSH keys of somebody who stays away are good"),
 
   "control_plane.backend": applied("whether resume tokens are there after a restart"),
   "control_plane.database_url": applied("the file they are in"),
