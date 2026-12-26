@@ -5,11 +5,10 @@
 
 /** Tunnels, their links and the pages, in a workerd of this machine. */
 
-import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHANNEL_DATA, encodeControl, encodeFrame } from "../../tunnel/protocol.ts";
 import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
-import { ASLEEP_AFTER_MS, type Call, LocalWorkerd, type Peer } from "./local-workerd.ts";
+import { type Call, LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 let app: LocalWorkerd;
 beforeAll(async () => {
@@ -89,7 +88,7 @@ describe("a tunnel", () => {
     ];
     await Promise.all([guest.next("hello"), own.next("hello")]);
     // Who came with what is known to the next runtime as well.
-    await sleep(ASLEEP_AFTER_MS);
+    await app.asleep();
     expect((await app.ask(`/api/tunnels/${id}/tokens`, { method: "DELETE", ...(await maker()) })).status).toBe(200);
     expect(await guest.gone()).toEqual({ code: 4410, reason: "viewer access revoked" });
     expect(await agent.gone()).toEqual({ code: 4410, reason: "the token of this tunnel is no longer valid" });
@@ -101,12 +100,12 @@ describe("a tunnel", () => {
 
   it("closes a terminal when the sign-in ends that opened it, though the object sleeps", async () => {
     const { tunnel_id: id } = await makeTunnel();
-    // It is over as long as the clocks may differ, but for a little more than it takes to fall asleep.
-    const exp = Math.trunc(Date.now() / 1000) - 30 + ASLEEP_AFTER_MS / 1000 + 3;
+    // It is over as long as the clocks may differ, but for longer than it takes to fall asleep.
+    const exp = Math.trunc(Date.now() / 1000) - 30 + 20;
     const token = await tokenFor("ann", ["operator"], { exp });
     const own = await app.connect(`/ws/browser/${id}/term`, { token });
     await own.next("hello");
-    await sleep(ASLEEP_AFTER_MS);
+    await app.asleep();
     expect(own.closed).toBeUndefined();
     expect(await own.gone()).toEqual({ code: 4401, reason: "your sign-in has ended" });
     expect(await app.upgrade(`/ws/browser/${id}/term`, { token })).toBe(401);
@@ -132,7 +131,7 @@ describe("a tunnel", () => {
     const bytes = Buffer.from("a\u{1f600}b");
     agent.say(encodeFrame(CHANNEL_DATA, bytes.subarray(0, 3)));
     expect(await looking.next("term")).toMatchObject({ data: "a" });
-    await sleep(ASLEEP_AFTER_MS);
+    await app.asleep();
     agent.say(encodeFrame(CHANNEL_DATA, bytes.subarray(3)));
     expect(await looking.next("term")).toMatchObject({ data: "\u{1f600}b" });
     looking.say({ type: "ping" });
