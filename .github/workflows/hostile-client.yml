@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server_impl: [python, go, csharp]
+        server_impl: [python, go, csharp, typescript]
     env:
       SERVER_IMPL: ${{ matrix.server_impl }}
     steps:
