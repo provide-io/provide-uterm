@@ -14,7 +14,14 @@
 
 import { describe, expect, it } from "vitest";
 import { pyRoundTo } from "../pycompat/index.ts";
-import { type HealthState, healthReport, livenessReport, readinessReport, uptimeSeconds } from "./health.ts";
+import {
+  type HealthState,
+  healthReport,
+  livenessReport,
+  readinessReport,
+  serverFeatures,
+  uptimeSeconds,
+} from "./health.ts";
 
 /** A server that is up and finished starting. */
 function state(overrides: Partial<HealthState> = {}): HealthState {
@@ -22,6 +29,7 @@ function state(overrides: Partial<HealthState> = {}): HealthState {
     registryAttached: true,
     ready: true,
     startupTime: 1000,
+    features: ["viewers.revoke.subject"],
     version: "9.9.9",
     activeSessions: 2,
     controlPlaneBackend: "memory",
@@ -29,6 +37,18 @@ function state(overrides: Partial<HealthState> = {}): HealthState {
     ...overrides,
   };
 }
+
+it("says what the server does as it is configured", () => {
+  const features = (kept: object = {}, pam: object = {}) =>
+    serverFeatures({
+      session_persistence: { persist_capture: false, previous_keep_days: 0, ...kept },
+      pam: { capture_socket_mode: 0o600, ...pam },
+    }).slice(1);
+  expect(features()).toEqual([]);
+  expect(features({ persist_capture: true })).toEqual(["sessions.capture.persist"]);
+  expect(features({ previous_keep_days: 1 })).toEqual(["sessions.previous", "sessions.previous.owner"]);
+  expect(features({}, { capture_socket_mode: 0o660 })).toEqual(["capture.socket_mode"]);
+});
 
 describe("the rich health report", () => {
   it("says unavailable when no registry was ever attached", () => {

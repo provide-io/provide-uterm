@@ -39,7 +39,6 @@ const warned = (reason: string): SettingSupport => ({ handling: "warned", reason
 const PROXY_HEADER = "the header a trusted proxy names it in, with auth.mode='header'";
 const PROXY_COOKIE = "the cookie that names it where no proxy did, with auth.mode='header'";
 const NO_PAM = "it serves no PAM integration";
-const NO_CAPTURE = "it keeps no captured sessions";
 const RESPONSE_HEADER = "the header of that name on every response";
 
 /** Every setting, by the name an operator writes it under. */
@@ -148,10 +147,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
     "whether session webhooks may go to this machine when others can reach the server",
   ),
 
-  "session_persistence.persist_capture": refused(NO_CAPTURE),
-  "session_persistence.previous_keep_days": refused(NO_CAPTURE),
-  "session_persistence.previous_scrollback_lines": warned(NO_CAPTURE),
-  "session_persistence.state_dir": warned(NO_CAPTURE),
+  "session_persistence.persist_capture": applied("whether captured sessions are there again after a restart"),
+  "session_persistence.previous_keep_days": applied("how long what a captured session showed last is kept"),
+  "session_persistence.previous_scrollback_lines": applied("how much of what scrolled off is kept with it"),
+  "session_persistence.state_dir": applied("where both are kept"),
 
   "pam.notify_socket": refused("it listens for no logins, so none would be captured"),
   "pam.mode": warned(NO_PAM),

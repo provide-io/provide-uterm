@@ -80,6 +80,17 @@ export async function redactForRecipient(
   return rules.length === 0 ? message : redactFrameFields({ ...message, type }, rules);
 }
 
+/** `texts` as `recipient` may read them: what was on a screen, and is no frame any more. */
+export async function redactTextsForRecipient(
+  outputRules: OutputRules | undefined,
+  texts: readonly string[],
+  recipient: OutputRecipient,
+): Promise<readonly string[]> {
+  const rules = (await outputRules?.(recipient)) ?? [];
+  const { redact } = new StreamRedactor(rules);
+  return rules.length === 0 ? texts : texts.map(redact);
+}
+
 /** The events that carry what the terminal showed, or somebody's words about it. */
 const CONTENT_EVENT_TYPES: ReadonlySet<unknown> = new Set([...OUTPUT_FRAME_TYPES, "annotation"]);
 

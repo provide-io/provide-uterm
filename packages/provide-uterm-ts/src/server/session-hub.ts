@@ -46,6 +46,7 @@ import {
   ResumeTokens,
   redactEventsForRecipient,
   redactForRecipient,
+  redactTextsForRecipient,
   type StartupBacklog,
   StateStore,
   WORKER_SEND_TIMEOUT_S,
@@ -612,6 +613,11 @@ export class SessionHub {
   /** `screen` as `reader` may read it. */
   screenFor(workerId: string, screen: Record<string, unknown>, reader: Reader): Promise<Record<string, unknown>> {
     return redactForRecipient(this.outputRules, screen, { workerId, ws: reader, role: undefined }, "snapshot");
+  }
+
+  /** What a session showed, as `reader` may read it. The rules are asked for once for all of it. */
+  textsFor(workerId: string, texts: readonly string[], reader: Reader): Promise<readonly string[]> {
+    return redactTextsForRecipient(this.outputRules, texts, { workerId, ws: reader, role: undefined });
   }
 
   /** The newest events of a worker, oldest first, as `reader` may read them. */

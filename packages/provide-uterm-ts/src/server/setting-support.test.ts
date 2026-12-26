@@ -140,7 +140,6 @@ describe("a setting that must not be ignored", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      session_persistence: { previous_keep_days: 7, state_dir: "/x" },
       pam: { notify_socket: "/run/x" },
     };
     let message = "";
@@ -149,10 +148,7 @@ describe("a setting that must not be ignored", () => {
     } catch (error) {
       ({ message } = error as Error);
     }
-    expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "pam.notify_socket",
-      "session_persistence.previous_keep_days",
-    ]);
+    expect(message.split("\n").map((line) => line.split(":")[0])).toEqual(["pam.notify_socket"]);
     expect(warn).not.toHaveBeenCalled();
   });
 

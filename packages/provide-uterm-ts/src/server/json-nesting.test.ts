@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parseRecord } from "../capturestate/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { clearEgressCache } from "../egress/index.ts";
 import { parsePamEvent } from "../pty/index.ts";
@@ -290,6 +291,11 @@ const OF_THE_CORPUS: Record<string, (text: string, row: Row) => unknown> = {
     );
   },
   pam_notify_line: (text) => parsePamEvent(bytes(text))?.username ?? null,
+  capture_record: (text) =>
+    attempt(
+      () => parseRecord(bytes(text), "one", "live"),
+      (error) => ({ error }),
+    ),
   recording: async (text) => {
     writeFileSync(join(directory, "s3.jsonl"), text);
     return (await new LocalFileRecordingStore(directory).getEntries("s3")).map(({ event }) => event);
@@ -299,7 +305,7 @@ const OF_THE_CORPUS: Record<string, (text: string, row: Row) => unknown> = {
 };
 
 /** What this server does not have yet, and the identity service, whose answer has a signature that is asked above. */
-const ELSEWHERE = ["body_pam_event", "capture_record", "identity_webhook", "owner_hook", "spawn_policy_webhook"];
+const ELSEWHERE = ["body_pam_event", "identity_webhook", "owner_hook", "spawn_policy_webhook"];
 
 describe("the doors of the reference", () => {
   it("are all here, or known to be missing", () => {

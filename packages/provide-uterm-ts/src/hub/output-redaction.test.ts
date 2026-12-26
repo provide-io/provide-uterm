@@ -22,6 +22,7 @@ import {
   type RouterHubCallbacks,
   redactForRecipient,
   redactFrameFields,
+  redactTextsForRecipient,
   type StartupBacklog,
   WorkerRegistry,
   type WorkerTermState,
@@ -314,5 +315,29 @@ describe("the fields of a frame that carry terminal output", () => {
     const before = structuredClone(frame);
     expect(redactFrameFields(frame, RULES)).toEqual(expected);
     expect(frame).toEqual(before);
+  });
+});
+
+describe("texts from outside a frame", () => {
+  const recipient = { workerId: "w1", ws: {}, role: "viewer" } as never;
+
+  it("are redacted by rules that are asked for once", async () => {
+    let asked = 0;
+    const rules: OutputRules = async () => {
+      asked += 1;
+      return [{ pattern: "SECRET-[0-9]", replacement: "[hidden]" }];
+    };
+    expect(await redactTextsForRecipient(rules, ["a SECRET-1", "b", "SECRET-2"], recipient)).toEqual([
+      "a [hidden]",
+      "b",
+      "[hidden]",
+    ]);
+    expect(asked).toBe(1);
+  });
+
+  it("are as they were without a policy, or rules of it", async () => {
+    const texts = ["SECRET-1"];
+    expect(await redactTextsForRecipient(undefined, texts, recipient)).toEqual(texts);
+    expect(await redactTextsForRecipient(async () => [], texts, recipient)).toEqual(texts);
   });
 });

@@ -28,6 +28,7 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
+import type { CaptureStateStore } from "../capturestate/index.ts";
 import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
 import type { OutboundWay } from "../egress/index.ts";
 import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
@@ -39,7 +40,7 @@ import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { whileKeyOpens } from "./gateways.ts";
-import { healthReport, livenessReport, readinessReport } from "./health.ts";
+import { healthReport, livenessReport, readinessReport, serverFeatures } from "./health.ts";
 import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
 import { identityProviderFor, type RequestAuthSettings, requestCaller, upgradeCaller } from "./request-auth.ts";
@@ -63,6 +64,8 @@ export interface ServerAppOptions {
   hub: SessionHub;
   /** What makes, changes, runs and removes sessions. */
   sessions: SessionLifecycle;
+  /** The captured sessions that outlive a restart and those that ended, if they are kept. */
+  captureState?: CaptureStateStore | undefined;
   /** Where recordings are read back from: bootstrap supplies the runtimes. */
   recordings: RecordingAccess;
   /** The version health reports. */
@@ -155,6 +158,7 @@ const PROBES = new Map<string, Probe>([
         registryAttached: true,
         ready: app.ready,
         startupTime: app.options.startupTime,
+        features: serverFeatures(app.options.config ?? SERVER_CONFIG_DEFAULTS),
         version: app.options.version,
         activeSessions: app.options.registry.size,
         controlPlaneBackend: app.controlPlane.backend,

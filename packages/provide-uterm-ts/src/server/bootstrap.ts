@@ -19,6 +19,7 @@
  */
 
 import { PatternDetector } from "../annotation/index.ts";
+import type { CaptureStateStore } from "../capturestate/index.ts";
 import { bootstrapControlPlane, type ControlPlane, databasePath } from "../controlplane/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
@@ -38,6 +39,7 @@ import { getLogger, type Logger } from "../telemetry/index.ts";
 import { createServerApp, type ServerApp, type ServerAppOptions } from "./app.ts";
 import type { AuditChainSettings } from "./audit-log.ts";
 import { WebhookAuthorization } from "./authorization-provider.ts";
+import { captureStateStore, type PersistenceSettings } from "./capture-state.ts";
 import {
   authModeComplaint,
   authSecretsComplaint,
@@ -257,6 +259,20 @@ function controlPlaneOf(config: Readonly<Record<string, unknown>>): ControlPlane
   return bootstrapControlPlane({ backend: "sqlite", databaseUrl });
 }
 
+/** What keeps captured sessions, if the configuration asks for that. */
+function captureStateOf(
+  config: Readonly<Record<string, unknown>>,
+  now: () => number,
+  logger: Logger | undefined,
+): CaptureStateStore | undefined {
+  try {
+    return captureStateStore(section<PersistenceSettings>(config, "session_persistence"), now, logger);
+  } catch (error) {
+    // Without a private place for them there would be screens that others can read.
+    throw new ServerBootstrapError((error as Error).message);
+  }
+}
+
 /** How the audit chain is kept, if one is. The schema has seen to the file's name. */
 function auditChainSettings(
   config: Readonly<Record<string, unknown>>,
@@ -366,6 +382,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     onHijackChanged: options.onHijackChanged,
     onBrowsersGone: (sessionId) => sessions.browsersGone(sessionId),
   });
+  const captureState = captureStateOf(config, clock, options.logger);
   // The runtimes record: the store the configuration chose, and its knobs.
   const runtimes = new SessionRuntimes(registry, hub, {
     now: options.now,
@@ -379,6 +396,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
     blockPrivateConnectorTargets: security.block_private_connector_targets,
+    captureState,
     captureSocketMode: section(config, "pam").capture_socket_mode as number,
     ushellSend: ushellSend(
       security.ushell_block_private_addresses,
@@ -389,6 +407,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     registry,
     hub,
     runtimes,
+    captureState,
     now: options.now,
     logger: options.logger,
     maxSessions: (section(config, "server").max_sessions as number | null) ?? undefined,
@@ -410,6 +429,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     hub,
     sessions,
     recordings: runtimes,
+    captureState,
     version: SERVER_VERSION,
     controlPlane,
     startupTime: (options.now ?? (() => Date.now() / 1000))(),

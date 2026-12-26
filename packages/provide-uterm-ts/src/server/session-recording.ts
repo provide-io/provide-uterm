@@ -176,6 +176,8 @@ export interface SessionRecordingOptions {
    * is stateless, and each recording wraps it in streams of its own.
    */
   detector?: PatternDetector | undefined;
+  /** What its recordings were known by before the server was restarted. One of its own unless given. */
+  instance?: string | undefined;
   /** Seconds that only go forward. */
   mono?: (() => number) | undefined;
   logger?: Logger | undefined;
@@ -197,7 +199,7 @@ export class SessionRecording {
    * a later session reusing the id starts its own. Port of the reference's
    * `HostedSessionRuntime._recording_instance`.
    */
-  readonly #instance = randomBytes(16).toString("hex");
+  readonly #instance: string;
   readonly #store: RecordingStore;
   readonly #settings: RecordingSettings;
   #logger: SessionLogger | undefined;
@@ -272,6 +274,7 @@ export class SessionRecording {
     this.#sessionId = sessionId;
     this.#store = store;
     this.#settings = settings;
+    this.#instance = options.instance ?? randomBytes(16).toString("hex");
     this.#detector = options.detector;
     this.#screens = new SettledScreens(settings.screenIntervalS, options.mono ?? (() => performance.now() / 1000));
     this.#failures = options.logger ?? getLogger("provide.uterm.server.runtime");
