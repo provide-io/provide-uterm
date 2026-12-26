@@ -198,16 +198,44 @@ public sealed class VncUpstreamGoldenTests
         });
         var token = s.TokenFor("admin", "acme", "admin");
         using var http = s.Http(token);
-        Task<HttpResponseMessage> AttachAsync() =>
-            http.PostAsync($"/worker/{C100Server.Session}/gui/attach", C100Server.Json(new { target_id = "silent" })).WaitAsync(TimeSpan.FromSeconds(10));
-        using (var attach = await AttachAsync()) Assert.Equal(HttpStatusCode.BadGateway, attach.StatusCode);
+        Task<HttpResponseMessage> AttachAsync(string target) =>
+            http.PostAsync($"/worker/{C100Server.Session}/gui/attach", C100Server.Json(new { target_id = target })).WaitAsync(TimeSpan.FromSeconds(10));
+        async Task GivenUpAsync(string target)
+        {
+            using var attach = await AttachAsync(target);
+            Assert.Equal(
+                (HttpStatusCode.BadGateway, """{"error":"gui handshake failed: the console did not complete the handshake"}"""),
+                (attach.StatusCode, await attach.Content.ReadAsStringAsync()));
+        }
+
+        await GivenUpAsync("silent");
 
         s.Server.RfbDialer = async (_, _, given) =>
         {
             await Task.Delay(Timeout.Infinite, given);
             return new TcpClient();
         };
-        using (var attach = await AttachAsync()) Assert.Equal(HttpStatusCode.BadGateway, attach.StatusCode);
+        await GivenUpAsync("silent");
+        await s.Deps.GraphicalTargets.CreateAsync(GraphicalTargetScope.System(), new GraphicalTargetDefinition
+        {
+            TargetId = "named", TenantId = "acme", Protocol = GraphicalTargetConstants.ProtocolRfb, Endpoint = "rfb://slow.example:5900",
+        });
+        var saved = EgressGuard.ResolveHostAsync;
+        EgressGuard.ResolveHostAsync = async (_, given) =>
+        {
+            await Task.Delay(Timeout.Infinite, given);
+            return [];
+        };
+        try
+        {
+            // To find out where it is belongs to the time it has.
+            await GivenUpAsync("named");
+        }
+        finally
+        {
+            EgressGuard.ResolveHostAsync = saved;
+        }
+
         var hijackId = Guid.NewGuid().ToString();
         await LeaseAsync(s, hijackId, holder: null);
         var end = await VncDoorTests.KnockAsync(

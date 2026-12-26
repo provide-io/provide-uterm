@@ -234,9 +234,9 @@ public sealed partial class UtermServer
         }
 
         var (host, port) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
-        var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
-            host, _deps.Config.Security.BlockPrivateConnectorTargets, ctx.RequestAborted).ConfigureAwait(false);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+        var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
+            host, _deps.Config.Security.BlockPrivateConnectorTargets, limit.Token).ConfigureAwait(false);
         limit.CancelAfter(ConsoleHandshakeTimeout);
         return await RfbDialer(addresses, port, limit.Token).ConfigureAwait(false);
     }

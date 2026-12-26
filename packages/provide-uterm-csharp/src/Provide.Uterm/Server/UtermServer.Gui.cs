@@ -21,6 +21,7 @@ public sealed partial class UtermServer
     // socket error (which address and port refused) describe the operator's
     // network, not the request. Both are logged with the target id instead.
     internal const string AttachEgressRefused = "invalid endpoint: the target's host is not an allowed destination";
+    internal const string AttachHandshakeFailed = "gui handshake failed: the console did not complete the handshake";
     internal const string AttachRfbFailed = "rfb connect failed: the console did not accept a session";
 
     // Any other attach fault (a target-store error, say) is the server's, and its
@@ -30,6 +31,12 @@ public sealed partial class UtermServer
 
     private static readonly Provide.Telemetry.Logger GuiLog =
         Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server.gui");
+
+    private static IResult NotInTime(string targetId)
+    {
+        GuiLog.Info("gui_attach_timed_out", new Dictionary<string, object?> { ["target"] = targetId });
+        return BridgeError(502, AttachHandshakeFailed);
+    }
 
     private async Task<IResult> HandleGuiAttach(HttpContext ctx, string workerId)
     {
@@ -72,6 +79,8 @@ public sealed partial class UtermServer
             else if (protocol == GraphicalTargetConstants.ProtocolRfb)
             {
                 var (rfbHost, rfbPort) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                limit.CancelAfter(ConsoleHandshakeTimeout);
                 System.Net.IPAddress[] addresses;
                 try
                 {
@@ -80,8 +89,12 @@ public sealed partial class UtermServer
                     // internal RFB targets remain usable when the flag is off.
                     var blockPrivate = _deps.Config.Security.BlockPrivateConnectorTargets;
                     addresses = await EgressGuard
-                        .AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, ctx.RequestAborted)
+                        .AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, limit.Token)
                         .ConfigureAwait(false);
+                }
+                catch (Exception) when (limit.IsCancellationRequested)
+                {
+                    return NotInTime(target.TargetId);
                 }
                 catch (Exception ex)
                 {
@@ -95,12 +108,14 @@ public sealed partial class UtermServer
                 }
 
                 var client = new Vnc.RfbClient();
-                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
-                limit.CancelAfter(ConsoleHandshakeTimeout);
                 try
                 {
                     var tcp = await RfbDialer(addresses, rfbPort, limit.Token).ConfigureAwait(false);
                     await client.StartAsync(tcp, limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception) when (limit.IsCancellationRequested)
+                {
+                    return NotInTime(target.TargetId);
                 }
                 catch (Exception ex)
                 {
