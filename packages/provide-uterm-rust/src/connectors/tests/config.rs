@@ -201,6 +201,7 @@ fn a_url_is_taken_apart() {
         ("ws://h /", ""),
         ("ws://h/\r\nX: y", ""),
         ("ws://user@h/", "h"),
+        ("ws://h?@", "h"),
     ] {
         let host = WsUrl::parse(text).map(|url| url.host).unwrap_or_default();
         assert_eq!(host, want, "{text:?}");
@@ -294,7 +295,9 @@ proptest! {
     fn any_url_is_survived(text in "(wss?|WS)?:?/{0,2}\\PC{0,30}") {
         if let Ok(url) = WsUrl::parse(&text) {
             prop_assert!(!url.host.is_empty());
-            prop_assert!(!url.dial.split('/').nth(2).expect("a host").contains('@'));
+            // An `@` of the query, as in `ws://a?@`, says nothing about who it is.
+            let dial: tokio_tungstenite::tungstenite::http::Uri = url.dial.parse().expect("a URL");
+            prop_assert!(!dial.authority().expect("a host").as_str().contains('@'));
         }
     }
 }
