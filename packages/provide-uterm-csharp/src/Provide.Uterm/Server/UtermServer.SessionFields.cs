@@ -22,6 +22,11 @@ public sealed partial class UtermServer
         ? null
         : DetailError(422, $"connector_type must be one of [{string.Join(", ", SessionDefinition.ConnectorTypes.Select(PyText.PyRepr))}], got: {PyText.PyRepr(type)}");
 
+    /// <summary>Asked wherever a session or a profile is made or changed, before what it says is looked at.</summary>
+    private IResult? HostProgramRefusal(ServerAuth.Principal p, string connectorType) => _deps.Authz.MayConfigureConnector(p, connectorType)
+        ? null
+        : DetailError(403, "only an admin of the server may run programs on it");
+
     /// <summary>A field as Python's <c>str()</c> has it.</summary>
     private static string PyStr(Dictionary<string, JsonElement> body, string key, string absent) =>
         !body.TryGetValue(key, out var value) ? absent : value.ValueKind == JsonValueKind.Null ? "None" : Str(body, key);
@@ -33,6 +38,7 @@ public sealed partial class UtermServer
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
         if (!_deps.Authz.CanUseConnector(p, Str(body, "connector_type"))) return DetailError(403, "insufficient privileges");
+        if (HostProgramRefusal(p, Str(body, "connector_type")) is { } noProgram) return noProgram;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var owner = body.TryGetValue("owner", out var named) && named.ValueKind != JsonValueKind.Null ? Str(body, "owner") : null;
         if (!_deps.Authz.IsAdmin(p))
@@ -112,6 +118,7 @@ public sealed partial class UtermServer
         if (refusal is not null) return refusal;
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
+        if (body.ContainsKey("connector_config") && HostProgramRefusal(p!, session!.ConnectorType) is { } noProgram) return noProgram;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         if (body.ContainsKey("owner") && !_deps.Authz.IsAdmin(p!))
         {

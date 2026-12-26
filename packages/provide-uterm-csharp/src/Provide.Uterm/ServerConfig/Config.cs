@@ -249,9 +249,16 @@ public sealed class SessionDefinition
 
     /// <summary>
     /// The connectors whose commands work with the server's own rights: ushell fetches
-    /// whatever address it is told. A hosted <c>pty</c> is a ushell here until it starts a program.
+    /// whatever address it is told. Nobody else has anything to do with such a session.
     /// </summary>
-    public static readonly IReadOnlyList<string> AdminOnlyConnectorTypes = ["ushell", "pty"];
+    public static readonly IReadOnlyList<string> AdminOnlyConnectorTypes = ["ushell"];
+
+    /// <summary>
+    /// The connectors that reach the machine of the server itself. Only an admin of the whole
+    /// server makes or configures such a session; who may watch it, type there, restart or
+    /// share it is as for any other.
+    /// </summary>
+    public static readonly IReadOnlyList<string> HostConnectorTypes = ["pty", "pty_capture"];
 
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
     public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];

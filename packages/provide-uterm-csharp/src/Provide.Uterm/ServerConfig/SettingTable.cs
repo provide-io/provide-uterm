@@ -221,7 +221,7 @@ internal static class SettingTable
             ["session_id"] = Applied(Text),
             ["display_name"] = Applied(Text),
             ["connector_type"] = Warned(Text, "it dials nothing, so the session waits for a worker to attach", "shell")
-                with { Serves = ["shell", "ushell", "pty"] },
+                with { Serves = ["shell", "ushell"] },
             ["connector_config"] = Applied(Table),
             ["input_mode"] = Applied(Choice("hijack", "open")),
             ["auto_start"] = Applied(Flag),

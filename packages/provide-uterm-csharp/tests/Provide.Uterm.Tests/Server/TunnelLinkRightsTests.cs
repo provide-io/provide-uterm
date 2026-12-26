@@ -151,7 +151,7 @@ public sealed class TunnelLinkRightsTests
     }
 
     /// <summary>A policy engine that allows everything and notes whom it is asked about.</summary>
-    private sealed class Lenient(bool admins = true) : IAuthorizationProvider
+    internal sealed class Lenient(bool admins = true) : IAuthorizationProvider
     {
         public List<string> Asked { get; } = [];
 
@@ -215,12 +215,12 @@ public sealed class TunnelLinkRightsTests
 
     /// <summary>
     /// A policy engine that lets everybody do everything opens no ushell to somebody it does
-    /// not call an admin. A hosted <c>pty</c> is one too, until it starts a program.
+    /// not call an admin. A <c>pty</c> is like any other session once it is there.
     /// </summary>
     [Theory]
     [InlineData("ushell", false)]
     [InlineData(" UShell ", false)]
-    [InlineData("pty", false)]
+    [InlineData("pty", true)]
     [InlineData("shell", true)]
     [InlineData("ssh", true)]
     public void No_policy_engine_opens_ushell_to_somebody_who_is_no_admin(string connector, bool allowed)

@@ -7,7 +7,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Provide.Uterm.Connectors;
+using Provide.Uterm.Server;
+using Provide.Uterm.ServerAuth;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.Tests.Server;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Shell;
@@ -125,5 +129,86 @@ public sealed class ShellStartsNoProgramTests
         }
 
         Assert.Empty(Children().Except(before));
+    }
+
+    private const string Refusal = "only an admin of the server may run programs on it";
+
+    /// <summary>Whoever may make sessions may not for that run programs on the server, at whichever door.</summary>
+    [Theory]
+    [InlineData("acme", "operator")]
+    [InlineData("acme", "admin")]
+    [InlineData(null, "operator")]
+    public async Task Only_an_admin_of_the_server_makes_or_configures_a_terminal_of_it(string? tenant, string role)
+    {
+        await using var server = await C100Server.StartAsync(new()
+        {
+            Configure = config => config.Sessions.Add(new SessionDefinition
+            {
+                SessionId = "terminal", DisplayName = "t", ConnectorType = "pty", Owner = "olga", TenantId = tenant, Visibility = "private", AutoStart = false,
+            }),
+        });
+        var profile = server.Deps.Profiles!.CreateProfile(new ConnectionProfile
+        {
+            ProfileId = "profile-t", Name = "t", ConnectorType = "pty", Owner = "olga", TenantId = tenant, Visibility = "private",
+        });
+        using var olga = server.Http(server.TokenFor("olga", tenant, role));
+        using var admin = server.Http(server.AdminToken);
+        var config = "\"connector_config\":{\"command\":[\"id\"]}";
+        var doors = new (string Method, string Path, string Body)[]
+        {
+            ("POST", "/api/sessions", "{\"session_id\":\"no\",\"connector_type\":\"pty\",\"tenant_id\":\"x\"}"),
+            ("POST", "/api/sessions", "{\"session_id\":\"no\",\"connector_type\":\" PTY \"}"),
+            ("POST", "/api/sessions", "{\"session_id\":\"no\",\"connector_type\":\"pty_capture\"}"),
+            ("POST", "/api/connect", "{\"connector_type\":\"pty\"}"),
+            ("POST", "/api/profiles", "{\"connector_type\":\"pty\"}"),
+            ("PATCH", "/api/sessions/terminal", "{" + config + "}"),
+            ("PUT", "/api/profiles/" + profile.ProfileId, "{\"name\":\"other\"}"),
+            ("POST", $"/api/profiles/{profile.ProfileId}/connect", "{}"),
+        };
+        foreach (var (method, path, body) in doors)
+        {
+            var (status, answer) = await SendAsync(olga, method, path, body);
+            Assert.Equal((path, 403, Refusal), (path, status, Text(answer, "detail")));
+            Assert.NotEqual(403, (await SendAsync(admin, method, path, body)).Status);
+        }
+
+        // For the rest it is a session like any other: its owner reads, renames and restarts it.
+        Assert.Equal(200, (await SendAsync(olga, "GET", "/api/sessions/terminal")).Status);
+        Assert.Equal(200, (await SendAsync(olga, "PATCH", "/api/sessions/terminal", "{\"display_name\":\"mine\"}")).Status);
+        Assert.Equal(200, (await SendAsync(olga, "POST", "/api/sessions/terminal/restart", "{}")).Status);
+    }
+
+    [Fact]
+    public void A_policy_engine_gives_it_to_nobody_and_may_take_it_from_an_admin()
+    {
+        var admin = new Principal { SubjectId = "root", Roles = StringSet.Of("admin") };
+        var local = new AuthorizationService();
+        Assert.True(local.MayConfigureConnector(admin, "pty"));
+        Assert.True(local.MayConfigureConnector(admin, "pty_capture"));
+        Assert.False(new AuthorizationService(new TunnelLinkRightsTests.Lenient(false)).MayConfigureConnector(admin, "pty"));
+        var generous = new AuthorizationService(new TunnelLinkRightsTests.Lenient(true));
+        Assert.True(generous.MayConfigureConnector(admin, "pty"));
+        foreach (var other in new[]
+        {
+            new Principal { SubjectId = "olga", Roles = StringSet.Of("operator") },
+            new Principal { SubjectId = "olga", Roles = StringSet.Of("admin"), TenantId = "acme" },
+            new Principal { SubjectId = "olga", Roles = StringSet.Of("admin"), AdminSessionScope = "one" },
+            Principal.Anonymous().With(new Principal { SubjectId = "share:one:x", Roles = StringSet.Of("admin") }),
+        })
+        {
+            Assert.False(generous.MayConfigureConnector(other, "pty"));
+            Assert.True(generous.MayConfigureConnector(other, "shell"));
+        }
+    }
+
+    /// <summary>It is no ushell under another name, which would work with the rights of the server.</summary>
+    [Fact]
+    public async Task A_terminal_that_is_not_hosted_says_so()
+    {
+        await using var server = await C100Server.StartAsync();
+        using var admin = server.Http(server.AdminToken);
+        var (_, made) = await SendAsync(admin, "POST", "/api/connect", "{\"connector_type\":\"pty\"}");
+        Assert.Equal("stopped", Text(made, "lifecycle_state"));
+        Assert.Equal("this server starts no program for a session: connector_type pty", Text(made, "last_error"));
     }
 }

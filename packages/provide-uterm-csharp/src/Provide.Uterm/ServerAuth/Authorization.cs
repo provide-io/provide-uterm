@@ -206,6 +206,16 @@ public sealed partial class AuthorizationService
         || (!p.IsOnlyALink && IsAdmin(p));
 
     /// <summary>
+    /// Whether <paramref name="p"/> may make a session of this kind, or say what it runs. One
+    /// that reaches the server's own machine is for an admin of the whole server: not of a
+    /// tenant, nor of one session, nor by a link. The provider may refuse it to him as well,
+    /// and can give it to nobody else.
+    /// </summary>
+    public bool MayConfigureConnector(Principal p, string connectorType) =>
+        !SessionDefinition.HostConnectorTypes.Contains(connectorType.Trim(), StringComparer.OrdinalIgnoreCase)
+        || (!p.IsOnlyALink && p.AdminSessionScope is null && HasRole(p, "admin") && IsSystemAdmin(p));
+
+    /// <summary>
     /// Whether a session is of the tenant of <paramref name="p"/>, who reaches nothing of
     /// another. Asked ahead of the provider, so none can let anybody else in. Without a
     /// tenant, an admin is one of the whole server, and a grant that names one session is

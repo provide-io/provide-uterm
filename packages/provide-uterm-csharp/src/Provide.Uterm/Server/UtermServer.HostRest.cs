@@ -508,6 +508,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
+        if (HostProgramRefusal(p, Str(body, "connector_type")) is { } noProgram) return noProgram;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var connectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
             ? "ssh"

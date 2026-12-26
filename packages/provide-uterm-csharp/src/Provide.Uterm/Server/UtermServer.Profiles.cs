@@ -56,6 +56,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
+        if (HostProgramRefusal(p, Str(body, "connector_type")) is { } noProgram) return noProgram;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         int? port = null;
         if (body.TryGetValue("port", out var portEl) && !IsFalsy(portEl))
@@ -116,6 +117,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!TryKnownProfile(p, profileId, out var existing)) return DetailError(404, "unknown profile: " + profileId);
         if (!_deps.Authz.CanMutateProfile(p, existing)) return DetailError(403, "insufficient privileges");
+        if (HostProgramRefusal(p, existing.ConnectorType) is { } noProgram) return noProgram;
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
@@ -177,6 +179,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
+        if (HostProgramRefusal(p, profile.ConnectorType) is { } noProgram) return noProgram;
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
