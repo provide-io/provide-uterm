@@ -5,12 +5,18 @@
 
 /** Who an upgrade is from: a worker, a caller like any other, or everybody at once in a test of a browser. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { anonymousPrincipal } from "../serverauth/index.ts";
+import { getLogger } from "../telemetry/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { ADMIN, serve } from "../testing/served.ts";
 import { built } from "../testing/sharing.ts";
-import { upgradeCaller } from "./request-auth.ts";
+import { identityProviderFor, upgradeCaller } from "./request-auth.ts";
+
+vi.mock("../telemetry/index.ts", async (original) => {
+  const telemetry = await original<typeof import("../telemetry/index.ts")>();
+  return { ...telemetry, getLogger: vi.fn(telemetry.getLogger) };
+});
 
 const WORKER = { Authorization: `Bearer ${JWT_AUTH.worker_bearer_token}` };
 
@@ -61,4 +67,10 @@ describe("a browser", () => {
     expect(await callerAt("/ws/browser/s1/term", {}, { testMode: true })).toEqual(adminBy("test-admin"));
     expect((await server.app.handle(new Request("http://127.0.0.1/api/sessions"))).status).toBe(401);
   });
+});
+
+it("is said under a name of its own who was refused", () => {
+  const { app } = built(serve);
+  identityProviderFor({ ...app, logger: undefined });
+  expect(getLogger).toHaveBeenLastCalledWith("provide.uterm.server.auth");
 });
