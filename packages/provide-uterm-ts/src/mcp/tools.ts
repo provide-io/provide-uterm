@@ -141,7 +141,7 @@ export function cleanSnapshot(
 }
 
 /**
- * The host a URL names, exactly as it was written.
+ * The host a URL names, without rewriting its numeric form.
  *
  * Not `new URL(...).hostname`, which *normalises*: JavaScript turns
  * `ws://2130706433/` into `127.0.0.1` where Python leaves it alone. Both
@@ -154,10 +154,11 @@ function urlHost(url: string): string | undefined {
   // established that the URL begins with one of the permitted schemes and a
   // separator, and refused it otherwise.
   const match = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(url) as RegExpExecArray;
-  const authority = match[1] as string;
+  // Like urlsplit, ignore ASCII tabs and newlines and fold the hostname.
+  const authority = (match[1] as string).replace(/[\t\r\n]/g, "");
   const afterUserinfo = authority.slice(authority.lastIndexOf("@") + 1);
   const host = afterUserinfo.startsWith("[")
     ? afterUserinfo.slice(1, afterUserinfo.indexOf("]"))
     : (afterUserinfo.split(":")[0] as string);
-  return host === "" ? undefined : host;
+  return host === "" ? undefined : host.toLowerCase();
 }
