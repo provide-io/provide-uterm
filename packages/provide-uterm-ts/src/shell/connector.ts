@@ -62,6 +62,8 @@ export class UshellConnector implements SessionConnector {
   #pending: WorkerMessage[] = [];
   /** The lines typed so far, each run after the one before it. */
   #lines: Promise<void> = Promise.resolve();
+  /** How many of them have not been answered yet. */
+  #running = 0;
   #animation: AbortController | undefined;
   /** What an animation drew, which goes with it if nobody has seen it. */
   readonly #drawn = new WeakSet<WorkerMessage>();
@@ -92,6 +94,28 @@ export class UshellConnector implements SessionConnector {
     this.#connected = true;
     this.#push(this.#hello("open"));
     this.#push(this.#term(BANNER + PROMPT));
+  }
+
+  /**
+   * Take the place of a shell that ended without notice, with `screen` for its last.
+   *
+   * @param typed What `typed` was then. If something went on, a new prompt waits to be polled.
+   */
+  goOn(screen: string, typed: string | undefined): void {
+    this.#connected = true;
+    this.#shown.add(screen);
+    if (typed === undefined) {
+      this.#pending.push(this.#term(`\r\n${PROMPT}`));
+    } else {
+      this.#buffer.feed(typed);
+      this.#buffer.takeEcho();
+    }
+  }
+
+  /** What is typed of the next line; `undefined` while a command goes on, or some output waits. */
+  get typed(): string | undefined {
+    const idle = this.#running === 0 && this.#animation === undefined && this.#pending.length === 0;
+    return idle ? this.#buffer.currentLine() : undefined;
   }
 
   async stop(): Promise<void> {
@@ -125,6 +149,7 @@ export class UshellConnector implements SessionConnector {
     this.#buffer.feed(data);
     const echo = this.#buffer.takeEcho();
     for (const line of this.#buffer.takeCompleted()) {
+      this.#running += 1;
       this.#lines = this.#lines.then(() => this.#run(line));
     }
     return echo === "" ? [] : this.#handOut([this.#term(echo)]);
@@ -138,11 +163,13 @@ export class UshellConnector implements SessionConnector {
       this.#stopAnimation();
     }
     const result = await this.#dispatcher.dispatch(line);
+    // Before the answer waits: whoever is told of that may ask what is typed.
+    this.#running -= 1;
     if (Array.isArray(result)) {
       for (const text of result) {
         this.#push(this.#term(text));
       }
-    } else {
+    } else if (this.#connected) {
       this.#stopAnimation();
       this.#animation = new AbortController();
       void this.#play(result, this.#animation.signal);
@@ -158,12 +185,13 @@ export class UshellConnector implements SessionConnector {
   /** End the animation, if there is one. Whoever ends it has the prompt or the next frames to show. */
   #stopAnimation(): void {
     this.#animation?.abort();
+    this.#animation = undefined;
     this.#pending = this.#pending.filter((message) => !this.#drawn.has(message));
   }
 
   /** Play to the end, or until somebody ends it. */
   async #play({ frames, fps, loop }: AnimatedResult, stopped: AbortSignal): Promise<void> {
-    let wake: () => void = () => undefined;
+    let wake: () => void;
     stopped.addEventListener("abort", () => wake());
     const wait = () =>
       new Promise<void>((resolve) => {
@@ -177,13 +205,15 @@ export class UshellConnector implements SessionConnector {
       for (const frame of frames) {
         do {
           await wait();
-        } while (this.#pending.length >= MAX_PENDING && !stopped.aborted);
+          // While nobody can follow it stands still, and is no film of the past afterwards.
+        } while ((this.#flowPaused || this.#pending.length >= MAX_PENDING) && !stopped.aborted);
         if (stopped.aborted) {
           return;
         }
         this.#drawn.add(this.#push(this.#term(frame)));
       }
     } while (loop);
+    this.#animation = undefined;
     this.#push(this.#term(PROMPT));
   }
 

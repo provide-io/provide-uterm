@@ -85,6 +85,8 @@ export class SessionState {
   /** What the worker last made of the screen. */
   analysis: string | undefined;
   #snapshot: Snapshot | undefined;
+  /** What was typed of a line in the session's own shell when its screen was put away last, unless something went on. */
+  typed: string | undefined;
   #workerGeneration: string | undefined;
   #alarm: Promise<void> = Promise.resolve();
 
@@ -131,7 +133,9 @@ export class SessionState {
       this.#inputMode = "open";
     }
     if (typeof row.last_snapshot === "object" && row.last_snapshot !== null) {
-      this.#snapshot = row.last_snapshot as Snapshot;
+      const { typed, ...snapshot } = row.last_snapshot as Snapshot & { typed?: unknown };
+      this.#snapshot = snapshot;
+      this.typed = typeof typed === "string" ? typed : undefined;
     }
     if (typeof row.worker_generation === "string") {
       this.#workerGeneration = row.worker_generation;
@@ -222,12 +226,17 @@ export class SessionState {
   }
 
   /**
-   * Take what a tunnel shows for the last screen, for as long as this runtime lasts.
+   * Take what a tunnel or a shell shows for the last screen, for as long as this runtime lasts.
    *
    * It is put together anew with every piece, which is too often to store it.
    */
   showing(snapshot: Snapshot | undefined): void {
     this.#snapshot = snapshot;
+  }
+
+  /** Put away the screen of the session's own shell, and what is `typed` there of a line. */
+  putAway(snapshot: Snapshot, typed: string | undefined): void {
+    this.store.saveSnapshot(this.workerId, { ...snapshot, typed: typed ?? null });
   }
 
   /** End the session. What is left of it says that it was deleted. */
