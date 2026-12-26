@@ -130,12 +130,13 @@ person gets at every door; every implementation is held to it.
 
 A right is checked at the door, and again for as long as something is open that
 came through it: a terminal, a graphical console, an event stream, a request
-that waits for events or for the screen, and a lease taken over HTTP.
+that waits for events or for the screen, a lease taken over HTTP, and the socket
+of a tunnel's agent.
 
 - It is judged at once when a share or control link is revoked or rotated, when
   the owner or the visibility of the session changes, and when an API key is
-  revoked; at the moment when the link or the API key expires; and every 60
-  seconds, which is how a policy engine that has changed its mind is heard.
+  revoked; at the moment when the link, the API key or the sign-in expires; and
+  every 60 seconds, which is how a policy engine that has changed its mind is heard.
   What is open goes on until there is a verdict, which is at once unless a policy
   engine has to be asked, and then when it answers. After the verdict nothing
   more is sent or read. Whoever is only just being let in when something changes
@@ -146,8 +147,18 @@ that waits for events or for the screen, and a lease taken over HTTP.
   with **4403**. Whoever has less than before, a lower role or only the sight of
   a public session, is closed with 4403 too, and gets what is left on coming
   back. Whoever has more keeps what they have until they come again.
-- An event stream says why in a last event, `viewer_access_revoked` or
-  `access_changed`. A request that waits is answered 401, 403 or 404, as the
+- The end of a **sign-in** with a JWT, its `exp` and the allowed clock skew, ends
+  whatever it opened, also what a link or a policy engine would still allow, with
+  **4401** `your sign-in has ended`. Nobody is asked. From that moment the token
+  opens nothing more, so whoever comes back needs a new one or comes in with what
+  is left, such as a link. A browser comes back by itself with the cookies it has
+  then. When it is refused it stops and says that the sign-in has ended. The
+  hijack of a terminal is kept for it like any that lost its connection, a lease
+  taken over HTTP is given back. A viewer whose tokens were revoked gets 4410
+  all the same. With an identity webhook the server knows of no end, for the
+  webhook is asked at the door only.
+- An event stream says why in a last event, `viewer_access_revoked`,
+  `access_changed` or `sign_in_ended`. A request that waits is answered 401, 403 or 404, as the
   next one will be. A lease is given back, and the worker goes on.
 - A link that is gone takes nothing from whoever needs none, and an API key that
   is gone takes nothing that a link gave.
@@ -162,9 +173,14 @@ that waits for events or for the screen, and a lease taken over HTTP.
   closed. The terminals of other people stay open, and nothing more comes of
   them. When a session is made under the same id, they are closed: it is another
   session.
-- The end of a sign-in with a JWT closes nothing by itself, and an agent's own
-  tunnel socket is not covered: `DELETE /api/tunnels/{id}/tokens` keeps it from
-  coming back.
+- The **agent of a tunnel** (`/tunnel/{id}`) has one right, the tunnel's own token.
+  When that is revoked or rotated the socket ends at once, and else at the
+  moment when the token expires (`tunnel.token_ttl_s`, an hour unless set), with
+  **4410** `the token of this tunnel is no longer valid`. Nobody is asked, and
+  the viewers are told `worker_disconnected`. At the door a token that has
+  expired, or that is bound to another address, is refused also when a proxy has
+  a name for whoever brings it. An agent that came with the token for every
+  worker (`auth.worker_bearer_token`) is not ended by any of this.
 
 `packages/provide-uterm-ts/testdata/withdrawn_golden.json` has who has to go
 after which change, and how; every implementation is held to it.

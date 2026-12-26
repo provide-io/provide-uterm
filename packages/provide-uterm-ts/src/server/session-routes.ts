@@ -24,6 +24,7 @@ import {
   changeableSession,
   INSUFFICIENT_PRIVILEGES,
   mayRead,
+  programsRefused,
   readableSession,
   readerOf,
   sessionFor,
@@ -84,12 +85,13 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
-  if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
+  const kind = pyStr(body.connector_type ?? null);
+  if (!(await app.hub.authorization.canUseConnector(principal, kind))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
-  const named = tenantNamed(body);
-  if (named !== undefined) {
-    return named;
+  const refused = (await programsRefused(app, principal, kind)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   if (!(await app.hub.authorization.isAdmin(principal))) {
     if ((body.owner ?? principal.subject_id) !== principal.subject_id) {
@@ -113,9 +115,11 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
-  const named = tenantNamed(body);
-  if (named !== undefined) {
-    return named;
+  const programs =
+    "connector_config" in body ? await programsRefused(app, call.principal, session.connector_type) : undefined;
+  const refused = programs ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   const allowOwnerChange = "owner" in body;
   if (allowOwnerChange && !(await app.hub.authorization.isAdmin(call.principal))) {

@@ -18,10 +18,13 @@ from collections.abc import Callable, Iterator
 from unittest.mock import patch
 
 import pytest
+from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import ServerConnection, serve
 
+from provide.uterm.cli.inspect import _cmd_inspect
 from provide.uterm.cli.share import _cmd_share, _run_share
+from provide.uterm.cli.tunnel import _cmd_tunnel
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, FLAG_EOF, encode_frame
 
 if sys.platform == "win32":
@@ -113,6 +116,58 @@ def test_it_ends_with_its_tunnel_and_says_so(capsys: pytest.CaptureFixture[str])
     assert isinstance(outcome, SystemExit)
     assert outcome.code == 1
     assert capsys.readouterr().err == "error: the server has ended the tunnel\n"
+
+
+def test_it_says_why_its_tunnel_was_ended(capsys: pytest.CaptureFixture[str]) -> None:
+    with _server(lambda connection: connection.close(4410, "no longer\x1b[2J valid")) as server:
+        outcome = _share(server, "sleep", "60")
+    assert isinstance(outcome, SystemExit)
+    assert outcome.code == 1
+    assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer[2J valid\n"
+
+
+@pytest.mark.parametrize("command", ["share", "tunnel", "inspect"])
+def test_a_tunnel_that_ends_before_the_first_word_is_told_like_any_other(
+    command: str, free_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    send = ClientConnection.send
+
+    async def too_late(connection: ClientConnection, message: bytes) -> None:
+        await connection.wait_closed()
+        await send(connection, message)
+
+    run = {"share": _cmd_share, "tunnel": _cmd_tunnel, "inspect": _cmd_inspect}[command]
+    args = argparse.Namespace(
+        server="http://127.0.0.1",
+        port=free_port,
+        cmd=["sleep", "60"],
+        token="t",
+        token_file=None,
+        attach=False,
+        display_name="d",
+    )
+    with (
+        _server(lambda connection: connection.close(4410, "no longer valid")) as server,
+        patch(f"provide.uterm.cli.{command}._create_tunnel", return_value={"ws_endpoint": server.url}),
+        patch.object(ClientConnection, "send", too_late),
+    ):
+        outcome = _outcome_of(lambda: run(args))
+    assert isinstance(outcome, SystemExit), outcome
+    assert outcome.code == 1
+    assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer valid\n"
+
+
+def test_the_inspector_ends_with_its_tunnel_as_well(capsys: pytest.CaptureFixture[str]) -> None:
+    """Nobody is there any more who looks at the traffic."""
+    args = argparse.Namespace(server="http://127.0.0.1", port=9, token="t", token_file=None)
+    with (
+        _server(lambda connection: connection.close(4410, "no longer valid")) as server,
+        patch("provide.uterm.cli.inspect._create_tunnel", return_value={"ws_endpoint": server.url}),
+    ):
+        outcome = _outcome_of(lambda: _cmd_inspect(args))
+    assert isinstance(outcome, SystemExit)
+    assert outcome.code == 1
+    assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer valid\n"
 
 
 def test_it_ends_with_its_tunnel_while_its_program_talks() -> None:

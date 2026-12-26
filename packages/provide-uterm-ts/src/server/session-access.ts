@@ -27,6 +27,17 @@ export const UNAUTHENTICATED = "authentication required";
 /** What a caller is told who may not. */
 export const INSUFFICIENT_PRIVILEGES = "insufficient privileges";
 
+/** The refusal of somebody who may not say what a session of this kind runs. */
+export async function programsRefused(
+  { hub }: AppServices,
+  principal: ServerPrincipal,
+  connectorType: string,
+): Promise<Response | undefined> {
+  return (await hub.authorization.canRunPrograms(principal, connectorType))
+    ? undefined
+    : refusal(403, "only an admin of the server may run programs on it");
+}
+
 /** The read decision, in which a tunnel link counts. */
 export function mayRead(
   { hub }: AppServices,

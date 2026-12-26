@@ -12,7 +12,7 @@ import type {
 } from "../api/types";
 import { parseHttpInterceptStateFrame } from "../api/validators";
 
-type WsStatus = "connecting" | "connected" | "disconnected";
+type WsStatus = "connecting" | "connected" | "disconnected" | "signed out";
 type InterceptStateInput = Omit<HttpInterceptStateFrame, "type"> | HttpInterceptStateFrame;
 
 export interface InspectState {

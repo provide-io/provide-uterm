@@ -10,7 +10,7 @@
  * out of the main class keeps hijack.ts focused on DOM/event wiring.
  */
 
-import { closeInfo, isFinalCloseCode } from "./connection-events.js";
+import { closeInfo, isFinalCloseCode, SIGN_IN_ENDED_TEXT } from "./connection-events.js";
 import { _RECONNECT_ANIM_FRAMES, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import type { HijackHandlers, HijackState } from "./hijack-state.js";
 
@@ -279,7 +279,8 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     if (reconnect) {
       scheduleReconnect(state, handlers);
     } else {
-      handlers.setStatus("bad", isFinalCloseCode(info.code) ? "Access revoked" : "Disconnected");
+      const over = handlers.signInEnded?.() ? SIGN_IN_ENDED_TEXT : "Disconnected";
+      handlers.setStatus("bad", isFinalCloseCode(info.code) ? "Access revoked" : over);
     }
   };
 

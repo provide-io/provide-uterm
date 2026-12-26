@@ -11,11 +11,11 @@ import { useInspectWs } from "./useInspectWs";
 interface FakeSocket {
   url: string;
   readyState: number;
-  listeners: Record<string, Array<(ev: { data?: unknown } | undefined) => void>>;
+  listeners: Record<string, Array<(ev: { data?: unknown; code?: number } | undefined) => void>>;
   send: (data: string) => void;
   close: () => void;
-  addEventListener: (name: string, fn: (ev: { data?: unknown } | undefined) => void) => void;
-  emit: (name: string, ev?: { data?: unknown }) => void;
+  addEventListener: (name: string, fn: (ev: { data?: unknown; code?: number } | undefined) => void) => void;
+  emit: (name: string, ev?: { data?: unknown; code?: number }) => void;
 }
 
 let lastSocket: FakeSocket | null = null;
@@ -24,7 +24,7 @@ class MockWebSocket implements FakeSocket {
   static OPEN = 1;
   url: string;
   readyState = MockWebSocket.OPEN;
-  listeners: Record<string, Array<(ev: { data?: unknown } | undefined) => void>> = {};
+  listeners: Record<string, Array<(ev: { data?: unknown; code?: number } | undefined) => void>> = {};
   sent: string[] = [];
   closed = false;
 
@@ -41,12 +41,12 @@ class MockWebSocket implements FakeSocket {
     this.closed = true;
   }
 
-  addEventListener(name: string, fn: (ev: { data?: unknown } | undefined) => void) {
+  addEventListener(name: string, fn: (ev: { data?: unknown; code?: number } | undefined) => void) {
     if (!this.listeners[name]) this.listeners[name] = [];
     this.listeners[name].push(fn);
   }
 
-  emit(name: string, ev?: { data?: unknown }) {
+  emit(name: string, ev?: { data?: unknown; code?: number }) {
     for (const fn of this.listeners[name] ?? []) fn(ev);
   }
 }
@@ -83,6 +83,33 @@ describe("useInspectWs", () => {
     expect(useInspectStore.getState().wsStatus).toBe("connected");
     act(() => lastSocket?.emit("close"));
     expect(useInspectStore.getState().wsStatus).toBe("disconnected");
+  });
+
+  it("comes back when its sign-in has ended, once", () => {
+    renderHook(() => useInspectWs("s1"));
+    act(() => lastSocket?.emit("open"));
+    const first = lastSocket;
+    act(() => first?.emit("close", { code: 4401 }));
+    expect(lastSocket).not.toBe(first);
+    expect(useInspectStore.getState().wsStatus).toBe("connecting");
+    act(() => lastSocket?.emit("open"));
+    expect(useInspectStore.getState().wsStatus).toBe("connected");
+
+    const second = lastSocket;
+    act(() => second?.emit("close", { code: 4401 }));
+    const refused = lastSocket;
+    act(() => refused?.emit("close", { code: 1006 }));
+    expect(lastSocket).toBe(refused);
+    expect(useInspectStore.getState().wsStatus).toBe("signed out");
+  });
+
+  it("does not come back once the page is left", () => {
+    const { unmount } = renderHook(() => useInspectWs("s1"));
+    act(() => lastSocket?.emit("open"));
+    const only = lastSocket;
+    unmount();
+    act(() => only?.emit("close", { code: 4401 }));
+    expect(lastSocket).toBe(only);
   });
 
   it("uses wss:// for https pages without query tokens", () => {

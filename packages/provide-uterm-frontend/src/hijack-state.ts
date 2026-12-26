@@ -83,4 +83,6 @@ export interface HijackHandlers {
    * scheduled; returns whether to schedule one.
    */
   onSocketClose?(info: SocketCloseInfo): boolean;
+  /** Whether it stopped because the sign-in has ended. */
+  signInEnded?(): boolean;
 }

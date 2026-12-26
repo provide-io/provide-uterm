@@ -10,12 +10,32 @@ import { BANNER, CLEAR_SCREEN, PROMPT } from "../shell/output.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, ORIGIN, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { type DurableObjectNamespace, SHELL_FRAME_CHARS, SHELL_SCREEN_CHARS } from "./index.ts";
+import { type DurableObjectNamespace, SHELL_DOWNLOAD_BYTES, SHELL_FRAME_CHARS, SHELL_SCREEN_CHARS } from "./index.ts";
 
 const SHELL = "ushell-1";
 const PATH = `/api/sessions/${SHELL}`;
 const CTRL_C = "\x03";
 const CYAN_NAME = (name: string) => `  \x1b[36m${name}\x1b[0m\r\n`;
+
+/** What wrangler makes of the decoders' files. */
+const compiled = vi.hoisted(() => async (file: string) => {
+  const { readFile } = await import("node:fs/promises");
+  const { createRequire } = await import("node:module");
+  const code = await readFile(createRequire(import.meta.url).resolve(file));
+  return { default: await WebAssembly.compile(code) };
+});
+vi.mock("@jsquash/jpeg/codec/dec/mozjpeg_dec.wasm", () => compiled("@jsquash/jpeg/codec/dec/mozjpeg_dec.wasm"));
+vi.mock("@jsquash/webp/codec/dec/webp_dec.wasm", () => compiled("@jsquash/webp/codec/dec/webp_dec.wasm"));
+
+/** The same JPEG, which says that it is of another size. */
+function claiming(photo: Uint8Array, width: number, height: number): Uint8Array<ArrayBuffer> {
+  const large = Buffer.from(photo);
+  // The size is 5 bytes after the marker that begins the picture.
+  const at = large.indexOf(Buffer.from([0xff, 0xc0])) + 5;
+  large.writeUInt16BE(height, at);
+  large.writeUInt16BE(width, at + 2);
+  return Uint8Array.from(large);
+}
 
 let platformFetch: typeof fetch;
 beforeEach(async () => {
@@ -375,6 +395,32 @@ describe("what a session asks of its shell", () => {
       .filter((data) => data.includes("é"));
     expect(Math.max(...pieces.map((piece) => [...piece].length))).toBeLessThanOrEqual(SHELL_FRAME_CHARS);
     expect(pieces.join("")).toContain(long);
+  });
+});
+
+describe("pictures and recordings", () => {
+  it("are as large as a Worker has room for", async () => {
+    const { app, admin } = await shell();
+    const [row] = loadGolden<{ rows: { data: string }[] }>("photos_golden.json").rows as [{ data: string }];
+    const photo = Uint8Array.from(Buffer.from(row.data, "base64"));
+    web((url) => new Response(url.endsWith("jpeg") ? photo : claiming(photo, 1921, 1093)));
+    admin.take();
+    await app.say(admin, "render --cols 2 --rows 1 http://web.example/jpeg\r");
+    let shown = "";
+    await vi.waitFor(() => {
+      shown += said(admin);
+      expect(shown.endsWith(PROMPT)).toBe(true);
+    });
+    expect(shown).toContain("\x1b[38;2;");
+    expect(await app.run(admin, "render http://web.example/large")).toContain(
+      "cannot decode image: image is too large for a Worker, which reads 2097152 pixels a frame",
+    );
+    web(() => new Response(new Uint8Array(SHELL_DOWNLOAD_BYTES + 1)));
+    for (const command of ["render", "cast"]) {
+      expect(await app.run(admin, `${command} http://web.example/long`)).toContain(
+        "cannot fetch: longer than 8 MiB, which is what a Worker reads",
+      );
+    }
   });
 });
 

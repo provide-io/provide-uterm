@@ -22,7 +22,7 @@ import { RESUME_TOKEN_BYTES, type Session } from "./session.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
-import { BROWSER_OWNER, tryClose } from "./wire.ts";
+import { BROWSER_OWNER, isOpen, tryClose } from "./wire.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, from the one that may do least. */
@@ -53,6 +53,10 @@ export async function handleMessage(
     return;
   }
   for (const frame of frames) {
+    if (!isOpen(socket)) {
+      // Closed here, while what it had sent was on its way.
+      return;
+    }
     if (from === "browser") {
       await handleBrowserFrame(session, socket, frame);
     } else if (!handleWorkerFrame(session, socket, frame)) {
@@ -153,7 +157,7 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       break;
     case "presence_update":
     case "queued_input":
-      if (session.entry.presence) {
+      if (session.meets(socket)) {
         session.broadcast(frame, socket);
       }
       break;
@@ -313,7 +317,7 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
 
 /** Ask whoever drives to hand over. */
 function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame): void {
-  if (!session.entry.presence) {
+  if (!session.meets(socket)) {
     return;
   }
   const driver = session.browsers.find((other) => session.holdsHijack(other));
@@ -372,7 +376,7 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
   if (resumed.driving) {
     await session.broadcastHijackState();
   }
-  session.send(socket, helloAgain(session, resumed.role, resumed.token));
+  session.send(socket, helloAgain(session, resumed.role, resumed.token, session.meets(socket)));
   session.send(socket, { ...session.hijackState(socket) });
   if (session.state.snapshot !== undefined) {
     session.send(socket, session.state.snapshot);
@@ -380,12 +384,17 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
 }
 
 /** What a browser is told that came back. */
-function helloAgain(session: Session, role: BrowserRole, resumeToken: string): Record<string, unknown> {
+function helloAgain(
+  session: Session,
+  role: BrowserRole,
+  resumeToken: string,
+  presence: boolean,
+): Record<string, unknown> {
   const hello = buildHelloFrame({
     workerId: session.state.workerId,
     browserRole: role,
     inputMode: session.state.inputMode,
-    presence: session.entry.presence,
+    presence,
     workerOnline: session.online,
     resumeEnabled: true,
     resumeToken,

@@ -8,12 +8,27 @@ from __future__ import annotations
 
 import sys
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
+
+from provide.uterm.server.ssh_key_text import without_controls
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
     from websockets.asyncio.client import ClientConnection
+    from websockets.sync.client import ClientConnection as SyncClientConnection
+
+
+def why_ended(socket: ClientConnection | SyncClientConnection) -> str:
+    """What the server said when it closed *socket*; often nothing at all."""
+    # It is shown in a terminal, and it is not this program that has written it.
+    return without_controls(socket.close_reason or "").strip()
+
+
+def say_ended(why: str | None) -> NoReturn:
+    """Leave, and say that it was the server that ended the tunnel."""
+    print("error: the server has ended the tunnel" + (f": {why}" if why else ""), file=sys.stderr)
+    sys.exit(1)
 
 
 class TunnelSocket:
@@ -21,6 +36,10 @@ class TunnelSocket:
 
     def __init__(self, socket: ClientConnection) -> None:
         self._socket = socket
+
+    @property
+    def why(self) -> str:
+        return why_ended(self._socket)
 
     async def send(self, message: bytes) -> None:
         from websockets import ConnectionClosed

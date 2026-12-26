@@ -23,6 +23,7 @@ export interface SessionMetaRecord {
   tags: unknown[];
   visibility: string;
   owner: unknown;
+  tenant_id: unknown;
 }
 
 /** A session's persisted state. */

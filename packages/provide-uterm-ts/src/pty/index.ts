@@ -13,5 +13,6 @@ export * from "./connector.ts";
 export * from "./environment.ts";
 export * from "./node-backend.ts";
 export * from "./pam-events.ts";
+export { nodePty } from "./spawn-helper.ts";
 export * from "./uid-map.ts";
 export * from "./validate.ts";

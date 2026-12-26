@@ -12,7 +12,8 @@
  * with. The registry holds their digests; they themselves are only in the
  * answer to whoever made them. The two for guests are not even there: a link
  * carries an invitation, which is good for one guest and a few minutes, and
- * which the session's object exchanges for the token.
+ * which the session's object exchanges for the token. For that the registry has
+ * the token too, but as only the invitation opens it.
  */
 
 import { randomBytes } from "node:crypto";
@@ -21,7 +22,8 @@ import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import { isAdminOf } from "./jwt.ts";
+import { seal } from "./invitations.ts";
+import { isAdminOf, isOwnerOf, isThereFor, mayMake } from "./jwt.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
 import { isAShell } from "./session-id.ts";
 import { tellSession } from "./session-stub.ts";
@@ -30,9 +32,9 @@ import { wallNow } from "./workerd.ts";
 /** How long somebody can follow a link, in seconds. */
 export const TUNNEL_INVITE_TTL_S = 300;
 
-/** The shortest and the longest that a tunnel's tokens can be asked to be good for, in seconds. */
+/** The shortest that a tunnel's tokens can be asked to be good for, in seconds, and how many times the usual the longest is. */
 const MIN_TTL_S = 60;
-const MAX_TTL_S = 86_400;
+const MAX_TTL_TIMES = 24;
 
 /** How many random bytes a tunnel's id and a token have. */
 const TUNNEL_ID_BYTES = 6;
@@ -47,6 +49,9 @@ const INVITE_FIELDS: readonly string[] = ["share", "control"].flatMap((kind) =>
   ["hash", "token", "expires_at"].map((field) => `${kind}_invite_${field}`),
 );
 
+const notThere = (): Response => jsonResponse({ error: "not found" }, 404);
+const forbidden = (): Response => jsonResponse({ error: "forbidden" }, 403);
+
 const newToken = (): string => randomBytes(TOKEN_BYTES).toString("base64url");
 
 /** How long tokens are to be good for, or nothing when what was asked for is no whole number. */
@@ -55,7 +60,7 @@ function requestedTtl(asked: unknown, usual: number): number | undefined {
     return undefined;
   }
   const seconds = pyInt(asked ?? usual);
-  return seconds === undefined ? undefined : Math.max(MIN_TTL_S, Math.min(seconds, MAX_TTL_S));
+  return seconds === undefined ? undefined : Math.max(MIN_TTL_S, Math.min(seconds, usual * MAX_TTL_TIMES));
 }
 
 /** Give an entry new tokens and invitations, in the place of any it had, and say what they are. */
@@ -76,10 +81,10 @@ function issueTokens(
     issued_ip: request.headers.get("CF-Connecting-IP") ?? "",
     share_page: entry.tunnel_type === HTTP ? "inspect" : "session",
     share_invite_hash: hashToken(shareInvite),
-    share_invite_token: share,
+    share_invite_token: seal(share, shareInvite),
     share_invite_expires_at: inviteExpiresAt,
     control_invite_hash: hashToken(controlInvite),
-    control_invite_token: control,
+    control_invite_token: seal(control, controlInvite),
     control_invite_expires_at: inviteExpiresAt,
   });
   const tunnelId = String(entry.session_id);
@@ -99,6 +104,9 @@ const store = async (kv: SessionRegistryKV, entry: Record<string, unknown>): Pro
 
 /** Make a tunnel for an agent to come to. It is the caller's, and private: guests come by their links. */
 const createTunnel: GlobalHandler = async (asked) => {
+  if (!mayMake(asked.principal)) {
+    return forbidden();
+  }
   const { fields, refusal } = await readBody(asked.request, {
     tunnel_type: "string",
     display_name: "string",
@@ -133,6 +141,7 @@ const createTunnel: GlobalHandler = async (asked) => {
     recording_enabled: true,
     recording_available: false,
     owner: asked.principal.subjectId,
+    tenant_id: asked.principal.tenantId ?? null,
     visibility: "private",
     last_error: null,
     hijacked: false,
@@ -178,12 +187,16 @@ const changing =
         ? jsonResponse({ error: "corrupt entry" }, 500)
         : jsonResponse({ error: "registry_unavailable" }, 503);
     }
-    if (entry !== undefined && entry.owner !== principal.subjectId && !isAdminOf(principal, id)) {
-      return jsonResponse({ error: "forbidden" }, 403);
+    const session = { ...entry, session_id: id };
+    if (entry === undefined || !isThereFor(principal, session)) {
+      return notThere();
+    }
+    if (!isOwnerOf(principal, session) && !isAdminOf(principal, session)) {
+      return forbidden();
     }
     // A session that is no tunnel has no tokens, and gets none here.
-    if (entry?.tunnel_type === undefined) {
-      return jsonResponse({ error: "not found" }, 404);
+    if (entry.tunnel_type === undefined) {
+      return notThere();
     }
     const answer = change(entry, asked);
     entry.credentials_at = wallNow();
