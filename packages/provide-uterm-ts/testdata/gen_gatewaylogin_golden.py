@@ -30,6 +30,8 @@ The design is ``docs/ard-ssh-gateway-login.md``.
   when it asks for one and again when its window changes, and the ``taken`` size that
   the gateway goes by. ``scrolled`` is how many empty lines it writes before the first
   screen of a session, so that what it has written itself moves out of sight.
+* ``environments``: the ``variables`` that a connection sends, in all its shells
+  together, and how many are ``taken`` before the one that ends it, if one ``ends`` it.
 
 # uv-package: provide-uterm-server
 
@@ -55,7 +57,7 @@ from gen_gatewaypass_golden import claims, token
 from starlette.testclient import TestClient, WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
-from provide.uterm.gateway.ssh_server import Shell
+from provide.uterm.gateway.ssh_server import Allowance, Shell
 from provide.uterm.gateway.ssh_visit import Screen
 from provide.uterm.server import gateway_login
 from provide.uterm.server.app import create_server_app, factory_impl
@@ -646,7 +648,7 @@ def terminals() -> list[dict[str, Any]]:
         (2**31, 2**31), (most, most), (most, 24), (80, most),
     ):  # fmt: skip
         channel = SimpleNamespace(get_terminal_size=lambda size=(columns, rows, most, most): size)
-        shell = Shell(None, None, "", None)  # type: ignore[arg-type]
+        shell = Shell(None, None, "", None, Allowance())  # type: ignore[arg-type]
         shell.connection_made(channel)  # type: ignore[arg-type]
         shown = Screen(shell).paint(ControlChunk({"type": "snapshot", "screen": ""}))
         made.append(
@@ -660,11 +662,37 @@ def terminals() -> list[dict[str, Any]]:
     return made
 
 
+def environments() -> list[dict[str, Any]]:
+    made = []
+    for name, sent in (
+        ("nothing", []),
+        ("what a client sends", [("LANG", 11), ("LC_ALL", 11), ("COLORTERM", 9)]),
+        ("as many as there may be", [(f"V{number:02}", 0) for number in range(32)]),
+        ("one more", [(f"V{number:02}", 0) for number in range(33)]),
+        ("the same one again and again", [("A", 1)] * 33),
+        ("as long as they may be", [("A", 1023)]),
+        ("one byte more", [("A", 1024)]),
+        ("as long together", [("A", 511), ("B", 511)]),
+        ("one byte more together", [("A", 511), ("B", 512)]),
+        ("nameless ones", [("", 0)] * 33),
+        ("a name that is too long", [("A" * 1025, 0)]),
+        ("a small one after one too large", [("A", 1024), ("B", 0)]),
+    ):
+        allowance = Allowance()
+        taken = 0
+        while taken < len(sent) and allowance.take(sent[taken][0].encode(), b"x" * sent[taken][1]):
+            taken += 1
+        variables = [{"name": variable, "value_bytes": size} for variable, size in sent]
+        made.append({"name": name, "variables": variables, "taken": taken, "ends": taken < len(sent)})
+    return made
+
+
 def main() -> None:
     corpus = {
         "startup": startup(),
         "sign_ins": sign_ins(),
         "terminals": terminals(),
+        "environments": environments(),
         "scenarios": scenarios(),
     }
     OUT.write_text(json.dumps(corpus, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")
