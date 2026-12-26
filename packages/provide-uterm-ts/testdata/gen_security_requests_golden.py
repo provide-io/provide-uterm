@@ -438,11 +438,9 @@ CLOUDFLARE_TUNNELS: list[tuple[str, str]] = [
 async def _cloudflare_tunnel_case(name: str, body: str) -> dict[str, Any]:
     from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
 
-    async def parse() -> Any:
-        return json.loads(body)
-
     kv = mock.Mock(put=mock.AsyncMock())
-    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, json=parse)
+    text = mock.AsyncMock(return_value=body)
+    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, text=text)
     response: Any = await handle_tunnels(request, mock.Mock(SESSION_REGISTRY=kv))
     return {
         "name": name,
