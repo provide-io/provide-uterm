@@ -334,24 +334,36 @@ public sealed class ServerIntegrationSecurityGoldenTests
     [Fact]
     public async Task Nobody_decides_their_own_command_either_way()
     {
-        foreach (var row in Rows("approvals_golden.json", "decisions", 4))
+        foreach (var row in Rows("approvals_golden.json", "decisions", 16))
         {
-            await using var s = await C100Server.StartAsync();
+            var (from, by) = (Text(row, "submitter_tenant"), Text(row, "decider_tenant"));
+            await using var s = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].TenantId = (from ?? by) is null ? null : "acme" });
             s.Hub.Conn.RegisterWorker("demo", new RecordingWorker());
-            var browser = new RecordingBrowser();
-            s.Hub.Conn.RegisterBrowser("demo", browser, "admin", principal: Text(row, "submitter"));
+            var browser = new BrowserOf(Text(row, "submitter")!, from);
+            s.Hub.Conn.RegisterBrowser("demo", browser, "admin", principal: browser.SubjectId);
             await s.Hub.Conn.ActivateBrowserBroadcastsAsync("demo", browser);
             s.Hub.Router.SetInputMode("demo", "hijack");
             Assert.True(s.Hub.Lease.TryAcquireWs("demo", browser).Ok);
             var parked = await s.Hub.ParkBrowserForApprovalAsync(
                 "demo", browser, "ls", new PolicyDecision { Action = PolicyActions.Hold, TimeoutS = 60 });
             var id = parked.RequestId!;
-            using var http = s.Http(s.Token(Text(row, "decider")!, "admin"));
+            using var system = s.Http(s.AdminToken);
+            var listed = Assert.Single((await SendAsync(system, "GET", "/api/approvals")).Body.EnumerateArray());
+            Assert.Equal((Text(row, "submitter"), from), (Text(listed, "submitter_id"), Text(listed, "submitter_tenant_id")));
+            using var http = s.Http(s.TokenFor(Text(row, "decider")!, by, "admin"));
             var (status, body) = await SendAsync(http, "POST", $"/api/approvals/{id}/{Text(row, "decision")}");
             Assert.Equal((row.GetRawText(), row.GetProperty("http_status").GetInt32()), (row.GetRawText(), status));
             Assert.True(JsonElement.DeepEquals(row.GetProperty("body"), body), body.GetRawText());
             Assert.Equal(Text(row, "status_after"), s.Hub.Approvals.Get(id)!.Status.ToString().ToLowerInvariant());
         }
+    }
+
+    private sealed class BrowserOf(string subject, string? tenant) : RecordingBrowser, IPolicySubject
+    {
+        public string SubjectId => subject;
+        public string? TenantId => tenant;
+        public IReadOnlyList<string> Roles => ["admin"];
+        public bool OnlyWatches => false;
     }
 
     /// <summary>Lets everybody hijack, as an authorization webhook can, so that only the lease decides.</summary>

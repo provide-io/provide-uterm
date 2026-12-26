@@ -197,6 +197,7 @@ public sealed partial class UtermServer
             ["group_id"] = r.GroupId,
             ["is_fanout"] = r.IsFanout,
             ["submitter_id"] = r.SubmitterId,
+            ["submitter_tenant_id"] = r.SubmitterTenantId,
             ["command"] = r.Command,
             ["status"] = r.Status.ToString().ToLowerInvariant(),
             ["created_at"] = r.CreatedAt,
