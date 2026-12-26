@@ -33,9 +33,9 @@ export const INVITE_REDEEM_HEADER = "X-Provide-Uterm-Internal";
 export const INVITE_REDEEM_PROVENANCE = "worker-invite-redemption-v1";
 
 /** What the Worker asks of a session's object, and nobody else. */
-export type InternalAction = "redeem" | "credentials" | "end";
+export type InternalAction = "redeem" | "credentials" | "login" | "end";
 
-const ACTIONS: ReadonlySet<unknown> = new Set(["redeem", "credentials", "end"] satisfies InternalAction[]);
+const ACTIONS: ReadonlySet<unknown> = new Set(["redeem", "credentials", "login", "end"] satisfies InternalAction[]);
 
 const isAction = (name: unknown): name is InternalAction => ACTIONS.has(name);
 

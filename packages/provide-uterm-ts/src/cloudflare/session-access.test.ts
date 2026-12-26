@@ -28,11 +28,15 @@ const NOBODY: Caller = {
   owner: false,
   guest: false,
   admin: false,
+  there: true,
   outsider: false,
 };
 
 const contextOf = (owner?: string, tenantId?: string): SessionAuthContext => ({
-  ...sessionAuthContext("s1", configFromEnv(ENV), new SessionEntry(undefined), { owner: owner ?? null }),
+  ...sessionAuthContext("s1", configFromEnv(ENV), new SessionEntry(undefined), {
+    owner: owner ?? null,
+    visibility: "private",
+  }),
   tenantId,
 });
 
@@ -64,11 +68,17 @@ describe("a session's owner", () => {
       name: "acme/ann",
       owner: true,
     });
-    expect(await callerWith(context, "ann", ["operator"])).toEqual({ ...NOBODY, name: "/ann", outsider: true });
+    expect(await callerWith(context, "ann", ["operator"])).toEqual({
+      ...NOBODY,
+      name: "/ann",
+      outsider: true,
+      there: false,
+    });
     expect(await callerWith(context, "ann", ["admin"], { tenant_id: "globex" })).toEqual({
       ...NOBODY,
       name: "globex/ann",
       outsider: true,
+      there: false,
     });
     expect(await callerWith(context, "root", ["admin"])).toEqual({
       ...NOBODY,

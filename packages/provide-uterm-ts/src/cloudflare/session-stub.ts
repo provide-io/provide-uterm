@@ -6,7 +6,8 @@
 /** How the Worker asks the Durable Object that a session lives in. */
 
 import { jsonResponse } from "./http.ts";
-import { deleteKvSession } from "./registry.ts";
+import { isAdminOf, isOwnerOf, type Principal } from "./jwt.ts";
+import { deleteKvSession, readIfEntry } from "./registry.ts";
 import {
   INVITE_REDEEM_HEADER,
   INVITE_REDEEM_PREFIX,
@@ -54,12 +55,25 @@ export async function tellSession(
  * Delete a session for somebody, if its object lets them.
  *
  * The entry goes last: a session that is not erased goes on being listed. One
- * that was erased before has nothing to be listed for.
+ * that was erased before has nothing to be listed for. But that it is not there
+ * is also what somebody hears who does not reach it, so then the entry goes
+ * only for those who may delete what it says is there.
  */
-export async function deleteSession(request: Request, env: WorkerEnv, sessionId: string): Promise<Response> {
+export async function deleteSession(
+  request: Request,
+  env: WorkerEnv,
+  sessionId: string,
+  principal: Principal,
+): Promise<Response> {
   const response = await askSession(request, env, sessionId);
-  if (response.ok || response.status === NOT_FOUND) {
+  if (response.ok || (response.status === NOT_FOUND && (await mayDeleteEntry(env, sessionId, principal)))) {
     await deleteKvSession(env, sessionId);
   }
   return response;
+}
+
+/** Whether the session that the registry has under an id is somebody's to delete. */
+async function mayDeleteEntry(env: WorkerEnv, sessionId: string, principal: Principal): Promise<boolean> {
+  const session = { ...(await readIfEntry(env.SESSION_REGISTRY, sessionId)), session_id: sessionId };
+  return isOwnerOf(principal, session) || isAdminOf(principal, session);
 }

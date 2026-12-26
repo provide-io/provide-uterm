@@ -67,6 +67,7 @@ const AGENT: Caller = {
   owner: false,
   guest: false,
   admin: false,
+  there: true,
   outsider: false,
 };
 
@@ -107,7 +108,7 @@ export class SessionRuntime {
     state.describe(entry);
     const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, this.#auth());
     // Last, for until here somebody may still have deleted it.
-    if (state.deleted) {
+    if (state.deleted || !caller.there) {
       return notFound(path);
     }
     // An upgrade is a GET, and it changes something all the same.

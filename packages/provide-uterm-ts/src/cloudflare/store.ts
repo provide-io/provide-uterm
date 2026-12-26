@@ -275,6 +275,13 @@ export class SqliteStateStore {
     );
   }
 
+  /** Forget the session, and write what another says that is about to have its id. */
+  forget(): void {
+    for (const table of ERASED_TABLES) {
+      this.#rows(`DELETE FROM ${table}`);
+    }
+  }
+
   /**
    * Forget the session but for when it was deleted, and write nothing any more.
    *
@@ -283,9 +290,7 @@ export class SqliteStateStore {
    * stays, so that a request arriving afterwards is told the session is gone.
    */
   erase(workerId: string, deletedAt = this.#now()): void {
-    for (const table of ERASED_TABLES) {
-      this.#rows(`DELETE FROM ${table}`);
-    }
+    this.forget();
     this.#rows(
       "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
       workerId,

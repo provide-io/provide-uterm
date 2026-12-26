@@ -8,9 +8,6 @@ import { describe, expect, it } from "vitest";
 import { golden, NOW, rowCount, store, tables, withoutDeleted } from "../testing/cf-store-harness.ts";
 import { type SessionMetaRecord, type SqlExecutor, SqliteStateStore } from "./index.ts";
 
-/** The corpus is from before sessions had a tenant at the edge. */
-const OF_NO_TENANT = { tenant_id: null };
-
 describe("setting up the tables", () => {
   it("creates everything a session needs", () => {
     const { db } = store();
@@ -25,8 +22,7 @@ describe("setting up the tables", () => {
       const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
         (row) => row.name,
       );
-      const more = table === "session_meta" ? Object.keys(OF_NO_TENANT) : [];
-      expect(columns).toStrictEqual([...(golden.columns[table] as string[]), ...more]);
+      expect(columns).toStrictEqual(golden.columns[table]);
     }
   });
 
@@ -87,7 +83,7 @@ describe("what a session says about itself", () => {
     subject.saveSessionMeta("w1", record.meta);
     const loaded = subject.loadSessionMeta("w1");
     const { created_at, ...rest } = loaded as SessionMetaRecord;
-    expect(rest).toStrictEqual({ ...record.loaded, ...OF_NO_TENANT });
+    expect(rest).toStrictEqual(record.loaded);
     if (record.created_at !== null) {
       expect(created_at).toBe(record.created_at);
     }
@@ -136,7 +132,7 @@ describe("what a session says about itself", () => {
     subject.saveSessionMeta("w1", { display_name: "first", created_at: 1.0 });
     subject.saveSessionMeta("w1", { display_name: "second", created_at: 2.0 });
     subject.saveSessionMeta("w2", { display_name: "other", created_at: 3.0 });
-    expect(subject.loadSessionMeta("w1")).toStrictEqual({ ...golden.meta_upsert.loaded, ...OF_NO_TENANT });
+    expect(subject.loadSessionMeta("w1")).toStrictEqual(golden.meta_upsert.loaded);
     expect(rowCount(db, "session_meta")).toBe(golden.meta_upsert.rows);
   });
 

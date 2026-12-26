@@ -27,7 +27,7 @@ afterEach(() => {
 
 type Answer = [number, Record<string, unknown>];
 
-async function as(subject: string, method: string, path = "", body?: unknown, role = "viewer"): Promise<Answer> {
+async function as(subject: string, method: string, path = "", body?: unknown, role = "operator"): Promise<Answer> {
   const token = await tokenFor(subject, [role]);
   const response = await handleRequest(request(`/api/profiles${path}`, { method, token, body }), env);
   return [response.status, (await response.json()) as Record<string, unknown>];
@@ -123,7 +123,7 @@ describe("a profile", () => {
     expect((listed as unknown as Array<{ name: string }>).map(({ name }) => name).sort()).toEqual(["mine", "ours"]);
     expect((await as("ann", "GET", "/shared"))[1]).toMatchObject({ name: "ours" });
     expect(await as("ann", "GET", "/private")).toEqual(refused);
-    expect(await as("root", "GET", "/private", undefined, "admin")).toEqual(refused);
+    expect((await as("root", "GET", "/private", undefined, "admin"))[0]).toBe(200);
     expect(await as("ann", "GET", "/none")).toEqual(unknown("none"));
   });
 

@@ -33,6 +33,8 @@ export interface JwtConfig {
   clock_skew_seconds: number;
   jwt_roles_claim: string;
   jwt_scopes_claim: string;
+  /** Which claim says the tenant that somebody is of. Without it they are of none. */
+  jwt_tenant_claim: string;
   jwt_default_role: string;
   jwt_role_map: Record<string, string>;
   jwt_service_token_admin: boolean;
@@ -200,6 +202,7 @@ export function defaultConfig(): CloudflareConfig {
       clock_skew_seconds: 30,
       jwt_roles_claim: "roles",
       jwt_scopes_claim: "scope",
+      jwt_tenant_claim: "tenant_id",
       jwt_default_role: "viewer",
       jwt_role_map: {},
       jwt_service_token_admin: false,
@@ -342,6 +345,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     clock_skew_seconds: readInt(get("JWT_CLOCK_SKEW_SECONDS"), "30", 0, "JWT_CLOCK_SKEW_SECONDS"),
     jwt_roles_claim: orElse("JWT_ROLES_CLAIM", defaults.jwt.jwt_roles_claim),
     jwt_scopes_claim: orElse("JWT_SCOPES_CLAIM", defaults.jwt.jwt_scopes_claim),
+    jwt_tenant_claim: orElse("JWT_TENANT_CLAIM", defaults.jwt.jwt_tenant_claim),
     jwt_default_role: orElse("JWT_DEFAULT_ROLE", defaults.jwt.jwt_default_role),
     jwt_role_map: readRoleMap(get("JWT_ROLE_MAP")),
     jwt_service_token_admin: readSwitch(get("JWT_SERVICE_TOKEN_ADMIN"), false, "JWT_SERVICE_TOKEN_ADMIN"),

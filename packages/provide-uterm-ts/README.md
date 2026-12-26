@@ -204,9 +204,11 @@ the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
 take over a deployment of that. What it deliberately does otherwise is in
 [`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
 
-A session belongs to the tenant of whoever made it, which the claim `tenant_id`
-of their token says. Others at most watch it while it is public. An admin
-without a tenant administers the whole deployment.
+A session belongs to the tenant of whoever made it. The tenant is the claim of
+their token that `JWT_TENANT_CLAIM` names, `tenant_id` unless it is set. Others
+at most watch a session while it is public. An admin without a tenant administers
+the whole deployment. See
+[Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
 
 A session with the `ushell` connector is a small command shell in its object,
 for those admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`,

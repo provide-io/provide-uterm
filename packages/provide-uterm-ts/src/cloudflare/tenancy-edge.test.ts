@@ -7,8 +7,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Edge } from "../testing/cf-edge.ts";
-import { type Asked, stubWorkerd } from "../testing/cf-session.ts";
-import { type ByPerson, PEOPLE, TENANTS, tokenOf, type Verdict } from "../testing/cf-tenancy.ts";
+import { type Asked, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { PEOPLE, TENANTS, tokenOf } from "../testing/cf-tenancy.ts";
 import { must } from "../testing/golden.ts";
 
 beforeEach(stubWorkerd);
@@ -45,6 +45,23 @@ describe("the listing", () => {
         id,
         own && String(id).startsWith("acmes") ? "acme" : null,
         ...(own ? ["192.0.2.1", { host: "192.0.2.2" }] : [undefined, undefined]),
+      ]);
+    }
+  });
+});
+
+describe("a session that its object says is not there", () => {
+  it("is listed no more for whoever may delete it, and stays for everybody else", async () => {
+    for (const person of PEOPLE) {
+      const edge = fleet();
+      edge.answer = async () => Response.json({ error: "not_found" }, { status: 404 });
+      const response = await edge.ask("/api/sessions/acmes-private", await as(person, { method: "DELETE" }));
+      const isTheirs = ["alice of acme", "boss of acme", "root"].includes(person);
+      const status = isTheirs || edge.asked.length > 0 ? 404 : 403;
+      expect([person, response.status, edge.kv.entries.has("session:acmes-private")]).toEqual([
+        person,
+        status,
+        !isTheirs,
       ]);
     }
   });
@@ -109,13 +126,23 @@ describe("what somebody makes", () => {
   );
 });
 
+describe("whoever may only watch", () => {
+  const MAKES = ["/api/connect", "/api/tunnels", "/api/profiles", "/api/profiles/p/connect"];
+
+  it.each(MAKES)("makes nothing, unless they are the admin of a session: %s", async (path) => {
+    const edge = new Edge();
+    const profile = { profile_id: "p", owner: "vic", tenant_id: null, connector_type: "ssh", visibility: "private" };
+    edge.kv.entries.set("profile:p", JSON.stringify(profile));
+    const asked = { method: "POST", body: {} };
+    const refused = await edge.ask(path, { ...asked, token: await tokenFor("vic", ["viewer"]) });
+    expect([refused.status, edge.kv.entries.size]).toEqual([403, 1]);
+    const one = await tokenFor("vic", ["admin"], { admin_session_scope: "s1" });
+    expect((await edge.ask(path, { ...asked, token: one })).status).toBe(200);
+    expect(edge.kv.entries.size).toBe(2);
+  });
+});
+
 describe("a profile", () => {
-  // At the edge a profile is its owner's, whom no admin stands in for.
-  const OWNERS_ONLY = ["boss of acme", "root"];
-
-  const verdictFor = (person: string, answers: ByPerson<Verdict>): Verdict =>
-    must(answers[OWNERS_ONLY.includes(person) ? "bob of acme" : person], person);
-
   it.each(TENANTS.profiles.map((row) => [row.visibility, row] as const))("that is %s", async (visibility, row) => {
     const profile = { profile_id: "p", owner: "alice", tenant_id: "acme", visibility, connector_type: "ssh" };
     const answerTo = async (person: string, method: string, path: string): Promise<[number, string]> => {
@@ -128,19 +155,16 @@ describe("a profile", () => {
     for (const [door, answers] of Object.entries(row.answers)) {
       const [method, template] = door.split(" ") as [string, string];
       for (const person of PEOPLE) {
-        const verdict = verdictFor(person, answers);
+        const verdict = must(answers[person], person);
         const [status, body] = await answerTo(person, method, template.replace("{profile_id}", "p"));
         const [, unknown] = await answerTo(person, method, template.replace("{profile_id}", "q"));
-        // Who may watch only connects to nothing on the servers. At the edge they may, by what is shared.
-        const wanted = person === "vic of acme" && verdict === "refused" && visibility === "shared" ? status : verdict;
         const found = status === 404 && body === unknown.replace("profile: q", "profile: p") ? "not there" : status;
-        expect([door, person, found]).toEqual([door, person, wanted === "refused" ? 403 : wanted]);
+        expect([door, person, found]).toEqual([door, person, verdict === "refused" ? 403 : verdict]);
       }
     }
     for (const person of PEOPLE) {
       const [, body] = await answerTo(person, "GET", "/api/profiles");
-      const wanted = OWNERS_ONLY.includes(person) ? visibility === "shared" : row.listed[person];
-      expect([person, JSON.parse(body).length === 1]).toEqual([person, wanted]);
+      expect([person, JSON.parse(body).length === 1]).toEqual([person, row.listed[person]]);
     }
   });
 });
@@ -175,7 +199,46 @@ describe("a login on a host", () => {
     expect((await edge.ask("/api/pam-events", asked)).status).toBe(200);
     expect(edge.kv.session("pam-alice-7")).toMatchObject({ tenant_id: "globex" });
     edge.kv.broken = true;
-    expect((await edge.ask("/api/pam-events", asked)).status).toBe(500);
+    for (const event of ["open", "close"]) {
+      expect(await edge.told("/api/pam-events", { ...asked, body: { ...body, event } })).toEqual([
+        503,
+        { error: "registry_unavailable" },
+      ]);
+    }
+  });
+
+  it("is told to its object first, and is none if that cannot be", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const edge = new Edge();
+    const body = { event: "open", username: "alice", tty: "pts/7" };
+    const asked = await as("alice of globex", { method: "POST", body });
+    edge.answer = async (request) => {
+      expect(new URL(request.url).pathname).toBe("/_internal/tunnel-invite/pam-alice-7/login");
+      expect(await request.json()).toMatchObject({ tenant_id: "globex", owner: "alice", visibility: "operator" });
+      expect(edge.kv.entries.size).toBe(0);
+      return Response.json({ ok: true });
+    };
+    expect((await edge.ask("/api/pam-events", asked)).status).toBe(200);
+    expect(edge.kv.entries.size).toBe(1);
+    edge.kv.entries.clear();
+    for (const answer of [
+      async () => new Response(null, { status: 404 }),
+      async () => {
+        throw new Error("gone");
+      },
+    ]) {
+      edge.answer = answer;
+      expect(await edge.told("/api/pam-events", asked)).toEqual([503, { error: "session_unreachable" }]);
+      expect(edge.kv.entries.size).toBe(0);
+    }
+  });
+
+  it("stays of its tenant when an admin of all reports it again", async () => {
+    const edge = new Edge();
+    edge.kv.entries.set("session:pam-alice-7", JSON.stringify(there));
+    const body = { event: "open", username: "alice", tty: "pts/7" };
+    await edge.ask("/api/pam-events", await as("root", { method: "POST", body }));
+    expect(edge.kv.session("pam-alice-7")).toMatchObject({ tenant_id: "acme" });
   });
 });
 

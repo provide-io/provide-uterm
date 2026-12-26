@@ -29,10 +29,10 @@ afterEach(() => {
 });
 
 const create = async (edge: Edge, body: unknown, more: Asked = {}): Promise<[number, Row]> =>
-  (await edge.told("/api/tunnels", { method: "POST", body, ...(await as("viewer")), ...more })) as [number, Row];
+  (await edge.told("/api/tunnels", { method: "POST", body, ...(await as("operator")), ...more })) as [number, Row];
 
 /** Ask for a change of a tunnel's tokens. */
-const change = async (edge: Edge, how: "revoke" | "rotate", tunnelId: unknown, role = "viewer", more: Asked = {}) =>
+const change = async (edge: Edge, how: "revoke" | "rotate", tunnelId: unknown, role = "operator", more: Asked = {}) =>
   (await edge.told(`/api/tunnels/${tunnelId}/tokens${how === "rotate" ? "/rotate" : ""}`, {
     method: how === "rotate" ? "POST" : "DELETE",
     ...(await as(role)),
@@ -76,7 +76,7 @@ describe("a tunnel that is made", () => {
       tags: ["ops"],
       recording_enabled: true,
       recording_available: false,
-      owner: "viewer-1",
+      owner: "operator-1",
       tenant_id: null,
       visibility: "private",
       last_error: null,
@@ -176,7 +176,7 @@ describe("a tunnel's tokens", () => {
     const id = await made(edge, { tunnel_type: "http", ttl_s: 60 });
     const before = edge.kv.session(id) as Row;
     await change(edge, "revoke", id);
-    const [status, rotated] = await change(edge, "rotate", id, "viewer", {
+    const [status, rotated] = await change(edge, "rotate", id, "operator", {
       headers: { "CF-Connecting-IP": "192.0.2.8" },
     });
     expect(status).toBe(200);
@@ -247,7 +247,7 @@ describe("a tunnel's tokens", () => {
       const edge = new Edge();
       const id = await made(edge);
       const before = edge.kv.entries.get(`session:${id}`);
-      expect(await change(edge, how, id, "operator")).toEqual([403, { error: "forbidden" }]);
+      expect(await change(edge, how, id, "viewer")).toEqual([403, { error: "forbidden" }]);
       expect(edge.kv.entries.get(`session:${id}`)).toBe(before);
       expect((await change(edge, how, id, "admin"))[0]).toBe(200);
       expect(edge.kv.entries.get(`session:${id}`)).not.toBe(before);
@@ -256,7 +256,7 @@ describe("a tunnel's tokens", () => {
     it("takes a tunnel", async () => {
       const edge = new Edge();
       expect(await change(edge, how, "tunnel-1", "admin")).toEqual([404, { error: "not found" }]);
-      const session = JSON.stringify({ session_id: "s1", owner: "viewer-1", visibility: "private" });
+      const session = JSON.stringify({ session_id: "s1", owner: "operator-1", visibility: "private" });
       edge.kv.entries.set("session:s1", session);
       expect(await change(edge, how, "s1")).toEqual([404, { error: "not found" }]);
       expect(edge.kv.entries.get("session:s1")).toBe(session);

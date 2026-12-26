@@ -52,7 +52,8 @@ const { principals: CONFINED } = loadGolden<{
     config: Record<string, unknown>;
     subject_id?: string;
     roles?: string[];
-    admin_of?: string | null;
+    admin_session_scope?: string | null;
+    tenant_id?: string | null;
     error?: string;
   }[];
 }>("cfjwtclaims_golden.json");
@@ -267,11 +268,12 @@ describe("what a verified token becomes", () => {
       await expect(made).rejects.toThrow(new JwtValidationError(row.error));
       return;
     }
-    const { subjectId, roles, adminOf = null } = await made;
-    expect({ subject_id: subjectId, roles, admin_of: adminOf }).toEqual({
+    const { subjectId, roles, adminOf = null, tenantId = null } = await made;
+    expect({ subject_id: subjectId, roles, admin_session_scope: adminOf, tenant_id: tenantId }).toEqual({
       subject_id: row.subject_id,
       roles: row.roles,
-      admin_of: row.admin_of,
+      admin_session_scope: row.admin_session_scope,
+      tenant_id: row.tenant_id,
     });
   });
 

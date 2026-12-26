@@ -70,8 +70,18 @@ export const isOwnerOf = (principal: Principal, thing: OfATenant & { owner?: unk
 /** Who somebody is among the people of every tenant. */
 export const nameOf = (principal: Principal): string => identityOf(memberOf(principal));
 
-/** The claim that says which tenant somebody is of, as the hosted server has it by default. */
-const TENANT_CLAIM = "tenant_id";
+/**
+ * Whether to answer somebody about a session, and not as for an id that there is not.
+ *
+ * One that nobody described is as good as none, except to an admin of it.
+ */
+export const isThereFor = (principal: Principal, session: OfATenant & { visibility?: unknown }): boolean =>
+  session.visibility === "public" ||
+  ((Boolean(session.visibility) || hasAdminRole(principal, session)) && reaches(principal, session));
+
+/** Whether somebody may make sessions, and what they are made from. An admin of one session may, and a viewer only watches. */
+export const mayMake = (principal: Principal): boolean =>
+  principal.adminOf !== undefined || resolveRole(principal) !== FALLBACK_ROLE;
 
 /**
  * The tenant that a token says somebody is of, or nothing if it is of none.
@@ -79,11 +89,11 @@ const TENANT_CLAIM = "tenant_id";
  * @throws {JwtValidationError} For one that is said and is no tenant's name:
  *   without it they would be somebody else.
  */
-export function tenantOf(claims: unknown): string | undefined {
-  const said = pyStrip(pyStr(claim(claims, TENANT_CLAIM) ?? ""));
+export function tenantOf(claims: unknown, { jwt_tenant_claim: name }: JwtConfig): string | undefined {
+  const said = pyStrip(pyStr(claim(claims, name) ?? ""));
   const tenant = canonicalTenantId(said);
   if (said !== "" && tenant === undefined) {
-    throw new JwtValidationError(`invalid ${TENANT_CLAIM} claim`);
+    throw new JwtValidationError(`invalid ${name} claim`);
   }
   return tenant;
 }

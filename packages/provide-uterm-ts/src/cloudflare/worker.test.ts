@@ -8,6 +8,7 @@ import { hashToken } from "../serverauth/token-hash.ts";
 import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, Deployment, ORIGIN, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { readText } from "./body.ts";
 import * as entry from "./entry.ts";
 import { MAX_BODY_BYTES, SessionRuntime } from "./index.ts";
 
@@ -369,7 +370,7 @@ describe("the sessions there are", () => {
 });
 
 describe("a session that is asked for", () => {
-  const connect = async (edge: Edge, body: unknown, role = "viewer") =>
+  const connect = async (edge: Edge, body: unknown, role = "operator") =>
     await edge.told("/api/connect", { method: "POST", body, ...(await as(role)) });
 
   it("is its caller's, and private", async () => {
@@ -390,7 +391,7 @@ describe("a session that is asked for", () => {
       tags: [],
       recording_enabled: true,
       recording_available: false,
-      owner: "viewer-1",
+      owner: "operator-1",
       tenant_id: null,
       visibility: "private",
       last_error: null,
@@ -433,7 +434,12 @@ describe("a session that is asked for", () => {
     expect(await connect(edge, body(MAX_BODY_BYTES + 1))).toEqual([413, { error: "request body too large" }]);
     // What every server reads.
     expect(MAX_BODY_BYTES).toBe(2 * 1024 * 1024);
-    const nothing = await edge.ask("/api/connect", { method: "POST", ...(await as("viewer")) });
+    // Also when nothing is said of its length.
+    const stream = new Response("x".repeat(MAX_BODY_BYTES + 1)).body;
+    const sent = { method: "POST", body: stream, duplex: "half" } as RequestInit;
+    const endless = new Request("https://edge.example.test/", sent);
+    expect([endless.headers.get("Content-Length"), await readText(endless)]).toEqual([null, undefined]);
+    const nothing = await edge.ask("/api/connect", { method: "POST", ...(await as("operator")) });
     expect(nothing.status).toBe(200);
   });
 });

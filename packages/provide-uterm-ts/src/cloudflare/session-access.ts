@@ -15,7 +15,7 @@ import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
-import { isOwnerOf, nameOf, reaches } from "./jwt.ts";
+import { isOwnerOf, isThereFor, nameOf, reaches } from "./jwt.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { SessionMeta } from "./registry.ts";
 import type { Session } from "./session.ts";
@@ -40,6 +40,8 @@ export interface Caller {
   guest: boolean;
   /** Whether they signed in as an admin of the session, whatever link they hold. */
   admin: boolean;
+  /** Whether the session is there for them. If not they are answered as for one that nobody has. */
+  there: boolean;
   /**
    * Whether they are there to watch only: a session for everybody, of a tenant
    * that is not theirs. They neither meet the people in it nor learn of them.
@@ -76,6 +78,7 @@ export async function callerOf(request: Request, context: SessionAuthContext): P
     name: principal && nameOf(principal),
     owner: principal !== undefined && isOwnerOf(principal, session),
     outsider: !(guest || (principal !== undefined && reaches(principal, session))),
+    there: guest || (principal !== undefined && isThereFor(principal, session)),
     admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
   };
 }

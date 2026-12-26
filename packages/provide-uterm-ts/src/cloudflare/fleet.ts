@@ -13,9 +13,9 @@
 import { parseJson } from "../control-channel/index.ts";
 import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { bodyProblem, readBody, readText } from "./body.ts";
-import { createSession, type GlobalHandler, mayConnectBy, noRegistry } from "./global-access.ts";
+import { createSession, type GlobalHandler, type GlobalRequest, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import { isAdmin, isAdminOf, isOwnerOf, type Principal, reaches } from "./jwt.ts";
+import { isAdmin, isAdminOf, isOwnerOf, mayMake, type Principal, reaches } from "./jwt.ts";
 import { recordFromOutside } from "./outsiders.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
@@ -23,7 +23,6 @@ import { listKeys, listKvSessions, readIfEntry, SESSION_KEY_PREFIX, type Session
 import { isAShell } from "./session-id.ts";
 import { deleteSession } from "./session-stub.ts";
 import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
-import type { WorkerEnv } from "./workerd.ts";
 
 /** Whether somebody may see that a session is there. */
 function maySee(session: Record<string, unknown> & { session_id: string }, principal: Principal): boolean {
@@ -42,7 +41,7 @@ function maySee(session: Record<string, unknown> & { session_id: string }, princ
 /** The sessions that the caller may see. */
 const listSessions: GlobalHandler = async ({ env, principal }) => {
   const sessions = (await listKvSessions(env))
-    .map((session) => ({ tenant_id: null, ...session, session_id: String(session.session_id) }))
+    .map((session) => ({ ...session, session_id: String(session.session_id) }))
     .filter((session) => maySee(session, principal))
     .map((session) => (reaches(principal, session) ? session : recordFromOutside(session)));
   return jsonResponse(sessions, 200, { "X-Sessions-Scope": env.SESSION_REGISTRY === undefined ? "local" : "fleet" });
@@ -102,14 +101,14 @@ async function isChosen(kv: SessionRegistryKV, id: string, state: string, princi
 }
 
 /** Have a session's own object delete it. @returns Whether it is gone. */
-async function removeSession(request: Request, env: WorkerEnv, id: string): Promise<boolean> {
+async function removeSession({ request, env, principal }: GlobalRequest, id: string): Promise<boolean> {
   const headers = new Headers(request.headers);
   // Of a body that is not passed on.
   headers.delete("Content-Length");
   headers.delete("Content-Type");
   const url = new URL(`/api/sessions/${encodeURIComponent(id)}`, request.url);
   try {
-    const { ok, status } = await deleteSession(new Request(url, { method: "DELETE", headers }), env, id);
+    const { ok, status } = await deleteSession(new Request(url, { method: "DELETE", headers }), env, id, principal);
     return ok || status === 404;
   } catch (error) {
     console.warn(`session not deleted session_id=${id}: ${(error as Error).message}`);
@@ -118,7 +117,8 @@ async function removeSession(request: Request, env: WorkerEnv, id: string): Prom
 }
 
 /** Delete every session within reach, or those in one state, for which the route wants an admin. */
-const deleteSessions: GlobalHandler = async ({ request, env, principal }) => {
+const deleteSessions: GlobalHandler = async (asked) => {
+  const { request, env, principal } = asked;
   const kv = env.SESSION_REGISTRY;
   if (kv === undefined) {
     return noRegistry();
@@ -134,7 +134,7 @@ const deleteSessions: GlobalHandler = async ({ request, env, principal }) => {
     if (!(await isChosen(kv, id, state, principal))) {
       continue;
     }
-    if (await removeSession(request, env, id)) {
+    if (await removeSession(asked, id)) {
       deleted += 1;
     } else {
       failed.push(id);
@@ -159,7 +159,7 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
     return noRegistry();
   }
   const connectorType = fields.connector_type || "shell";
-  if (!mayConnectBy(connectorType, principal)) {
+  if (!mayMake(principal) || !mayConnectBy(connectorType, principal)) {
     return jsonResponse({ error: "forbidden" }, 403);
   }
   return await createSession(kv, principal, {

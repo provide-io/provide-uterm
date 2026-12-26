@@ -132,46 +132,46 @@ describe("a session's own routes", () => {
   });
 
   it("take it away for good", async () => {
-    const [, made] = await as("ann/viewer", "POST", "/api/connect", { display_name: "gone" });
+    const [, made] = await as("ann/operator", "POST", "/api/connect", { display_name: "gone" });
     const id = made.session_id as string;
     const worker = await workerOf(id);
     expect((await as("bob/operator", "DELETE", `/api/sessions/${id}`))[0]).toBe(403);
-    expect((await as("ann/viewer", "PATCH", `/api/sessions/${id}`, { display_name: "new" }))[1]).toMatchObject({
+    expect((await as("ann/operator", "PATCH", `/api/sessions/${id}`, { display_name: "new" }))[1]).toMatchObject({
       display_name: "new",
     });
-    expect((await as("ann/viewer", "DELETE", `/api/sessions/${id}`))[0]).toBe(200);
+    expect((await as("ann/operator", "DELETE", `/api/sessions/${id}`))[0]).toBe(200);
     await worker.gone();
     await sleep(REGISTRY_MS);
-    expect((await as("ann/viewer", "GET", `/api/sessions/${id}`))[0]).toBe(404);
+    expect((await as("ann/operator", "GET", `/api/sessions/${id}`))[0]).toBe(404);
     const [, listed] = await as(ROOT, "GET", "/api/sessions");
     expect(JSON.stringify(listed)).not.toContain(id);
   });
 
   it("register webhooks for who may, and to where they may", async () => {
-    const [, made] = await as("ann/viewer", "POST", "/api/connect");
+    const [, made] = await as("ann/operator", "POST", "/api/connect");
     const hooks = `/api/sessions/${made.session_id}/webhooks`;
     const url = "https://hooks.example.test/in?token=abc"; // pragma: allowlist secret
     expect((await as("bob/viewer", "POST", hooks, { url }))[0]).toBe(403);
-    expect((await as("ann/viewer", "POST", hooks, { url: `https://${LOOPBACK}/` }))[0]).toBe(422);
-    const [status, hook] = await as("ann/viewer", "POST", hooks, { url, event_types: ["nothing"] });
+    expect((await as("ann/operator", "POST", hooks, { url: `https://${LOOPBACK}/` }))[0]).toBe(422);
+    const [status, hook] = await as("ann/operator", "POST", hooks, { url, event_types: ["nothing"] });
     expect([status, hook.url]).toEqual([200, "https://hooks.example.test/in?***"]);
-    expect((await as("ann/viewer", "GET", hooks))[1]).toEqual({ webhooks: [hook] });
-    expect((await as("ann/viewer", "DELETE", `${hooks}/${hook.webhook_id}`))[0]).toBe(200);
-    expect((await as("ann/viewer", "GET", hooks))[1]).toEqual({ webhooks: [] });
+    expect((await as("ann/operator", "GET", hooks))[1]).toEqual({ webhooks: [hook] });
+    expect((await as("ann/operator", "DELETE", `${hooks}/${hook.webhook_id}`))[0]).toBe(200);
+    expect((await as("ann/operator", "GET", hooks))[1]).toEqual({ webhooks: [] });
   });
 });
 
 describe("what is kept in the registry", () => {
   it("are profiles, by which sessions are made", async () => {
-    const [, profile] = await as("ann/viewer", "POST", "/api/profiles", { name: "box", host: "box.test", port: 22 });
+    const [, profile] = await as("ann/operator", "POST", "/api/profiles", { name: "box", host: "box.test", port: 22 });
     const path = `/api/profiles/${profile.profile_id}`;
     expect((await as("bob/viewer", "GET", path))[0]).toBe(403);
-    expect((await as("ann/viewer", "PUT", path, { visibility: "shared" }))[0]).toBe(200);
+    expect((await as("ann/operator", "PUT", path, { visibility: "shared" }))[0]).toBe(200);
     expect((await as("bob/viewer", "GET", "/api/profiles"))[1]).toMatchObject([{ name: "box" }]);
-    const [status, made] = await as("bob/viewer", "POST", `${path}/connect`);
+    const [status, made] = await as("bob/operator", "POST", `${path}/connect`);
     expect([status, made]).toMatchObject([200, { owner: "bob", connector_config: { host: "box.test", port: 22 } }]);
-    expect((await as("ann/viewer", "DELETE", path))[0]).toBe(200);
-    expect((await as("ann/viewer", "GET", path))[0]).toBe(404);
+    expect((await as("ann/operator", "DELETE", path))[0]).toBe(200);
+    expect((await as("ann/operator", "GET", path))[0]).toBe(404);
   });
 
   it("are logins elsewhere", async () => {

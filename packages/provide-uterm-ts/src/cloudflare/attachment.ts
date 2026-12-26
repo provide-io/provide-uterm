@@ -42,12 +42,12 @@ export const ATTACHMENT_PREFIX = "uterm-v2:";
 /** What the attachment of a tunnel's agent says that it speaks. */
 const TUNNEL = "tunnel";
 
-/** What the attachment of a browser has more that is there to watch only. */
-const OUTSIDER = "outsider";
+/** What the attachment of a browser says that is there to watch only. */
+const ONLY_WATCHES = "yes";
 
 /** Whether this is a browser that is there to watch only. */
 export function isOutsider(socket: AttachedSocket): boolean {
-  return OUTSIDER in attachmentFields(socket);
+  return attachmentFields(socket).only_watches === ONLY_WATCHES;
 }
 
 /** Whether this is the agent of a tunnel. */
@@ -246,7 +246,7 @@ export function encodeAttachment(identity: SocketIdentity): string {
     worker_generation: identity.workerGeneration ?? null,
     hijack_id: identity.hijackId ?? null,
     transport: identity.tunnel ? TUNNEL : null,
-    ...(identity.outsider && { [OUTSIDER]: OUTSIDER }),
+    only_watches: identity.outsider ? ONLY_WATCHES : null,
   };
   return ATTACHMENT_PREFIX + pyJsonDumps(value);
 }

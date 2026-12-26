@@ -119,7 +119,7 @@ describe("a stranger", () => {
 describe("a session", () => {
   it("is an admin's only until somebody says what it is", async () => {
     const worker = await workerOf("w0");
-    expect(await app.upgrade("/ws/browser/w0/term", await viewer())).toBe(403);
+    expect(await app.upgrade("/ws/browser/w0/term", await viewer())).toBe(404);
     await browserOf("w0", await admin());
     await share("w0");
     await browserOf("w0", await viewer());
@@ -141,7 +141,7 @@ describe("a session", () => {
       (await app.ask(path, await of("globex"))).status,
       (await app.ask(path, await admin())).status,
     ];
-    expect(await statuses(`/api/sessions/${id}`)).toEqual([200, 403, 200]);
+    expect(await statuses(`/api/sessions/${id}`)).toEqual([200, 404, 200]);
     expect(await (await app.ask("/api/sessions", await of("globex"))).text()).not.toContain(id);
 
     const shared = { method: "PATCH", body: { visibility: "public" }, ...(await of("acme")) };
@@ -160,21 +160,33 @@ describe("a session", () => {
     await worker.close();
   });
 
+  it("is made from 2 MiB at most", async () => {
+    const connect = async (size: number) =>
+      (await app.ask("/api/connect", { method: "POST", body: { display_name: "x".repeat(size) }, ...(await admin()) }))
+        .status;
+    expect(await connect(2_097_000)).toBe(200);
+    expect(await connect(2_097_152)).toBe(413);
+    // The proxy of `wrangler dev` finds its connection closed after a body that
+    // was not read to its end, and asks again for a GET only.
+    expect((await app.ask("/api/health")).status).toBe(200);
+  });
+
   it("is made, and is its maker's", async () => {
+    const ann = { token: await tokenFor("ann", ["operator"]) };
     const response = await app.ask("/api/connect", {
       method: "POST",
       body: { display_name: "mine" },
-      ...(await viewer()),
+      ...ann,
     });
     const made = (await response.json()) as { session_id: string };
-    expect(made).toMatchObject({ display_name: "mine", owner: "viewer-1", visibility: "private" });
+    expect(made).toMatchObject({ display_name: "mine", owner: "ann", visibility: "private" });
     const seenBy = async (who: { token: string }) =>
       ((await (await app.ask("/api/sessions", who)).json()) as Array<{ session_id: string }>).map((s) => s.session_id);
     const other = { token: await tokenFor("viewer-2", ["viewer"]) };
-    expect(await seenBy(await viewer())).toContain(made.session_id);
+    expect(await seenBy(ann)).toContain(made.session_id);
     expect(await seenBy(other)).not.toContain(made.session_id);
     expect(await app.upgrade(`/ws/browser/${made.session_id}/term`, other)).toBe(403);
-    const own = await browserOf(made.session_id, await viewer());
+    const own = await browserOf(made.session_id, ann);
     expect(await own.next("hello")).toMatchObject({ role: "operator", worker_online: false });
   });
 

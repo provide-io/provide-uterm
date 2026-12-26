@@ -17,7 +17,11 @@ beforeEach(async () => {
   await stubWorkerd();
   vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
   kv = new FakeRegistry();
-  env = { ...ENV, SESSION_REGISTRY: kv };
+  env = {
+    ...ENV,
+    SESSION_REGISTRY: kv,
+    SESSION_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => Response.json({ ok: true }) }) },
+  };
 });
 afterEach(() => {
   vi.useRealTimers();

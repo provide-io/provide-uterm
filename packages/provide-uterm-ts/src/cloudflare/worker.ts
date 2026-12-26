@@ -149,7 +149,9 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
     return await handler({ request, env, config, principal, params });
   }
   const sessionId = params.session_id as string;
-  return await (capability === "sessions.delete" ? deleteSession : askSession)(request, env, sessionId);
+  return capability === "sessions.delete"
+    ? await deleteSession(request, env, sessionId, principal)
+    : await askSession(request, env, sessionId);
 }
 
 /**

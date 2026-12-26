@@ -21,7 +21,7 @@ import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import { isAdminOf, isOwnerOf, reaches } from "./jwt.ts";
+import { isAdminOf, isOwnerOf, isThereFor, mayMake } from "./jwt.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
 import { isAShell } from "./session-id.ts";
 import { tellSession } from "./session-stub.ts";
@@ -46,6 +46,9 @@ const HTTP = "http";
 const INVITE_FIELDS: readonly string[] = ["share", "control"].flatMap((kind) =>
   ["hash", "token", "expires_at"].map((field) => `${kind}_invite_${field}`),
 );
+
+const notThere = (): Response => jsonResponse({ error: "not found" }, 404);
+const forbidden = (): Response => jsonResponse({ error: "forbidden" }, 403);
 
 const newToken = (): string => randomBytes(TOKEN_BYTES).toString("base64url");
 
@@ -99,6 +102,9 @@ const store = async (kv: SessionRegistryKV, entry: Record<string, unknown>): Pro
 
 /** Make a tunnel for an agent to come to. It is the caller's, and private: guests come by their links. */
 const createTunnel: GlobalHandler = async (asked) => {
+  if (!mayMake(asked.principal)) {
+    return forbidden();
+  }
   const { fields, refusal } = await readBody(asked.request, {
     tunnel_type: "string",
     display_name: "string",
@@ -161,8 +167,6 @@ async function announce({ env, request }: GlobalRequest, entry: Record<string, u
   }
 }
 
-const notThere = (): Response => jsonResponse({ error: "not found" }, 404);
-
 /** Change a tunnel's entry, for its owner or an admin. */
 const changing =
   (change: (entry: Record<string, unknown>, asked: GlobalRequest) => Record<string, unknown>): GlobalHandler =>
@@ -182,12 +186,11 @@ const changing =
         : jsonResponse({ error: "registry_unavailable" }, 503);
     }
     const session = { ...entry, session_id: id };
-    // Whoever is of another tenant learns of no more than what everybody may see.
-    if (entry === undefined || (!reaches(principal, session) && entry.visibility !== "public")) {
+    if (entry === undefined || !isThereFor(principal, session)) {
       return notThere();
     }
     if (!isOwnerOf(principal, session) && !isAdminOf(principal, session)) {
-      return jsonResponse({ error: "forbidden" }, 403);
+      return forbidden();
     }
     // A session that is no tunnel has no tokens, and gets none here.
     if (entry.tunnel_type === undefined) {

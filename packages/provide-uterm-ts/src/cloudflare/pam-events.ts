@@ -18,7 +18,8 @@ import type { GlobalHandler } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
 import { reaches } from "./jwt.ts";
 import { readIfEntry } from "./registry.ts";
-import { wallNow } from "./workerd.ts";
+import { tellSession } from "./session-stub.ts";
+import { type WorkerEnv, wallNow } from "./workerd.ts";
 
 const FIELDS = { event: "string", username: "string", tty: "string", mode: "string" } as const;
 
@@ -30,6 +31,22 @@ function ttySlug(tty: string): string {
 
 const refused = (status: number, error: string, more: Record<string, unknown> = {}): Response =>
   jsonResponse({ error, ...more }, status);
+
+/**
+ * Tell the session's object of a login, before anybody gets there.
+ *
+ * The id does not say of which tenant it is. So what the object has may be
+ * another's, whose login ended.
+ */
+async function isTold(url: string, env: WorkerEnv, entry: { session_id: string }): Promise<boolean> {
+  const { session_id: id } = entry;
+  try {
+    return (await tellSession(env, url, id, "login", entry))?.status === 200;
+  } catch (error) {
+    console.warn(`session not told of its login session_id=${id}: ${(error as Error).message}`);
+    return false;
+  }
+}
 
 /** Take note of a login, or of its end. */
 export const ingestPamEvent: GlobalHandler = async ({ request, env, principal }) => {
@@ -57,7 +74,12 @@ export const ingestPamEvent: GlobalHandler = async ({ request, env, principal })
 
   const sessionId = `pam-${username}-${ttySlug(tty ?? "")}`;
   const key = `session:${sessionId}`;
-  const there = await readIfEntry(env.SESSION_REGISTRY, sessionId);
+  let there: Record<string, unknown> | undefined;
+  try {
+    there = await readIfEntry(env.SESSION_REGISTRY, sessionId);
+  } catch {
+    return refused(503, "registry_unavailable");
+  }
   const isTheirs = there === undefined || reaches(principal, { ...there, session_id: sessionId });
   if (event === "close") {
     // The login of another tenant's host has not ended.
@@ -82,11 +104,17 @@ export const ingestPamEvent: GlobalHandler = async ({ request, env, principal })
     recording_enabled: false,
     recording_available: false,
     owner: username,
-    tenant_id: principal.tenantId ?? null,
+    // Whoever administers all of them may report again what is of one tenant.
+    tenant_id: (there === undefined ? principal.tenantId : there.tenant_id) ?? null,
     visibility: "operator",
     last_error: null,
     hijacked: false,
   };
-  await env.SESSION_REGISTRY?.put(key, JSON.stringify(entry));
+  if (env.SESSION_REGISTRY !== undefined) {
+    if (!(await isTold(request.url, env, entry))) {
+      return refused(503, "session_unreachable");
+    }
+    await env.SESSION_REGISTRY.put(key, JSON.stringify(entry));
+  }
   return jsonResponse({ ok: true, session_id: sessionId, action: "created" });
 };

@@ -214,7 +214,7 @@ describe("the status", () => {
     await app.worker();
     await app.hangUp((await app.browser()) as FakeSocket);
     for (const who of ["bob/viewer", "bob/operator"]) {
-      expect(await as(app, who, "GET", "")).toEqual([403, { error: "forbidden" }]);
+      expect(await as(app, who, "GET", "")).toEqual([404, { error: "not_found", path: "/api/sessions/s1" }]);
     }
     const [status, said] = await as(app, "root/admin", "GET", "");
     expect([status, said]).toEqual([

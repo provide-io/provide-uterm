@@ -6,11 +6,22 @@
 /** Sessions belong to a tenant: what a session's own object answers, by the corpus `tenantaccess`. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Asked, Deployment, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { type Asked, Deployment, ORIGIN, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { type ByPerson, entryOf, PEOPLE, TENANTS, tokenOf, type Verdict } from "../testing/cf-tenancy.ts";
 import { must } from "../testing/golden.ts";
 import { hashToken } from "../tunnel/index.ts";
-import { decodeJwt, defaultConfig, isAdminOf, type Principal, reaches, seenFromOutside, tenantOf } from "./index.ts";
+import {
+  decodeJwt,
+  defaultConfig,
+  INVITE_REDEEM_HEADER,
+  INVITE_REDEEM_PREFIX,
+  INVITE_REDEEM_PROVENANCE,
+  isAdminOf,
+  type Principal,
+  reaches,
+  seenFromOutside,
+  tenantOf,
+} from "./index.ts";
 
 beforeEach(stubWorkerd);
 afterEach(() => void vi.unstubAllGlobals());
@@ -32,6 +43,8 @@ const doorNamed = (method: string, path: string) =>
     path,
   );
 
+/** For whoever may see it. */
+const READ = doorNamed("GET", "/api/sessions/{session_id}").answers;
 /** For its owner and for admins. */
 const CHANGE = doorNamed("POST", "/api/sessions/{session_id}/connect").answers;
 /** For admins. */
@@ -61,8 +74,8 @@ describe("somebody's tenant", () => {
     [{ tenant_id: 5 }, "5"],
     [null, undefined],
   ])("is what their token says: %j", async (claims, tenant) => {
-    expect(tenantOf(claims)).toBe(tenant);
     const jwt = { ...defaultConfig().jwt, jwks_url: "https://idp.example.test/jwks" };
+    expect(tenantOf(claims, jwt)).toBe(tenant);
     const verified = { sub: "ann", roles: ["viewer"], ...claims };
     expect(await decodeJwt("a.b.c", jwt, { verify: async () => verified })).toEqual({
       subjectId: "ann",
@@ -72,7 +85,11 @@ describe("somebody's tenant", () => {
   });
 
   it.each(["/acme", "a b", "-", ["acme", "globex"], { acme: 1 }])("is not one of any name: %j", (tenant_id) => {
-    expect(() => tenantOf({ tenant_id })).toThrow("invalid tenant_id claim");
+    const { jwt } = defaultConfig();
+    expect(() => tenantOf({ tenant_id }, jwt)).toThrow("invalid tenant_id claim");
+    const other = { ...jwt, jwt_tenant_claim: "org" };
+    expect(() => tenantOf({ org: tenant_id }, other)).toThrow("invalid org claim");
+    expect(tenantOf({ tenant_id, org: "acme" }, other)).toBe("acme");
   });
 });
 
@@ -152,8 +169,9 @@ describe("a session of a tenant", () => {
     for (const person of PEOPLE) {
       const app = deploy(id, { presence: true });
       const { role, presence } = must(answers[person], person);
+      const isThere = READ[id] !== undefined && must(READ[id][person], person) !== "not there";
       const response = await app.upgrade(`/ws/browser/${id}/term`, { token: await tokenOf(person) });
-      expect([person, response.status]).toEqual([person, role === undefined ? 403 : 101]);
+      expect([person, response.status]).toEqual([person, role === undefined ? (isThere ? 403 : 404) : 101]);
       if (role !== undefined && id !== "nowhere") {
         const frames = must(app.ctx.sockets.at(-1), "a socket").take();
         expect([person, frames[0]]).toMatchObject([person, { type: "hello", role, presence_enabled: presence }]);
@@ -193,7 +211,7 @@ describe("a session of a tenant", () => {
     expect(app.kv.session("acmes-private")).toMatchObject({ owner: "alice", tenant_id: "acme" });
     const ask = async (person: string) =>
       (await app.ask("/api/sessions/acmes-private", { token: await tokenOf(person) })).status;
-    expect([await ask("alice of acme"), await ask("alice of globex")]).toEqual([200, 403]);
+    expect([await ask("alice of acme"), await ask("alice of globex")]).toEqual([200, 404]);
   });
 
   it("is not given to another by a change", async () => {
@@ -206,6 +224,89 @@ describe("a session of a tenant", () => {
       422,
       { error: "tenant_id is server-assigned and cannot be supplied" },
     ]);
+  });
+});
+
+describe("a login's session", () => {
+  const ID = "pam-alice-7";
+  const login = (tenant_id: string | null) => ({
+    ...{ session_id: ID, owner: "alice", tenant_id, visibility: "operator", display_name: "alice (pts/7)" },
+    ...{ connector_type: "shell", created_at: 1, tags: ["pam"], connected: true, input_mode: "open" },
+  });
+
+  /** Tell the object of a login, as the Worker does, which then says it in the registry. */
+  async function tell(app: Deployment, entry: ReturnType<typeof login>): Promise<number> {
+    const asked = new Request(`${ORIGIN}${INVITE_REDEEM_PREFIX}${ID}/login`, {
+      method: "POST",
+      headers: { [INVITE_REDEEM_HEADER]: INVITE_REDEEM_PROVENANCE },
+      body: JSON.stringify(entry),
+    });
+    const { status } = await app.runtime.fetch(asked);
+    await app.ctx.settle();
+    app.register(entry, ID);
+    return status;
+  }
+
+  const seenBy = async (app: Deployment, person: string) => {
+    const response = await app.ask(`/api/sessions/${ID}`, { token: await tokenOf(person) });
+    return response.status === 200 ? ((await response.json()) as { tenant_id: unknown }).tenant_id : response.status;
+  };
+
+  it("has nothing in it of another tenant's that had the id before", async () => {
+    const app = deploy(ID);
+    expect(await tell(app, login("acme"))).toBe(200);
+    expect([await seenBy(app, "alice of acme"), await seenBy(app, "alice of globex")]).toEqual(["acme", 404]);
+    const worker = await app.connect(`/ws/worker/${ID}/term`, { token: WORKER_TOKEN });
+    const browser = await app.connect(`/ws/browser/${ID}/term`, { token: await tokenOf("boss of acme") });
+    await app.say(worker, { type: "snapshot", screen: "acme's" });
+    await app.say(browser, { type: "hijack_request" });
+    await app.ask(`/api/sessions/${ID}/mode`, {
+      method: "POST",
+      token: await tokenOf("boss of acme"),
+      body: { input_mode: "open" },
+    });
+
+    // The same login again is the same session.
+    expect(await tell(app, login("acme"))).toBe(200);
+    expect(browser.closed).toEqual([]);
+
+    expect(await tell(app, login("globex"))).toBe(200);
+    expect([worker.closed, browser.closed]).toEqual([[expect.anything()], [expect.anything()]]);
+    for (const table of ["session_events", "resume_tokens", "session_state", "webhooks"]) {
+      expect([table, app.ctx.rows(table)]).toEqual([table, 0]);
+    }
+    for (const after of [() => undefined, () => app.evict()]) {
+      after();
+      expect([await seenBy(app, "alice of acme"), await seenBy(app, "alice of globex")]).toEqual([404, "globex"]);
+      const response = await app.ask(`/api/sessions/${ID}/events`, { token: await tokenOf("alice of globex") });
+      expect(await response.json()).toMatchObject({ events: [] });
+      const next = await app.connect(`/ws/browser/${ID}/term`, { token: await tokenOf("boss of globex") });
+      expect(next.take()).toMatchObject([
+        { type: "hello", input_mode: "hijack", worker_online: false },
+        { type: "hijack_state", hijacked: false },
+      ]);
+    }
+  });
+
+  it("is known before the registry says so, and stays gone once it was deleted", async () => {
+    const app = deploy(ID);
+    app.kv.broken = true;
+    expect(await tell(app, login("globex"))).toBe(200);
+    expect(await seenBy(app, "alice of globex")).toBe("globex");
+    app.kv.broken = false;
+    await app.ask(`/api/sessions/${ID}`, { method: "DELETE", token: await tokenOf("root") });
+    expect(await tell(app, login("acme"))).toBe(200);
+    expect(await seenBy(app, "root")).toBe(404);
+  });
+
+  it("is not written over the entry of the next one", async () => {
+    const app = deploy(ID);
+    await tell(app, login("acme"));
+    const worker = await app.connect(`/ws/worker/${ID}/term`, { token: WORKER_TOKEN });
+    app.register(login("globex"), ID);
+    await app.hangUp(worker);
+    await app.ring();
+    expect(app.kv.session(ID)).toEqual(login("globex"));
   });
 });
 

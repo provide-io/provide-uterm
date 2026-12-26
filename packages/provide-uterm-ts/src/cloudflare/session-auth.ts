@@ -56,6 +56,8 @@ export interface SessionAuthContext {
   owner?: string | undefined;
   /** The tenant that the session is of, if any. */
   tenantId?: string | undefined;
+  /** Who may see it, if anybody said what the session is. */
+  visibility?: string | undefined;
 }
 
 /** A request, as much of one as these decisions read. */
@@ -68,7 +70,7 @@ export function sessionAuthContext(
   workerId: string,
   { jwt, tunnel_ip_binding }: CloudflareConfig,
   { controlTokenHash, shareTokenHash, expiresAt, issuedIp }: SessionEntry,
-  { owner, tenant_id }: Pick<SessionMeta, "owner" | "tenant_id"> = {},
+  { owner, tenant_id, visibility }: Pick<SessionMeta, "owner" | "tenant_id" | "visibility"> = {},
 ): SessionAuthContext {
   return {
     workerId,
@@ -80,6 +82,7 @@ export function sessionAuthContext(
     ipBinding: tunnel_ip_binding,
     owner: owner ?? undefined,
     tenantId: tenant_id ?? undefined,
+    visibility,
   };
 }
 
@@ -162,19 +165,20 @@ export function elevateOwner(jwtRole: string, owner: string | undefined, subject
 }
 
 /** The session that a decision is about, as whoever is of a tenant is judged by it. */
-export const sessionOf = ({ workerId, owner, tenantId }: SessionAuthContext) => ({
+export const sessionOf = ({ workerId, owner, tenantId, visibility }: SessionAuthContext) => ({
   session_id: workerId,
   tenant_id: tenantId,
   owner,
+  visibility,
 });
 
 /**
  * Whose token a request carries, if it is anybody's.
  *
  * Nobody in an open mode: there is no subject to speak of, and inventing one
- * would make every session look owned. Only a token that is not valid is nobody's. That the keys cannot be fetched,
- * say, propagates, so the caller answers 5xx rather than taking somebody for
- * one who did not sign in.
+ * would make every session look owned. Only a token that is not valid is
+ * nobody's. That the keys cannot be fetched, say, propagates, so the caller
+ * answers 5xx rather than taking somebody for one who did not sign in.
  */
 export async function whoSignedIn(
   request: AuthRequest,
@@ -199,8 +203,8 @@ export async function whoSignedIn(
  * The role a caller acts with at the terminal.
  *
  * Who holds a link to the session besides signing in has the higher role of
- * the two. Who is of another tenant at most looks on. Everybody who gets here may look on at least, so this is role
- * extraction rather than authentication.
+ * the two. Who is of another tenant at most looks on. Everybody who gets here
+ * may look on at least, so this is role extraction rather than authentication.
  */
 export async function browserRoleForRequest(
   request: AuthRequest,

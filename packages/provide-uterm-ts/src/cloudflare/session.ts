@@ -353,6 +353,11 @@ export class Session {
   /** End the session, for everybody and for good. */
   delete(): void {
     this.state.markDeleted();
+    this.sendAway();
+  }
+
+  /** Hang up on everybody, whose session is no more. */
+  sendAway(): void {
     this.#shell?.stop();
     this.#shell = undefined;
     for (const socket of this.#ctx.getWebSockets()) {
