@@ -36,20 +36,21 @@ public sealed class SessionPtyTests
         // Load the runtime support for each path before measuring it.
         await EndAsync(true);
         await EndAsync(false);
-        // In a shared host, the previous test's background work can still load assemblies
-        // and close runtime handles. Wait for the baseline to stop moving before sampling.
-        var before = Count();
-        for (var stable = 0; stable < 5;)
+        // A shared host opens descriptors when it lazily loads assemblies. If that
+        // happens during this sample, measure a new full set with the assemblies loaded.
+        // Any increase in open terminals fails immediately, on every sample.
+        _ = Count();
+        for (var attempt = 0; ; attempt++)
         {
-            await Task.Delay(100, limit.Token);
-            var sample = Count();
-            stable = sample == before ? stable + 1 : 0;
-            before = sample;
+            var loaded = AppDomain.CurrentDomain.GetAssemblies().Length;
+            var before = Count();
+            for (var n = 0; n < 30; n++) await EndAsync(n % 2 == 0);
+            var after = Count();
+            Assert.Equal(before.Terminals, after.Terminals);
+            if (attempt < 2 && AppDomain.CurrentDomain.GetAssemblies().Length != loaded) continue;
+            Assert.True(after.Descriptors <= before.Descriptors, $"open descriptors before {before.Descriptors}, after {after.Descriptors}");
+            break;
         }
-        for (var n = 0; n < 30; n++) await EndAsync(n % 2 == 0);
-        var after = Count();
-        Assert.Equal(before.Terminals, after.Terminals);
-        Assert.True(after.Descriptors <= before.Descriptors, $"open descriptors before {before.Descriptors}, after {after.Descriptors}");
     }
 
     private static Task<C100Server> StartAsync(string command, params string[] args) =>
