@@ -29,7 +29,7 @@ function install({ hub, testMode, clock }: AppServices): void {
   );
   /** Who a browser is to the others. On a test server everybody is the same admin, so there each is somebody else. */
   const shownAs = ({ principal }: BrowserPeer): DeckMuxPrincipal | undefined =>
-    testMode === true ? undefined : { subjectId: principal.subject_id };
+    testMode === true ? undefined : { tenantId: principal.tenant_id, subjectId: principal.subject_id };
 
   hub.offers.presence_enabled = true;
   hub.browserJoinHooks.push(async ({ workerId, peer }, role) => {

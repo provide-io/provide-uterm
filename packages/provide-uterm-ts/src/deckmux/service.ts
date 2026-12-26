@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { identityIn } from "../auth/tenancy.ts";
 import { pyTruthy } from "../connectors/overlay.ts";
 import { generateColor, generateInitials, generateName } from "./names.ts";
 import { PresenceStore, presenceToWire, type UserPresence } from "./presence.ts";
@@ -42,6 +43,8 @@ export type BrowserSocket = object;
 /** An authenticated principal, as the hub hands it over. */
 export interface DeckMuxPrincipal {
   subjectId?: string;
+  /** What tells them from whoever else has that name. */
+  tenantId?: string | null;
   displayName?: string;
 }
 
@@ -122,7 +125,9 @@ export class DeckMuxPresence {
   #userId(socket: BrowserSocket, principal?: DeckMuxPrincipal): string {
     // Resolved the same way everywhere, so an update finds the participant
     // the connect added.
-    return principal?.subjectId ?? this.#anonymousId(socket);
+    return principal?.subjectId === undefined
+      ? this.#anonymousId(socket)
+      : identityIn(principal.tenantId, principal.subjectId);
   }
 
   /** The presence store for a session, made if it is new. */
@@ -181,7 +186,7 @@ export class DeckMuxPresence {
         ? generateName(userId)
         : principal.displayName !== undefined && principal.displayName !== ""
           ? principal.displayName
-          : userId;
+          : principal.subjectId;
 
     const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
     this.#connections.set(workerId, connections.set(socket, userId));
