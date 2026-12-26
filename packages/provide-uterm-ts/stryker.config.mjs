@@ -149,6 +149,7 @@ export default {
     "src/shell/connector.ts",
     "src/shell/dispatcher.ts",
     "src/shell/flags.ts",
+    "src/shell/kept-screen.ts",
     "src/shell/line-buffer.ts",
     "src/shell/web.ts",
     "src/vnc/held-down.ts",
