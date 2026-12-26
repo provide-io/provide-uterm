@@ -17,8 +17,9 @@
 import type { BrowserRole } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type Authorization, isOnlyALink } from "./authorization-service.ts";
+import { UNAUTHENTICATED } from "./feature.ts";
 import { API_KEY_SUBJECT } from "./identity.ts";
-import { mayAttachConsole, terminalStanding, UNAUTHENTICATED } from "./session-access.ts";
+import { mayAttachConsole, terminalStanding } from "./session-access.ts";
 import type { SessionDefinition } from "./session-status.ts";
 import type { TokenHolder } from "./tunnels.ts";
 import { NoAnswerError } from "./webhook-question.ts";

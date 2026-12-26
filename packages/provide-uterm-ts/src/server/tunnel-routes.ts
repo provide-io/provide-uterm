@@ -24,6 +24,7 @@ import {
   type ServerFeature,
   settingsOf,
   sharedRoute,
+  unauthenticated,
 } from "./feature.ts";
 import { visitsOf } from "./open-doors.ts";
 import { mountPrefix } from "./page-html.ts";
@@ -256,6 +257,9 @@ function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response
   const isShared = tunnels.typeOf(workerId) !== undefined;
   const isForAll = isShared ? hub.isWorkerToken(token) : hub.admitsWorker(token);
   const isAgent = !isForAll && isShared && tunnels.admitsAgent(workerId, token, clientAddress);
+  if (!isForAll && !isAgent) {
+    return malformedId(workerId) ?? unauthenticated();
+  }
   const arrival = workerArrival();
   const onConnected = (connected: boolean) => sessions.setTunnelConnected(workerId, connected);
   return (
@@ -270,7 +274,7 @@ function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response
       }
       // One whose token was changed meanwhile is closed by now.
       if (visit.end === undefined) {
-        await serveTunnel(hub, connection, { workerId, admitted: isForAll || isAgent, arrival, onConnected });
+        await serveTunnel(hub, connection, { workerId, arrival, onConnected });
       }
     })
   );

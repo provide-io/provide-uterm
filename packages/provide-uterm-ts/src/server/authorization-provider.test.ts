@@ -13,7 +13,7 @@ import { verifyWebhookSignature } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { type Arrived, OutboundWire } from "../testing/outbound-wire.ts";
 import { recording } from "../testing/recording-logger.ts";
-import { ADMIN, ask, bearer, NOW, serve, VIEWER } from "../testing/served.ts";
+import { ADMIN, ask, bearer, converse, NOW, serve, VIEWER } from "../testing/served.ts";
 import { FakeSocket, known, settled } from "../testing/socket-harness.ts";
 import { type Caller, LOCAL_AUTHORIZATION, WebhookAuthorization } from "./authorization-provider.ts";
 import type { WebhookEndpoint } from "./webhook-question.ts";
@@ -250,12 +250,14 @@ describe("a server with a policy engine", () => {
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const socket = await browser(server);
+      const answered = vi.fn();
+      const answer = converse(server, "/ws/browser/s1/term");
+      void answer.then(answered);
       await settled();
       await vi.advanceTimersByTimeAsync(4999);
-      expect([asked, socket.closed]).toEqual([["read"], undefined]);
+      expect([asked, answered.mock.calls]).toEqual([["read"], []]);
       await vi.advanceTimersByTimeAsync(1);
-      expect(socket.closed).toEqual({ code: 1008, reason: "browser role resolution failed" });
+      expect(await answer).toBe(503);
       expect(server.metrics.get("browser_role_resolution_timeout")).toBe(1);
     } finally {
       vi.useRealTimers();
