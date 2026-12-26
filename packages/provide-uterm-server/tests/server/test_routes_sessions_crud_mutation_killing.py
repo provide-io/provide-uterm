@@ -49,7 +49,7 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(
@@ -67,7 +67,7 @@ def _authz(
 
 def _registry(**methods: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, owner=None))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, tenant_id="acme", owner=None))
     for name in (
         "create_session",
         "get_session",
@@ -251,7 +251,9 @@ class TestCreateSessionObservability:
         audit.assert_called_once_with(
             "session.create",
             principal="root",
+            tenant_id="globex",
             session_id="new-1",
+            session_tenant_id="globex",
             source_ip="1.2.3.4",
         )
 
@@ -351,7 +353,7 @@ class TestPatchSessionOwnerChange:
 
     @pytest.mark.parametrize("failure", [None, KeyError(_SID)])
     async def test_a_changed_owner_is_audited_whatever_follows(self, failure: Exception | None) -> None:
-        definition = SimpleNamespace(session_id=_SID, owner="alice")
+        definition = SimpleNamespace(session_id=_SID, tenant_id="acme", owner="alice")
 
         async def change(*_: Any, **__: Any) -> Any:
             definition.owner = "bob"
@@ -369,7 +371,9 @@ class TestPatchSessionOwnerChange:
         audited.assert_called_once_with(
             "session.owner_change",
             principal="alice",
+            tenant_id="globex",
             session_id=_SID,
+            session_tenant_id="acme",
             source_ip="1.2.3.4",
             detail={"from": "alice", "to": "bob"},
         )
@@ -488,7 +492,9 @@ class TestDeleteSession:
         audit.assert_called_once_with(
             "session.delete",
             principal="root",
+            tenant_id="globex",
             session_id=_SID,
+            session_tenant_id="acme",
             source_ip="1.2.3.4",
         )
 

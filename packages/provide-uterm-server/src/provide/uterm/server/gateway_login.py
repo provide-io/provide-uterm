@@ -132,8 +132,10 @@ class GatewayLogins:
         *,
         clock: Callable[[], float] = time.time,
         allow: Callable[[str], bool] | None = None,
+        session_tenant: Callable[[str], str | None] = lambda _session_id: None,
     ) -> None:
         self.keys = keys
+        self._session_tenant = session_tenant
         self.clock = clock
         self._may_bring_admins = {gateway.id: gateway.allow_admin for gateway in auth.gateways}
         buckets = {gateway.id: TokenBucket(LOOKUPS_PER_S) for gateway in auth.gateways}
@@ -184,8 +186,9 @@ class GatewayLogins:
     def _role(self, gateway: str, record: SshKeyRecord) -> str:
         return record.role if self._may_bring_admins[gateway] else lower_role(record.role, "operator")
 
-    @staticmethod
-    def _audit(action: str, said: GatewayPass | None, record: SshKeyRecord | None, *, peer: str, **detail: Any) -> None:
+    def _audit(
+        self, action: str, said: GatewayPass | None, record: SshKeyRecord | None, *, peer: str, **detail: Any
+    ) -> None:
         """Write *action* down. What *said* holds was signed by its gateway, or it is None."""
         if said is not None:
             detail |= {
@@ -194,10 +197,13 @@ class GatewayLogins:
                 "address": said.address,
                 "act": said.act,
             }
+        session_id = (said.session_id or "") if said is not None else ""
         audit_event(
             action,
             principal=record.subject_id if record is not None else "",
-            session_id=(said.session_id or "") if said is not None else "",
+            tenant_id=record.tenant_id if record is not None else None,
+            session_id=session_id,
+            session_tenant_id=self._session_tenant(session_id),
             source_ip=peer,
             detail=detail,
         )

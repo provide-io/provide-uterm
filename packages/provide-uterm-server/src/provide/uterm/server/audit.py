@@ -50,7 +50,9 @@ def audit_event(
     action: str,
     *,
     principal: str = "",
+    tenant_id: str | None = None,
     session_id: str = "",
+    session_tenant_id: str | None = None,
     source_ip: str = "",
     detail: dict[str, Any] | None = None,
 ) -> None:
@@ -62,24 +64,32 @@ def audit_event(
         Dot-delimited action name, e.g. ``session.create``.
     principal:
         Authenticated subject identifier.
+    tenant_id:
+        The tenant within which *principal* is a name; ``None`` for no tenant.
     session_id:
         Session or tunnel identifier (when applicable).
+    session_tenant_id:
+        The tenant that the session is of.
     source_ip:
         Client IP address from the request.
     detail:
         Arbitrary extra context for the event.
     """
     _audit_log.info(
-        "audit action=%s principal=%s session_id=%s source_ip=%s",
+        "audit action=%s principal=%s tenant_id=%s session_id=%s session_tenant_id=%s source_ip=%s",
         action,
         principal,
+        tenant_id,
         session_id,
+        session_tenant_id,
         source_ip,
         extra={
             "audit": True,
             "action": action,
             "principal": principal,
+            "tenant_id": tenant_id,
             "session_id": session_id,
+            "session_tenant_id": session_tenant_id,
             "source_ip": source_ip,
             "detail": {
                 name: legible_fingerprints(value) if isinstance(value, str) else value
@@ -98,7 +108,9 @@ def audit_event(
             chain.append(
                 action,
                 principal=principal,
+                tenant_id=tenant_id,
                 session_id=session_id,
+                session_tenant_id=session_tenant_id,
                 source_ip=source_ip,
                 detail=detail or {},
             )

@@ -162,7 +162,9 @@ async def revoke_viewers(request: Request, session_id: SessionId) -> dict[str, A
     audit_event(
         "session.viewers.revoke",
         principal=p.subject_id,
+        tenant_id=p.tenant_id,
         session_id=session_id,
+        session_tenant_id=definition.tenant_id,
         detail=detail,
         source_ip=source_ip(request),
     )
@@ -199,7 +201,9 @@ async def _revoke_session(request: Request, session_id: str) -> float:
         audit_event(
             "session.viewers.cutoff_evicted",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=gone,
+            session_tenant_id=registry(request).tenant_of(gone),
             detail={"revoked_session_id": session_id},
             source_ip=source_ip(request),
         )

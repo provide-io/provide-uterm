@@ -179,7 +179,7 @@ class Scenario:
         build = mock.patch.object(
             factory_impl,
             "_build_gateway_logins",
-            lambda config, plane: _build_gateway_logins(config, plane, clock=lambda: float(self.now)),
+            lambda *wired: _build_gateway_logins(*wired, clock=lambda: float(self.now)),
         )
         with build:
             app = create_server_app(config, api_only=True)

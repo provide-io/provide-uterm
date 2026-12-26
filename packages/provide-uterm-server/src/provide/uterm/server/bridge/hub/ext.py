@@ -28,10 +28,16 @@ _MAX_QUEUED_EVENTS = 1024
 
 @dataclass(frozen=True)
 class PolicyContext:
-    """Context for policy decisions in TermHub."""
+    """Context for policy decisions in TermHub.
+
+    ``client_id`` is a name within ``tenant_id``: the same one in another tenant
+    is somebody else. ``session_tenant_id`` is the tenant of the session.
+    """
 
     worker_id: str
     client_id: str | None = None
+    tenant_id: str | None = None
+    session_tenant_id: str | None = None
     role: str | None = None
     action: str | None = None
     metadata: dict[str, Any] | None = None
@@ -114,6 +120,8 @@ class WebhookPolicyGate(_GovernanceWebhook):
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role,
             "action": context.action,
             "data": _governance_redactor().redact(data),
@@ -160,6 +168,8 @@ class WebhookFanOutPolicyGate(_GovernanceWebhook):
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role,
             "command": _governance_redactor().redact(command),
             "group_id": group_id,
@@ -258,6 +268,8 @@ class WebhookBehavioralAuditGate(_GovernanceWebhook):
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "heuristics": heuristics.model_dump(),
             "thresholds": thresholds.model_dump(),
             "metadata": context.metadata,
@@ -384,6 +396,8 @@ class WebhookOutputPolicyGate(_GovernanceWebhook):
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role,
             "action": "get_redaction_rules",
             "metadata": context.metadata,

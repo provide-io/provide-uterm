@@ -200,6 +200,13 @@ def _audit(action: str, request: Request, caller: Principal, record: SshKeyRecor
     audit_event(
         action,
         principal=caller.subject_id,
+        tenant_id=caller.tenant_id,
         source_ip=source_ip(request),
-        detail={"fingerprint": record.fingerprint, "subject": record.subject_id, "name": record.name, **detail},
+        detail={
+            "fingerprint": record.fingerprint,
+            "subject": record.subject_id,
+            "tenant_id": record.tenant_id,
+            "name": record.name,
+            **detail,
+        },
     )

@@ -126,7 +126,6 @@ async def dispatch_browser_event(
                     refusal = make_error_frame(f"{_fo_key} must be a string")
                     await websocket.send_text(encode_control_frame(refusal))
                     return role, can_hijack, owned_hijack
-            _fo_subj = _fo_principal.subject_id
             # Verify caller has access to the group
             _fo_group = await _fo_ctrl.get_group(_fo_group_id, principal=identity_of(_fo_principal))
             if _fo_group is None:
@@ -136,7 +135,7 @@ async def dispatch_browser_event(
                 _fo_data,
                 principal=_fo_principal,
             )
-            record_send(_fo_group_id, _fo_data, _fo_result, principal=_fo_subj)
+            record_send(_fo_group_id, _fo_data, _fo_result, principal=_fo_principal)
             await websocket.send_text(
                 encode_control_frame(
                     {

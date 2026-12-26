@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from fastapi import HTTPException
@@ -44,7 +44,7 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_read: bool = True, admin: bool = True, can_mutate: bool = True) -> MagicMock:
@@ -71,7 +71,7 @@ def _row(session_id: str, **fields: Any) -> dict[str, Any]:
 
 
 def _pairs(*rows: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
-    return [(row, SimpleNamespace(session_id=row["session_id"])) for row in rows]
+    return [(row, SimpleNamespace(session_id=row["session_id"], tenant_id=row.get("tenant_id"))) for row in rows]
 
 
 def _registry_listing(*rows: dict[str, Any]) -> MagicMock:
@@ -420,15 +420,29 @@ class TestBulkDeleteFilters:
 
 class TestBulkDeleteAudit:
     async def test_the_audit_names_every_deleted_session(self) -> None:
-        _result, _reg, audit = await _bulk([_row("a"), _row("b")], {"filter": {}})
+        """An id says little without its tenant, so each tenant has a record of its own."""
+        rows = [_row("a", tenant_id="acme"), _row("b"), _row("c", tenant_id="acme")]
+        result, reg, audit = await _bulk(rows, {"filter": {}})
 
-        audit.assert_called_once_with(
-            "session.bulk_delete",
-            principal="alice",
-            session_id="a,b",
-            source_ip="1.2.3.4",
-            detail={"count": 2, "filter": {}},
-        )
+        assert result == {"deleted": 3}
+        assert _deleted(reg) == ["a", "c", "b"]
+        said = {"principal": "alice", "tenant_id": "globex", "source_ip": "1.2.3.4"}
+        assert audit.mock_calls == [
+            call(
+                "session.bulk_delete",
+                **said,
+                session_id="a,c",
+                session_tenant_id="acme",
+                detail={"count": 2, "filter": {}},
+            ),
+            call(
+                "session.bulk_delete",
+                **said,
+                session_id="b",
+                session_tenant_id=None,
+                detail={"count": 1, "filter": {}},
+            ),
+        ]
 
     async def test_deleting_nothing_writes_no_audit_record(self) -> None:
         """An empty sweep is not an event; logging it would bury the real ones."""

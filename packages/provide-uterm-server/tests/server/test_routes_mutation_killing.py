@@ -2152,6 +2152,7 @@ class TestApiKeysRoutes:
         audit.assert_called_once_with(
             "api_key.create",
             principal="alice",
+            tenant_id="acme",
             source_ip="5.6.7.8",
             detail={"key_id": "kid-9", "name": "deploy", "tenant_id": "acme"},
         )
@@ -2424,6 +2425,7 @@ class TestApiKeysRoutes:
         authz.is_admin = AsyncMock(return_value=True)
         store = MagicMock()
         store.revoke = MagicMock(return_value=True)
+        store.tenant_of = MagicMock(return_value="acme")
         req = self._state(
             authz=authz,
             principal=SimpleNamespace(subject_id="carol", tenant_id=None),
@@ -2438,9 +2440,11 @@ class TestApiKeysRoutes:
         audit.assert_called_once_with(
             "api_key.revoke",
             principal="carol",
+            tenant_id=None,
             source_ip="2.2.2.2",
-            detail={"key_id": "kid-7"},
+            detail={"key_id": "kid-7", "tenant_id": "acme"},
         )
+        store.tenant_of.assert_called_once_with("kid-7")
 
     async def test_revoke_tenant_scoped_uses_for_tenant(self) -> None:
         # A tenant admin revokes only via revoke_for_tenant, scoped to their

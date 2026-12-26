@@ -69,7 +69,11 @@ def _validate_gateways(config: ServerConfig) -> None:
 
 
 def _build_gateway_logins(
-    config: ServerConfig, control_plane: Any, *, clock: Callable[[], float] = time.time
+    config: ServerConfig,
+    control_plane: Any,
+    session_tenant: Callable[[str], str | None],
+    *,
+    clock: Callable[[], float] = time.time,
 ) -> GatewayLogins | None:
     """What lets people in through the configured gateways; None if there are none."""
     if not config.auth.gateways:
@@ -78,7 +82,7 @@ def _build_gateway_logins(
     from provide.uterm.server.ssh_keys import SshKeys
 
     keys = SshKeys(control_plane, max_idle_days=config.auth.ssh_key_max_idle_days, clock=clock)
-    return GatewayLogins(config.auth, config.server.public_base_url, keys, clock=clock)
+    return GatewayLogins(config.auth, config.server.public_base_url, keys, clock=clock, session_tenant=session_tenant)
 
 
 async def admit_through_gateway(

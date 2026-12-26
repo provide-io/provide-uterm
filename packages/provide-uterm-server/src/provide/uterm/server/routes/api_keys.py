@@ -69,6 +69,7 @@ def create_api_keys_router() -> APIRouter:
         audit_event(
             "api_key.create",
             principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
             source_ip=_source_ip(request),
             detail={"key_id": record.key_id, "name": name, "tenant_id": record.tenant_id},
         )
@@ -129,8 +130,9 @@ def create_api_keys_router() -> APIRouter:
         audit_event(
             "api_key.revoke",
             principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
             source_ip=_source_ip(request),
-            detail={"key_id": key_id},
+            detail={"key_id": key_id, "tenant_id": store.tenant_of(key_id)},
         )
         return {"ok": True, "key_id": key_id}
 

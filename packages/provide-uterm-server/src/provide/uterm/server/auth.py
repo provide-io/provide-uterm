@@ -173,7 +173,7 @@ class LocalIdentityProvider(IdentityProvider):
             audit_event("auth.failure", detail={"error": str(exc)})
             return self._anonymous_principal()
 
-        audit_event("auth.success", principal=principal.subject_id)
+        audit_event("auth.success", principal=principal.subject_id, tenant_id=principal.tenant_id)
         return principal
 
     @staticmethod
@@ -350,7 +350,7 @@ class LocalIdentityProvider(IdentityProvider):
                 },
             )
             return None
-        audit_event("auth.success", principal=record.key_id, detail={"method": "api_key"})
+        audit_event("auth.success", principal=record.key_id, tenant_id=tenant, detail={"method": "api_key"})
         return Principal(
             subject_id=f"apikey:{record.key_id}",
             tenant_id=tenant,
