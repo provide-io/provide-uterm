@@ -69,7 +69,10 @@ public sealed class WorkerFrameSocketTests
                 {
                     over = frame.GetValueOrDefault("type") is "worker_disconnected" || Equals(frame.GetValueOrDefault("data"), said);
                     if (over) Assert.Equal((id, row.GetProperty("closed").ValueKind != JsonValueKind.Null), (id, frame["type"] is "worker_disconnected"));
-                    else if (frame.GetValueOrDefault("type") is not "presence_sync") seen.Add(frame); // Who else is here, which the recorded hub had no part for.
+
+                    // Not of the frame: who else is here, and that the worker came, which is
+                    // said a moment after it is registered and so may still reach this viewer.
+                    else if (frame.GetValueOrDefault("type") is not ("presence_sync" or "worker_connected")) seen.Add(frame);
                 }
             }
 
