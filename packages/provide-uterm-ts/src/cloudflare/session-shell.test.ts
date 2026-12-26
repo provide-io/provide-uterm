@@ -282,6 +282,25 @@ describe("a shell whose object was asleep", () => {
     expect(said(admin)).toBe(`\r\n${PROMPT}x`);
   });
 
+  it("ends when the last one leaves who woke it", async () => {
+    const { app } = await shell();
+    const [admin] = app.evict() as [FakeSocket];
+    await app.hangUp(admin);
+    expect(events(app).at(-1)).toMatchObject({ type: "worker_disconnected" });
+    expect(app.kv.session(SHELL)).toBeUndefined();
+  });
+
+  it("does not come back that was disconnected", async () => {
+    const { app } = await shell();
+    await app.told("POST", `${PATH}/disconnect`);
+    const [admin] = app.evict() as [FakeSocket];
+    admin.take();
+    await app.say(admin, "help\r");
+    await app.quiet();
+    expect(admin.take()).toEqual([]);
+    expect(await app.told("GET")).toMatchObject({ connected: false });
+  });
+
   it("is a new one for whoever comes when nobody was left", async () => {
     const { app, admin: before } = await shell();
     before.readyState = 3;

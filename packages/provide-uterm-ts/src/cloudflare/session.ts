@@ -71,6 +71,9 @@ export const BROWSER_FRAMES_PER_S = 300;
 /** Tells a worker not to come back: the two would go on throwing each other out. */
 const TAKEN_OVER = 4409;
 
+/** What is put away in the place of a worker's generation while a shell runs. No worker has it. */
+const SHELL_GENERATION = "ushell";
+
 /** What a browser is counted against. */
 interface BrowserLimits {
   input: TokenBucket;
@@ -110,10 +113,11 @@ export class Session {
       ackGraceS: config.limits.backpressure_ack_grace_s,
     });
     this.registry = new SocketRegistry(this.flow);
-    for (const socket of this.state.deleted ? [] : ctx.getWebSockets()) {
+    const sockets = this.state.deleted ? [] : ctx.getWebSockets();
+    for (const socket of sockets) {
       this.#recall(socket);
     }
-    if (isAShell(this.state.workerId) && this.browsers.length > 0) {
+    if (this.state.workerGeneration === SHELL_GENERATION && sockets.length > 0) {
       this.#shell = new SessionShell(this, ctx.storage, true);
       this.state.lifecycle = "running";
     }
@@ -270,6 +274,7 @@ export class Session {
     this.state.lifecycle = "running";
     this.publish({ type: "worker_connected", worker_id: this.state.workerId, ts: wallNow() });
     this.#shell = new SessionShell(this, this.#ctx.storage, false);
+    this.state.workerGeneration = SHELL_GENERATION;
     this.state.wakeAt(wallNow() + KV_REFRESH_S);
     await this.updateRegistry(true);
   }
@@ -278,6 +283,7 @@ export class Session {
   async #endShell(shell: SessionShell): Promise<void> {
     shell.stop();
     this.#shell = undefined;
+    this.state.workerGeneration = undefined;
     this.state.lifecycle = "stopped";
     this.publish({ type: "worker_disconnected", worker_id: this.state.workerId, ts: wallNow() });
     await this.updateRegistry(false);
