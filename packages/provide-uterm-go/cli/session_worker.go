@@ -12,6 +12,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 )
 
 // sessionWorker adapts one hosted session's connector to the pair of interfaces
@@ -89,8 +90,7 @@ func (w *sessionWorker) AddWatch(fn bridge.WatchFunc) {
 	if sess == nil {
 		return
 	}
-	decode := sess.Decoder()
-	sess.AddWatch(func(state map[string]any, raw []byte) { fn(state, []byte(decode(raw))) })
+	sess.AddTextWatch(termsession.WatchFunc(fn))
 }
 
 // InStep calls do while the screen shows what the hub was sent and nothing else.

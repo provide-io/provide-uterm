@@ -13,7 +13,7 @@ import (
 )
 
 // Each connector's session decodes with the encoding the reference's does: a
-// local program's output (pty_capture, pty) as UTF-8, a BBS's (telnet, SSH) as CP437.
+// local program's output (pty_capture, pty) as UTF-8, BBS sessions as CP437.
 // What a websocket's messages say is in TestWebSocketSessionsCorpus.
 
 func waitForScreenText(t *testing.T, c *transportConnector, want string) {
@@ -60,7 +60,7 @@ func TestAPTYSessionDecodesUTF8(t *testing.T) {
 
 func TestBBSConnectorsDecodeCP437(t *testing.T) {
 	telnet, telnetErr := newTelnet("t", "T", map[string]any{"host": "127.0.0.1", "port": 23})
-	ssh, sshErr := newSSH("s", "S", map[string]any{"host": "127.0.0.1", "port": 22, "username": "u", "insecure_no_host_check": true})
+	ssh, sshErr := newSSH("s", "S", map[string]any{"encoding": "cp437", "username": "u", "insecure_no_host_check": true})
 	for kind, c := range map[string]*transportConnector{"telnet": telnet, "ssh": ssh} {
 		if c == nil {
 			t.Fatalf("%s: %v %v", kind, telnetErr, sshErr)

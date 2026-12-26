@@ -73,6 +73,7 @@ type TransportSession struct {
 	changeSeq int
 	updateCh  chan struct{}
 	watchers  []WatchFunc
+	finishers []func()
 
 	// controlDecoder is nil unless Options.ControlFrames was set — DLE/STX
 	// parsing is opt-in. Off by default: every byte from the wire (even one
@@ -320,6 +321,51 @@ func (s *TransportSession) AddWatch(callback WatchFunc) {
 	s.watchers = append(s.watchers, callback)
 }
 
+// AddTextWatch forwards complete characters as UTF-8 and reports resize events.
+// A partial character at the end is replaced without adding bytes to raw records.
+func (s *TransportSession) AddTextWatch(callback WatchFunc) {
+	decode := s.receiveEncoding.Decode
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.receiveEncoding == emulator.UTF8 {
+		decoder := new(screen.UTF8Decoder)
+		decode = decoder.Decode
+		s.finishers = append(s.finishers, func() {
+			if tail := decoder.End(); tail != "" {
+				callback(map[string]any{}, []byte(tail))
+			}
+		})
+	}
+	s.watchers = append(s.watchers, func(state map[string]any, raw []byte) {
+		if raw == nil {
+			callback(state, nil)
+			return
+		}
+		if text := decode(raw); text != "" {
+			callback(state, []byte(text))
+		}
+	})
+}
+
+func (s *TransportSession) finishOutput() {
+	s.mu.Lock()
+	finishers := append([]func(){}, s.finishers...)
+	s.mu.Unlock()
+	for _, finish := range finishers {
+		func() {
+			defer func() { _ = recover() }() // As for an ordinary read.
+			finish()
+		}()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.emu.Finish() {
+		s.changeSeq++
+		close(s.updateCh)
+		s.updateCh = make(chan struct{})
+	}
+}
+
 // AddControlFrameWatch registers a callback fired with each inline control
 // frame's parsed payload. Only invoked when the session was constructed with
 // Options.ControlFrames; a harmless no-op registration otherwise (the
@@ -401,6 +447,7 @@ func (s *TransportSession) readerLoop(ctx context.Context, done chan<- struct{})
 		}
 		data, err := s.transport.Receive(ctx, 4096, 500*time.Millisecond)
 		if err != nil {
+			s.InStep(s.finishOutput)
 			s.mu.Lock()
 			// A Receive error caused by Close (which flips connected first)
 			// is our own close, already recorded there.

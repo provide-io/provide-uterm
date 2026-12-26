@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
@@ -20,7 +21,7 @@ import (
 
 // sshConfigKeys mirrors SshSessionConnector._VALID_CONFIG_KEYS.
 var sshConfigKeys = keySet(
-	"host", "port", "username", "password",
+	"host", "port", "username", "password", "encoding",
 	"client_keys", "client_key", "client_key_data", "client_key_path",
 	"known_hosts", "insecure_no_host_check", "input_mode",
 	"hub_overlay", "block_private_connector_targets",
@@ -92,8 +93,23 @@ func sshOptions(sessionID string, config map[string]any) (transports.SSHOptions,
 	return opts, nil
 }
 
+func sshEncoding(config map[string]any) (termsession.Options, error) {
+	value, present := config["encoding"]
+	if !present || value == "utf-8" {
+		return termsession.Options{SendEncoding: termsession.EncodingUTF8, ReceiveEncoding: emulator.UTF8}, nil
+	}
+	if value == "cp437" {
+		return termsession.Options{SendEncoding: termsession.EncodingCP437, ReceiveEncoding: emulator.CP437}, nil
+	}
+	return termsession.Options{}, errors.New("ssh connector_config.encoding must be 'utf-8' or 'cp437'")
+}
+
 // newSSH builds an SSH connector over the SSH transport.
 func newSSH(sessionID, displayName string, config map[string]any) (*transportConnector, error) {
+	opts, err := sshEncoding(config)
+	if err != nil {
+		return nil, err
+	}
 	sshOpts, err := sshOptions(sessionID, config)
 	if err != nil {
 		return nil, err
@@ -110,7 +126,7 @@ func newSSH(sessionID, displayName string, config map[string]any) (*transportCon
 		connect := func(ctx context.Context) error {
 			return tr.Connect(ctx, host, port, transports.ConnectOptions{SSH: sshOpts})
 		}
-		return termsession.New(tr, connect, termsession.Options{SendEncoding: termsession.EncodingUTF8})
+		return termsession.New(tr, connect, opts)
 	}
 	upstream := []string{"host: " + host, fmt.Sprintf("port: %d", port), "user: " + sshOpts.User}
 	return newTransportConnector(sessionID, displayName, "ssh", upstream, inputMode, build), nil
