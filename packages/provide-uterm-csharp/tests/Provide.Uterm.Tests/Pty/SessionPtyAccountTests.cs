@@ -135,4 +135,23 @@ public sealed class SessionPtyAccountTests
         var found = new Provide.Uterm.Platform.UnixFiles.Found(mode, (uint)uid, 100, 17);
         Assert.Equal(accepted, PtyAccount.TrustedHelper(found));
     }
+
+    // Opt in only on an isolated Linux test image with an empty synthetic UID range.
+    // Resolve user records through libc, without invoking the launch helper.
+    [Fact]
+    public void A_missing_Linux_name_is_refused_but_an_explicit_numeric_identity_needs_no_passwd_entry()
+    {
+        if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("UTERM_ISOLATED_NSS") != "1") return;
+        const string missing = "uterm_synthetic_no_account";
+        var refusal = Assert.Throws<ArgumentException>(() =>
+            PtyAccount.ForProgram(new Dictionary<string, object?> { ["username"] = missing }));
+        Assert.Equal($"no such OS user: '{missing}'", refusal.Message);
+        const uint absent = 3750000042;
+        var account = PtyAccount.ForProgram(new Dictionary<string, object?> { ["run_as_uid"] = absent });
+        Assert.False(account.Known);
+        Assert.Equal(absent, account.Uid);
+        Assert.Equal(absent, account.Gid);
+        Assert.Equal("/", account.Home);
+        Assert.Equal("/bin/sh", account.Shell);
+    }
 }
