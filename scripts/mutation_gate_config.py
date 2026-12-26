@@ -125,9 +125,10 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
 )
 
-# Logging in through an SSH gateway: which suites judge which file. Each file is
-# covered whole by its own, and one mutant then takes a second instead of ten.
-GATEWAY_LOGIN_SUITES: Final[dict[str, tuple[str, ...]]] = {
+# Which suites judge a file that is covered whole by its own: logging in through
+# an SSH gateway, what a slow browser is still to be sent, and how deep JSON from
+# outside may nest. One mutant then takes a second instead of ten.
+OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/config_schema_gateway.py": (
         "packages/provide-uterm-server/tests/server/test_gateway_config.py",
     ),
@@ -159,9 +160,16 @@ GATEWAY_LOGIN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
     ),
     "src/provide/uterm/gateway/ssh_server.py": ("packages/provide-uterm-server/tests/gateway/test_ssh_login.py",),
+    "src/provide/uterm/server/bridge/browser_outbox.py": (
+        "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    ),
+    "src/provide/uterm/json_nesting.py": ("packages/provide-uterm/tests/test_json_nesting.py",),
+    "src/provide/uterm/server/json_bodies.py": (
+        "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
+    ),
 }
-GATEWAY_LOGIN_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
-    dict.fromkeys(suite for suites in GATEWAY_LOGIN_SUITES.values() for suite in suites)
+OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
+    dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)
 )
 
 BRIDGE_COORDINATOR_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
@@ -418,8 +426,8 @@ def scoped_test_selection(source_paths: list[str] | None) -> tuple[str, ...] | N
     selected = set(source_paths)
     if selected and selected <= PROCESS_MANAGER_SOURCE_PATHS:
         return PROCESS_MANAGER_MUTATION_TESTS
-    if selected and selected <= GATEWAY_LOGIN_SUITES.keys():
-        return tuple(dict.fromkeys(suite for path in source_paths for suite in GATEWAY_LOGIN_SUITES[path]))
+    if selected and selected <= OWN_SUITES.keys():
+        return tuple(dict.fromkeys(suite for path in source_paths for suite in OWN_SUITES[path]))
     if selected and selected <= BRIDGE_HUB_SOURCE_PATHS:
         return BRIDGE_HUB_MUTATION_TESTS
     return None

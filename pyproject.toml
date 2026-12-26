@@ -534,7 +534,7 @@ source_paths = [
     #   and its verifier, the reading of a public key, whom a key stands for and
     #   for how long, the three doors, and what a server needs before it has them.
     #   Every line of them decides who gets in. Bound by the suites of
-    #   GATEWAY_LOGIN_SUITES in scripts/mutation_gate_config.py; the
+    #   OWN_SUITES in scripts/mutation_gate_config.py; the
     #   routes are on the perimeter with routes/ above.
     "src/provide/uterm/server/config_schema_gateway.py",
     "src/provide/uterm/server/gateway_pass.py",
@@ -545,6 +545,12 @@ source_paths = [
     "src/provide/uterm/server/ssh_key_text.py",
     "src/provide/uterm/server/ssh_keys.py",
     "src/provide/uterm/server/app/gateways.py",
+    # What waits for a browser that reads slowly, its bound, and when it is closed.
+    "src/provide/uterm/server/bridge/browser_outbox.py",
+    # How deep JSON from outside may nest, checked before it is parsed: the count,
+    #   and the bodies of requests. Bound, as the file above, by OWN_SUITES.
+    "src/provide/uterm/json_nesting.py",
+    "src/provide/uterm/server/json_bodies.py",
     # connection.py — ConnectionManager (register/deregister worker + browser,
     # disconnect, cleanup). Kill-suites wired in pytest selection below (the dedicated
     # test_connections_* suites + test_connection_kill_*.py behaviour-pinning
@@ -964,6 +970,10 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/gateway/test_key_files.py",
     "packages/provide-uterm-server/tests/gateway/test_server_client.py",
     "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
+    # browser_outbox.py, json_nesting.py and server/json_bodies.py.
+    "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    "packages/provide-uterm/tests/test_json_nesting.py",
+    "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     # app/factory_impl.py — the authentication dependency, the browser-role
     # resolver, the hub/fan-out/webhook wiring, and the lifespan.
     "packages/provide-uterm-server/tests/server/test_factory_auth_kill.py",
