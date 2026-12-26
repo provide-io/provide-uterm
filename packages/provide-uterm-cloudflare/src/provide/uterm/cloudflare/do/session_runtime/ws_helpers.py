@@ -74,6 +74,7 @@ class _WsHelperMixin:
         hijack_id: str | None = None,
         is_tunnel: bool = False,
         only_watches: bool = False,
+        visitor: str | None = None,
     ) -> None:
         value = {
             "role": role,
@@ -85,6 +86,7 @@ class _WsHelperMixin:
             "hijack_id": hijack_id,
             "transport": "tunnel" if is_tunnel else None,
             "only_watches": "yes" if only_watches else None,
+            "visitor": visitor,
         }
         ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(value, separators=(",", ":"), sort_keys=True))
 
@@ -108,6 +110,7 @@ class _WsHelperMixin:
                 or self.browser_resume_tokens.get(self.ws_key(ws)),
                 hijack_id=hijack_id,
                 only_watches=self._only_watches(ws),
+                visitor=data.get("visitor"),
             )
 
     def _socket_worker_generation(self, ws: CFWebSocket) -> str | None:

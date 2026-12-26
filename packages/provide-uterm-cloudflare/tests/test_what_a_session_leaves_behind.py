@@ -22,6 +22,8 @@ from provide.uterm.cloudflare.do.session_runtime import runtime as session_runti
 from provide.uterm.tunnel.token_hash import hash_token
 
 AGENT, SHARE, CONTROL = "the-token-of-the-agent", "the-token-of-the-share-link", "the-token-of-the-control-link"
+_THE_LINK_IS_GONE = (4410, "viewer access revoked")
+_THE_TOKEN_IS_GONE = (4410, "the token of this tunnel is no longer valid")
 ADMIN = Principal("an-admin", roles=frozenset({"admin"}))
 
 
@@ -128,13 +130,13 @@ async def test_a_session_that_is_deleted_ends_for_everybody(clock: list[float]) 
 async def test_the_tokens_end_with_the_entry(clock: list[float]) -> None:
     """Also where the object was not asked, as with an entry an operator deletes."""
     edge = _tunnel()
-    guest = await _guest(edge)
-    assert await _answers(edge) == [101, 200, 200]
+    agent, guest = await _agent(edge), await _guest(edge)
     edge.registry.data.clear()
     clock[0] += session_runtime._ENTRY_TTL_S
     assert await _answers(edge) == [403, 401, 401]
-    # Whoever is in stays in, as at the hosted server.
-    assert guest.closed is None
+    # Whoever is in goes with the next alarm, which is within a minute.
+    await edge.runtime.alarm()
+    assert (agent.closed, guest.closed) == (_THE_TOKEN_IS_GONE, _THE_LINK_IS_GONE)
 
 
 async def test_the_tokens_stand_while_the_registry_cannot_be_read(clock: list[float]) -> None:
@@ -145,7 +147,9 @@ async def test_the_tokens_stand_while_the_registry_cannot_be_read(clock: list[fl
     assert await _answers(edge) == [101, 200, 200]
 
 
-async def test_a_link_that_is_revoked_lets_nobody_in_any_more(clock: list[float]) -> None:
+async def test_a_link_that_is_revoked_lets_nobody_in_any_more_also_when_the_object_was_not_told(
+    clock: list[float],
+) -> None:
     edge = _tunnel()
     agent, guest = await _agent(edge), await _guest(edge)
     guest.take()
@@ -154,12 +158,9 @@ async def test_a_link_that_is_revoked_lets_nobody_in_any_more(clock: list[float]
     clock[0] += session_runtime._ENTRY_TTL_S
     assert await _answers(edge) == [403, 401, 401]
 
-    # As at the hosted server, a token is judged when a socket opens: the guest
-    # goes on watching, also when the object slept, and never gets to do more.
     edge.wake()
-    await edge.runtime.webSocketMessage(agent, b"\x01\x00$ ")
-    assert [frame["data"] for frame in guest.take()] == ["$ "]
-    await edge.say(guest, {"type": "hijack_request"})
-    assert [frame["message"] for frame in guest.take()] == ["hijack_requires_admin"]
+    await edge.runtime.alarm()
+    assert (agent.closed, guest.closed) == (_THE_TOKEN_IS_GONE, _THE_LINK_IS_GONE)
+    assert guest.take() == []
     # The bearer of the deployment is none of the tunnel's tokens.
     assert (await edge.join("/ws/worker/s1/term", bearer(WORKER_BEARER))).closed is None

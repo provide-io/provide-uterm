@@ -25,6 +25,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import get_type_hints
 
+from cf_reader_double import Comer
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.contracts import SessionStatusItem
@@ -56,7 +57,7 @@ class _Req:
         return self
 
 
-class _Runtime:
+class _Runtime(Comer):
     def __init__(self, worker_ws: object | None = None) -> None:
         self.worker_id = "test-worker"
         self.meta: dict = {

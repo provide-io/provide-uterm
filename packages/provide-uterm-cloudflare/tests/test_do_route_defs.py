@@ -17,6 +17,7 @@ from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
+from provide.uterm.cloudflare.do.session_runtime.withdrawal import _WithdrawalMixin
 from provide.uterm.cloudflare.state.store import SqliteStateStore
 
 
@@ -295,7 +296,7 @@ async def test_deleted_runtime_alarm_does_not_recreate_fleet_kv_or_reschedule() 
     # response; alarm must not recreate it from stale in-memory socket state.
     runtime.env.SESSION_REGISTRY.values.pop("session:session-1")
 
-    await _SessionRuntimeIoMixin.alarm(runtime)
+    await _WithdrawalMixin.alarm(runtime)
 
     assert "session:session-1" not in runtime.env.SESSION_REGISTRY.values
     set_alarm.assert_not_called()

@@ -204,6 +204,8 @@ async def make_room(runtime: RuntimeProtocol) -> None:
         runtime.input_mode = "hijack"
         runtime.last_snapshot = None
         runtime.last_analysis = None
+        # What it was set to is forgotten with the rest.
+        runtime._alarm_at = None  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
     await _end(runtime, forget)
 
@@ -331,6 +333,7 @@ async def _update(
         next_meta["visibility"] = "private"
     runtime.meta = next_meta
     runtime.store.save_session_meta(runtime.worker_id, runtime.meta)
+    await runtime.end_without_right()
     await runtime.report_to_registry(connected=None)
     return json_response(_session_status_item(runtime))
 
