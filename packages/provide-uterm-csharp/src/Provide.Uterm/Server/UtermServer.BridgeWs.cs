@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
 using Provide.Uterm.ServerAuth;
+using Provide.Uterm.TunnelClient;
 
 namespace Provide.Uterm.Server;
 
@@ -500,7 +501,7 @@ public sealed partial class UtermServer
     }
 
     /// <summary>WebSocket adapter implementing <see cref="IWorkerWs"/>.</summary>
-    private sealed class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
+    private class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
     {
         private readonly WebSocket _ws;
         private readonly SemaphoreSlim _sendGate = new(1, 1);
@@ -560,9 +561,11 @@ public sealed partial class UtermServer
 
         public void Abort() => _ws.Abort();
 
-        public async Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        public virtual Task SendTextAsync(string payload, CancellationToken cancellationToken = default) =>
+            SendAsync(Encoding.UTF8.GetBytes(payload), WebSocketMessageType.Text, cancellationToken);
+
+        protected async Task SendAsync(byte[] message, WebSocketMessageType type, CancellationToken cancellationToken)
         {
-            var bytes = Encoding.UTF8.GetBytes(payload);
             await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -570,12 +573,30 @@ public sealed partial class UtermServer
                 {
                     throw new WebSocketException("WebSocket is not open for send.");
                 }
-                await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+                await _ws.SendAsync(message, type, true, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 _sendGate.Release();
             }
+        }
+    }
+
+    /// <summary>A tunnel's agent, which knows the tunnel's frames and nothing of the hub's.</summary>
+    /// <remarks>
+    /// What is typed goes to it on the terminal's own channel. A control message is of no
+    /// use to it, and must not get there: it would be typed.
+    /// </remarks>
+    private sealed class TunnelAgentConn(WebSocket ws) : BrowserWsConn(ws)
+    {
+        public override Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            var typed = string.Concat(new ControlFrameDecoder().Feed(payload).OfType<DataChunk>().Select(chunk => chunk.Data));
+            return typed.Length == 0
+                ? Task.CompletedTask
+                : SendAsync(
+                    TunnelCodec.EncodeFrame(TunnelProtocol.ChannelData, Encoding.UTF8.GetBytes(typed)),
+                    WebSocketMessageType.Binary, cancellationToken);
         }
     }
 }

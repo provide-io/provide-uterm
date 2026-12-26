@@ -318,7 +318,7 @@ public sealed partial class UtermServer
 
         var arrival = Hub.ConnectionManager.NextArrival();
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        var conn = new BrowserWsConn(ws);
+        var conn = new TunnelAgentConn(ws);
         // Same as the worker WS route: a configured session's own mode, seeded
         // before registration creates the state with the unknown-worker
         // default, so attaching a tunnel does not silently arbitrate a session
