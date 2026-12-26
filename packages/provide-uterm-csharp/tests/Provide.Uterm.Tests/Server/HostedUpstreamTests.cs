@@ -132,6 +132,28 @@ public sealed class HostedUpstreamTests
         Assert.Equal(1, board.Calls);
     }
 
+    /// <summary>
+    /// Whoever was there first is told who may type once the session runs. Until then it is
+    /// nobody, and what they typed would go nowhere.
+    /// </summary>
+    [Fact]
+    public async Task A_browser_that_was_there_before_the_session_ran_may_type_too()
+    {
+        using var board = new LoudTelnet();
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var id = await CreateAsync(http, "telnet", new { host = "127.0.0.1", port = board.Port }, isStarted: false);
+        var browser = await server.BrowserAsync(server.AdminToken, id);
+        await UntilShownAsync(browser, "\"input_mode\":\"hijack\"");
+
+        var (code, _) = await SecurityCorpus.SendAsync(http, "POST", $"/api/sessions/{id}/connect", "{}");
+        Assert.Equal(200, code);
+        await UntilShownAsync(browser, "\"input_mode\":\"open\"");
+        await UntilShownAsync(browser, "welcome to the board");
+        await browser.SendAsync("hello out there\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
+        await UntilShownAsync(browser, "HELLO OUT THERE");
+    }
+
     /// <summary>A file of host keys with these lines, for as long as the test runs.</summary>
     private sealed class HostKeys : IDisposable
     {
