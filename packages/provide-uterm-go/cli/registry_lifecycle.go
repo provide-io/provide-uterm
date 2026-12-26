@@ -312,7 +312,7 @@ func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*serve
 	}
 	if e.conn != nil {
 		_ = e.conn.Clear()
-		if e.bridge != nil {
+		if _, speaks := e.conn.(connectors.Speaker); !speaks && e.bridge != nil {
 			e.bridge.Repaint()
 		}
 	}

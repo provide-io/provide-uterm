@@ -113,27 +113,42 @@ func TestAnimationCorpus(t *testing.T) {
 	}
 }
 
-// Somebody who comes later sees the last output, and the prompt before there is any.
-func TestSnapshotShowsTheLastOutput(t *testing.T) {
-	shell := NewUshellConnector("s1", ConnectorConfig{Web: webOf{
-		"http://web.example/a": "{\"version\": 2}\n[0, \"o\", \"picture\"]\n",
-	}})
-	shell.HandleInput(t.Context(), "cast http://web.example/a\r")
-	if shell.waitAnimDone() != nil {
-		t.Error("one that has not started plays something")
+// What moves waits while nobody can follow it, and none begins once the session has ended.
+func TestAnimationWaitsForWhoeverFollows(t *testing.T) {
+	picture := "{\"version\": 2}\n[0, \"o\", \"picture\"]\n"
+	shell := NewUshellConnector("s1", ConnectorConfig{Web: webOf{"http://web.example/a": picture}})
+	const ends = "cast http://web.example/a\r"
+	if got := terminalText(shell.HandleInput(t.Context(), ends+"help\r")); len(got) != 1 || shell.waitAnimDone() != nil {
+		t.Errorf("one that has not started plays something, or goes on: %q", got)
 	}
 	shell.Start()
-	shows := func(want string) {
+	shell.PollMessages()
+	waits := func(c *UshellConnector) {
 		t.Helper()
-		if got := shell.GetSnapshot()["screen"]; got != want {
-			t.Errorf("shows %q, want %q", got, want)
+		select {
+		case <-c.waitAnimDone():
+			t.Error("it goes on")
+		case <-time.After(300 * time.Millisecond):
 		}
 	}
-	shell.HandleInput(t.Context(), "nonsense\r")
-	shows(ErrorMsg("unknown command: 'nonsense' — type "+Bold+"help"+Reset) + Prompt)
-	shell.HandleInput(t.Context(), "cast http://web.example/a\r")
+	shell.HandleControl("flow_pause")
+	shell.HandleInput(t.Context(), ends)
+	waits(shell)
+	shell.HandleControl("flow_resume")
 	waitAnim(t, shell)
-	shows("picture")
+	if got := terminalText(shell.PollMessages()); !slices.Equal(got, []string{ClearScreen, "picture", Prompt}) {
+		t.Errorf("%q", got)
+	}
+
+	for range maxPending / 2 {
+		shell.Type(t.Context(), "\r") // the new line, and a prompt
+	}
+	shell.HandleInput(t.Context(), ends)
+	waits(shell)
+	if got := len(shell.PollMessages()); got != maxPending {
+		t.Errorf("%d frames wait", got)
+	}
+	waitAnim(t, shell)
 }
 
 // What is typed is polled as it comes, and what an animation drew goes with it.
