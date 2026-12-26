@@ -81,6 +81,7 @@
 
 import { identityOf } from "../auth/tenancy.ts";
 import { extractPromptId, type HijackSession, type InputMode, TUNNEL_NOT_STEPPED } from "../hub/index.ts";
+import { pyLen } from "../pycompat/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import { inputContext } from "./browser-input.ts";
 import { typedKeys } from "./event-log.ts";
@@ -625,8 +626,9 @@ async function send(
   if (keys === "") {
     return leaseError(400, "keys must not be empty.");
   }
-  if (keys.length > hub.maxInputChars) {
-    return leaseError(400, `keys too long: ${keys.length} > ${hub.maxInputChars}`);
+  const length = pyLen(keys);
+  if (length > hub.maxInputChars) {
+    return leaseError(400, `keys too long: ${length} > ${hub.maxInputChars}`);
   }
   const guard = await hub.polling.waitForGuard(workerId, {
     ...(expectPromptId !== undefined && { expectPromptId }),
