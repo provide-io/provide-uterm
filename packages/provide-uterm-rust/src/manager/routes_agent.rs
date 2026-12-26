@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use super::commands;
 use super::http::{error_response, ok, query_param, with_status, JsonBody};
 use super::models::{as_float, as_int, object, rows, string, AgentStatus, Object};
+use super::process::STOP_TIMEOUT;
 use super::sandbox::is_valid_agent_id;
 use super::validate::{is_falsy, validate, REGISTER_FIELDS, STATUS_FIELDS};
 use super::{lock, AgentManager};
@@ -455,29 +456,33 @@ async fn restart(State(manager): Manager, Path(agent_id): AgentId) -> Response {
 }
 
 async fn remove(State(manager): Manager, Path(agent_id): AgentId) -> Response {
-    let has_live_process = {
+    let finished = {
         let mut fleet = lock(&manager.fleet);
         let Some(agent) = fleet.agents.get(&agent_id) else {
             return unknown_agent(&agent_id);
         };
-        if agent.is_terminal() || !fleet.processes.contains_key(&agent_id) {
-            fleet.agents.remove(&agent_id);
-            // A worker can report itself finished while its process lives on.
-            // Dropping the handle ends it, so that it is not left unsupervised.
-            drop(fleet.processes.remove(&agent_id));
-            false
+        let is_running = !agent.is_terminal() && fleet.processes.contains_key(&agent_id);
+        if !is_running && !fleet.is_coming(&agent_id) {
+            Some(fleet.processes.remove(&agent_id))
         } else {
-            true
+            None
         }
     };
-    let outcome = if has_live_process {
+    let outcome = if let Some(process) = finished {
+        // A worker can say that it has finished before its process has.
+        if let Some(process) = process {
+            manager
+                .stop_process(&agent_id, process.as_ref(), STOP_TIMEOUT)
+                .await;
+        }
+        lock(&manager.fleet).agents.remove(&agent_id);
+        manager.broadcast_status();
+        "removed"
+    } else {
         manager.kill_agent(&agent_id).await;
         let mut fleet = lock(&manager.fleet);
         fleet.desired_agents = fleet.desired_agents.saturating_sub(1);
         "killed"
-    } else {
-        manager.broadcast_status();
-        "removed"
     };
     let desired = lock(&manager.fleet).desired_agents;
     let mut result = object! {"desired_agents": desired};

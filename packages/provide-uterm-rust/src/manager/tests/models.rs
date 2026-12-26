@@ -185,12 +185,12 @@ fn commands_are_queued_acknowledged_and_replaced() {
 
     commands::queue(&mut agent, "pause", &Object::new(), 3.0);
     commands::acknowledge(&mut agent, 999, 4.0);
-    assert_eq!(agent.pending_command_seq, 1, "another command's ack");
+    assert_eq!(agent.pending_command_seq, 2, "another command's ack");
     let replacing = commands::queue(&mut agent, "resume", &Object::new(), 5.0);
-    assert_eq!(replacing["replaces"], 1);
+    assert_eq!(replacing["replaces"], 2);
     let history = &agent.manager_command_history;
     assert_eq!(history[1]["status"], "replaced");
-    assert_eq!(history[1]["replaced_by"], 2);
+    assert_eq!(history[1]["replaced_by"], 3);
     assert_eq!(
         history[0]["status"], "acknowledged",
         "only the newest row changes"
@@ -199,6 +199,12 @@ fn commands_are_queued_acknowledged_and_replaced() {
     let cancelled = commands::cancel(&mut agent, "why", 6.0).unwrap();
     assert_eq!(cancelled["cancelled_reason"], "why");
     assert_eq!(commands::cancel(&mut agent, "why", 6.0), None);
+
+    // Also when the process that had the others is gone.
+    commands::queue(&mut agent, "restart", &Object::new(), 7.0);
+    commands::discard(&mut agent);
+    let next = commands::queue(&mut agent, "pause", &Object::new(), 8.0);
+    assert_eq!((&next["seq"], &next["replaces"]), (&json!(5), &Value::Null));
 }
 
 #[test]

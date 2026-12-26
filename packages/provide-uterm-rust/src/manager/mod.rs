@@ -37,6 +37,7 @@ mod routes_agent;
 mod routes_fleet;
 mod sandbox;
 mod server;
+mod sockets;
 mod swarm;
 mod timeseries;
 mod tools;
@@ -62,7 +63,6 @@ pub use process::{
 };
 pub use sandbox::{validate_config_path, ConfigPathRejected, CONFIG_DIR_ENV_VAR};
 pub use server::{run, run_until, serve, RunError};
-pub use swarm::SwarmOutcome;
 pub use timeseries::{trim_to_latest_epoch, TimeseriesManager, TimeseriesPlugin};
 pub use tools::{ManagerTools, TOOL_COUNT};
 

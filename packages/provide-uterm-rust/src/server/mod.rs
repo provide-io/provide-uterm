@@ -159,7 +159,7 @@ mod metrics;
 mod middleware;
 mod models;
 mod pathvalidate;
-mod places;
+pub(crate) mod places;
 mod posture;
 mod presence;
 mod query;
@@ -216,6 +216,7 @@ pub use serve::{Server, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STAR
 pub use state::{AppState, RoutesFn, ServerBuilder, ServerState, StartedHook};
 pub use testmode::TEST_MODE_ENV;
 pub use ushell_web::ushell_web;
+pub(crate) use ws_conn::Handshake;
 pub use ws_conn::{
     worker_conn, AdmittedBrowser, WsMessage, WsReader, WsSender, WsUpgrade, CLOSE_GRACE,
     CLOSE_TIMEOUT,

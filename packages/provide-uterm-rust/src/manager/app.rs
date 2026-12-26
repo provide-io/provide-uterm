@@ -14,7 +14,7 @@ use super::auth::{require_token, setup_auth, ALLOW_UNAUTH_ENV_VAR};
 use super::config::{ConfigError, ManagerConfig};
 use super::core::{AgentManager, ManagerOptions};
 use super::gate::{GateError, WebhookSpawnPolicyGate};
-use super::{http, log, routes_agent, routes_fleet};
+use super::{http, log, routes_agent, routes_fleet, sockets};
 use crate::hub::new_real_clock;
 use crate::pycompat::str_repr;
 use crate::serverauth::webhook_egress;
@@ -110,6 +110,7 @@ pub fn create_manager_app(
 pub(super) fn manager_routes(manager: Arc<AgentManager>) -> Router {
     routes_fleet::routes()
         .merge(routes_agent::routes())
+        .merge(sockets::routes())
         .fallback(http::not_found)
         .method_not_allowed_fallback(http::method_not_allowed)
         .with_state(manager)

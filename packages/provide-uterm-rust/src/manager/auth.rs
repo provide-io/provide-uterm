@@ -26,6 +26,7 @@ use super::app::ManagerError;
 use super::config::{Environment, ManagerConfig};
 use super::http::{error_response, query_param};
 use super::log;
+use super::sockets::Opening;
 
 /// Set to `1`, `true` or `yes` to run unauthenticated on a routable address.
 pub const ALLOW_UNAUTH_ENV_VAR: &str = "UTERM_MANAGER_ALLOW_UNAUTHENTICATED";
@@ -186,10 +187,19 @@ pub(super) async fn require_token(
             }
     };
     if allowed {
-        next.run(request).await
-    } else {
-        error_response(StatusCode::UNAUTHORIZED, "Unauthorized")
+        return next.run(request).await;
     }
+    let (mut parts, _) = request.into_parts();
+    match Opening::read(&mut parts) {
+        Ok(socket) => socket.refuse(),
+        Err(_) => error_response(StatusCode::UNAUTHORIZED, "Unauthorized"),
+    }
+}
+
+/// Whether somebody said that anybody may use the manager without a token.
+fn opted_out(environment: &Environment) -> bool {
+    let value = environment.get(ALLOW_UNAUTH_ENV_VAR).to_lowercase();
+    matches!(value.as_str(), "1" | "true" | "yes")
 }
 
 /// Builds the policy the configuration asks for, or `None` when the manager
@@ -205,14 +215,7 @@ pub fn setup_auth(
     let token_var = &config.auth_token_env_var;
     let token = environment.get(token_var);
     if token.is_empty() {
-        let opted_out = matches!(
-            environment
-                .get(ALLOW_UNAUTH_ENV_VAR)
-                .to_lowercase()
-                .as_str(),
-            "1" | "true" | "yes"
-        );
-        let reason = if opted_out {
+        let reason = if opted_out(environment) {
             "explicit_opt_out"
         } else if is_loopback_bind(&config.host) {
             "loopback_bind"
