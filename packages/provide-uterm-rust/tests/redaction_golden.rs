@@ -82,7 +82,7 @@ fn stream_redactor_corpus() {
             replayed += 1;
         }
     }
-    assert_eq!(replayed, 25 + 3 + 2 + 1);
+    assert_eq!(replayed, 40 + 3 + 2 + 1);
 }
 
 #[test]
