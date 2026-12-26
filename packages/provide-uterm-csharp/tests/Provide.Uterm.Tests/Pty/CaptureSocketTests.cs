@@ -165,6 +165,11 @@ public sealed class CaptureSocketTests
                 },
             });
             using var admin = server.Http(server.AdminToken);
+            var invalid = new { connector_config = new { socket_path = path, rows = 0 } };
+            var (rejected, detail) = await SendAsync(admin, "PATCH", $"/api/sessions/{C100Server.Session}", JsonSerializer.Serialize(invalid));
+            Assert.Equal(422, rejected);
+            Assert.Equal("capture dimensions must be between 1 and 1000", Text(detail, "detail"));
+
             var patch = new { connector_config = new { socket_path = path, stdin_socket_path = path + ".keys" } };
             var (status, _) = await SendAsync(admin, "PATCH", $"/api/sessions/{C100Server.Session}", JsonSerializer.Serialize(patch));
             Assert.Equal(200, status);

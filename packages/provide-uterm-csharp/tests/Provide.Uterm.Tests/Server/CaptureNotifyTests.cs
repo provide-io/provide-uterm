@@ -16,6 +16,58 @@ namespace Provide.Uterm.Tests.Server;
 public sealed class CaptureNotifyTests
 {
     [Fact]
+    public async Task A_failed_capture_start_releases_the_already_bound_notification_socket()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "notify.sock");
+            await using var world = await C100Server.StartAsync(new()
+            {
+                Start = false,
+                Configure = cfg =>
+                {
+                    cfg.Pam.Mode = "capture";
+                    cfg.Pam.NotifySocket = path;
+                },
+                Hub = cfg => cfg.OnLog = (_, message) =>
+                {
+                    if (message.StartsWith("pam_capture_adopt ", StringComparison.Ordinal))
+                        throw new InvalidOperationException("capture log unavailable");
+                },
+            });
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => world.Server.StartAsync());
+            Assert.Equal("capture log unavailable", error.Message);
+            Assert.False(File.Exists(path));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_interrupted_listener_warns_only_on_unexpected_shutdown(bool cancelled)
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "notify.sock");
+            using var listener = await Provide.Uterm.Pty.CaptureSocket.BindAsync(path, 384, CancellationToken.None);
+            var warnings = new List<string>();
+            var notify = new PamNotify(null, _ => Task.CompletedTask, warnings.Add);
+            var listening = notify.ListenAsync(listener, new CancellationToken(cancelled));
+            if (!cancelled) listener.Dispose();
+            await listening.WaitAsync(TimeSpan.FromSeconds(5));
+            if (cancelled) Assert.Empty(warnings);
+            else Assert.Equal(["pam_notify_listener_failed"], warnings);
+            Assert.False(File.Exists(path));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public async Task An_empty_peer_allowlist_closes_the_connection_without_processing_input()
     {
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
