@@ -35,6 +35,12 @@ internal sealed class CaptureSocket(string path, int mode)
 
     internal async Task OpenAsync(CancellationToken ct)
     {
+        _listener = await BindAsync(path, mode, ct).ConfigureAwait(false);
+        _serving = ServeAsync(_listener, _stop.Token);
+    }
+
+    internal static async Task<Socket> BindAsync(string path, int mode, CancellationToken ct)
+    {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("capture requires a Unix socket");
         var address = new UnixDomainSocketEndPoint(Validate(path));
         var (entry, error) = UnixFiles.Look(path);
@@ -61,8 +67,7 @@ internal sealed class CaptureSocket(string path, int mode)
             listener.Bind(address);
             File.SetUnixFileMode(path, (UnixFileMode)mode);
             listener.Listen(MaxProducers);
-            _listener = listener;
-            _serving = ServeAsync(listener, _stop.Token);
+            return listener;
         }
         catch
         {
@@ -106,7 +111,7 @@ internal sealed class CaptureSocket(string path, int mode)
     private async Task ReceiveAsync(Socket socket, CancellationToken ct)
     {
         using var stream = new NetworkStream(socket, ownsSocket: true);
-        var peer = PeerPid(socket);
+        var peer = Peer(socket)?.Pid;
         try { await ReadFramesAsync(stream, frame => Enqueue(frame with { Peer = peer }), ct).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or SocketException or OperationCanceledException)
         {
@@ -157,12 +162,12 @@ internal sealed class CaptureSocket(string path, int mode)
     }
 
     // Linux SO_PEERCRED returns pid, uid, gid. No verified peer means no announced input path.
-    private static int? PeerPid(Socket socket)
+    internal static (int Pid, uint User)? Peer(Socket socket)
     {
         if (!OperatingSystem.IsLinux()) return null;
         var size = 12;
         var credentials = new int[3];
-        return getsockopt(socket.SafeHandle, 1, 17, credentials, ref size) == 0 && size == 12 ? credentials[0] : null;
+        return getsockopt(socket.SafeHandle, 1, 17, credentials, ref size) == 0 && size == 12 ? (credentials[0], unchecked((uint)credentials[1])) : null;
     }
 
     [DllImport("libc")]

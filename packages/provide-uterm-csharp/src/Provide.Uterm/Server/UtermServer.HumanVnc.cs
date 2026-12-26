@@ -20,7 +20,7 @@ namespace Provide.Uterm.Server;
 /// <summary>
 /// Human VNC WebSocket relay — path
 /// <c>/worker/{workerId}/hijack/{hijackId}/gui/vnc</c>
-/// (Go <c>ServeHumanRelay</c> semantics over raw RFB TCP, not litevirt gRPC).
+/// over raw RFB TCP or LiteVirt ProxyVNC.
 /// </summary>
 public sealed partial class UtermServer
 {
@@ -153,8 +153,7 @@ public sealed partial class UtermServer
                 }
                 else
                 {
-                    tcp = await DialRfbUpstreamAsync(ctx, p).ConfigureAwait(false);
-                    upstream = tcp.GetStream();
+                    (upstream, tcp) = await DialRfbUpstreamAsync(ctx, p).ConfigureAwait(false);
                 }
             }
             catch (Exception unavailable)
@@ -217,8 +216,8 @@ public sealed partial class UtermServer
     private static string RoleOf(Principal p) =>
         p.Roles.Has("admin") ? "admin" : p.Roles.Has("operator") ? "operator" : "viewer";
 
-    /// <summary>Dial RFB TCP for query <c>target_id</c>, or throw with what is wrong with it.</summary>
-    private async Task<TcpClient> DialRfbUpstreamAsync(HttpContext ctx, Principal p)
+    /// <summary>Dial an RFB stream for query <c>target_id</c>, or throw with what is wrong with it.</summary>
+    private async Task<(Stream Stream, TcpClient? Tcp)> DialRfbUpstreamAsync(HttpContext ctx, Principal p)
     {
         if (!GraphicalTargetScope.TryForTenant(p.TenantId ?? string.Empty, out var scope))
         {
@@ -227,17 +226,41 @@ public sealed partial class UtermServer
 
         var target = await _deps.GraphicalTargets.GetAsync(scope, ctx.Request.Query["target_id"].ToString())
             ?? throw new InvalidOperationException("target not found");
-        if (target.Protocol != GraphicalTargetConstants.ProtocolRfb)
-        {
-            throw new InvalidOperationException("graphical protocol not supported for vnc relay: " + target.Protocol);
-        }
-
-        var (host, port) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
         limit.CancelAfter(ConsoleHandshakeTimeout);
+        var dial = await ConsoleDialAsync(target, limit.Token).ConfigureAwait(false);
+        return await dial(limit.Token).ConfigureAwait(false);
+    }
+
+    private delegate Task<(Stream Stream, TcpClient? Tcp)> DialConsole(CancellationToken ct);
+
+    private async Task<DialConsole> ConsoleDialAsync(
+        GraphicalTargetDefinition target, CancellationToken ct)
+    {
+        var (host, port) = target.Protocol switch
+        {
+            GraphicalTargetConstants.ProtocolLitevirt => GraphicalTargetParsing.ParseLitevirtEndpoint(target.Endpoint),
+            GraphicalTargetConstants.ProtocolRfb => GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint),
+            _ => throw new InvalidOperationException("graphical protocol not supported for vnc relay: " + target.Protocol),
+        };
         var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
-            host, _deps.Config.Security.BlockPrivateConnectorTargets, limit.Token).ConfigureAwait(false);
-        return await RfbDialer(addresses, port, limit.Token).ConfigureAwait(false);
+            host, _deps.Config.Security.BlockPrivateConnectorTargets, ct).ConfigureAwait(false);
+        if (target.Protocol == GraphicalTargetConstants.ProtocolLitevirt)
+        {
+            object? Field(string key) => target.Config.GetValueOrDefault(key) is System.Text.Json.JsonElement element
+                ? ConfigValue(element) : target.Config.GetValueOrDefault(key);
+            var machine = Field("vm_name") as string ?? "";
+            var plain = Field("insecure_no_tls") is true;
+            if (plain && !LitevirtStream.PlainAllowed(addresses)) throw new ArgumentException("insecure_no_tls requires loopback");
+            return async token => (await LitevirtStream.OpenAsync(host, port, addresses, plain, machine, RfbDialer, token)
+                .ConfigureAwait(false), null);
+        }
+
+        return async token =>
+        {
+            var tcp = await RfbDialer(addresses, port, token).ConfigureAwait(false);
+            return (tcp.GetStream(), tcp);
+        };
     }
 
     internal static async Task RunHumanVncRelayAsync(

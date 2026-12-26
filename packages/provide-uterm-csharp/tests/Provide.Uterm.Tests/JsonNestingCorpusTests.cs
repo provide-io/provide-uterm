@@ -27,8 +27,8 @@ public sealed class JsonNestingCorpusTests
     private const string Corpus = "jsonnesting_golden.json";
     private const string Service = "http://192.0.2.1/ask";
 
-    /// <summary>The doors of the reference that this port has none of: it has no PAM listener, no capture and no spawn policy.</summary>
-    private static readonly string[] NotHere = ["pam_notify_line", "owner_hook", "capture_record", "spawn_policy_webhook"];
+    /// <summary>Capture persistence and spawn policy webhooks are not served.</summary>
+    private static readonly string[] NotHere = ["capture_record", "spawn_policy_webhook"];
 
     [Fact]
     public void Brackets_are_counted_in_the_text()
@@ -85,6 +85,11 @@ public sealed class JsonNestingCorpusTests
                 return await SubjectAsync(row, text, Text(row, "claims")!);
             case "token_claims":
                 return await SubjectAsync(row, Text(row, "header")!, text);
+            case "owner_hook":
+                return Provide.Uterm.Server.CaptureOwner.Parse(Encoding.UTF8.GetBytes(text), "n") is { } verified
+                    ? new { owner = verified.Owner } : new { error = "body_unparseable" };
+            case "pam_notify_line":
+                return Provide.Uterm.Server.PamEvent.Parse(Encoding.UTF8.GetBytes(text))?.Username;
             case "body_session" or "body_input_mode" or "body_pam_event":
                 using (var http = server.Http(server.AdminToken))
                 {

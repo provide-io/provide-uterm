@@ -11,6 +11,39 @@ namespace Provide.Uterm.Tests.Pty;
 
 public sealed class SessionPtyTests
 {
+    [Fact]
+    public async Task Thirty_programs_leave_no_open_terminals_or_descriptors()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+
+        static (int Descriptors, int Terminals) Count()
+        {
+            var directory = OperatingSystem.IsLinux() ? "/proc/self/fd" : "/dev/fd";
+            var open = Directory.GetFileSystemEntries(directory).Select(Path.GetFileName)
+                .Where(name => int.TryParse(name, out _)).Select(name => int.Parse(name!)).ToArray();
+            return (open.Length, open.Count(LocalUnixTerminal.IsTerminal));
+        }
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        async Task EndAsync(bool interrupt)
+        {
+            using var term = NativeUnixPty.Spawn("/bin/sh", ["-c", interrupt ? "printf x; read x" : "printf x"], 80, 24, new Dictionary<string, string>());
+            Assert.Equal(1, await term.ReadAsync(new byte[8], limit.Token));
+            if (!interrupt) Assert.Equal(0, await term.ReadAsync(new byte[8], limit.Token));
+            await term.EndAsync();
+        }
+
+        // Load the runtime support for each path before measuring it.
+        await EndAsync(true);
+        await EndAsync(false);
+        _ = Count();
+        var before = Count();
+        for (var n = 0; n < 30; n++) await EndAsync(n % 2 == 0);
+        var after = Count();
+        Assert.Equal(before.Terminals, after.Terminals);
+        Assert.True(after.Descriptors <= before.Descriptors, $"open descriptors before {before.Descriptors}, after {after.Descriptors}");
+    }
+
     private static Task<C100Server> StartAsync(string command, params string[] args) =>
         C100Server.StartAsync(new()
         {
