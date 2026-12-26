@@ -20,14 +20,12 @@ public sealed partial class ResumeLifecycleIntegrationTests
 {
     private static async Task<Dictionary<string, object?>> DrainHandshakeAsync(ClientWebSocket socket)
     {
-        Dictionary<string, object?>? hello = null;
-        for (var i = 0; i < 3; i++)
-        {
-            var frame = await ReceiveFrameAsync(socket);
-            if (Type(frame) == "hello") hello = frame;
-        }
-
-        return hello ?? throw new Xunit.Sdk.XunitException("handshake did not contain hello");
+        var hello = await ReceiveFrameAsync(socket);
+        Assert.Equal("hello", Type(hello));
+        Assert.Equal("hijack_state", Type(await ReceiveFrameAsync(socket)));
+        if (hello.GetValueOrDefault("presence_enabled") is true)
+            Assert.Equal("presence_sync", Type(await ReceiveFrameAsync(socket)));
+        return hello;
     }
 
     private static async Task SendControlAsync(ClientWebSocket socket, string type, string? token = null)
