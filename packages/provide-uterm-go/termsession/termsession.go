@@ -153,7 +153,7 @@ func (s *TransportSession) Close(ctx context.Context) error {
 	}
 	s.connected = false
 	stop, done := s.readerStop, s.readerDone
-	s.readerStop, s.readerDone = nil, nil
+	s.readerStop = nil
 	s.mu.Unlock()
 	if stop != nil {
 		stop()
@@ -217,6 +217,14 @@ func (s *TransportSession) IsConnected() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.connected
+}
+
+// Done is closed when the connection has ended, by whichever side, and the watchers
+// have been given all that came before. It is nil before the first Connect.
+func (s *TransportSession) Done() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readerDone
 }
 
 // CloseInfo returns how the connection ended, or nil while it has not. It is

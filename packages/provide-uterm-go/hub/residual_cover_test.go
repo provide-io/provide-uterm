@@ -406,6 +406,12 @@ func TestBroadcastHijackStateRefusesAnUnencodableLease(t *testing.T) {
 	if err := h.Router.BroadcastHijackState(bg(), "w"); err == nil {
 		t.Fatal("a NaN lease expiry cannot be rendered and must fail the broadcast")
 	}
+	late := newBrowserWS("late")
+	_, _ = h.Conn.RegisterBrowser(bg(), "w", late, "viewer", true)
+	_ = h.Router.BroadcastHijackState(bg(), "w")
+	if err := h.ActivateBrowserBroadcasts(bg(), "w", late); err == nil {
+		t.Fatal("nor can it be told to a browser that is let in")
+	}
 }
 
 func TestRecheckAndResumeForwardsToLease(t *testing.T) {

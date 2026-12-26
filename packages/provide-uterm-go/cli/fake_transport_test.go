@@ -23,10 +23,11 @@ type fakeTransport struct {
 	connected bool
 	sent      [][]byte
 	inbound   chan []byte
+	gone      chan struct{} // closed when the peer hangs up
 }
 
 func newFakeTransport() *fakeTransport {
-	return &fakeTransport{inbound: make(chan []byte, 16)}
+	return &fakeTransport{inbound: make(chan []byte, 16), gone: make(chan struct{})}
 }
 
 func (f *fakeTransport) Connect(_ context.Context, _ string, _ int, _ transports.ConnectOptions) error {
@@ -56,10 +57,15 @@ func (f *fakeTransport) Receive(ctx context.Context, _ int, timeout time.Duratio
 		return nil, transports.ErrConnectionClosed
 	case d := <-f.inbound:
 		return d, nil
+	case <-f.gone:
+		return nil, transports.ErrConnectionClosed
 	case <-time.After(timeout):
 		return nil, nil
 	}
 }
+
+// hangUp is the end of the peer.
+func (f *fakeTransport) hangUp() { close(f.gone) }
 
 func (f *fakeTransport) IsConnected() bool {
 	f.mu.Lock()

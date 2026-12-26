@@ -76,6 +76,35 @@ func TestHumanVncWrongRole403(t *testing.T) {
 	}
 }
 
+// Who holds the lease and may drive the session still needs the right to attach a
+// console, which a token's scopes may leave out. Nothing is dialled before that.
+func TestHumanVncAsksForTheRightToAttach(t *testing.T) {
+	ts, hid := humanVncServer(t, litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
+	dialled := 0
+	humanVncDial = func(_ *Server, w http.ResponseWriter, _ *http.Request, _ *graphical.Definition) (grpc.ClientConnInterface, string, func() error, bool) {
+		dialled++
+		w.WriteHeader(http.StatusTeapot)
+		return nil, "", nil, false
+	}
+	defer func() { humanVncDial = nil }()
+	for scopes, want := range map[string]int{
+		"session.control.hijack":                          http.StatusForbidden,
+		"graphical.session.attach":                        http.StatusForbidden,
+		"session.control.hijack,graphical.session.attach": http.StatusTeapot,
+	} {
+		headers := tenantHeaders("admin", "acme")
+		headers["X-Scopes"] = scopes
+		dialled = 0
+		rec := ts.do("GET", vncPath("w1", hid, "gt-lv"), "", headers)
+		if rec.Code != want || (dialled == 1) != (want == http.StatusTeapot) {
+			t.Errorf("%s: %d %s, dialled %d times", scopes, rec.Code, rec.Body.String(), dialled)
+		}
+		if want == http.StatusForbidden && decode(t, rec.Body.Bytes())["detail"] != "insufficient privileges" {
+			t.Errorf("%s: %s", scopes, rec.Body.String())
+		}
+	}
+}
+
 func TestHumanVncMissingHijack404(t *testing.T) {
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")

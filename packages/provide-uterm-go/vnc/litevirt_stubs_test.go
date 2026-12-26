@@ -74,7 +74,7 @@ func TestFilterRFBInput_Basic(t *testing.T) {
 	in := bytes.NewBuffer([]byte("RFB 003.008\n")) // Handshake version
 	out := &bytes.Buffer{}
 
-	_ = filterRFBInput(out, in, nil, "s1", "l1", "p1", "admin")
+	_ = relayed(out, nil, "admin").run(in)
 
 	w := &grpcWriter{stream: &mockStream{}}
 	_, _ = w.Write([]byte("test"))
@@ -118,6 +118,6 @@ func TestFilterRFBInput_More(t *testing.T) {
 		in.Write(payload)
 
 		out := &bytes.Buffer{}
-		_ = filterRFBInput(out, in, nil, "s1", "l1", "p1", "admin")
+		_ = relayed(out, nil, "admin").run(in)
 	}
 }

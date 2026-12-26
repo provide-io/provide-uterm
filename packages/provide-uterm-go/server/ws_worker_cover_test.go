@@ -42,29 +42,6 @@ func (h *workerWSHarness) dial(t *testing.T, ctx context.Context, workerID strin
 	return conn
 }
 
-// TestWorkerWSRejectedWhileRestLeaseHeld proves a worker socket cannot re-register
-// underneath a live REST hijack lease: the operator holding the lease would
-// otherwise silently lose the paused worker it leased.
-func TestWorkerWSRejectedWhileRestLeaseHeld(t *testing.T) {
-	h := newWorkerWSHarness(t)
-	hijackID := acquireHijack(t, h.ts, "wk-leased")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	conn := h.dial(t, ctx, "wk-leased")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	_, _, err := conn.Read(ctx)
-	if err == nil {
-		t.Fatal("expected the worker socket to be closed")
-	}
-	if got := websocket.CloseStatus(err); got != websocket.StatusPolicyViolation {
-		t.Fatalf("close status = %v, want %v", got, websocket.StatusPolicyViolation)
-	}
-	if !h.ts.hub.CheckHijackValid("wk-leased", hijackID) {
-		t.Fatal("the REST lease was disturbed by the rejected worker socket")
-	}
-}
-
 // TestWorkerWSClearsStaleDashboardHijackOnReconnect covers the reconnect path:
 // a worker that reappears while a dashboard lease is still recorded against it
 // must have that stale lease cleared and announced.

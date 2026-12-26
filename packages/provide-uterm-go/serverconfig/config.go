@@ -37,6 +37,11 @@ var ServerBuiltinConnectorTypes = map[string]struct{}{
 	"shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
 }
 
+// AdminOnlyConnectorTypes are the kinds of session whose commands work with the
+// server's own rights: ushell fetches whatever address it is told. Mirrors
+// ADMIN_ONLY_CONNECTOR_TYPES.
+var AdminOnlyConnectorTypes = map[string]struct{}{"ushell": {}}
+
 // AuthConfig ports config_schema.AuthConfig. Pointer string fields model the
 // Python “str | None“ (a nil pointer is Python None; TOML absence keeps nil).
 type AuthConfig struct {
@@ -206,8 +211,12 @@ type SecurityConfig struct {
 	ReferrerPolicy               *string `json:"referrer_policy" toml:"referrer_policy"`
 	PermissionsPolicy            *string `json:"permissions_policy" toml:"permissions_policy"`
 	BlockPrivateConnectorTargets bool    `json:"block_private_connector_targets" toml:"block_private_connector_targets"`
-	MetricsRequireAuth           bool    `json:"metrics_require_auth" toml:"metrics_require_auth"`
-	DefaultSessionVisibility     string  `json:"default_session_visibility" toml:"default_session_visibility"`
+	// UshellBlockPrivateAddresses keeps fetch, render and cast of a ushell to the
+	// internet, as a webhook is, a redirect of theirs too. Off, they reach whatever
+	// the server does: only admins use ushell. In a cloud the metadata address
+	// hands out the server's own credentials. conformance/EGRESS_GUARD.md §8.
+	UshellBlockPrivateAddresses bool   `json:"ushell_block_private_addresses" toml:"ushell_block_private_addresses"`
+	DefaultSessionVisibility    string `json:"default_session_visibility" toml:"default_session_visibility"`
 	// EgressProxyURL is a proxy every webhook request leaves through, session
 	// webhooks and the operator's alike. Unset, those requests connect directly,
 	// and only to the addresses that were checked. The proxies the environment

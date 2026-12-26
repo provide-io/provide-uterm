@@ -408,7 +408,7 @@ func TestAPanicUnderTheLockStillReleasesTheID(t *testing.T) {
 	r := newTestRegistry(t)
 	must(t, createRetireSession(t, r, retireID))
 	r.mu.Lock()
-	r.entries[retireID] = nil // takeBridge(nil) panics while r.mu is held
+	r.entries[retireID] = nil // takeRunning(nil) panics while r.mu is held
 	r.mu.Unlock()
 	done := make(chan any, 1)
 	go func() {

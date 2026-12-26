@@ -256,7 +256,7 @@ func TestDefaultObserverIgnoresEverything(t *testing.T) {
 			t.Fatalf("the default observer failed: %v", err)
 		}
 	}
-	if _, ok := o.(nopObserver); !ok {
+	if _, ok := o.(NopObserver); !ok {
 		t.Fatalf("default observer = %T", o)
 	}
 }

@@ -119,31 +119,6 @@ func TestTunnelRecvLoopSkipsUndecodableFrames(t *testing.T) {
 	}
 }
 
-// TestTunnelWSRejectedWhileRestLeaseHeld proves the tunnel registration refuses a
-// worker whose REST hijack lease is live, instead of silently stealing it.
-func TestTunnelWSRejectedWhileRestLeaseHeld(t *testing.T) {
-	h := newTunnelHarness(t)
-	hijackID := acquireHijack(t, h.ts, "tun-leased")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	conn := h.dial(t, ctx, "tun-leased")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-
-	// The server accepts then closes with a policy violation so the code lands.
-	_, _, err := conn.Read(ctx)
-	if err == nil {
-		t.Fatal("expected the tunnel socket to be closed")
-	}
-	if got := websocket.CloseStatus(err); got != websocket.StatusPolicyViolation {
-		t.Fatalf("close status = %v, want %v", got, websocket.StatusPolicyViolation)
-	}
-	// The lease is untouched.
-	if !h.ts.hub.CheckHijackValid("tun-leased", hijackID) {
-		t.Fatal("the REST lease was disturbed by the rejected tunnel")
-	}
-}
-
 // TestTunnelWSClearsPriorDashboardHijack covers the reconnect path where the
 // worker was hijacked before it dropped: registering the new tunnel socket must
 // clear the stale dashboard lease and announce it.

@@ -31,8 +31,8 @@ import (
 func (s *Server) registerTunnelLifecycleRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/tunnels", s.authenticated(s.handleCreateTunnel))
 	mux.HandleFunc("GET /api/tunnels", s.authenticated(s.handleListTunnels))
-	mux.HandleFunc("DELETE /api/tunnels/{tunnel_id}/tokens", s.authenticated(s.handleRevokeTunnelTokens))
-	mux.HandleFunc("POST /api/tunnels/{tunnel_id}/tokens/rotate", s.authenticated(s.handleRotateTunnelTokens))
+	mux.HandleFunc("DELETE /api/tunnels/{tunnel_id}/tokens", s.shared(s.handleRevokeTunnelTokens))
+	mux.HandleFunc("POST /api/tunnels/{tunnel_id}/tokens/rotate", s.shared(s.handleRotateTunnelTokens))
 	// The share consumer is intentionally anonymous: it exchanges a one-time
 	// ?invite= for an HttpOnly cookie, then redirects. Auth happens on the
 	// subsequent cookie-bearing request (see the Python /s/{id} route).

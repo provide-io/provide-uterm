@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -74,10 +75,19 @@ func (s *Server) openEvents(
 	}
 	sub, cancel, err := bus.Watch(id, eventTypes, pattern)
 	if err != nil {
-		s.hideError(w, detailError, http.StatusInternalServerError, eventsFailed, "session_watch_failed", err, "session_id", id)
+		s.refuseWatcher(w, id, err)
 		return nil, false
 	}
 	return &eventSource{Subscription: sub, view: view, Close: cancel}, true
+}
+
+// refuseWatcher answers a reader whom the bus does not take.
+func (s *Server) refuseWatcher(w http.ResponseWriter, id string, err error) {
+	if errors.Is(err, hub.ErrTooManyWatchers) {
+		detailError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
+	s.hideError(w, detailError, http.StatusInternalServerError, eventsFailed, "session_watch_failed", err, "session_id", id)
 }
 
 func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {

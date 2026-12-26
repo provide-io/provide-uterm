@@ -182,3 +182,17 @@ func TestAFailedAppendLeavesTheHead(t *testing.T) {
 		t.Errorf("%+v", result)
 	}
 }
+
+// A record is as long as it is, and the log is read again whatever that is.
+func TestALineHasNoLimit(t *testing.T) {
+	chain, path := chainAt(t)
+	for range 2 {
+		if err := chain.Append(Event{Action: "a", Detail: map[string]any{"text": strings.Repeat("x", 2<<20)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head := chain.Head()
+	if result := Verify(path, &head); !result.OK || result.Count != 2 {
+		t.Errorf("%+v", result)
+	}
+}

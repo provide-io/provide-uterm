@@ -6,62 +6,58 @@
 package server
 
 import (
-	"errors"
 	"maps"
 	"net/http"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // registerSessionControlRoutes wires the per-session control + read routes.
 func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
-	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.authenticated(s.handleConnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.authenticated(s.handleDisconnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.authenticated(s.handleRestartSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.authenticated(s.handleSessionMode))
-	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.authenticated(s.handleClearSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.authenticated(s.handleAnnotateSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.authenticated(s.handleAnalyzeSession))
-	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.authenticated(s.handleSessionSnapshot))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.authenticated(s.handleSessionEvents))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.authenticated(s.handleWatchSessionEvents))
+	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.shared(s.handleConnectSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.shared(s.handleDisconnectSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.shared(s.handleRestartSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.shared(s.handleSessionMode))
+	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.shared(s.handleClearSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.shared(s.handleAnnotateSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.shared(s.handleAnalyzeSession))
+	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.shared(s.handleSessionSnapshot))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.shared(s.handleSessionEvents))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.shared(s.handleWatchSessionEvents))
 }
 
-// gatedSession validates the id, loads the definition (404), and checks a
-// mutate capability (403). It returns the id + definition on success.
-func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string) (string, *serverconfig.SessionDefinition, bool) {
+// sessionFor validates the id, loads the definition (404), and asks whether the
+// caller may (403). It returns the id + definition on success.
+func (s *Server) sessionFor(
+	w http.ResponseWriter, r *http.Request, may func(*serverauth.Principal, *serverconfig.SessionDefinition) bool,
+) (string, *serverconfig.SessionDefinition, bool) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", nil, false
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return "", nil, false
 	}
-	if !s.deps.Authz.CanMutateSession(principalOf(r), def, cap) {
+	if !may(principalOf(r), def) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return "", nil, false
 	}
 	return id, def, true
 }
 
-// readableSession is gatedSession's read-capability variant.
+// gatedSession is the session of a request that manages it, for a caller who has
+// the capability by who they are.
+func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string) (string, *serverconfig.SessionDefinition, bool) {
+	return s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.CanMutateSession(p, def, cap)
+	})
+}
+
+// readableSession is the session of a request that reads its terminal.
 func (s *Server) readableSession(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", false
-	}
-	def, ok := s.definitionOr404(w, r, id)
-	if !ok {
-		return "", false
-	}
-	if !s.deps.Authz.CanReadSession(principalOf(r), def) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return "", false
-	}
-	return id, true
+	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSession)
+	return id, ok
 }
 
 // statusOrNotFound writes st or a 404 unknown-session for a lifecycle op.
@@ -110,7 +106,9 @@ func (s *Server) handleClearSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
-	id, _, ok := s.gatedSession(w, r, "session.control.mode")
+	id, _, ok := s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.CanDriveSession(p, def, "session.control.mode")
+	})
 	if !ok {
 		return
 	}
@@ -129,7 +127,7 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnalyzeSession(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
+	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSessionWithoutLink)
 	if !ok {
 		return
 	}
@@ -226,10 +224,6 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	// observers, as the reference's annotate_session does, which answers with
 	// that event's seq.
 	ts, _, err := s.deps.Registry.AnnotateSession(r.Context(), id, ann)
-	if errors.Is(err, ErrNoRuntime) {
-		detailError(w, http.StatusNotFound, "no active runtime for session: "+id)
-		return
-	}
 	if err != nil {
 		s.hideError(w, detailError, http.StatusInternalServerError, annotationFailed,
 			"session_annotate_failed", err, "session_id", id)

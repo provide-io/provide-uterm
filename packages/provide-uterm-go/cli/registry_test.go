@@ -352,9 +352,9 @@ func TestRegistryOpaqueAndAnnotate(t *testing.T) {
 		t.Fatalf("analyze: %v %v", err, a)
 	}
 
-	// No live connector → ErrNoRuntime on annotate.
-	if _, _, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{}); !errors.Is(err, server.ErrNoRuntime) {
-		t.Fatalf("annotate want ErrNoRuntime, got %v", err)
+	// A configured session that nobody has looked at yet.
+	if _, seq, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{}); err != nil || seq != 1 {
+		t.Fatalf("annotate before a start: %d, %v", seq, err)
 	}
 
 	// With a live connector.
@@ -362,7 +362,7 @@ func TestRegistryOpaqueAndAnnotate(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	ts, seq, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{Label: "l"})
-	if err != nil || seq != 1 || ts <= 0 {
+	if err != nil || seq != 2 || ts <= 0 {
 		t.Fatalf("annotate: %v %d %v", ts, seq, err)
 	}
 
