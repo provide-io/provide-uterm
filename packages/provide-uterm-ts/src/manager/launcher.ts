@@ -160,15 +160,15 @@ export class Launcher {
   #enter(configPath: string, agentId: string, worker: WorkerProcess): WorkerProcess {
     const { agents, processes } = this.fleet;
     const now = this.fleet.now();
-    const agent = agents.get(agentId) ?? newAgent(agentId, { config: configPath });
+    const agent = agents.get(agentId) ?? newAgent(agentId);
     Object.assign(agent, {
+      config: configPath,
       pid: worker.pid,
       state: "running",
       // From here on it has as long as any other to say something.
       last_update_time: now,
       started_at: now,
-      // How the process before it ended says nothing about this one. The
-      // reference keeps that, and takes an agent for failed that has not.
+      // How the process before it ended says nothing about this one.
       stopped_at: null,
       completed_at: null,
       error_message: null,

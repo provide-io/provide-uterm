@@ -49,6 +49,14 @@ async def test_an_end_is_judged_by_itself(fleet: Any) -> None:
     assert (agent.state, agent.exit_reason, agent.completed_at) == ("error", "exit_code_4", None)
 
 
+async def test_it_is_known_what_an_agent_runs_from(fleet: Any) -> None:
+    """A restart starts it from there."""
+    await _run_and_end(fleet, 0)
+    other = fleet.config("other.yaml")
+    await fleet.manager.spawn_agent(other, "a")
+    assert fleet.manager.agents["a"].config == other
+
+
 async def test_an_agent_that_is_to_restart_keeps_its_place(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """It has finished only to begin again."""
     monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0.01)

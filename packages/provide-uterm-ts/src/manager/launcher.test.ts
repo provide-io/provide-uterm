@@ -85,6 +85,15 @@ describe("starting an agent", () => {
     expect(JSON.parse(said)).toEqual(["--config", config, "--agent-id", "agent_001"]);
   });
 
+  it("is known by what it runs from, also when that was something else before", async () => {
+    const { directory, fleet, launcher, config } = setUp();
+    await launcher.start(config, "a");
+    await launcher.kill("a");
+    const other = configIn(directory, "other.yaml");
+    await launcher.start(other, "a");
+    expect(fleet.agents.get("a")).toMatchObject({ config: other });
+  });
+
   it("forgets how the process before it ended", async () => {
     const { fleet, launcher, config } = setUp();
     const ended = { stopped_at: 1, completed_at: 1, error_message: "x", error_type: "y", error_timestamp: 1 };

@@ -120,6 +120,8 @@ async def _start(self: AgentProcessManager, config_path: str, agent_id: str) -> 
         async with self.manager._state_lock:
             if agent_id in self.manager.agents:
                 self.manager.agents[agent_id].pid = process.pid
+                # What a restart starts it from again.
+                self.manager.agents[agent_id].config = config_path
                 self.manager.agents[agent_id].state = "running"
                 self.manager.agents[agent_id].last_update_time = time.time()
                 self.manager.agents[agent_id].started_at = time.time()
