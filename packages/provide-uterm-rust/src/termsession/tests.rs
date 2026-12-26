@@ -141,7 +141,7 @@ fn watch_output(session: &TransportSession) -> Seen<Vec<u8>> {
     let seen = Seen::default();
     let sink = Arc::clone(&seen);
     session.add_watch(Box::new(move |event| {
-        if let WatchEvent::Output(data) = event {
+        if let WatchEvent::Output { data, .. } = event {
             lock(&sink).push(data.to_vec());
         }
     }));

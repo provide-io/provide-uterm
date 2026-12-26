@@ -70,6 +70,32 @@ impl Attached {
         .await
     }
 
+    /// What is printed, up to `last` or the end.
+    async fn printed(&mut self, last: char) -> String {
+        let mut seen = String::new();
+        within(async {
+            loop {
+                for chunk in self.pending.drain(..) {
+                    if let Chunk::Data(text) = chunk {
+                        seen.push_str(&text);
+                    }
+                }
+                if seen.ends_with(last) {
+                    return;
+                }
+                match self.socket.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        self.pending = self.decoder.feed(text.as_str()).expect("frames");
+                    }
+                    Some(Ok(_)) => {}
+                    _ => return,
+                }
+            }
+        })
+        .await;
+        seen
+    }
+
     pub(super) async fn hello(&mut self) -> Map<String, Value> {
         self.next("worker_hello", |_| true).await
     }
@@ -124,6 +150,82 @@ async fn a_started_session_is_a_worker_until_it_stops() {
 
     rig.sessions.stop("a").await.expect("stopped");
     worker.gone().await;
+}
+
+/// A program of this computer prints UTF-8 and an old board CP437, and either may
+/// stop in the middle of a character. Viewers, whoever records them, and events
+/// are given the text.
+#[tokio::test]
+async fn what_a_session_prints_reaches_the_hub_as_text() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    let url = format!("ws://127.0.0.1:{}/", host.port);
+    let program =
+        r"read x; printf 'h\303'; sleep 0.2; printf '\251llo \342\224\200\360\237\230\200!'";
+    for (id, kind, config, want) in [
+        (
+            "a",
+            "telnet",
+            json!({"host": "127.0.0.1", "port": host.port}),
+            "\u{2554}\u{2550}\u{2557}\u{e9}!",
+        ),
+        (
+            "b",
+            "pty",
+            json!({"command": "/bin/sh", "args": ["-c", program]}),
+            "h\u{e9}llo \u{2500}\u{1f600}!",
+        ),
+        (
+            "c",
+            "websocket",
+            json!({ "url": url }),
+            "\u{e9}\u{1f600}\u{c9}!",
+        ),
+    ] {
+        rig.create(json!({"session_id": id, "connector_type": kind, "connector_config": config}))
+            .await;
+        // The other side goes when the row is done: what is not read yet would go
+        // with it.
+        let (hub_is_there, go) = tokio::sync::oneshot::channel::<()>();
+        let other_side = async {
+            match kind {
+                "telnet" => {
+                    let mut peer = host.accept().await;
+                    go.await.expect("a hub");
+                    peer.write_all(b"\xc9\xcd").await.expect("sent");
+                    peer.write_all(b"\xbb\x82!").await.expect("sent");
+                    std::future::pending::<()>().await;
+                }
+                "websocket" => {
+                    let peer = tokio_tungstenite::accept_async(host.accept().await);
+                    let mut peer = peer.await.expect("a handshake");
+                    go.await.expect("a hub");
+                    peer.send("\u{e9}\u{1f600}".into()).await.expect("sent");
+                    // Bytes are a board's.
+                    let bytes = Message::binary(&b"\x90!"[..]);
+                    peer.send(bytes).await.expect("sent");
+                    std::future::pending::<()>().await;
+                }
+                _ => std::future::pending().await,
+            }
+        };
+        let session = async {
+            rig.start(id).await.expect("started");
+            let mut worker = attached(&hub).await;
+            worker.hello().await;
+            let _ = hub_is_there.send(());
+            if kind == "pty" {
+                worker.send("\n").await;
+            }
+            worker.printed('!').await
+        };
+        let printed = tokio::select! {
+            printed = session => printed,
+            () = other_side => String::new(),
+        };
+        assert!(printed.ends_with(want), "{kind}: {printed:?}");
+        rig.sessions.stop(id).await.expect("stopped");
+    }
 }
 
 #[tokio::test]

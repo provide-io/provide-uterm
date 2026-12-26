@@ -115,6 +115,29 @@ async fn frames_are_delivered_until_the_server_leaves() {
     assert_eq!(events.recv().await, None);
 }
 
+/// A server that went without a word is not shown as connected for ever.
+#[tokio::test]
+async fn a_server_that_does_not_answer_is_gone() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let url = format!("ws://{}/t", listener.local_addr().expect("address"));
+    let (sender, mut events) = mpsc::channel(8);
+    let silent = async {
+        let (stream, _) = listener.accept().await.expect("accept");
+        let _socket = tokio_tungstenite::accept_async(stream).await.expect("open");
+        assert_eq!(events.recv().await, Some(Event::Connected));
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(41)).await;
+        tokio::time::resume();
+        std::future::pending::<()>().await;
+    };
+    let read = tokio::select! {
+        read = read_frames(&url, "", sender) => read,
+        () = silent => unreachable!(),
+    };
+    let why = WsConnectError::Failed("IO error: keepalive ping timeout".to_owned());
+    assert_eq!(read, Err(why));
+}
+
 #[tokio::test]
 async fn it_is_told_why_the_server_closed() {
     let close = CloseFrame {

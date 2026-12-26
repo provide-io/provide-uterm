@@ -33,6 +33,11 @@ pub const BANNER: &str =
 /// The key column of [`fmt_kv`] lines in help and `env` output.
 pub const DEFAULT_KV_WIDTH: usize = 20;
 
+/// What somebody else wrote, without what a terminal would obey.
+pub(super) fn plain(text: &str) -> String {
+    text.replace(char::is_control, "\u{fffd}")
+}
+
 /// A red `error:` line.
 #[must_use]
 pub fn error_msg(text: &str) -> String {

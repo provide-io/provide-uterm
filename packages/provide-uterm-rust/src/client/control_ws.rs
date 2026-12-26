@@ -25,6 +25,7 @@ use crate::controlchannel::{
     encode_control_frame, encode_terminal_data, Chunk, Decoder, ProtocolError,
 };
 use crate::defaults;
+use crate::wsalive::Alive;
 
 const LOGGER: &str = "uterm.client.control_ws";
 
@@ -205,7 +206,7 @@ impl Default for DialOptions {
 }
 
 struct Reader<S> {
-    stream: SplitStream<WebSocketStream<S>>,
+    stream: SplitStream<Alive<WebSocketStream<S>>>,
     decoder: LogicalFrameDecoder,
     pending: VecDeque<Map<String, Value>>,
 }
@@ -216,7 +217,7 @@ struct Reader<S> {
 /// [`recv_frame`](Self::recv_frame) while another sends. Dropping a pending
 /// receive loses nothing.
 pub struct ControlWsClient<S = MaybeTlsStream<TcpStream>> {
-    writer: Mutex<SplitSink<WebSocketStream<S>, Message>>,
+    writer: Mutex<SplitSink<Alive<WebSocketStream<S>>, Message>>,
     reader: Mutex<Reader<S>>,
 }
 
@@ -267,7 +268,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ControlWsClient<S> {
     /// Wraps an open WebSocket, whose own configuration bounds messages.
     #[must_use]
     pub fn from_stream(stream: WebSocketStream<S>, role: WsRole) -> Self {
-        let (sink, stream) = stream.split();
+        let (sink, stream) = Alive::new(stream).split();
         Self {
             writer: Mutex::new(sink),
             reader: Mutex::new(Reader {

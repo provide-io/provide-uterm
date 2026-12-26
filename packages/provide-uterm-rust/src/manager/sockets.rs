@@ -27,8 +27,9 @@ use super::core::{cancelled, AgentManager, SinkError, StatusSink};
 use super::log;
 use crate::server::places::{self, Slot};
 use crate::server::Handshake;
+use crate::wsalive::Alive;
 
-type Socket = WebSocketStream<TokioIo<Upgraded>>;
+type Socket = Alive<WebSocketStream<TokioIo<Upgraded>>>;
 
 /// Told to whom a socket is refused.
 const REFUSED: u16 = 4403;
@@ -72,7 +73,8 @@ impl Opening {
                 .max_message_size(Some(MAX_MESSAGE_BYTES))
                 .max_frame_size(Some(MAX_MESSAGE_BYTES));
             let io = TokioIo::new(upgraded);
-            run(Socket::from_raw_socket(io, Role::Server, Some(limits)).await).await;
+            let socket = WebSocketStream::from_raw_socket(io, Role::Server, Some(limits)).await;
+            run(Alive::new(socket)).await;
         });
         response
     }
@@ -97,7 +99,9 @@ async fn end(mut socket: Socket, code: CloseCode) {
     let reason = "".into();
     let closing = async {
         // Fails when the client is already gone.
-        let _ = socket.close(Some(CloseFrame { code, reason })).await;
+        let _ = socket
+            .send(Message::Close(Some(CloseFrame { code, reason })))
+            .await;
         while let Some(Ok(_)) = socket.next().await {}
     };
     let _ = tokio::time::timeout(SEND_TIMEOUT, closing).await;

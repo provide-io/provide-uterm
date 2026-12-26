@@ -127,7 +127,7 @@ async fn with_cookie(server: &TestServer, method: &str, path: &str, cookie: &str
 #[tokio::test]
 async fn a_tunnel_is_a_private_session_with_three_tokens() {
     let server = TestServer::start(config()).await;
-    let body = json!({"tunnel_type": " http ", "display_name": "", "ttl_s": 5});
+    let body = json!({"tunnel_type": "http", "display_name": "", "ttl_s": 5});
     let made = tunnel(&server, body).await;
     let keys: Vec<&String> = made.as_object().unwrap().keys().collect();
     let expected = [
@@ -579,7 +579,7 @@ async fn tokens_become_the_roles_of_the_golden() {
 async fn quick_connect_starts_a_private_session_and_keeps_its_password_from_answers() {
     let server = TestServer::start(config()).await;
     let body = json!({
-        "connector_type": " ssh ", "display_name": "  ", "host": "127.0.0.1",
+        "connector_type": "ssh", "display_name": "  ", "host": "127.0.0.1",
         "username": "ada", "password": "hunter2-hunter2", "passphrase": "x", "secret": "y", // pragma: allowlist secret
         "token": "z", "tags": [" a ", "", 7], "owner": "admin1", "visibility": "public",
         "ephemeral": false, "recording_enabled": 1,

@@ -41,6 +41,7 @@ use tokio::task::JoinSet;
 
 use crate::client::wsconn::parse_ws_url;
 use crate::colors::ColorMode;
+use crate::transports::listen;
 use crate::transports::ws_tls::client_config;
 
 pub use crate::client::wsconn::WsConnectError;
@@ -193,7 +194,7 @@ async fn bind(
         port,
         source,
     };
-    let listener = TcpListener::bind((host, port)).await.map_err(failed)?;
+    let listener = listen(host, port).await.map_err(failed)?;
     let address = listener.local_addr().map_err(failed)?;
     // "localhost" is whatever the resolver says it is.
     if !open && !address.ip().to_canonical().is_loopback() {

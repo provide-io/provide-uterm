@@ -72,6 +72,16 @@ impl Relay {
     }
 }
 
+/// A viewer whose computer sleeps holds no console.
+#[tokio::test]
+async fn a_viewer_that_does_not_answer_is_gone() {
+    let mut relay = relay("vm", "lease", None).await;
+    let _call = relay.calls.recv().await.unwrap();
+    tokio::time::pause();
+    let error = relay.done.await.unwrap().unwrap_err();
+    assert_eq!(error.to_string(), "rfb client input: timed out");
+}
+
 async fn hear(call: &mut Call, messages: usize) -> Vec<u8> {
     let mut heard = Vec::new();
     for _ in 0..messages {

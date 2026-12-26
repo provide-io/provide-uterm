@@ -22,6 +22,8 @@ pub(super) async fn run(shared: Arc<Shared>) {
         .options
         .control_frames
         .then(|| FrameSplitter::new(shared.options.receive_encoding));
+    // For the whole connection: a read may end inside a character.
+    let mut utf8 = Utf8Decoder::default();
     loop {
         match shared.transport.receive(READ_BYTES, READ_TIMEOUT).await {
             Ok(data) => {
@@ -30,7 +32,11 @@ pub(super) async fn run(shared: Arc<Shared>) {
                     None => data,
                 };
                 if !output.is_empty() {
-                    shared.take_output(&output);
+                    let text = match shared.options.receive_encoding {
+                        Encoding::Cp437 => decode_cp437(&output),
+                        Encoding::Utf8 => utf8.decode(&output),
+                    };
+                    shared.take_output(&output, &text);
                 }
             }
             Err(error) => {
@@ -63,9 +69,9 @@ fn guarded(call: impl FnOnce()) {
 }
 
 impl Shared {
-    fn take_output(&self, data: &[u8]) {
-        lock(&self.captures).append(data, self.options.receive_encoding);
-        self.tell(WatchEvent::Output(data));
+    fn take_output(&self, data: &[u8], text: &str) {
+        lock(&self.captures).append(text);
+        self.tell(WatchEvent::Output { data, text });
         lock(&self.screen).emulator.process(data);
         self.changed();
     }

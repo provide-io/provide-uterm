@@ -21,6 +21,7 @@ use crate::client::wsconn::{connect, parse_ws_url, WsConnectError};
 use crate::defaults::WS_OPEN_TIMEOUT;
 use crate::serverauth::ssh_key_text::without_controls;
 use crate::tunnelclient::{PtyError, PtySource as _, TtyProxy};
+use crate::wsalive::Alive;
 
 /// Largest message read from the server.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -54,7 +55,8 @@ async fn read_frames(
         headers.insert(AUTHORIZATION, bearer);
     }
     let timeout = Duration::from_secs_f64(WS_OPEN_TIMEOUT);
-    let mut socket = connect(&uri, &headers, timeout, MAX_MESSAGE_BYTES).await?;
+    let socket = connect(&uri, &headers, timeout, MAX_MESSAGE_BYTES).await?;
+    let mut socket = Alive::new(socket);
     if events.send(Event::Connected).await.is_err() {
         return Ok(String::new());
     }
@@ -64,7 +66,7 @@ async fn read_frames(
                 for frame in parse_http_frames(&text) {
                     if events.send(Event::Frame(frame)).await.is_err() {
                         // The view is gone; the server is told, if it listens.
-                        let _ = socket.close(None).await;
+                        let _ = socket.close().await;
                         return Ok(String::new());
                     }
                 }

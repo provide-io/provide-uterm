@@ -52,7 +52,6 @@ impl Session for ConnectorSession {
         lock(&self.watches).push(Arc::clone(&watch));
         self.connector
             .add_watch(Box::new(move |notice| match notice {
-                Notice::Output(data) => watch(&Object::new(), data),
                 Notice::Text(text) => watch(&text_note(text), &[]),
                 Notice::Repaint => watch(&repaint_note(), &[]),
                 Notice::Mode(mode) => watch(&mode_note(mode), &[]),

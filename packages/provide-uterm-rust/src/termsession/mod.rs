@@ -68,9 +68,15 @@ impl SendEncoding {
 /// What a watcher is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WatchEvent<'a> {
-    /// Bytes off the wire, colours and high bytes intact, before the emulator
-    /// has seen them.
-    Output(&'a [u8]),
+    /// Output, colours intact, before the emulator has seen it.
+    Output {
+        /// The bytes off the wire.
+        data: &'a [u8],
+        /// The text they stand for in [`Options::receive_encoding`], as the
+        /// emulator reads them. A character that is not complete yet comes
+        /// with the next bytes.
+        text: &'a str,
+    },
     /// The screen was redrawn at a new size, without any bytes: a watcher
     /// that serves viewers repaints them.
     Resized {

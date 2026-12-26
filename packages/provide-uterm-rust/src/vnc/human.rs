@@ -25,6 +25,7 @@ use super::pressed::Pressed;
 use super::proxy::{open_proxy_vnc, ProxyReader, ProxyWriter};
 use super::wire::{self, WRITE_TIMEOUT};
 use super::PolicyEngine;
+use crate::wsalive::Alive;
 
 /// How often the relay asks for an update, when it does: about 25 a second.
 pub const DEFAULT_UPDATE_DRIVE_INTERVAL: Duration = Duration::from_millis(40);
@@ -64,7 +65,7 @@ pub fn relay_websocket_config() -> WebSocketConfig {
 /// [`VncError`] when litevirt refuses the stream or either side fails; the
 /// WebSocket is closed with a matching code first.
 pub async fn serve_human_relay<S>(
-    mut ws: WebSocketStream<S>,
+    ws: WebSocketStream<S>,
     channel: Channel,
     vm_name: &str,
     policy: Option<&(dyn PolicyEngine + Sync)>,
@@ -74,6 +75,7 @@ pub async fn serve_human_relay<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let mut ws = Alive::new(ws);
     let log = provide_telemetry::get_logger(Some(module_path!()));
     let (mut reader, mut writer) = match open_proxy_vnc(channel, vm_name).await {
         Ok(upstream) => upstream,
@@ -114,7 +116,7 @@ where
 }
 
 /// Say goodbye, but never wait on a browser that is not reading.
-async fn close<S>(ws: &mut WebSocketStream<S>, code: CloseCode, reason: &'static str)
+async fn close<S>(ws: &mut Alive<WebSocketStream<S>>, code: CloseCode, reason: &'static str)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -123,7 +125,7 @@ where
         reason: reason.into(),
     };
     // The browser may already be gone, which is as closed as it gets.
-    let _ = timeout(WRITE_TIMEOUT, ws.close(Some(frame))).await;
+    let _ = timeout(WRITE_TIMEOUT, ws.send(Message::Close(Some(frame)))).await;
 }
 
 /// The RFB bytes in a WebSocket message; control frames carry none.

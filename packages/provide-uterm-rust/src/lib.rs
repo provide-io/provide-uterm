@@ -125,3 +125,5 @@ pub mod tunnelclient;
 pub mod vnc;
 #[cfg(any(not(mutation_slice), mutation_server))]
 pub mod vt;
+#[cfg(any(not(mutation_slice), mutation_server))]
+mod wsalive;

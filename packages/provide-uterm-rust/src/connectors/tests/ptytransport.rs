@@ -30,9 +30,15 @@ async fn running(script: &str) -> PtyTransport {
 }
 
 async fn read_until(transport: &PtyTransport, text: &str, max_bytes: usize) -> String {
-    let mut got = Vec::new();
+    let mut got: Vec<u8> = Vec::new();
     let reading = async {
-        while !got.windows(text.len()).any(|w| w == text.as_bytes()) {
+        // Looked for in what is new only: all of it each time takes too long.
+        let mut looked_at = 0;
+        while !got[looked_at..]
+            .windows(text.len())
+            .any(|w| w == text.as_bytes())
+        {
+            looked_at = got.len().saturating_sub(text.len());
             let data = transport.receive(max_bytes, SOON).await.expect("output");
             assert!((1..=max_bytes).contains(&data.len()));
             got.extend(data);

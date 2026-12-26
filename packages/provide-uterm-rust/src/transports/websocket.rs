@@ -33,6 +33,7 @@ use super::options::{
 use super::ws_tls::client_config;
 use super::{ConnectionTransport, TransportFuture};
 use crate::pycompat::bare_url;
+use crate::wsalive::{unanswered, Alive};
 
 /// Status codes from RFC 6455, section 7.4.1.
 const CLOSE_NORMAL: u16 = 1000;
@@ -85,7 +86,7 @@ struct Connection {
 
 /// What the reader task and the transport both use.
 struct Shared {
-    sink: AsyncMutex<SplitSink<Socket, Message>>,
+    sink: AsyncMutex<SplitSink<Alive<Socket>, Message>>,
     over: CloseSignal,
     /// The close frame this side sent first, if it did.
     sent: Mutex<Option<WsCloseFrame>>,
@@ -130,11 +131,16 @@ enum Stop {
     Closed(WsCloseFrame),
     /// The peer broke the protocol or a limit, which this code reports.
     Violation(u16, WsError),
+    /// The peer did not answer, and was sent this close frame.
+    Unanswered(WsCloseFrame),
     /// The connection went away without a close frame.
     Lost(String),
 }
 
 fn stop_from_error(error: WsError) -> Stop {
+    if let Some((code, reason)) = unanswered(&error) {
+        return Stop::Unanswered(WsCloseFrame { code, reason });
+    }
     match error {
         WsError::Capacity(_) => Stop::Violation(CLOSE_TOO_BIG, error),
         WsError::Utf8(_) => Stop::Violation(CLOSE_INVALID_DATA, error),
@@ -151,7 +157,7 @@ fn stop_from_error(error: WsError) -> Stop {
 /// Reads messages until the connection or the transport is over, then records
 /// how it ended.
 async fn read_loop(
-    mut stream: SplitStream<Socket>,
+    mut stream: SplitStream<Alive<Socket>>,
     shared: Arc<Shared>,
     messages: mpsc::Sender<Payload>,
     mut quit: watch::Receiver<bool>,
@@ -208,6 +214,10 @@ async fn read_loop(
         Stop::Violation(code, error) => {
             shared.close(*code, "").await;
             shared.attribute(None, &error.to_string())
+        }
+        Stop::Unanswered(frame) => {
+            lock(&shared.sent).get_or_insert_with(|| frame.clone());
+            shared.attribute(None, &frame.reason)
         }
         Stop::Lost(detail) => shared.attribute(None, detail),
     };
@@ -417,7 +427,7 @@ impl ConnectionTransport for WebSocketTransport {
             )
             .await?;
 
-            let (sink, stream) = socket.split();
+            let (sink, stream) = Alive::new(socket).split();
             let shared = Arc::new(Shared {
                 sink: AsyncMutex::new(sink),
                 over: CloseSignal::default(),

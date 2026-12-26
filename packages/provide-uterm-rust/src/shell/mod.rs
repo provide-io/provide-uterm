@@ -27,8 +27,7 @@ mod tests;
 
 pub use connector::{ConnectorConfig, Frame, UshellConnector, MAX_PENDING_FRAMES, POLL_DELAY};
 pub use context::{
-    AnimatedResult, CommandOutput, DurableObjects, Env, KvStore, SessionLister, ShellContext,
-    Storage,
+    AnimatedResult, CommandOutput, Env, KvStore, SessionEnder, SessionLister, ShellContext, Storage,
 };
 pub use dispatcher::CommandDispatcher;
 pub use download::{FETCH_TIMEOUT, MAX_DOWNLOAD_BYTES, MEDIA_TIMEOUT, USER_AGENT};

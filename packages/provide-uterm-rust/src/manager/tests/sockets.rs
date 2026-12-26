@@ -85,6 +85,27 @@ pub(super) async fn open(router: Router, path: &str, host: &str, origin: Option<
     opened
 }
 
+/// A tool or a page whose computer sleeps does not count for ever.
+#[tokio::test]
+async fn whoever_does_not_answer_is_let_go() {
+    for path in ["/ws/mcp-client", "/ws/swarm"] {
+        let mut serving = Serving::start(|_| ()).await;
+        let mut client = serving.connect(path).await;
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(41)).await;
+        tokio::time::resume();
+        let code = loop {
+            match within(client.next()).await.unwrap().unwrap() {
+                Message::Close(frame) => break u16::from(frame.unwrap().code),
+                message => assert!(message.is_ping() || message.is_text(), "{message:?}"),
+            }
+        };
+        assert_eq!(code, 1011, "{path}");
+        drop(serving.stop.take());
+        within(serving.server).await.unwrap().unwrap();
+    }
+}
+
 /// A manager that serves on a port of its own.
 struct Serving {
     address: SocketAddr,

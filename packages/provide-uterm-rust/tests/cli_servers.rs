@@ -65,6 +65,21 @@ async fn a_telnet_client_is_a_session_on_the_server() {
     assert_eq!((code, err.as_str()), (0, ""));
 }
 
+/// A client that asks for 127.0.0.1 is no worse off than one that asks for
+/// localhost.
+#[tokio::test]
+async fn a_name_to_listen_on_is_its_ipv4_address() {
+    for command in [&["listen", "ws://h/"][..], &["proxy", "h", "23"]] {
+        let port = free_port().await;
+        let bind = ["--port", &port, "--bind", "localhost"];
+        let running = start(&[command, &bind].concat());
+        running.shows(&running.out, "\n").await;
+        let found = TcpStream::connect(format!("127.0.0.1:{port}")).await;
+        assert!(found.is_ok(), "{command:?}: {found:?}");
+        assert_eq!(running.stop().await.0, 0);
+    }
+}
+
 #[tokio::test]
 async fn a_listener_that_makes_no_sense_or_is_open_to_all_is_refused() {
     let port = free_port().await;

@@ -25,6 +25,7 @@ use super::config::ManagerConfig;
 use super::core::{cancelled, ManagerOptions};
 use super::log;
 use crate::server::places::{self, Places, Slot};
+use crate::transports::listen;
 
 /// Most connections served at once, WebSocket ones included; further ones wait
 /// in the backlog.
@@ -85,9 +86,7 @@ pub async fn run_until(
         address: format!("{host}:{port}"),
         source,
     };
-    let listener = TcpListener::bind((host.as_str(), port))
-        .await
-        .map_err(failed)?;
+    let listener = listen(&host, port).await.map_err(failed)?;
     let address = listener.local_addr().map_err(failed)?;
 
     let (stopper, stopped) = watch::channel(false);
