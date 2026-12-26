@@ -233,7 +233,7 @@ async def test_set_mode_open():
 
 
 async def test_config_param_accepted():
-    conn = UshellConnector("s1", _config={"unused": True})
+    conn = UshellConnector("s1", config={"unused": True})
     await conn.start()
     assert conn.is_connected()
 
