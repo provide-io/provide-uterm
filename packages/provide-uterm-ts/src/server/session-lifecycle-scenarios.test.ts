@@ -22,6 +22,7 @@ import { buildWebhookSignature, encodeJwt } from "../serverauth/index.ts";
 import { SPEC_DIR } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { WirePeer } from "../testing/wire-peer.ts";
+import { CHANNEL_DATA, encodeFrame } from "../tunnel/index.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { serveApp } from "./node-http.ts";
 
@@ -197,15 +198,22 @@ async function lateApproval({ worker_id: workerId, principal, payload, route }: 
 /** A server whose one session is run by a worker that connects to it. No policy looks on unless it is `governed`. */
 async function serveWorker(
   workerId: string,
-  { governed = false, ...top }: { governed?: boolean; [setting: string]: unknown } = {},
+  {
+    governed = false,
+    tunnel = false,
+    ...top
+  }: { governed?: boolean; tunnel?: boolean; [setting: string]: unknown } = {},
 ) {
   const server = await serve(workerId, {
     session: { auto_start: false },
     top: governed ? top : { governance: {}, ...top },
   });
   const path = (kind: string) => `/ws/${kind}/${workerId}/term`;
-  const worker = await WirePeer.dial(server.baseUrl, path("worker"), JWT_AUTH.worker_bearer_token);
-  await worker.type("snapshot_req");
+  const at = tunnel ? `/tunnel/${workerId}` : path("worker");
+  const worker = await WirePeer.dial(server.baseUrl, at, JWT_AUTH.worker_bearer_token);
+  if (!tunnel) {
+    await worker.type("snapshot_req");
+  }
   const dial = (who: string) => WirePeer.dial(server.baseUrl, path("browser"), server.token(who));
   return {
     ...server,
@@ -243,7 +251,8 @@ async function resumes(browser: WirePeer, token: unknown): Promise<boolean> {
 }
 
 async function fragments(input: Input) {
-  const server = await serveWorker(input.worker_id);
+  const tunnel = input.transport === "tunnel";
+  const server = await serveWorker(input.worker_id, { tunnel });
   try {
     const { browser } = await server.join("alice");
     const typing = input.transport === "browser";
@@ -251,7 +260,12 @@ async function fragments(input: Input) {
       await server.takeOver(browser);
     }
     const [sender, receiver] = typing ? [browser, server.worker] : [server.worker, browser];
-    const message = (data: string) => (typing ? encodeControlFrame({ type: "input", data }) : encodeTerminalData(data));
+    const message = (data: string) => {
+      if (tunnel) {
+        return encodeFrame(CHANNEL_DATA, new TextEncoder().encode(data));
+      }
+      return typing ? encodeControlFrame({ type: "input", data }) : encodeTerminalData(data);
+    };
     const whole = message(input.payload);
     const size = Math.ceil(whole.length / input.fragment_count);
     let before = 0;

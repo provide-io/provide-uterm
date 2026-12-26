@@ -291,6 +291,11 @@ export class SessionLifecycle {
     this.#lingering.set(sessionId, timer);
   }
 
+  /** Say whether the program that shares a session by a tunnel is there. */
+  setTunnelConnected(sessionId: string, connected: boolean): void {
+    this.#runtimes.setTunnelConnected(sessionId, connected);
+  }
+
   /** Begin a session. It is `starting` at once, and up some time after. */
   start(sessionId: string): SessionRuntimeStatus {
     this.#definition(sessionId);
