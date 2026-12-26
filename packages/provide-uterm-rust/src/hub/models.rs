@@ -320,6 +320,24 @@ impl WorkerTermState {
         }
     }
 
+    /// Makes `ws` the session's connection and returns the one it replaces.
+    pub(super) fn let_stand(
+        &mut self,
+        ws: &WorkerConn,
+        arrival: Arrival,
+        is_tunnel: bool,
+    ) -> Option<WorkerConn> {
+        let before = self.worker_ws.replace(ws.clone());
+        if before.as_ref() != Some(ws) {
+            self.bump_generation();
+        }
+        self.worker_arrival = arrival;
+        self.is_tunnel_worker = is_tunnel;
+        // Whatever the previous connection announced, this one has not.
+        self.hello_applied = false;
+        before.filter(|before| before != ws)
+    }
+
     /// Ends every lease, returning whether there was one.
     pub(super) fn clear_leases(&mut self) -> bool {
         let held = self.hijack_session.take().is_some() || self.hijack_owner.is_some();

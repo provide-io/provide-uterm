@@ -13,7 +13,7 @@
  */
 
 import type { HijackSession } from "../hub/index.ts";
-import { pyStrip } from "../pycompat/index.ts";
+import { pyLen, pyStrip } from "../pycompat/index.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 import type { SessionHub } from "./session-hub.ts";
 
@@ -105,7 +105,7 @@ export async function admitRestInput(
   }
   const command = (lease.inputLine ?? "") + keys;
   lease.inputLine = undefined;
-  if (command.length > hub.maxBufferChars) {
+  if (pyLen(command) > hub.maxBufferChars) {
     return refusal(400, "Input too long.");
   }
   if (!endsALine(command)) {

@@ -8,9 +8,11 @@ package serverauth
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -267,10 +269,11 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 			return nil, boundedjson.ErrTooDeep
 		}
 	}
-	claims := jwt.MapClaims{}
-	if _, err := parser.ParseWithClaims(token, claims, p.jwtKeyFunc); err != nil {
+	var dated datedClaims
+	if _, err := parser.ParseWithClaims(token, &dated, p.jwtKeyFunc); err != nil {
 		return nil, err
 	}
+	claims := dated.MapClaims
 	subject := strings.TrimSpace(asStr(claims["sub"]))
 	if subject == "" {
 		return nil, errors.New("sub claim is required")
@@ -291,7 +294,36 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 		Scopes:            p.scopesFromClaims(claims),
 		Claims:            map[string]any(claims),
 		AdminSessionScope: sessionScope,
+		SignedInUntil:     signedInUntil(claims, skew),
 	}, nil
+}
+
+// noEndInSight is the latest end of a sign-in: a time as far off is never, and no two
+// languages agree on what comes after it.
+const noEndInSight = 1 << 53
+
+// datedClaims are claims whose exp is read as whole seconds, however large it is.
+type datedClaims struct{ jwt.MapClaims }
+
+func (c *datedClaims) UnmarshalJSON(text []byte) error { return json.Unmarshal(text, &c.MapClaims) }
+
+// GetExpirationTime is exp for whoever validates the claims.
+func (c *datedClaims) GetExpirationTime() (*jwt.NumericDate, error) {
+	if _, dated := c.MapClaims["exp"].(float64); dated {
+		return jwt.NewNumericDate(time.Unix(int64(expiry(c.MapClaims)), 0)), nil
+	}
+	return c.MapClaims.GetExpirationTime()
+}
+
+// expiry is the exp of claims in which it is a number, in whole seconds.
+func expiry(claims jwt.MapClaims) float64 {
+	expires, _ := claims["exp"].(float64)
+	return min(max(math.Trunc(expires), 0), noEndInSight)
+}
+
+// signedInUntil is when a token with those claims is taken no more.
+func signedInUntil(claims jwt.MapClaims, skewS int) *float64 {
+	return new(min(expiry(claims)+float64(skewS), noEndInSight))
 }
 
 // adminSessionScopeFromClaims ports _admin_session_scope_from_claims. A token

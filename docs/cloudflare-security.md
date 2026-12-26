@@ -142,6 +142,17 @@ in strings aside: at most 32 in a control frame or a message of a tunnel, as on
 the hosted server, and at most 64 in a token, a request's body, a key set, or an
 entry of the registry. Deeper JSON gets the answer that malformed JSON gets.
 
+## What is kept of a session's output
+
+The events of a session are its recording, and what webhooks are told. As on the
+hosted server, what a worker or a tunnel's agent printed, a screen and an
+analysis are kept without the secrets that the default rules know by their looks
+(`api/_redaction_rules.py`), and an event has at most 8192 characters of what was
+printed. Of a longer piece no more than the first 16384 are looked through, and
+what may be a part of a secret at their end is not kept. There is no setting for
+any of it. Whoever is watching gets the terminal as
+it is, and so does whoever reads the last screen.
+
 ## The shell of the edge is for admins
 
 A session with the connector type `ushell` runs its commands in the Durable
@@ -197,8 +208,8 @@ curl -s -X PATCH -H "Authorization: Bearer $UTERM_JWT" -H "Content-Type: applica
   -d '{"visibility": "private"}' "$UTERM_URL/api/sessions/{id}"
 ```
 
-A browser that is watching already keeps watching. Only
-`DELETE /api/sessions/{id}`, which ends the session for good, closes its socket.
+Whoever is watching and may not any more is closed with
+`4403 your access to this session has changed`.
 
 ## Operator action — sessions deleted before deleting erased them
 

@@ -15,8 +15,8 @@ interface Bind {
   port: number;
 }
 
-/** The URL of an address the server binds, or nothing when the port is still to be found. */
-function urlOf({ host, port }: Pick<Bind, "host" | "port">, scheme = "http"): string {
+/** The URL of where the server listens, or nothing when the port is still to be found. */
+export function urlOf({ host, port }: Pick<Bind, "host" | "port">, scheme = "http"): string {
   return port === 0 ? "" : `${scheme}://${host.includes(":") ? `[${host}]` : host}:${port}`;
 }
 
@@ -33,10 +33,9 @@ export function movedTo(
   return { ...server, ...address, public_base_url: urlOf(bind, scheme) };
 }
 
-/** The base of every link: as configured, or by the address that is bound, or else where the caller asked. */
+/** The base of every link: as configured or by the address that is bound, or where the caller asked if the port was still to be found. */
 export function publicBaseUrl(app: AppServices, { request, url }: Pick<RouteCall, "request" | "url">): string {
-  const bind = settingsOf<Bind>(app, "server");
-  const known = bind.public_base_url || urlOf(bind);
+  const known = settingsOf<Bind>(app, "server").public_base_url;
   if (known !== "") {
     return known.replace(/\/+$/, "");
   }

@@ -196,8 +196,10 @@ class Scripted implements InputPolicyGate {
 describe("a line that waits", () => {
   it("is refused when it grows too long, and forgotten", async () => {
     const server = await held({ inputPolicy: new Scripted() });
-    const piece = "x".repeat(server.hub.maxInputChars);
-    for (let sent = piece.length; sent <= server.hub.maxBufferChars; sent += piece.length) {
+    const { maxInputChars: most, maxBufferChars: mostOfALine } = server.hub;
+    // Characters are counted, not the halves of one.
+    const piece = "\u{1f511}".repeat(most);
+    for (let sent = most; sent <= mostOfALine; sent += most) {
       expect((await server.send(piece)).status).toBe(202);
     }
     expect(await server.send("x")).toEqual({ status: 400, body: { error: "Input too long." } });

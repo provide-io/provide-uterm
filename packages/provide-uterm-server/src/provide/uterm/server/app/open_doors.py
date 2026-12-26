@@ -60,7 +60,7 @@ def route_path(scope: Any) -> str:
     the same, but is not exported.
     """
     path: str = scope["path"]
-    root: str = scope.get("root_path", "")
+    root: str | None = scope.get("root_path")
     return path[len(root) :] if root and path.startswith(root + "/") else path
 
 
@@ -143,9 +143,10 @@ class OpenDoors:
             else:
                 await running
         finally:
-            for task in (running, ended):
+            tasks = (running, ended)
+            for task in tasks:
                 task.cancel()
-            await asyncio.gather(running, ended, return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _until_it_ends(self, visit: Visit) -> None:
         """A request waits without a word, so that it is judged as soon as something changes."""
@@ -165,21 +166,25 @@ async def _unless_ended(visit: Visit, coming: Any) -> Any:
         ended.cancel()
 
 
+# How far an answer is. Nothing has gone out yet; or it is a stream, which can
+# end at any time; or it goes out, all of it or as much as there will be.
+_AHEAD, _STREAMS, _PASSES = "ahead", "streams", "passes"
+
+
 class _Answer:
     """What a route answers, held back until there is something in it."""
 
     def __init__(self, visits: Visits, visit: Visit, send: Any) -> None:
         self._visits, self._visit, self._send = visits, visit, send
         self._start: Any = None
-        self._streams = False
-        # It has gone out, all of it or as much as there will be before an end.
-        self._begun = self._over = False
+        self._state = _AHEAD
 
     async def send(self, message: Any) -> None:
-        if message["type"] == "http.response.start" and message["status"] < 400:
+        starts = message["type"] == "http.response.start"
+        lets_in = starts and message["status"] < 400
+        if lets_in:
             await self._visits.settle(self._visit)
-            self._streams = _content_type(message).startswith(b"text/event-stream")
-            if not self._streams:
+            if not _is_event_stream(message):
                 # Whoever is let in waits now, and may no longer be by then.
                 self._start = message
                 return
@@ -188,23 +193,25 @@ class _Answer:
             await asyncio.Event().wait()
         if self._start is not None:
             start, self._start = self._start, None
-            self._begun = self._over = True
+            self._state = _PASSES
             await self._send(start)
-        self._begun = True
-        self._over = self._over or (message["type"] == "http.response.body" and not message.get("more_body", False))
+        elif starts:
+            self._state = _STREAMS if lets_in else _PASSES
+        elif not message.get("more_body"):
+            self._state = _PASSES
         await self._send(message)
 
     def can_end(self) -> bool:
         """Whether it can still be said that this has ended."""
-        return not self._over and (self._streams or not self._begun)
+        return self._state != _PASSES
 
     async def end(self, end: End) -> None:
-        if self._begun:
-            body, start = last_event(end), None
-        else:
+        if self._state == _AHEAD:
             body = json.dumps({"detail": end.detail}).encode()
             headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
             start = {"type": "http.response.start", "status": end.status, "headers": headers}
+        else:
+            body, start = last_event(end), None
         # Whoever has gone away already need not be told.
         with contextlib.suppress(Exception):
             if start is not None:
@@ -218,5 +225,8 @@ def last_event(end: End) -> bytes:
     return f"data: {json.dumps(event)}\n\n".encode()
 
 
-def _content_type(start: Any) -> bytes:
-    return next((bytes(value) for name, value in start.get("headers", ()) if name.lower() == b"content-type"), b"")
+def _is_event_stream(start: Any) -> bool:
+    return any(
+        name.lower() == b"content-type" and bytes(value).startswith(b"text/event-stream")
+        for name, value in start.get("headers", ())
+    )

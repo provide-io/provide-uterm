@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::body::{Body, HttpBody as _};
 use axum::extract::{FromRequest, Request};
 use axum::http::header::{CONNECTION, CONTENT_TYPE};
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use serde_json::{json, Map, Value};
 
@@ -148,32 +148,79 @@ async fn read_from(body: &mut Body, limit: usize) -> Result<Vec<u8>, ApiError> {
     }
 }
 
-/// Whether a content type is `application/json` or `application/*+json`.
-fn is_json(content_type: &str) -> bool {
-    let essence = content_type.split(';').next().unwrap_or_default();
+/// Whether a request says that its body is JSON: `application/json` or
+/// `application/*+json`.
+pub(super) fn is_called_json(headers: &HeaderMap) -> bool {
+    let content_type = headers.get(CONTENT_TYPE);
+    let content_type = content_type.and_then(|value| value.to_str().ok());
+    let essence = content_type.unwrap_or_default().split(';').next();
+    let essence = essence.unwrap_or_default();
     let essence = essence.trim().to_ascii_lowercase();
     essence
         .strip_prefix("application/")
         .is_some_and(|subtype| subtype == "json" || subtype.ends_with("+json"))
 }
 
+/// The text of a body that is said to be JSON.
+///
+/// # Errors
+///
+/// A 400 when it is no UTF-8.
+pub(super) fn json_text(bytes: &[u8]) -> Result<&str, ApiError> {
+    std::str::from_utf8(bytes).map_err(|_| {
+        let said = "There was an error parsing the body";
+        ApiError::detail(StatusCode::BAD_REQUEST, said)
+    })
+}
+
+/// The JSON of a body that is said to be such; `None` when it is not.
+fn read_json(bytes: &[u8]) -> Result<Option<Value>, ApiError> {
+    let text = json_text(bytes)?;
+    Ok(loads(text).or_else(|_| loads(&spelled_out(text))).ok())
+}
+
+/// The JSON object a request carries, for a route that has something to judge
+/// before it reads the body, or words of its own for one that is none.
+///
+/// `None` when it is anything else, or not said to be JSON: a page elsewhere can
+/// have a browser send a form without asking.
+///
+/// # Errors
+///
+/// As [`read_body`], and a 400 when it is no UTF-8.
+pub(super) async fn json_object(request: Request) -> Result<Option<Map<String, Value>>, ApiError> {
+    let is_called = is_called_json(request.headers());
+    let bytes = read_body(request.into_body(), MAX_BODY_BYTES).await?;
+    if !is_called {
+        return Ok(None);
+    }
+    Ok(match read_json(&bytes)? {
+        Some(Value::Object(object)) => Some(object),
+        _ => None,
+    })
+}
+
+/// [`json_object`] for a route without words of its own.
+pub(super) async fn required_object(request: Request) -> Result<Map<String, Value>, ApiError> {
+    let refused = || ApiError::unprocessable("request body must be a JSON object");
+    json_object(request).await?.ok_or_else(refused)
+}
+
 impl<S: Send + Sync> FromRequest<S> for JsonBody {
     type Rejection = ApiError;
 
     async fn from_request(request: Request, _: &S) -> Result<Self, ApiError> {
-        let content_type = request.headers().get(CONTENT_TYPE);
-        let json = content_type.is_some_and(|value| value.to_str().is_ok_and(is_json));
+        let is_called = is_called_json(request.headers());
         let bytes = read_body(request.into_body(), MAX_BODY_BYTES).await?;
         if bytes.is_empty() {
             return Ok(Self(None));
         }
-        let text = String::from_utf8_lossy(&bytes);
-        if !json {
-            return Ok(Self(Some(text.into())));
+        if !is_called {
+            return Ok(Self(Some(String::from_utf8_lossy(&bytes).into())));
         }
-        let value = loads(&text).or_else(|_| loads(&spelled_out(&text)));
         // The error's own text is not Python's, so it is not passed on.
-        value.map(|value| Self(Some(value))).map_err(|_| {
+        let value = read_json(&bytes)?;
+        value.map(|value| Self(Some(value))).ok_or_else(|| {
             ApiError::invalid(&[Invalid {
                 kind: "json_invalid",
                 loc: vec!["body".into()],

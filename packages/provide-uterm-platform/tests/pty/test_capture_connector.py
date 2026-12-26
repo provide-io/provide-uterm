@@ -413,6 +413,19 @@ async def test_handle_input_forwards_to_stdin_socket() -> None:
         assert received and received[0] == b"hello\n"
 
 
+async def test_typing_into_a_program_that_is_gone_leaves_its_last_output_to_be_shown() -> None:
+    """A keystroke that reaches nobody ends no capture session, so what waits is read by the next poll."""
+    with tempfile.TemporaryDirectory() as td:
+        conn = _make_connector(td, stdin_socket_path=str(Path(td) / "absent.sock"))
+        await conn.start()
+        await _send_frames(conn._socket_path, [_make_frame(CHANNEL_STDOUT, b"last words")])
+        await asyncio.sleep(0.05)
+        await conn.handle_input("x")
+        assert conn.is_connected()
+        assert [msg["data"] for msg in await conn.poll_messages()] == ["last words"]
+        await conn.stop()
+
+
 async def test_forward_stdin_connect_failure_returns() -> None:
     """No listener at the stdin path → open_unix_connection raises → forward returns cleanly."""
     with tempfile.TemporaryDirectory() as td:

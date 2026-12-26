@@ -12,6 +12,7 @@ mod tunnelclient_support;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::sync::mpsc;
+use std::time::Duration;
 
 use provide_uterm::tunnelclient::*;
 use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
@@ -220,6 +221,34 @@ async fn ctrl_c_ends_the_sharing_of_the_own_terminal() {
     within(bridge).await.expect("join").expect("bridge");
 }
 
+/// Also when the server takes nothing any more: nobody types blindly until it
+/// does.
+#[tokio::test]
+async fn ctrl_c_is_heard_while_nobody_takes_what_was_typed() {
+    let (mut master, slave) = pty_pair();
+    let proxy = TtyProxy::with_files(slave.try_clone().expect("clone"), slave);
+    proxy.start().expect("start");
+    let (client, _peer) = connected("").await;
+    let much = vec![b'x'; 1 << 16];
+    let filling = async { while client.send_data(&much, CHANNEL_DATA).await.is_ok() {} };
+    let filled = tokio::time::timeout(Duration::from_secs(1), filling).await;
+    assert!(filled.is_err());
+    let bridge = tokio::spawn(async move {
+        let result = bridge_share(&client, &proxy, std::future::pending()).await;
+        client.close().await;
+        proxy.close().expect("close");
+        result
+    });
+    for _ in 0..500 {
+        master.write_all(b"k").expect("type");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let began = std::time::Instant::now();
+    master.write_all(b"\x03").expect("type");
+    within(bridge).await.expect("join").expect("bridge");
+    assert!(began.elapsed() < Duration::from_secs(4));
+}
+
 #[test]
 fn tty_proxy_needs_a_terminal() {
     let file = tempfile::tempfile().expect("tempfile");
@@ -284,13 +313,13 @@ async fn share_ends_on_shutdown_an_empty_message_or_a_lost_tunnel() {
             "empty" => {
                 peer.send(Message::text("")).await;
                 let ended = within(bridge).await.expect("join");
-                assert!(matches!(ended, Err(ShareError::Lost)), "{ended:?}");
+                assert!(matches!(ended, Err(ShareError::Lost(_))), "{ended:?}");
                 drop(stop);
             }
             _ => {
                 drop(peer);
                 let ended = within(bridge).await.expect("join");
-                assert!(matches!(ended, Err(ShareError::Lost)), "{ended:?}");
+                assert!(matches!(ended, Err(ShareError::Lost(_))), "{ended:?}");
                 drop(stop);
             }
         }

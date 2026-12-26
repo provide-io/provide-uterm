@@ -575,15 +575,7 @@ class TestSetMode:
 
         reg.set_mode.assert_awaited_once_with(_SID, mode)
 
-    async def test_the_mode_is_stripped_before_validation(self) -> None:
-        reg = _registry()
-        req = _request(registry=reg, authz_obj=_authz())
-
-        await _call("sessions.set_mode", req, _SID, {"input_mode": "  open  "})
-
-        reg.set_mode.assert_awaited_once_with(_SID, "open")
-
-    @pytest.mark.parametrize("mode", ["", "OPEN", "readonly", "open hijack"])
+    @pytest.mark.parametrize("mode", ["", "OPEN", "readonly", "open hijack", "  open  "])
     async def test_any_other_mode_is_a_422(self, mode: str) -> None:
         reg = _registry()
         req = _request(registry=reg, authz_obj=_authz())

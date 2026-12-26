@@ -59,7 +59,6 @@ function latin1(data: Uint8Array): string {
 /** A transport that answers from a script rather than a socket. */
 class ScriptedTransport implements TelnetConnectorTransport {
   readonly sent: Uint8Array[] = [];
-  connected = false;
   disconnects = 0;
   #chunks: Uint8Array[];
   #peerIp: string | undefined;
@@ -71,17 +70,10 @@ class ScriptedTransport implements TelnetConnectorTransport {
     this.#failReceive = failReceive;
   }
 
-  async connect(): Promise<void> {
-    this.connected = true;
-  }
+  async connect(): Promise<void> {}
 
   async disconnect(): Promise<void> {
-    this.connected = false;
     this.disconnects += 1;
-  }
-
-  isConnected(): boolean {
-    return this.connected;
   }
 
   peerIp(): string | undefined {
@@ -393,11 +385,24 @@ describe("a telnet session that goes wrong", () => {
     }
   });
 
-  it("knows it is disconnected when the transport goes down under it", async () => {
-    const transport = new ScriptedTransport();
-    const connector = connectorFor({}, transport);
+  it("is over once a transport that went down has been read out", async () => {
+    // A transport that is down may still hold what the endpoint said last.
+    class DownTransport extends ScriptedTransport {
+      #left: Uint8Array | undefined = bytes("last words");
+      override async receive(): Promise<Uint8Array> {
+        const left = this.#left;
+        this.#left = undefined;
+        if (left === undefined) {
+          throw new Error("closed");
+        }
+        return left;
+      }
+    }
+    const connector = connectorFor({}, new DownTransport());
     await connector.start();
-    transport.connected = false;
+    expect(await connector.pollMessages()).toMatchObject([{ type: "term", data: "last words" }, { type: "snapshot" }]);
+    expect(connector.isConnected()).toBe(true);
+    expect(await connector.pollMessages()).toEqual([]);
     expect(connector.isConnected()).toBe(false);
   });
 
@@ -419,7 +424,7 @@ describe("a telnet session that goes wrong", () => {
     const connector = connectorFor({}, transport);
     await connector.start();
     await connector.stop();
-    expect(transport.isConnected()).toBe(true);
+    expect(transport.disconnects).toBe(1);
     expect(connector.isConnected()).toBe(false);
   });
 

@@ -1007,6 +1007,7 @@ pytest_add_cli_args_test_selection = [
     # withdrawal.py, withdrawal_judge.py, app/open_doors.py, routes/lease_end.py
     # and authorization_webhook.py.
     "packages/provide-uterm-server/tests/server/test_withdrawal.py",
+    "packages/provide-uterm-server/tests/server/test_withdrawal_kill.py",
     "packages/provide-uterm-server/tests/server/test_withdrawal_judge.py",
     "packages/provide-uterm-server/tests/server/test_open_doors.py",
     "packages/provide-uterm-server/tests/server/test_withdrawn_leases.py",

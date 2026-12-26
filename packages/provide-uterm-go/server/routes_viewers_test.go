@@ -208,26 +208,41 @@ func TestRevokeViewersWithNoLiveSocketsClosesNothing(t *testing.T) {
 	}
 }
 
-// TestRevokeRaceSocketRegisteredAfterTheScanIsClosed: the role was resolved
-// before the revoke, the socket registers after the revoke's scan. The check
-// right after registration must close it.
-func TestRevokeRaceSocketRegisteredAfterTheScanIsClosed(t *testing.T) {
+// revokingEngine revokes the links of the viewers whom it has just let in.
+type revokingEngine struct {
+	serverauth.AuthorizationProvider
+	revoke func(sessionID string)
+}
+
+func (e revokingEngine) CanReadSession(p *serverauth.Principal, session *serverconfig.SessionDefinition) bool {
+	defer e.revoke(session.SessionID)
+	return e.AuthorizationProvider.CanReadSession(p, session)
+}
+
+func revokingServer(t *testing.T) *testServer {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
+	ts.srv.deps.Authz = serverauth.NewAuthorizationServiceWith(revokingEngine{
+		&serverauth.LocalAuthorizationProvider{}, func(id string) {
+			_, _ = ts.srv.deps.Authz.RevokeShareViewers(id, ts.srv.deps.Clock.Wall())
+		},
+	})
+	ts.srv.watchOver()
+	return ts
+}
+
+// TestRevokeWhileASocketOpens: the links are revoked once it was decided who comes.
+func TestRevokeWhileASocketOpens(t *testing.T) {
+	ts := revokingServer(t)
 	base, closeFn := wsServer(t, ts)
 	defer closeFn()
-	prev := browserPreRegisterHook
-	browserPreRegisterHook = func(workerID string) {
-		_, _ = ts.srv.deps.Authz.RevokeShareViewers(workerID, ts.srv.deps.Clock.Wall())
-	}
-	defer func() { browserPreRegisterHook = prev }()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	watcher := dialWatcher(t, ctx, base+"/ws/browser/bb/term", headers("share:bb:blackbetty:7", "viewer", 100))
 	ce := watcher.waitClose(t)
-	if ce.Code != 4410 || ce.Reason != "viewer access revoked" {
-		t.Fatalf("closed with %d %q", ce.Code, ce.Reason)
+	if ce.Code != 4410 || ce.Reason != "viewer access revoked" || len(watcher.frames) != 0 {
+		t.Fatalf("closed with %d %q after %d frames", ce.Code, ce.Reason, len(watcher.frames))
 	}
 	// An admin registering after a revoke is not touched.
 	admin := dialWatcher(t, ctx, base+"/ws/browser/bb/term", headers("admin1", "admin", 100))
@@ -258,7 +273,15 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	}
 	watcher := open("share:bb:blackbetty:7", "viewer")
 	plain := open("alice", "viewer")
-	waitUntil(t, 5*time.Second, func() bool { return ts.srv.viewerStreams.count("bb") == 1 })
+	waitUntil(t, 5*time.Second, func() bool {
+		in := 0
+		for _, visit := range ts.srv.visits.Of("bb") {
+			if visit.Held() != nil {
+				in++
+			}
+		}
+		return in == 2
+	})
 
 	rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders())
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"closed":1`) {
@@ -274,9 +297,7 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	if _, err := watcher.ReadString('\n'); err == nil {
 		t.Fatal("the stream was not ended")
 	}
-	if ts.srv.viewerStreams.count("bb") != 0 {
-		t.Fatal("ended stream still registered")
-	}
+	waitUntil(t, 5*time.Second, func() bool { return len(ts.srv.visits.Of("bb")) == 1 })
 	// The plain viewer's stream is still open: the worker going away ends it.
 	ts.hub.EventBus().CloseWorker("bb")
 	if line, _ := plain.ReadString('\n'); !strings.Contains(line, "worker_disconnected") {
@@ -284,15 +305,13 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	}
 }
 
-func TestShareViewerStreamOpenedAfterTheCutoffEndsAtOnce(t *testing.T) {
-	ts := newTestServer(t, nil)
-	ts.reg.add("bb", "owner1", "public")
-	prev := sseOpenHook
-	sseOpenHook = func(id string) { _, _ = ts.srv.deps.Authz.RevokeShareViewers(id, ts.srv.deps.Clock.Wall()) }
-	defer func() { sseOpenHook = prev }()
-	rec := ts.do("GET", "/api/sessions/bb/events/stream", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
-	if rec.Body.String() != "data: {\"type\":\"viewer_access_revoked\",\"reason\":\"viewer access revoked\"}\n\n" {
-		t.Fatalf("body %q", rec.Body.String())
+func TestRevokeWhileAReaderIsLetIn(t *testing.T) {
+	ts := revokingServer(t)
+	for _, path := range []string{"events/stream", "events/watch?timeout_ms=30000", "snapshot?wait_ms=10000"} {
+		rec := ts.do("GET", "/api/sessions/bb/"+path, "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
+		if rec.Code != http.StatusForbidden || rec.Body.String() != `{"detail":"insufficient privileges"}`+"\n" {
+			t.Errorf("%s: %d %q", path, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -454,10 +473,10 @@ func TestALongPollInFlightWhenItsViewerIsRevokedAnswers403(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
 	timer := time.AfterFunc(50*time.Millisecond, func() {
-		_, _ = ts.srv.deps.Authz.RevokeShareViewers("bb", ts.srv.deps.Clock.Wall())
+		_ = ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders())
 	})
 	defer timer.Stop()
-	rec := ts.do("GET", "/api/sessions/bb/events/watch?timeout_ms=500", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
+	rec := ts.do("GET", "/api/sessions/bb/events/watch?timeout_ms=30000", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("revoked mid-poll: %d %s", rec.Code, rec.Body.String())
 	}

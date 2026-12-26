@@ -23,6 +23,7 @@ use super::pathvalidate::{invalid_worker_params, path_params};
 use super::routes_tunnels::{resolve_share_principal, resolve_tunnel_worker};
 use super::state::AppState;
 use super::testmode;
+use super::visits::{door_of, guard, Open};
 use crate::serverauth::{
     extract_bearer_token, AuthRequest, Capability, Principal, Role, ANONYMOUS, API_KEY_HEADER,
 };
@@ -160,7 +161,7 @@ async fn configured(state: &AppState, request: &AuthRequest) -> Option<Principal
 }
 
 /// The worker the hub admits with this request's bearer token.
-fn worker(state: &AppState, path: &str, request: &AuthRequest) -> Option<Principal> {
+fn worker_of(state: &AppState, path: &str, request: &AuthRequest) -> Option<Principal> {
     let token = extract_bearer_token(request).unwrap_or_default();
     if !path.starts_with("/ws/worker/") || !state.hub.admits_worker(token) {
         return None;
@@ -170,12 +171,22 @@ fn worker(state: &AppState, path: &str, request: &AuthRequest) -> Option<Princip
     Some(principal)
 }
 
+/// Notes a request at a door behind which something stays open. This comes
+/// before anybody is asked who it is, so that nothing changes unnoticed.
+fn opened(state: &AppState, request: &Request, path: &str) -> Option<Arc<Open>> {
+    let is_websocket = is_websocket(request.headers());
+    let (session_id, door) = door_of(is_websocket, request.method(), path)?;
+    Some(Arc::new(state.visits.open(session_id, door)))
+}
+
 /// Lets only an authenticated caller through, whom it attaches.
 pub(super) async fn require_http(
     State(state): State<AppState>,
     mut request: Request,
     next: Next,
 ) -> Response {
+    let path = decoded_path(&request);
+    let open = opened(&state, &request, &path);
     if let Some((gateways, knock)) = knocks(&state, &request) {
         let login = match gateways.admit(&state, knock).await {
             Ok(login) => login,
@@ -194,9 +205,11 @@ pub(super) async fn require_http(
         return next.run(request).await;
     }
     let credentials = auth_request(&request);
-    let share = resolve_share_principal(&state, &decoded_path(&request), &credentials);
+    let share = resolve_share_principal(&state, &path, &credentials);
     let mut principal = configured(&state, &credentials).await;
+    let mut link_token = None;
     if let Some((held, link)) = share {
+        link_token = Some(link.token.clone());
         request.extensions_mut().insert(link);
         principal = Some(Principal::with_link(principal, held));
     }
@@ -205,9 +218,18 @@ pub(super) async fn require_http(
         super::log_info("authn_denied surface=http");
         return ApiError::unauthenticated().into_response();
     };
-    let principal = AuthPrincipal(Arc::new(principal));
-    request.extensions_mut().insert(principal);
-    next.run(request).await
+    let principal = Arc::new(principal);
+    let attached = AuthPrincipal(Arc::clone(&principal));
+    request.extensions_mut().insert(attached);
+    let Some(open) = open else {
+        return next.run(request).await;
+    };
+    open.note(|who| {
+        who.principal = Some(principal);
+        who.link_token = link_token;
+    });
+    request.extensions_mut().insert(Arc::clone(&open));
+    guard(open, next.run(request)).await
 }
 
 /// The same for a WebSocket route: test mode, a share cookie beside the
@@ -222,6 +244,8 @@ pub(super) async fn require_websocket(
     if !is_websocket(request.headers()) {
         return ApiError::not_found("Not Found").into_response();
     }
+    let path = decoded_path(&request);
+    let open = opened(&state, &request, &path);
     if let Some((gateways, knock)) = knocks(&state, &request) {
         // At this door a key that opens nothing is an error, never nobody.
         let login = gateways.admit(&state, knock).await;
@@ -238,24 +262,33 @@ pub(super) async fn require_websocket(
                 return refusal.into_response();
             }
         };
-        let principal = AuthPrincipal(Arc::new(login.principal()));
-        request.extensions_mut().insert(principal);
-        request
-            .extensions_mut()
-            .insert(Arc::new(gateways.opened(login)));
+        let principal = Arc::new(login.principal());
+        if let Some(open) = open {
+            open.note(|who| who.principal = Some(Arc::clone(&principal)));
+            request.extensions_mut().insert(open);
+        }
+        let watched = Arc::new(gateways.opened(login));
+        let extensions = request.extensions_mut();
+        extensions.insert(AuthPrincipal(principal));
+        extensions.insert(watched);
         return next.run(request).await;
     }
     let credentials = auth_request(&request);
-    let path = decoded_path(&request);
+    let mut link_token = None;
+    let mut agent_token = None;
     let principal = if state.test_mode {
         Some(testmode::principal())
-    } else if let Some((held, _)) = resolve_share_principal(&state, &path, &credentials) {
+    } else if let Some((held, link)) = resolve_share_principal(&state, &path, &credentials) {
+        link_token = Some(link.token);
         let own = configured(&state, &credentials).await;
         Some(Principal::with_link(own, held))
     } else {
-        let worker = resolve_tunnel_worker(&state, &path, &credentials)
-            .or_else(|| worker(&state, &path, &credentials));
-        match worker {
+        let agent = resolve_tunnel_worker(&state, &path, &credentials);
+        let worker = agent.map(|(agent, own_token)| {
+            agent_token = own_token;
+            agent
+        });
+        match worker.or_else(|| worker_of(&state, &path, &credentials)) {
             Some(worker) => Some(worker),
             None => configured(&state, &credentials).await,
         }
@@ -265,8 +298,17 @@ pub(super) async fn require_websocket(
         super::log_info("authn_denied surface=websocket");
         return ApiError::unauthenticated_websocket().into_response();
     };
-    let principal = AuthPrincipal(Arc::new(principal));
-    request.extensions_mut().insert(principal);
+    let principal = Arc::new(principal);
+    // Test mode has nobody who could lose a right.
+    if let Some(open) = open.filter(|_| !state.test_mode) {
+        open.note(|who| {
+            who.principal = Some(Arc::clone(&principal));
+            who.link_token = link_token;
+            who.agent_token = agent_token;
+        });
+        request.extensions_mut().insert(open);
+    }
+    request.extensions_mut().insert(AuthPrincipal(principal));
     next.run(request).await
 }
 

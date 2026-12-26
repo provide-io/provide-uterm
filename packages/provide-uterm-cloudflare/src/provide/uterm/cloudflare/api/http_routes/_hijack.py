@@ -10,6 +10,9 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.cloudflare.api._numbers import int_or
+from provide.uterm.cloudflare.auth.visitor import SIGNED_OUT
+
+from provide.uterm.identity import identity_of
 
 from ._shared import (
     _MAX_INPUT_CHARS,
@@ -69,13 +72,22 @@ async def route_hijack(
         # Hijack requires admin role.
         if await runtime.browser_role_for_request(request) != "admin":
             return json_response({"error": "admin role required"}, status=403)
+        visitor = await runtime.visitor_of(request)
         payload = await runtime.request_json(request)
         owner = str(payload.get("owner") or "operator")
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        acquired_by = await runtime.identity_for_request(request)
+        acquired_by = identity_of(visitor.principal)
         async with runtime.input_delivery_guard():
+            end = runtime.end_of(visitor, "admin")
+            if end is not None:
+                # They have lost the right to it since they were let in.
+                return (
+                    json_response({"error": "authentication required"}, status=401)
+                    if end is SIGNED_OUT
+                    else json_response({"error": "forbidden"}, status=403)
+                )
             active = runtime.hijack.session
             # The label is the caller's own word. Only who acquired the lease
             # renews it, and a browser's lease is nobody's to renew here.
@@ -86,6 +98,7 @@ async def route_hijack(
                 return json_response({"error": result.error}, status=409)
             result.session.acquired_by = acquired_by
             runtime.persist_lease(result.session)
+            runtime.remember_holder(result.session.hijack_id, visitor)
             # Only send pause on a fresh acquisition; a same-owner renewal leaves the
             # worker already paused and a redundant pause frame could confuse workers
             # that track pause/resume counts or that need to acknowledge a new hijack_id.
@@ -114,7 +127,8 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        acquired_by = await runtime.identity_for_request(request)
+        visitor = await runtime.visitor_of(request)
+        acquired_by = identity_of(visitor.principal)
         async with runtime.input_delivery_guard():
             session = runtime.hijack.session
             if session is not None and session.acquired_by is not None and session.acquired_by != acquired_by:
@@ -124,6 +138,7 @@ async def route_hijack(
             if not result.ok:
                 return json_response({"error": result.error}, status=409)
             runtime.persist_lease(result.session)
+            runtime.carry_over(visitor)
         await runtime.broadcast_hijack_state()
         return json_response(
             {
@@ -158,6 +173,7 @@ async def route_hijack(
         hijack_id = _extract_hijack_id(path)
         if not hijack_id:
             return json_response({"error": "not_found", "path": path}, status=404)
+        visitor = await runtime.visitor_of(request)
         async with runtime.input_delivery_guard():
             if not runtime.hijack.can_send_input(hijack_id):
                 return json_response({"error": "not_hijack_owner"}, status=403)
@@ -167,6 +183,7 @@ async def route_hijack(
             ok = await runtime.push_worker_control("step", owner=owner, lease_s=0)
             if not ok:
                 return json_response({"error": "no_worker"}, status=409)
+            runtime.carry_over(visitor)
         return json_response(
             {
                 "ok": True,
@@ -295,6 +312,7 @@ async def _handle_hijack_send(
                 error_payload["max"] = int(exc.max_length or _MAX_REGEX_LEN)
             return json_response(error_payload, status=400)
     screen = runtime.last_snapshot
+    visitor = await runtime.visitor_of(request)
     if expect_prompt_id or expect_regex_obj:
         if not runtime.hijack.can_send_input(hijack_id):
             return json_response({"error": "not_hijack_owner"}, status=403)
@@ -318,6 +336,7 @@ async def _handle_hijack_send(
         ok = await runtime.push_worker_input(data)
         if not ok:
             return json_response({"error": "no_worker"}, status=409)
+        runtime.carry_over(visitor)
     return json_response(
         {
             "ok": True,

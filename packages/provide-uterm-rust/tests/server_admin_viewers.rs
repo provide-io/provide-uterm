@@ -8,11 +8,7 @@
 
 mod server_support;
 
-use axum::extract::State;
-use axum::response::Response;
-use axum::routing::get;
 use futures_util::StreamExt as _;
-use provide_uterm::server::{AppState, AuthPrincipal, RouteGroup, WorkerId, WsUpgrade};
 use provide_uterm::serverauth::{Principal, Role};
 use serde_json::{json, Value};
 use server_support::{config, token, within, Reply, TestServer};
@@ -20,34 +16,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
-fn probes(state: &AppState) -> RouteGroup {
-    RouteGroup::new(state).websocket("/t/watch/{worker_id}", get(watch))
-}
-
-/// Registers a browser with the hub and says as what.
-async fn watch(
-    State(state): State<AppState>,
-    principal: AuthPrincipal,
-    WorkerId(id): WorkerId,
-    upgrade: WsUpgrade,
-) -> Response {
-    upgrade.accept(move |sender, mut reader| async move {
-        let browser = state.admit_browser(&id, sender.clone(), &principal);
-        let hub = &state.hub;
-        let role = hub.resolve_role_for_browser(browser.conn(), &id).await;
-        let Ok(role) = role else { return };
-        let registered = hub.register_browser(&id, browser.conn(), role, false).await;
-        assert!(registered.is_ok());
-        let _ = sender.send_text(role.as_str()).await;
-        while reader.next().await.is_some() {}
-        let _ = hub
-            .cleanup_browser_disconnect(&id, browser.conn(), false)
-            .await;
-    })
-}
-
 async fn start() -> TestServer {
-    let server = TestServer::start_with(config(), |builder| builder.routes(probes)).await;
+    let server = TestServer::start(config()).await;
     server.add_session("demo", Some("oper1"), "public");
     server.add_session("other", Some("oper1"), "public");
     server
@@ -58,7 +28,7 @@ fn share(session: &str, who: &str) -> String {
 }
 
 async fn join(server: &TestServer, session: &str, token: &str) -> Socket {
-    let path = format!("/t/watch/{session}");
+    let path = format!("/ws/browser/{session}/term");
     let mut socket = server.websocket(&path, token).await.unwrap();
     let hello = within(socket.next()).await.unwrap().unwrap();
     assert!(matches!(hello, Message::Text(_)), "{hello:?}");
@@ -77,8 +47,10 @@ async fn closed(socket: &mut Socket) -> (u16, String) {
 async fn revoke(server: &TestServer, session: &str, token: &str, body: &str) -> Reply {
     let path = format!("/api/sessions/{session}/viewers/revoke");
     let bearer = format!("Bearer {token}");
-    // No content type: the reference reads the body whatever it is called.
-    let headers = [("Authorization", bearer.as_str())];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
     server.raw("POST", &path, &headers, body).await
 }
 

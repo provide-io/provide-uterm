@@ -56,7 +56,7 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a browser that takes nothing is kept.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long connections get to end when the command stops.
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// Accept failures in a row before the listener is given up.
 const MAX_ACCEPT_ERRORS: u32 = 100;
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);

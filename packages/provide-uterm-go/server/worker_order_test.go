@@ -183,7 +183,7 @@ func TestAConnectionThatIsNoWorkerIsClosed(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/tunnel" {
-			ts.srv.tunnelRecvLoop(r.Context(), conn, "w9", &tunnelWorkerConn{wsBase: wsBase{conn: conn}}, terminalText{})
+			ts.srv.tunnelRecvLoop(r.Context(), "w9", &tunnelWorkerConn{wsBase: wsBase{conn: conn}}, terminalText{})
 		} else {
 			ts.srv.workerRecvLoop(r.Context(), conn, "w9", &workerConn{wsBase{conn: conn}})
 		}

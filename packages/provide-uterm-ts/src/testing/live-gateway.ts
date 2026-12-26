@@ -17,7 +17,7 @@ import { type RunningSshGateway, type SshGatewayOptions, startSshGateway } from 
 import type { BootstrappedServer } from "../server/bootstrap.ts";
 import { type ServedApp, serveApp } from "../server/node-http.ts";
 import { JWT_AUTH } from "./jwt-auth.ts";
-import { ask, bearer, NOW, serve } from "./served.ts";
+import { ask, bearer, madeEarlier, NOW, serve } from "./served.ts";
 
 const LOOPBACK = "127.0.0.1";
 export const ALICE = bearer("alice", ["operator"]);
@@ -49,6 +49,10 @@ export interface Live {
   client: ServerClient;
   gateway: RunningSshGateway;
   keys: GatewayKeys;
+  /** The clock of all of them. */
+  clock: { now: number };
+  /** End the server, and put a new one on its port that knows the same keys. */
+  restart(): Promise<BootstrappedServer>;
   addKey(key: Key, who?: Record<string, string>, more?: Record<string, unknown>): Promise<string>;
 }
 
@@ -70,11 +74,23 @@ export async function live(options: Partial<SshGatewayOptions> = {}): Promise<Li
     { session_id: "bobs", display_name: "The bobs", visibility: "private", owner: "bob" },
   ];
   const auth = { ...JWT_AUTH, gateways: [{ id: "office", public_key: keys.publicPem }] };
-  const server = serve(sessions, { auth, server: { public_base_url: url } });
-  later.app = server.app;
-  const stop = await server.app.start();
-  await ask(server, "POST", "/api/sessions/lobby/connect");
-  const client = new ServerClient({ url, gatewayId: "office", key: keys.passKey, now: () => NOW });
+  const plane = { backend: "sqlite", database_url: `sqlite:///${join(scratch(), "state.db")}` };
+  const document = { auth, server: { public_base_url: url }, control_plane: plane };
+  const clock = { now: NOW };
+  let stop = async () => {};
+  const start = async (one: BootstrappedServer) => {
+    later.app = one.app;
+    stop = await one.app.start();
+    await ask(one, "POST", "/api/sessions/lobby/connect");
+    return one;
+  };
+  const server = await start(
+    madeEarlier(
+      (now) => serve(sessions, document, { now }),
+      () => clock.now,
+    ),
+  );
+  const client = new ServerClient({ url, gatewayId: "office", key: keys.passKey, now: () => clock.now });
   const gateway = await startSshGateway({ server: client, keys, bind: LOOPBACK, port: 0, ...options });
   onTestFinished(async () => {
     await gateway.close();
@@ -87,6 +103,11 @@ export async function live(options: Partial<SshGatewayOptions> = {}): Promise<Li
     client,
     gateway,
     keys,
+    clock,
+    async restart() {
+      await stop();
+      return start(serve(sessions, document, { now: () => clock.now }));
+    },
     async addKey(key, who = ALICE, more = {}) {
       const { status, body } = await ask(
         server,

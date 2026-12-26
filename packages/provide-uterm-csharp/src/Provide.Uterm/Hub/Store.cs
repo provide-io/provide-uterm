@@ -260,7 +260,7 @@ public sealed class StateStore
         lock (_buffersGate)
         {
             var buf = (_inputBuffers.TryGetValue(ws, out var existing) ? existing : "") + data;
-            if (buf.Length > _maxBufferChars)
+            if (CodePoints.Count(buf) > _maxBufferChars)
             {
                 _inputBuffers.Remove(ws);
                 return ("", false);

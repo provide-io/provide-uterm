@@ -36,7 +36,7 @@ public sealed partial class UtermServer
         Principal p;
         string? role;
         var onlyWatches = false;
-        if (testMode)
+        if (testMode && !CameThroughGateway(ctx))
         {
             p = new Principal { SubjectId = "test-admin", Roles = StringSet.Of("admin") };
             role = "admin";
@@ -84,7 +84,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches);
+        var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches, VisitOf(ctx)?.Grounds.LinkToken ?? "");
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
         try
@@ -114,8 +114,8 @@ public sealed partial class UtermServer
                 (Dictionary<string, object?>?)state["initial_snapshot"],
                 _deps.Hub.PreparePolicyContext(workerId, conn, "output"),
                 ctx.RequestAborted).ConfigureAwait(false);
-            var resumeToken = _resumeTokens.Mint(workerId, role);
-            BindResumeToken(conn, resumeToken);
+            var resumeToken = await _resumeTokens.MintAsync(workerId, role, conn.Holder).ConfigureAwait(false);
+            await BindResumeTokenAsync(conn, resumeToken).ConfigureAwait(false);
             var hello = BrowserHello(workerId, role, state, resumeToken);
             if (!onlyWatches) hello["presence_enabled"] = true;
             await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(hello), ctx.RequestAborted).ConfigureAwait(false);
@@ -233,7 +233,7 @@ public sealed partial class UtermServer
             // Make the single-use token reclaimable before the worker resume
             // can block. A matching reclaim coordinates with that in-flight
             // resume through the hub reservation.
-            FinishResumeToken(conn, ownershipVersion);
+            await FinishResumeTokenAsync(conn, ownershipVersion).ConfigureAwait(false);
             if (ownershipVersion is not null)
             {
                 _ = await _deps.Hub.Conn.ResumeWorkerIfOwnershipUnchangedAsync(
@@ -335,19 +335,7 @@ public sealed partial class UtermServer
                 await ReleaseHijackAsync(workerId, conn, ct).ConfigureAwait(false);
                 break;
             case "hijack_step":
-                if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null)
-                {
-                    _ = await _deps.Hub.Conn.SendWorkerAsync(
-                        workerId,
-                        new Dictionary<string, object?>
-                        {
-                            ["type"] = "control",
-                            ["action"] = "step",
-                            ["source"] = "dashboard",
-                            ["ts"] = _clock.Wall(),
-                        },
-                        ct).ConfigureAwait(false);
-                }
+                await StepAsync(workerId, conn, ct).ConfigureAwait(false);
                 break;
             case "snapshot_req":
                 // Another's request would disturb the holder of a lease, who waits for a prompt.
@@ -477,6 +465,7 @@ public sealed partial class UtermServer
         });
         try
         {
+            await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
             while (ws.State == WebSocketState.Open)
             {
                 WebSocketMessage message;
@@ -533,9 +522,7 @@ public sealed partial class UtermServer
             await _deps.Hub.Conn.ReconcileWorkerDisconnectAsync(workerId, conn)
                 .ConfigureAwait(false);
 
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.NormalClosure, "bye")
-                .ConfigureAwait(false);
+            await CloseWorkerAsync(workerId, ws).ConfigureAwait(false);
         }
     }
 
@@ -558,12 +545,17 @@ public sealed partial class UtermServer
         /// </summary>
         public Principal Principal { get; }
 
+        /// <summary>Whom its resume tokens are given to.</summary>
+        public string Holder { get; init; } = "";
+
         /// <summary>What a browser may do here; a resume can lower it.</summary>
         public string Role { get; set; } = "viewer";
 
         public string SubjectId => Principal.SubjectId;
 
         public string? TenantId => Principal.TenantId;
+
+        public virtual bool IsTunnel => false;
 
         public bool OnlyWatches { get; init; }
 
@@ -611,6 +603,8 @@ public sealed partial class UtermServer
 
         public void Abort() => _ws.Abort();
 
+        public void Replaced() => _ = CloseOutputAsync(ReplacedCode, ReplacedReason);
+
         public virtual Task SendTextAsync(string payload, CancellationToken cancellationToken = default) =>
             SendAsync(Encoding.UTF8.GetBytes(payload), WebSocketMessageType.Text, cancellationToken);
 
@@ -639,6 +633,8 @@ public sealed partial class UtermServer
     /// </remarks>
     private sealed class TunnelAgentConn(WebSocket ws) : BrowserWsConn(ws)
     {
+        public override bool IsTunnel => true;
+
         public override Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
         {
             var typed = string.Concat(new ControlFrameDecoder().Feed(payload).OfType<DataChunk>().Select(chunk => chunk.Data));

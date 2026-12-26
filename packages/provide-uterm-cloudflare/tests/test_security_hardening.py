@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from cf_reader_double import Comer
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
@@ -86,7 +87,7 @@ async def test_decode_jwt_rejects_future_nbf_outside_skew() -> None:
         )
 
 
-class _Runtime:
+class _Runtime(Comer):
     def __init__(self) -> None:
         self.worker_id = "w1"
         self.meta: dict = {

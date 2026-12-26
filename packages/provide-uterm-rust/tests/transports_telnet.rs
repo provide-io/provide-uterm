@@ -327,7 +327,10 @@ async fn overflow(transport: &TelnetTransport, peer: &mut DuplexStream) -> Trans
 }
 
 /// A stream whose reads and writes fail as told.
+#[derive(Default)]
 struct Broken {
+    /// What came in before that.
+    said: Vec<u8>,
     read: Option<io::ErrorKind>,
     write: Option<io::ErrorKind>,
 }
@@ -336,8 +339,12 @@ impl AsyncRead for Broken {
     fn poll_read(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
-        _: &mut ReadBuf<'_>,
+        into: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if !self.said.is_empty() {
+            into.put_slice(&std::mem::take(&mut self.get_mut().said));
+            return Poll::Ready(Ok(()));
+        }
         self.read
             .map_or(Poll::Pending, |kind| Poll::Ready(Err(kind.into())))
     }
@@ -386,6 +393,7 @@ async fn closes_are_attributed_as_in_the_vectors() {
             let stream = Broken {
                 read: (operation == "receive").then_some(kind),
                 write: (operation == "send").then_some(kind),
+                ..Broken::default()
             };
             let transport = TelnetTransport::new();
             let options = ConnectOptions::default();
@@ -413,6 +421,82 @@ async fn closes_are_attributed_as_in_the_vectors() {
         );
         assert_eq!(close.reason, text(&case["reason"]), "{}", case["name"]);
     }
+}
+
+async fn broken(said: &[u8], read: Option<io::ErrorKind>) -> TelnetTransport {
+    let stream = Broken {
+        said: said.to_vec(),
+        read,
+        write: Some(io::ErrorKind::BrokenPipe),
+    };
+    let transport = TelnetTransport::new();
+    let options = ConnectOptions::default();
+    transport.attach(stream, None, &options).await.unwrap();
+    transport
+}
+
+/// A question among it is not answered any more, and takes nothing along.
+#[tokio::test]
+async fn what_the_peer_said_last_outlives_a_failed_send() {
+    let transport = broken(
+        b"last \xff\xfd\x18words",
+        Some(io::ErrorKind::ConnectionReset),
+    )
+    .await;
+    let error = closed(transport.send(b"x").await.unwrap_err());
+    assert_eq!(error.message, "Send failed");
+    assert!(!transport.is_connected());
+    let again = transport.send(b"x").await.unwrap_err();
+    assert!(matches!(again, TransportError::NotConnected), "{again}");
+    let resized = transport.set_size(1, 1).await.unwrap_err();
+    assert!(matches!(resized, TransportError::NotConnected), "{resized}");
+    assert_eq!(transport.receive(4096, SOON).await.unwrap(), b"last words");
+    let end = closed(transport.receive(4096, SOON).await.unwrap_err());
+    assert_eq!(end.close.initiator, CloseInitiator::Remote);
+    let over = transport.receive(4096, SOON).await.unwrap_err();
+    assert!(matches!(over, TransportError::NotConnected), "{over}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_that_does_not_come_after_a_failed_send_is_given_up() {
+    let transport = broken(b"", None).await;
+    let hour = Duration::from_secs(3600);
+    let started = tokio::time::Instant::now();
+    let failing = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        transport.send(b"x").await.unwrap_err()
+    };
+    let (received, failed) = tokio::join!(transport.receive(4096, hour), failing);
+    assert_eq!(started.elapsed().as_secs(), 3);
+    assert_eq!(closed(received.unwrap_err()).close, closed(failed).close);
+}
+
+/// Nor is one waited for that never stops talking.
+#[tokio::test(start_paused = true)]
+async fn a_peer_that_goes_on_talking_after_a_failed_send_is_left() {
+    let (near, mut far) = duplex(64);
+    let transport = TelnetTransport::new();
+    let options = ConnectOptions::default();
+    transport.attach(near, None, &options).await.unwrap();
+    closed(transport.send(&[b'x'; 1000]).await.unwrap_err());
+    let talking = async {
+        while far.write_all(b"still here").await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let listening = async {
+        let mut heard = 0;
+        while let Ok(data) = transport.receive(4096, SOON).await {
+            heard += data.len();
+        }
+        heard
+    };
+    let listening = tokio::time::timeout(SOON, listening);
+    let heard = tokio::select! {
+        heard = listening => heard.unwrap(),
+        () = talking => 0,
+    };
+    assert!(heard >= 100, "{heard}");
 }
 
 // Go's live tests, over loopback.

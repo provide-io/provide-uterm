@@ -49,11 +49,14 @@ class TestTelnetSessionConnector:
         assert not c.is_connected()
 
     @pytest.mark.asyncio
-    async def test_is_connected_delegates_to_transport(self) -> None:
+    async def test_a_lost_connection_ends_the_session_once_it_is_read_out(self) -> None:
         t = _make_mock_transport(connected=False)
+        t.receive = AsyncMock(side_effect=[b"last words", ConnectionError("closed")])
         c = self._make(transport=t)
-        # Even after start() sets _connected=True, transport says False
         c._connected = True
+        assert c.is_connected()
+        assert (await c.poll_messages())[0]["data"] == "last words"
+        assert await c.poll_messages() == []
         assert not c.is_connected()
 
     @pytest.mark.asyncio

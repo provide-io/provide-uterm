@@ -169,11 +169,7 @@ async fn knock(client: &ServerClient) -> [Result<(), Refusal>; 3] {
     let known = client.is_known(&by).await;
     let person = client.person(&by).await;
     let opened = client.open(&by, "s").await;
-    [
-        known.map(|_| ()).map_err(Refusal::from),
-        person.map(|_| ()),
-        opened.map(|_| ()),
-    ]
+    [known.map(|_| ()), person.map(|_| ()), opened.map(|_| ())]
 }
 
 // --- where it goes ---
@@ -293,7 +289,7 @@ async fn who_somebody_is() {
 
 #[tokio::test]
 async fn an_answer_may_be_long_but_not_longer() {
-    for (more, known) in [(0, Ok(true)), (1, Err(NoAnswer))] {
+    for (more, known) in [(0, Ok(true)), (1, Err(Refusal::NoAnswer))] {
         let room = 4 * 1024 * 1024 + more;
         let known_so = r#"{"known": true}"#;
         let body = " ".repeat(room - known_so.len()) + known_so;
@@ -324,6 +320,29 @@ async fn nobody_is_let_in_who_may_not() {
     assert_eq!(knock(&client).await, refused);
 }
 
+/// The session is one that a server may no longer have, at the third door.
+#[tokio::test]
+async fn a_server_may_have_no_ssh_login() {
+    for not_found in [
+        said(404, &json!({"detail": "Not Found"})),
+        said(
+            404,
+            &json!({"known": true, "subject": "a", "role": "viewer", "sessions": []}),
+        ),
+        answer(404, b"not found", &[]),
+        answer(404, b"", &[]),
+    ] {
+        let server = Fake::new(not_found).await;
+        let (client, _) = client(&server.url, None);
+        let refused = [
+            Err(Refusal::NoSshLogin),
+            Err(Refusal::NoSshLogin),
+            Err(Refusal::NoAnswer),
+        ];
+        assert_eq!(knock(&client).await, refused);
+    }
+}
+
 #[tokio::test]
 async fn what_is_no_answer_is_never_taken_for_a_yes() {
     let person = |more: Value| {
@@ -342,6 +361,10 @@ async fn what_is_no_answer_is_never_taken_for_a_yes() {
     let mut answers = vec![
         said(429, &json!({"detail": "too many requests"})),
         said(500, &good),
+        said(
+            503,
+            &json!({"detail": "the server has just started: try again in a moment"}),
+        ),
         said(201, &good),
         redirect,
         packed,
@@ -380,7 +403,7 @@ async fn an_answer_that_never_ends_is_not_waited_for() {
     let server = Fake::start(begun, true, None).await;
     let (client, _) = client(&server.url, None);
     let client = client.waiting(Duration::from_millis(100));
-    assert_eq!(client.is_known(&visitor()).await, Err(NoAnswer));
+    assert_eq!(client.is_known(&visitor()).await, Err(Refusal::NoAnswer));
     let silent = Fake::start(Vec::new(), true, None).await;
     let (client, _) = self::client(&silent.url, None);
     let client = client.waiting(Duration::from_millis(100));

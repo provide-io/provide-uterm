@@ -4,7 +4,9 @@
 //! The WebSocket tunnel client. Port of `provide.uterm.tunnel.client`.
 
 use std::fmt;
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
@@ -25,10 +27,15 @@ use super::protocol::{
     decode_frame, encode_control, encode_frame, Frame, ProtocolError, FLAG_DATA, FLAG_EOF,
 };
 use crate::defaults;
+use crate::serverauth::ssh_key_text::without_controls;
 use crate::serverauth::Route;
 
 /// The reference's reconnect delays in seconds; the last one repeats.
 pub const BACKOFF_SCHEDULE: [u64; 5] = [1, 2, 5, 10, 30];
+/// How long the server has to answer a goodbye.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Between two looks at whether a connection is still there.
+const LOOK_INTERVAL: Duration = Duration::from_millis(400);
 /// Largest message accepted from the server (the reference client's limit).
 pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
 /// Largest message the client sends.
@@ -82,6 +89,23 @@ pub enum ClientError {
     Transport(#[from] Box<tungstenite::Error>),
 }
 
+/// The server has ended a tunnel that was up.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub struct TunnelEnded {
+    /// What it said when it did, fit to be shown; often nothing at all.
+    pub why: String,
+}
+
+impl fmt::Display for TunnelEnded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the server has ended the tunnel")?;
+        if self.why.is_empty() {
+            return Ok(());
+        }
+        write!(f, ": {}", self.why)
+    }
+}
+
 type Result<T> = std::result::Result<T, ClientError>;
 
 /// Time and size bounds of a connection.
@@ -91,7 +115,7 @@ pub struct ClientOptions {
     pub open_timeout: Duration,
     /// Bound on one send.
     pub write_timeout: Duration,
-    /// Bound on the closing handshake.
+    /// Bound on ending the connection, with all that this takes.
     pub close_timeout: Duration,
     /// Silence after which a waiting receive pings the server.
     pub ping_interval: Duration,
@@ -106,7 +130,7 @@ impl Default for ClientOptions {
         Self {
             open_timeout: Duration::from_secs_f64(defaults::WS_OPEN_TIMEOUT),
             write_timeout: Duration::from_secs_f64(defaults::WS_OPEN_TIMEOUT),
-            close_timeout: Duration::from_secs(defaults::WS_CLOSE_TIMEOUT),
+            close_timeout: CLOSE_TIMEOUT,
             ping_interval: Duration::from_secs(defaults::WS_PING_INTERVAL),
             ping_timeout: Duration::from_secs(defaults::WS_PING_TIMEOUT),
             max_message_bytes: MAX_MESSAGE_BYTES,
@@ -159,6 +183,8 @@ pub struct Client {
     /// Bumped by `connect` and `close` to release a waiting receive.
     epoch: watch::Sender<u64>,
     connected: AtomicBool,
+    /// What the server said when it closed the connection.
+    why: std::sync::Mutex<String>,
 }
 
 impl fmt::Debug for Client {
@@ -223,6 +249,7 @@ impl Client {
             reader: Mutex::new(None),
             epoch: watch::Sender::new(0),
             connected: AtomicBool::new(false),
+            why: std::sync::Mutex::default(),
         })
     }
 
@@ -316,6 +343,7 @@ impl Client {
         let (socket, _) = timeout(self.options.open_timeout, open)
             .await
             .map_err(|_| ClientError::Timeout("connect"))??;
+        self.why().clear();
         let (sink, stream) = socket.split();
         self.epoch.send_modify(|e| *e = e.wrapping_add(1));
         *self.writer.lock().await = Some(sink);
@@ -330,6 +358,19 @@ impl Client {
 
     /// Closes the connection. Safe to call when not connected.
     pub async fn close(&self) {
+        // The peer may be gone, or take nothing any more: closing is best effort.
+        let _ = timeout(self.options.close_timeout, self.say_goodbye()).await;
+        self.connected.store(false, Ordering::SeqCst);
+        self.epoch.send_modify(|e| *e = e.wrapping_add(1));
+        // Nothing is left of it, however far that came.
+        let let_go = async {
+            *self.reader.lock().await = None;
+            *self.writer.lock().await = None;
+        };
+        let _ = timeout(self.options.close_timeout, let_go).await;
+    }
+
+    async fn say_goodbye(&self) {
         let sink = self.writer.lock().await.take();
         self.connected.store(false, Ordering::SeqCst);
         if let Some(mut sink) = sink {
@@ -337,21 +378,17 @@ impl Client {
                 code: CloseCode::Normal,
                 reason: "".into(),
             }));
-            // The peer may already be gone; closing is best effort.
-            let _ = timeout(self.options.close_timeout, sink.send(goodbye)).await;
+            let _ = sink.send(goodbye).await;
         }
         self.epoch.send_modify(|e| *e = e.wrapping_add(1));
         if let Some(mut reader) = self.reader.lock().await.take() {
             // Up to the server's answering close frame; the TCP close that
             // follows it is not worth waiting for.
-            let answer = async {
-                while let Some(Ok(message)) = reader.stream.next().await {
-                    if message.is_close() {
-                        break;
-                    }
+            while let Some(Ok(message)) = reader.stream.next().await {
+                if message.is_close() {
+                    break;
                 }
-            };
-            let _ = timeout(self.options.close_timeout, answer).await;
+            }
         }
     }
 
@@ -462,6 +499,7 @@ impl Client {
                     let (code, reason) = frame.map_or((None, String::new()), |f| {
                         (Some(u16::from(f.code)), f.reason.as_str().to_owned())
                     });
+                    reason.clone_into(&mut self.why());
                     // Send the queued answering close before dropping.
                     if let Some(sink) = self.writer.lock().await.as_mut() {
                         let _ = timeout(self.options.close_timeout, sink.flush()).await;
@@ -475,6 +513,44 @@ impl Client {
                 None => break self.lost(&mut guard, ClientError::NotConnected),
             }
         }
+    }
+
+    /// Waits for `work`, or for the loss of the connection, which nobody else
+    /// notices while nothing is received. Then it returns `None`.
+    pub(super) async fn while_connected<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let is_lost = async {
+            loop {
+                tokio::time::sleep(LOOK_INTERVAL).await;
+                // Whoever is gone answers the first with a reset, and the next fails.
+                let ping = Message::Ping(Vec::new().into());
+                if self.send_message(ping).await.is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            done = work => Some(done),
+            () = is_lost => None,
+        }
+    }
+
+    fn why(&self) -> MutexGuard<'_, String> {
+        self.why.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Why there is no connection any more.
+    ///
+    /// Whoever could not send learns it here: what the server said last may not
+    /// have been read yet.
+    pub async fn ended(&self) -> TunnelEnded {
+        if !self.connected() {
+            let rest = async { while self.recv_message().await.is_ok() {} };
+            let _ = timeout(self.options.close_timeout, rest).await;
+        }
+        // It is shown in a terminal, and it is not this program that wrote it.
+        let why = without_controls(&self.why()).trim().to_owned();
+        TunnelEnded { why }
     }
 
     fn lost<T>(&self, reader: &mut Option<Reader>, error: ClientError) -> Result<T> {

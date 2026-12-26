@@ -134,7 +134,7 @@ func TestADirectoryThatOthersControlIsNotRead(t *testing.T) {
 		dir := t.TempDir()
 		loginRecord(t, dir, 5, nil)
 		log := &recordingLogger{}
-		pi := NewPamIntegration(captureIn(spoil(dir)), newFakeRegistry(), nil, log)
+		pi := NewPamIntegration(captureIn(spoil(dir)), newFakeRegistry(), nil, nil, log)
 		if adopted, skipped := pi.AdoptLogins(context.Background()); adopted+skipped != 0 || !log.has("pam_capture_adopt_skipped") {
 			t.Errorf("%s: adopted %d, skipped %d, logged %v", reason, adopted, skipped, log.msgs)
 		}
@@ -162,7 +162,7 @@ func TestLoginsFoundAtStartupGetTheirSessions(t *testing.T) {
 	reg, log := newFakeRegistry(), &recordingLogger{}
 	reg.add("pam-alice-capture-6-1006", "alice", "private")
 	notify := filepath.Join(dir, "notify.sock")
-	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "capture", NotifySocket: &notify, CaptureOwner: "pam_user"}, reg, nil, log)
+	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "capture", NotifySocket: &notify, CaptureOwner: "pam_user"}, reg, nil, nil, log)
 	if adopted, skipped := pi.AdoptLogins(context.Background()); adopted != 2 || skipped != 1 {
 		t.Errorf("adopted %d, skipped %d", adopted, skipped)
 	}

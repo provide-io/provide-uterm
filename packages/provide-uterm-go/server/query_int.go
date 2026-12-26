@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -51,9 +52,39 @@ func boundedQueryInt(w http.ResponseWriter, r *http.Request, name string, preset
 	}
 	number, fault := readQueryInt(given[len(given)-1], least, most)
 	if fault != nil {
-		fault["loc"] = []string{"query", name}
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"detail": []any{fault}})
+		refuseQuery(w, name, fault)
 		return 0, false
 	}
 	return number, true
+}
+
+// boundedQueryText reports whether what r has as name, if anything, is of at most
+// most characters, and writes the refusal if it is not.
+func boundedQueryText(w http.ResponseWriter, r *http.Request, name string, most int) bool {
+	given := r.URL.Query()[name]
+	if len(given) == 0 {
+		return true
+	}
+	fault := queryTextFault(given[len(given)-1], most)
+	if fault != nil {
+		refuseQuery(w, name, fault)
+	}
+	return fault == nil
+}
+
+// queryTextFault is what the reference's framework says of a text of more than most
+// characters, nil if it is none.
+func queryTextFault(text string, most int) map[string]any {
+	if utf8.RuneCountInString(text) <= most {
+		return nil
+	}
+	return map[string]any{
+		"type": "string_too_long", "msg": fmt.Sprintf("String should have at most %d characters", most),
+		"input": text, "ctx": map[string]any{"max_length": most},
+	}
+}
+
+func refuseQuery(w http.ResponseWriter, name string, fault map[string]any) {
+	fault["loc"] = []string{"query", name}
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"detail": []any{fault}})
 }

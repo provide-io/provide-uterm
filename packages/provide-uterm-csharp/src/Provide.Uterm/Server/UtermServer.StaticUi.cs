@@ -48,7 +48,7 @@ public sealed partial class UtermServer
     private async Task<IResult> ServerPage(HttpContext ctx, string kind)
     {
         SetPageCookies(ctx, await Authenticate(ctx).ConfigureAwait(false), "operator");
-        return Html(_pages.Page(_deps.Config.Ui, kind, _deps.Config.Server.Title));
+        return Html(_pages.Page(_deps.Config.Ui, kind, _deps.Config.Server.Title, leadsToSshKeys: kind == "dashboard" && _gateways is not null));
     }
 
     /// <summary>A page about one session, for whoever may read it.</summary>

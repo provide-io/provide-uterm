@@ -656,3 +656,28 @@ fn the_hub_is_told_who_somebody_is() {
     };
     assert_eq!(told, want);
 }
+
+/// Section `sign_ins` of the corpus `withdrawn`: how long a sign-in is good.
+#[tokio::test]
+async fn a_sign_in_ends_when_its_token_does() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/withdrawn_golden.json"
+    );
+    let corpus = std::fs::read_to_string(path).unwrap();
+    let corpus: Value = serde_json::from_str(&corpus).unwrap();
+    let rows = corpus["sign_ins"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    for row in rows {
+        let auth = AuthConfig {
+            clock_skew_seconds: row["clock_skew_seconds"].as_i64().unwrap(),
+            ..jwt_config()
+        };
+        let token = token(json!({"exp": row["exp"]}));
+        let read = provider(auth).principal_from_jwt(&token).await;
+        let until = read.unwrap().signed_in_until.unwrap();
+        // Anything as far off as 2^53 is never.
+        let until = (until < 9_007_199_254_740_992.0).then_some(until);
+        assert_eq!(until, row["good_until"].as_f64(), "{row}");
+    }
+}

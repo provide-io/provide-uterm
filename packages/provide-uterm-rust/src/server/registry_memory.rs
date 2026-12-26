@@ -3,7 +3,7 @@
 
 //! A registry without connectors, for tests.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -12,7 +12,8 @@ use serde_json::{Map, Value};
 use super::models::{
     SessionAnnotation, SessionLifecycle, SessionListItem, SessionStatus, WatchParams,
 };
-use super::registry::{RegistryError, RegistryResult, SessionRegistry};
+use super::registry::{RegistryError, RegistryResult, SessionListener, SessionRegistry};
+use crate::pycompat::str_repr;
 use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition};
 
 struct Entry {
@@ -36,6 +37,7 @@ pub struct MemoryRegistry {
     sessions: Mutex<IndexMap<String, Entry>>,
     failure: Mutex<Option<RegistryError>>,
     calls: Mutex<Vec<String>>,
+    listener: OnceLock<Arc<dyn SessionListener>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -65,7 +67,14 @@ impl MemoryRegistry {
             events: Vec::new(),
         };
         let id = entry.definition.session_id.clone();
-        lock(&self.sessions).insert(id, entry);
+        lock(&self.sessions).insert(id.clone(), entry);
+        self.tell(|listener| listener.created(&id));
+    }
+
+    fn tell(&self, what: impl FnOnce(&dyn SessionListener)) {
+        if let Some(listener) = self.listener.get() {
+            what(&**listener);
+        }
     }
 
     /// Sets what [`SessionRegistry::last_snapshot`] and
@@ -195,13 +204,24 @@ impl SessionRegistry for MemoryRegistry {
         sessions.values_mut().map(item).collect()
     }
 
+    fn listen(&self, listener: Arc<dyn SessionListener>) {
+        let _ = self.listener.set(listener);
+    }
+
     async fn status(&self, session_id: &str) -> RegistryResult<SessionStatus> {
         self.called("status", session_id)?;
         self.with(session_id, describe)
     }
 
     async fn create(&self, payload: Map<String, Value>) -> RegistryResult<SessionStatus> {
+        let kind = payload.get("connector_type").and_then(Value::as_str);
+        let kind = kind.map(str::to_owned);
         let definition = parse(&ConfigValue::from(&Value::Object(payload)))?;
+        // A configuration may have blanks around it, a request may not.
+        if let Some(kind) = kind.filter(|kind| *kind != definition.connector_type) {
+            let refused = format!("no such connector_type: {}", str_repr(&kind));
+            return Err(RegistryError::Invalid(refused));
+        }
         let id = definition.session_id.clone();
         self.called("create", &id)?;
         {
@@ -229,12 +249,15 @@ impl SessionRegistry for MemoryRegistry {
         changes: Map<String, Value>,
     ) -> RegistryResult<SessionStatus> {
         self.called("update", session_id)?;
-        self.change(session_id, changes)
+        let changed = self.change(session_id, changes);
+        self.tell(|listener| listener.changed(session_id));
+        changed
     }
 
     async fn delete(&self, session_id: &str) -> RegistryResult<()> {
         self.called("delete", session_id)?;
         lock(&self.sessions).shift_remove(session_id);
+        self.tell(|listener| listener.changed(session_id));
         Ok(())
     }
 

@@ -11,16 +11,12 @@ type settingHandling string
 const (
 	// settingApplied is one that the server acts on.
 	settingApplied settingHandling = "applied"
-	// settingRefused is one that leaves a protection off, or loses data, that
-	// somebody believes is on or kept: any value but the default stops the
-	// server.
-	settingRefused settingHandling = "refused"
 	// settingWarned is one that is harmless to go without. Starting says that it
 	// has no effect.
 	settingWarned settingHandling = "warned"
 )
 
-// settingSupport is what this server does with a setting: which of the three, and
+// settingSupport is what this server does with a setting: which of the two, and
 // what for, or why not. The reason is read by an operator, after the name.
 type settingSupport struct {
 	handling settingHandling
@@ -28,7 +24,6 @@ type settingSupport struct {
 }
 
 func applied(reason string) settingSupport       { return settingSupport{settingApplied, reason} }
-func notServed(reason string) settingSupport     { return settingSupport{settingRefused, reason} }
 func withoutEffect(reason string) settingSupport { return settingSupport{settingWarned, reason} }
 func responseHeader(name string) settingSupport {
 	return applied("the " + name + " header of every response")
@@ -74,8 +69,6 @@ var settingSupports = map[string]settingSupport{
 	"auth.header_mode_acknowledged":            applied("lets auth.mode='header' start"),
 	"auth.require_jwt_in_production":           applied("holds the server to signed tokens in production"),
 	"auth.trusted_proxy_ips":                   applied("whose headers name a caller"),
-	"auth.upstream_proxy_secret":               withoutEffect("it checks no signature of an upstream proxy"),
-	"auth.require_upstream_proxy_secret":       notServed("it checks no signature of an upstream proxy"),
 	"auth.identity_provider":                   applied("who says who a caller is"),
 	"auth.delegate_roles":                      applied("whether a caller's roles are those of his token"),
 	"auth.webhook_idp_url":                     applied("the identity webhook"),
@@ -86,6 +79,8 @@ var settingSupports = map[string]settingSupport{
 	"auth.webhook_idp_forward_headers":         applied("which headers the identity webhook is told"),
 	"auth.webhook_idp_forward_cookies":         applied("which cookies the identity webhook is told"),
 	"auth.allow_adhoc_browser_observers":       applied("whether a session nobody defined may be watched"),
+	"auth.gateways":                            applied("the SSH gateways that people may log in through"),
+	"auth.ssh_key_max_idle_days":               applied("how long the SSH keys of somebody who does not sign in are good"),
 
 	"control_plane.backend":          applied("where its state is kept"),
 	"control_plane.database_url":     applied("the database its state is kept in"),
@@ -125,7 +120,7 @@ var settingSupports = map[string]settingSupport{
 	"security.referrer_policy":                 responseHeader("Referrer-Policy"),
 	"security.permissions_policy":              responseHeader("Permissions-Policy"),
 	"security.block_private_connector_targets": applied("which addresses a session may connect to"),
-	"security.ushell_block_private_addresses":  withoutEffect("this server runs no ushell session, so none asks the web"),
+	"security.ushell_block_private_addresses":  applied("which addresses the commands of ushell may reach"),
 	"security.default_session_visibility":      applied("who may see a session that does not say"),
 	"security.egress_proxy_url":                applied("what its webhooks are reached through"),
 

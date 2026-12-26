@@ -58,7 +58,7 @@ impl Default for ProxyLimits {
             body_timeout: Duration::from_secs(60),
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(5),
-            shutdown_grace: Duration::from_secs(5),
+            shutdown_grace: Duration::from_secs(2),
         }
     }
 }
@@ -364,10 +364,11 @@ impl InspectSession {
     }
 
     /// Serves the proxy on `listener` (bind it to loopback) and applies browser
-    /// actions, until `shutdown` completes.
+    /// actions, until the tunnel ends or `shutdown` completes.
     ///
     /// # Errors
     ///
+    /// [`InspectError::Lost`] once the tunnel has ended, or
     /// [`InspectError::Accept`] if the listener keeps failing.
     pub async fn serve(
         self: Arc<Self>,
@@ -380,8 +381,8 @@ impl InspectSession {
         let receiver = Arc::clone(&self);
         let actions = async move {
             receiver.receive_actions().await;
-            // The tunnel ending does not end the proxy.
-            std::future::pending::<()>().await;
+            // Nobody is there any more who looks at the traffic.
+            receiver.client.ended().await
         };
         let accept = async {
             let mut failures = 0u32;
@@ -413,7 +414,7 @@ impl InspectSession {
         let mut actions = std::pin::pin!(actions);
         let result = tokio::select! {
             result = accept => result,
-            () = actions.as_mut() => Ok(()),
+            ended = actions.as_mut() => Err(ended.into()),
             () = shutdown => Ok(()),
         };
         let _ = stop.send(true);

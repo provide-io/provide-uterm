@@ -32,7 +32,7 @@ public class TermSessionTransportCloseLiveTests
     private const int TelnetHandshakeBytes = 25;
 
     /// <summary>One-route WebSocket server on an ephemeral loopback port.</summary>
-    private static async Task<(WebApplication App, string Url)> StartWsServer(Func<HttpContext, WebSocket, Task> onSocket)
+    internal static async Task<(WebApplication App, string Url)> StartWsServer(Func<HttpContext, WebSocket, Task> onSocket)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -49,7 +49,7 @@ public class TermSessionTransportCloseLiveTests
         return (app, address.Replace("http://", "ws://", StringComparison.Ordinal) + "/ws");
     }
 
-    private static Task ConnectWs(WebSocketTransport transport, string url) =>
+    internal static Task ConnectWs(WebSocketTransport transport, string url) =>
         transport.ConnectAsync("", 0, new ConnectOptions { Ws = new WsOptions { Url = url } });
 
     [Fact]

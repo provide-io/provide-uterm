@@ -100,10 +100,14 @@ class RecordingRuntime:
         self.store = _Store(self.actions)
         self.hijack = _Hijack(HIJACK_ID if case.get("held_hijack") else None)
         self._ushell = None
+        self._ended_sockets: set[str] = set()
 
     # ── the accessors the mixin calls ────────────────────────────────────
     def ws_key(self, _ws: Any) -> str:
         return WS_ID
+
+    def wake_for(self, _visitor: Any) -> None:
+        """When a right ends is told by the corpus ``withdrawn``. Nobody's does here."""
 
     def _socket_role(self, _ws: Any) -> str:
         return self._role
@@ -149,12 +153,16 @@ class RecordingRuntime:
     async def tell_worker_flow(self) -> None:
         self.actions.append({"kind": "tell_worker_flow"})
 
-    def _attach(self, _ws: Any, _role: str, _browser_role: str, _resume_token: str | None, **_options: Any) -> None:
+    def _attach(self, _ws: Any, _role: str, _browser_role: str, _resume_token: Any, _visitor: Any, **_: Any) -> None:
         # What is written on the socket is the socket corpus's business.
         pass
 
-    async def _join_worker(self, ws: Any, browser_role: str, *, is_tunnel: bool) -> bool:
-        return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role, is_tunnel=is_tunnel)
+    def _attachment_data(self, _ws: Any) -> dict[str, str]:
+        # Nor is the start of a character that waits there: see the frame corpus.
+        return {}
+
+    async def _join_worker(self, ws: Any, browser_role: str, visitor: Any, *, is_tunnel: bool) -> bool:
+        return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role, visitor, is_tunnel=is_tunnel)
 
     async def _leave(self, ws: Any, state: str) -> None:
         await lifecycle._LifecycleMixin._leave(self, ws, state)
@@ -286,7 +294,7 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
     with (
         patch.object(session_io, "update_kv_session", fake_update_kv),
         patch.object(lifecycle, "on_browser_connected", fake_on_browser_connected),
-        patch.object(lifecycle.secrets, "token_urlsafe", lambda _n: RESUME_TOKEN),
+        patch.object(lifecycle, "resume_token_for", lambda _visitor: RESUME_TOKEN),
         patch.object(lifecycle.time, "time", lambda: FIXED_TS),
     ):
         if event == "open":

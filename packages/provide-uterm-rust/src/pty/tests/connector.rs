@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 use super::pam::FakePam;
 use super::*;
 use crate::processgroup::tests::{forking, nobody_is_left};
-use crate::pty::connector::read_loop;
+use crate::pty::connector::{read_loop, write_loop};
 use crate::pty::input::{WaitingInput, MAX_WAITING_INPUT};
 use crate::pty::spawn::disable_echo;
 
@@ -225,7 +225,7 @@ async fn snapshots() {
     let want = json!({
         "type": "snapshot", "screen": "", "cursor": {"row": 0, "col": 0}, "cols": 132, "rows": 50,
         "screen_hash": "d41d8cd98f00b204e9800998ecf8427e", "cursor_at_end": true, // pragma: allowlist secret
-        "has_trailing_space": false, "prompt_detected": false,
+        "has_trailing_space": false, "prompt_detected": null,
     });
     assert_eq!(Value::Object(snapshot), want);
 }
@@ -317,12 +317,40 @@ fn analysis() {
     );
 }
 
+/// A terminal that takes nothing any more and never ends either.
+#[tokio::test(start_paused = true)]
+async fn an_end_that_does_not_come_after_a_failed_write_is_given_up() {
+    let connector = connector("/bin/cat", &[], json!({}));
+    connector.shared().attach();
+    let (mut program, reader) = tokio::io::duplex(64);
+    program.write_all(b"last words").await.unwrap();
+    let (tap, mut tapped) = tokio::sync::mpsc::channel(4);
+    let reading = read_loop(Arc::clone(connector.shared()), reader, Some(tap));
+    let (terminal, gone) = tokio::io::duplex(64);
+    drop(gone);
+    let writing = write_loop(Arc::clone(connector.shared()), terminal);
+    connector.handle_input("x");
+    let started = tokio::time::Instant::now();
+    tokio::join!(reading, writing);
+    assert_eq!(started.elapsed().as_secs(), 2);
+    assert!(!connector.is_connected());
+    assert_eq!(tapped.recv().await.unwrap(), b"last words");
+    assert!(tapped.recv().await.is_none());
+    // A start after that reads as if nothing had been.
+    connector.start().await.unwrap();
+    connector.handle_control("flow_pause");
+    connector.handle_input("held\n");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!screen(&connector).contains("held"));
+    connector.stop().await;
+}
+
 #[tokio::test]
 async fn the_reader_stops_at_the_end_of_file() {
     let connector = connector("/bin/cat", &[], json!({}));
     connector.shared().attach();
     let (mut writer, reader) = tokio::io::duplex(64);
-    let reading = tokio::spawn(read_loop(Arc::clone(connector.shared()), reader));
+    let reading = tokio::spawn(read_loop(Arc::clone(connector.shared()), reader, None));
     writer.write_all(b"hello").await.unwrap();
     drop(writer);
     soon(reading).await.unwrap();

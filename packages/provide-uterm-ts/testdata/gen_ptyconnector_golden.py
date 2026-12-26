@@ -294,6 +294,42 @@ async def _input_cases() -> list[dict[str, Any]]:
     return cases
 
 
+FAILED_WRITES: list[tuple[str, bool, list[str]]] = [
+    # What it is called, whether the flow is paused, and what the terminal still holds.
+    ("nothing left", False, []),
+    ("the last words left", False, ["last words\r\n"]),
+    ("more than one read left", False, ["one ", "h\u00c3", "\u00a9 two\r\n"]),
+    ("the last words left while the flow is paused", True, ["last words\r\n"]),
+]
+
+
+async def _failed_write(name: str, flow_paused: bool, left: list[str]) -> dict[str, Any]:
+    """What a write that finds the child gone hands out: the screen with all that still waited, then the end."""
+    import os as _os
+
+    connector = _started(BASE, [*left])
+    if flow_paused:
+        await connector.handle_control("flow_pause")
+
+    def gone(fd: int, payload: bytes) -> int:
+        raise OSError(5, "input/output error")
+
+    real_write = _os.write
+    _os.write = gone  # type: ignore[assignment]
+    try:
+        messages = await connector.handle_input("x")
+    finally:
+        _os.write = real_write  # type: ignore[assignment]
+    return {
+        "name": name,
+        "flow_paused": flow_paused,
+        "left": left,
+        "messages": _strip(messages),
+        "connected": connector.is_connected(),
+        "polled_after": _strip(await connector.poll_messages()),
+    }
+
+
 SERVER_ENVIRONMENT = {
     "PATH": "/usr/bin:/bin",
     "LANG": "en_US.UTF-8",
@@ -367,6 +403,7 @@ async def main_async() -> None:
         "configs": [_construct(name, config) for name, config in CONFIGS],
         "sessions": [await _drive(*case) for case in SESSIONS],
         "inputs": await _input_cases(),
+        "failed_writes": [await _failed_write(*case) for case in FAILED_WRITES],
         "environments": [_environment_case(*case) for case in ENVIRONMENTS],
         "buffer_cap": 32768,
         "read_size": 4096,

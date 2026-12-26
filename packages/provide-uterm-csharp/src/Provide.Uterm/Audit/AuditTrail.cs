@@ -4,6 +4,7 @@
 //
 
 using System.Text;
+using System.Text.RegularExpressions;
 using Provide.Uterm.ControlPlane;
 
 namespace Provide.Uterm.Audit;
@@ -13,7 +14,7 @@ namespace Provide.Uterm.Audit;
 /// tamper-evident chain if it keeps one (<c>audit.chain_enabled</c>). Python's
 /// <c>server/audit.py</c> and <c>resume_audit_chain</c>.
 /// </summary>
-public sealed class AuditTrail
+public sealed partial class AuditTrail
 {
     private static readonly Provide.Telemetry.Logger Log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.audit");
 
@@ -29,6 +30,16 @@ public sealed class AuditTrail
 
     /// <summary>Wall-clock seconds.</summary>
     internal Func<double> Now { get; init; } = static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+    /// <summary>
+    /// <paramref name="text"/> as a log can hold it: the first 32 of the 43 characters of each
+    /// key's fingerprint. A whole one looks like a secret, and the logger would write <c>***</c>
+    /// in its place.
+    /// </summary>
+    internal static string LegibleFingerprints(string text) => Fingerprint().Replace(text, "$1...");
+
+    [GeneratedRegex("(SHA256:[A-Za-z0-9+/]{32})[A-Za-z0-9+/]{11}(?![A-Za-z0-9+/])")]
+    private static partial Regex Fingerprint();
 
     /// <summary>
     /// Record an action. It is in the chain, on disk, when this returns; what fails
@@ -53,7 +64,8 @@ public sealed class AuditTrail
             ["session_id"] = sessionId,
             ["session_tenant_id"] = sessionTenantId,
             ["source_ip"] = sourceIp,
-            ["detail"] = detail ?? new Dictionary<string, object?>(),
+            ["detail"] = (detail ?? new Dictionary<string, object?>())
+                .ToDictionary(item => item.Key, item => item.Value is string text ? LegibleFingerprints(text) : item.Value),
         });
         try
         {
@@ -75,7 +87,7 @@ public sealed class AuditTrail
         _controlPlane = controlPlane;
         // A head without records says nothing: a run that audited nothing leaves it
         // behind, along with an empty log or none.
-        var kept = await controlPlane.GetAuditHeadAsync(ct).ConfigureAwait(false) is { Seq: > 0 } head
+        var kept = await controlPlane.InTransactionAsync(own => own.GetAuditHeadAsync(ct), ct).ConfigureAwait(false) is { Seq: > 0 } head
             ? new AuditChain.ExpectedHead { Seq = head.Seq, Hash = head.RecordHash }
             : null;
         // A record is on disk before its head is kept, so after a crash the log goes on
@@ -143,7 +155,7 @@ public sealed class AuditTrail
         try
         {
             var head = chain.Head;
-            await _controlPlane.SetAuditHeadAsync(head.Seq, head.Hash, ct).ConfigureAwait(false);
+            await _controlPlane.InTransactionAsync(own => own.SetAuditHeadAsync(head.Seq, head.Hash, ct), ct).ConfigureAwait(false);
         }
         catch (Exception error)
         {

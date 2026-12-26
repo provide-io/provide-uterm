@@ -82,7 +82,7 @@ fn assert_outcome(row: &Value, outcome: &Map<String, Value>) {
 #[test]
 fn every_pass_is_judged_as_by_the_reference() {
     let corpus = corpus();
-    for row in rows(&corpus, "passes", 140) {
+    for row in rows(&corpus, "passes", 148) {
         let verifier = PassVerifier::new(rules(&corpus, &row["server"]));
         assert_outcome(row, &judged(&verifier, row, true));
     }
@@ -143,6 +143,7 @@ fn a_configuration_takes_what_the_reference_takes() {
         "lifetime_s": PASS_LIFETIME_S,
         "max_lifetime_s": MAX_PASS_LIFETIME_S,
         "max_skew_s": MAX_PASS_SKEW_S,
+        "max_ahead_s": MAX_PASS_AHEAD_S,
         "max_used": MAX_USED_PASSES,
         "max_chars": MAX_PASS_CHARS,
     });
@@ -217,7 +218,7 @@ fn a_new_key_is_read_back() {
 fn nothing_passes_for_a_number() {
     let corpus = corpus();
     let office = &corpus["keys"]["office"];
-    let row = &rows(&corpus, "passes", 140)[0];
+    let row = &rows(&corpus, "passes", 148)[0];
     let token = row["authorization"][0].as_str().unwrap();
     let claims = token.split('.').nth(1).unwrap();
     let claims = String::from_utf8(BASE64_URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap();

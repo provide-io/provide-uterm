@@ -7,6 +7,7 @@ package gateway
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -202,4 +203,34 @@ func readWithTimeout(t *testing.T, conn net.Conn, want int) []byte {
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	return buf
+}
+
+// What a text of the upstream becomes is the choice of whoever starts the gateway.
+func TestTelnetGatewayTextEncoding(t *testing.T) {
+	for encoding, want := range map[string]string{"": "\xe9?", Latin1: "\xe9?", CP437: "\x82\xdf"} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			_ = c.Write(r.Context(), websocket.MessageText, []byte("\u00e9\u2580"))
+			_ = c.Close(websocket.StatusNormalClosure, "")
+		}))
+		gw := &TelnetWsGateway{WSURL: "ws" + strings.TrimPrefix(upstream.URL, "http"), ColorMode: colors.ModePassthrough, TextEncoding: encoding}
+		ln, err := gw.Start("127.0.0.1", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = gw.Serve(t.Context(), ln) }()
+		conn, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		if got, err := io.ReadAll(conn); string(got) != want || err != nil {
+			t.Errorf("%q: %q (%v), want %q", encoding, got, err, want)
+		}
+		_ = conn.Close()
+		upstream.Close()
+	}
 }

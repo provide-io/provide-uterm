@@ -27,7 +27,6 @@ import (
 	"github.com/creack/pty"
 	xterm "golang.org/x/term"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -339,13 +338,15 @@ func (s *sendFailTransport) Send(ctx context.Context, data []byte) error {
 	n := len(s.sent)
 	s.mu.Unlock()
 	if n >= s.failAfter {
+		s.inbound <- []byte("last words")
+		s.hangUp()
 		return errResidual
 	}
 	return s.fakeTransport.Send(ctx, data)
 }
 
-// Empty browser frames are skipped, and a remote that refuses input ends the
-// bridge (the browser sees the socket close).
+// Empty browser frames are skipped, and a remote that has gone when somebody types ends
+// the bridge once the browser has what it said last.
 func TestBridgeProxySkipsEmptyFramesAndStopsOnSendFailure(t *testing.T) {
 	tr := &sendFailTransport{fakeTransport: newFakeTransport(), failAfter: 1}
 	url := proxyBridgeServer(t, tr, nil)
@@ -360,6 +361,9 @@ func TestBridgeProxySkipsEmptyFramesAndStopsOnSendFailure(t *testing.T) {
 		if err := c.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, said, err := c.Read(ctx); err != nil || string(said) != "last words" {
+		t.Fatalf("browser read %q, %v", said, err)
 	}
 	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 		t.Fatalf("browser read = %v, want the bridge's normal close", err)
@@ -479,17 +483,14 @@ func TestOpenShareSourceAttachOnATerminal(t *testing.T) {
 // What a command says about a URL it was given repeats none of its credentials.
 func TestCommandsRepeatNoCredentials(t *testing.T) {
 	const target = "ws://user:hunter2@h.example/ws?token=hunter2" // pragma: allowlist secret
-	servers, err := buildListenServers(listenOptions{
-		WSURL: target, Bind: "127.0.0.1", TelnetPort: freePort(t), SSHPort: freePort(t), ColorMode: "passthrough",
-	}, colors.ModePassthrough)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeAll(servers)
-	for _, s := range servers {
-		if !strings.Contains(s.banner, "ws://***@h.example/ws?***") || strings.Contains(s.banner, "hunter2") {
-			t.Error(s.banner)
-		}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	opts := plainListen(freePort(t))
+	opts.WSURL = target
+	var out strings.Builder
+	if err := runListen(stopped, opts, &out); err != nil || !strings.Contains(out.String(), "ws://***@h.example/ws?***") ||
+		strings.Contains(out.String(), "hunter2") {
+		t.Errorf("%v: %s", err, &out)
 	}
 	for _, server := range []string{"http://user:hunter2@127.0.0.1:1", "http://127.0.0.1:hunter2"} { // pragma: allowlist secret
 		if _, err := createTunnel(context.Background(), server, nil, "", "ua"); err == nil || strings.Contains(err.Error(), "hunter2") {

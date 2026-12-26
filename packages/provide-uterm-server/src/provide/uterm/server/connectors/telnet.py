@@ -125,7 +125,9 @@ class TelnetSessionConnector(SessionConnector):
         self._connected = False
 
     def is_connected(self) -> bool:
-        return self._connected and self._transport.is_connected()
+        # Not the transport's word: one whose peer has gone may still hold what
+        # the peer said last. The session ends when a read says so.
+        return self._connected
 
     async def poll_messages(self) -> list[dict[str, Any]]:
         if not self.is_connected():
@@ -148,7 +150,13 @@ class TelnetSessionConnector(SessionConnector):
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         if self.is_connected():
-            await self._transport.send(data.encode("cp437", errors="replace"))
+            try:
+                await self._transport.send(data.encode("cp437", errors="replace"))
+            except ConnectionError as exc:
+                logger.warning("telnet_connector send failed: %s", exc)
+                said = await self.last_output()
+                self._connected = False
+                return [*said, self._snapshot()]
             self._banner = f"Sent {len(data)} characters upstream."
         return [self._snapshot()]
 

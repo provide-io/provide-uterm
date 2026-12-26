@@ -179,7 +179,7 @@ class Visits:
     def open(self, session_id: str, door: str, state: dict[str, Any]) -> Visit:
         """Somebody is at the door. From here on no change goes past them."""
         visit = Visit(session_id, door, state)
-        self._open.setdefault(session_id, {})[visit] = None
+        self._open.setdefault(session_id, {}).setdefault(visit)
         return visit
 
     async def settle(self, visit: Visit) -> None:
@@ -270,7 +270,7 @@ class Visits:
             )
             if pause is None:
                 visit.finish(UNANSWERED)
-            return self._until_next(visit, pause or 0.0)
+            return self._until_next(visit, pause or RECHECK_EVERY_S)
         patience.answered()
         if end is not None and visit.finish(end):
             logger.info("withdrawal_ended session_id=%s door=%s code=%d", visit.session_id, visit.door, end.code)

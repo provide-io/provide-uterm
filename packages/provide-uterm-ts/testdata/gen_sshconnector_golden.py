@@ -225,6 +225,36 @@ DRIVE_CASES: list[tuple[str, dict[str, Any], list[bytes | str], list[tuple[str, 
 ]
 
 
+FAILED_WRITES: list[tuple[str, list[bytes]]] = [
+    ("nothing left", []),
+    ("the last words left", [b"last words\r\n"]),
+    ("more than one read left", [b"one\r\n", b"two\r\n", bytes([0xC9, 0x0A])]),
+]
+
+
+class GoneStdin(ScriptedStdin):
+    """An SSH stdin whose shell has gone."""
+
+    def write(self, data: bytes) -> None:
+        raise BrokenPipeError("Channel not open for sending")
+
+
+async def _failed_write(name: str, left: list[bytes]) -> dict[str, Any]:
+    """What a write that finds the peer gone hands out: all that still waits, then the end."""
+    connector = await _started({}, [*left, b""])
+    connector._stdin = GoneStdin()
+    messages = [_fix(message) for message in await connector.handle_input("x")]
+    return {
+        "name": name,
+        "left": [chunk.decode("latin-1") for chunk in left],
+        "messages": messages,
+        "analysis": await connector.get_analysis(),
+        "connected": connector.is_connected(),
+        "typed_after": [_fix(message) for message in await connector.handle_input("y")],
+        "polled_after": await connector.poll_messages(),
+    }
+
+
 async def _mode_refusal() -> dict[str, Any]:
     connector = _connector({})
     try:
@@ -328,6 +358,7 @@ async def main_async() -> None:
             }
             for name, config, chunks, steps in DRIVE_CASES
         ],
+        "failed_writes": [await _failed_write(name, left) for name, left in FAILED_WRITES],
         "mode_refusal": await _mode_refusal(),
         "stop": await _stop_case(),
         "partial_states": await _partial_states(),

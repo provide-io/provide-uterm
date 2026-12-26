@@ -40,6 +40,7 @@ var builtin = map[string]Factory{
 	"ssh":         wrap(newSSH),
 	"telnet":      wrap(newTelnet),
 	"shell":       newShell,
+	"ushell":      newUshell,
 	"pty":         wrap(newPTY),
 	"pty_capture": buildCapture,
 }

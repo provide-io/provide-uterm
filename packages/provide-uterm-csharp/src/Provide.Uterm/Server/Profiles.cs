@@ -52,7 +52,7 @@ public interface IProfileStore
 /// <c>FileProfileStore</c> keeps them in, so either server reads what the other wrote.
 /// It is read each time, and replaced whole.
 /// </summary>
-public sealed class FileProfileStore(string directory) : IProfileStore
+public sealed class FileProfileStore : IProfileStore
 {
     private static readonly JsonSerializerOptions Written = new()
     {
@@ -62,7 +62,16 @@ public sealed class FileProfileStore(string directory) : IProfileStore
     };
 
     private readonly object _gate = new();
-    private readonly string _path = Path.Combine(directory, "profiles.json");
+    private readonly string _directory;
+    private readonly string _path;
+
+    public FileProfileStore(string directory)
+    {
+        _directory = directory;
+        _path = Path.Combine(directory, "profiles.json");
+        // Profiles hold logins.
+        FileIo.FileIo.KeepToOwner(_path);
+    }
 
     public IReadOnlyList<ConnectionProfile> ListProfiles(string? ownerFilter)
     {
@@ -120,9 +129,9 @@ public sealed class FileProfileStore(string directory) : IProfileStore
 
     private void Write(List<ConnectionProfile> profiles)
     {
-        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(_directory);
         var written = _path + ".tmp";
-        File.WriteAllText(written, JsonSerializer.Serialize(profiles, Written));
+        FileIo.FileIo.WritePrivate(written, JsonSerializer.SerializeToUtf8Bytes(profiles, Written));
         File.Move(written, _path, overwrite: true);
     }
 }

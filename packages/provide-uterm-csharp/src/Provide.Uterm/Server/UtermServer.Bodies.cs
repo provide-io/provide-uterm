@@ -10,7 +10,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
+using Provide.Uterm.Hub;
 using Provide.Uterm.Patterns;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -22,23 +24,22 @@ public sealed partial class UtermServer
     /// an empty one, and one that is not sent as JSON is not read.
     /// </summary>
     /// <param name="mayBeMissing">Whether no body, or a null, stands for an object without fields.</param>
-    private static async Task<(Dictionary<string, JsonElement> Body, IResult? Refusal)> ReadBody(HttpContext ctx, bool mayBeMissing = false)
+    /// <param name="otherwise">What a route with words of its own answers to what is no JSON object.</param>
+    private static async Task<(Dictionary<string, JsonElement> Body, IResult? Refusal)> ReadBody(
+        HttpContext ctx, bool mayBeMissing = false, Func<IResult>? otherwise = null)
     {
+        otherwise ??= NotAnObject;
         var text = await ReadBodyText(ctx).ConfigureAwait(false);
         if (mayBeMissing && (text is "" || (IsSentAsJson(ctx) && text?.Trim() == "null"))) return ([], null);
-        if (!IsSentAsJson(ctx)) return ([], NotAnObject());
-        if (text is null) return ([], DetailError(400, "There was an error parsing the body"));
-        return JsonObject(text) is { } body ? (body, null) : ([], NotAnObject());
+        if (!IsSentAsJson(ctx)) return ([], otherwise());
+        if (text is null) return ([], NoText());
+        return JsonObject(text) is { } body ? (body, null) : ([], otherwise());
     }
 
     private static bool IsSentAsJson(HttpContext ctx) =>
         MediaTypeHeaderValue.TryParse(ctx.Request.ContentType, out var type)
         && type.Type.Equals("application", StringComparison.OrdinalIgnoreCase)
         && (type.SubType.Equals("json", StringComparison.OrdinalIgnoreCase) || type.Suffix.Equals("json", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>The request body, whatever it is sent as, or null when it is not a JSON object.</summary>
-    private static async Task<Dictionary<string, JsonElement>?> ReadJsonObject(HttpContext ctx) =>
-        await ReadBodyText(ctx).ConfigureAwait(false) is { } text ? JsonObject(text) : null;
 
     /// <summary>The request body, or null when it is not UTF-8.</summary>
     private static async Task<string?> ReadBodyText(HttpContext ctx)
@@ -88,17 +89,6 @@ public sealed partial class UtermServer
     {
         if (!body.TryGetValue(key, out var el)) return dflt;
         return el.ValueKind == JsonValueKind.String ? el.GetString() ?? dflt : el.ToString();
-    }
-
-    private static int Int(Dictionary<string, JsonElement> body, string key, int dflt)
-    {
-        if (!body.TryGetValue(key, out var el)) return dflt;
-        return el.ValueKind switch
-        {
-            JsonValueKind.Number when el.TryGetInt32(out var i) => i,
-            JsonValueKind.String when int.TryParse(el.GetString(), out var s) => s,
-            _ => dflt,
-        };
     }
 
     /// <summary>
@@ -151,10 +141,16 @@ public sealed partial class UtermServer
     {
         if (!body.TryGetValue(key, out var el)) return null;
         if (el.ValueKind != JsonValueKind.String) return DetailError(422, key + " must be a string");
-        return el.GetString()!.EnumerateRunes().Count() > longest
+        return CodePoints.Count(el.GetString()!) > longest
             ? DetailError(422, $"{key} must be a string of at most {longest} characters")
             : null;
     }
+
+    /// <summary>The refusal of a field that has to name somebody or something and does not, or is longer than that; or null.</summary>
+    private static IResult? NameRefusal(Dictionary<string, JsonElement> body, string key, int longest) =>
+        TextRefusal(body, key, longest) ?? (Str(body, key).Length == 0 ? Missing(key) : null);
+
+    private static IResult Missing(string key) => DetailError(422, key + " is required");
 
     /// <summary>Read an optional text field of at most <paramref name="max"/> characters. Null when absent or <c>null</c>.</summary>
     private static (string? Value, IResult? Refusal) OptionalText(Dictionary<string, JsonElement> body, string key, int max)
@@ -162,38 +158,54 @@ public sealed partial class UtermServer
         if (!body.TryGetValue(key, out var el) || el.ValueKind == JsonValueKind.Null) return (null, null);
         if (el.ValueKind != JsonValueKind.String) return (null, DetailError(422, key + " must be a string"));
         var text = el.GetString()!;
-        return text.EnumerateRunes().Count() > max
-            ? (null, DetailError(422, $"{key} should have at most {max} characters"))
-            : (text, null);
+        return CodePoints.Count(text) > max ? (null, TooLong(key, max)) : (text, null);
     }
 
-    /// <summary>Read a whole number of a request model: a fraction is no whole number there, and neither is <c>null</c>.</summary>
+    private static IResult TooLong(string key, int max) => DetailError(422, $"{key} should have at most {max} characters");
+
+    /// <summary>
+    /// Read a whole number of a request model. One out of its range is refused, not brought
+    /// into it: whoever asked for it would not know what he got.
+    /// </summary>
     private static (int Value, IResult? Refusal) WholeNumberWithin(
-        Dictionary<string, JsonElement> body, string key, int dflt, int min, int max)
+        Dictionary<string, JsonElement> body, string key, int dflt, int min, int max) =>
+        body.TryGetValue(key, out var el) ? Within(key, ConfigValue(el), min, max) : (dflt, null);
+
+    /// <summary>As <see cref="WholeNumberWithin"/>, for a number in the query of a request; of one given twice, the last.</summary>
+    private static (int Value, IResult? Refusal) QueryWithin(HttpContext ctx, string key, int dflt, int min, int max = int.MaxValue) =>
+        ctx.Request.Query.TryGetValue(key, out var written) ? Within(key, written[^1], min, max) : (dflt, null);
+
+    private static (int Value, IResult? Refusal) Within(string key, object? given, int min, int max)
     {
-        if (!body.TryGetValue(key, out var el)) return (dflt, null);
-        double? number = el.ValueKind switch
-        {
-            JsonValueKind.Number => el.GetDouble(),
-            JsonValueKind.String when WholeNumberText(el.GetString()!) is { } written => (double)written,
-            _ => null,
-        };
-        return number is { } n && Math.Floor(n) == n && n >= min && n <= max
-            ? ((int)n, null)
-            : (0, NotWithin(key, min, max));
+        if (LaxValue.Whole(given, out var whole) is null && whole >= min && whole <= max) return ((int)whole, null);
+        var range = max == int.MaxValue ? $"of at least {min}" : $"from {min} to {max}";
+        return (0, DetailError(422, $"{key} must be a whole number {range}"));
     }
 
-    /// <summary>As <see cref="WholeNumberWithin"/>, for a number in the query of a request.</summary>
-    private static (int Value, IResult? Refusal) QueryWithin(HttpContext ctx, string key, int dflt, int min, int max)
+    /// <summary>A text in the query of a request, of at most <paramref name="max"/> characters. Null when absent.</summary>
+    private static (string? Value, IResult? Refusal) QueryText(HttpContext ctx, string key, int max = int.MaxValue)
     {
-        if (!ctx.Request.Query.TryGetValue(key, out var written)) return (dflt, null);
-        return WholeNumberText(written.ToString()) is { } n && n >= min && n <= max
-            ? ((int)n, null)
-            : (0, NotWithin(key, min, max));
+        var text = ctx.Request.Query.TryGetValue(key, out var written) ? written[^1] : null;
+        return text is not null && CodePoints.Count(text) > max ? (null, TooLong(key, max)) : (text, null);
     }
 
-    private static IResult NotWithin(string key, int min, int max) =>
-        DetailError(422, $"{key} must be a whole number from {min} to {max}");
+    /// <summary>A yes or no in the query of a request; no when absent.</summary>
+    private static (bool Value, IResult? Refusal) QueryFlag(HttpContext ctx, string key)
+    {
+        if (!ctx.Request.Query.TryGetValue(key, out var written)) return (false, null);
+        return LaxValue.Flag(written[^1], out var flag) is null ? (flag, null) : (false, DetailError(422, $"{key} must be true or false"));
+    }
+
+    /// <summary>The kinds of event a request names in its query, and the pattern: null for all of them.</summary>
+    private static (string[]? Types, string? Pattern, IResult? Refusal) EventsAskedFor(HttpContext ctx)
+    {
+        var (types, badTypes) = QueryText(ctx, "event_types", max: 500);
+        var (pattern, badPattern) = QueryText(ctx, "pattern", max: 200);
+        return (
+            string.IsNullOrWhiteSpace(types) ? null : types.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            pattern,
+            badTypes ?? badPattern ?? PatternRefusal(pattern));
+    }
 
     /// <summary>
     /// Read an optional number field as the reference's <c>float()</c> does, which
@@ -317,7 +329,9 @@ public sealed partial class UtermServer
     }
 
     private static IResult? ChoiceRefusal(string value, params string[] choices) =>
-        ServerConfig.SettingKind.Choice(choices).Read(value).Problem is { } problem ? DetailError(422, problem) : null;
+        SettingKind.Choice(choices).Read(value).Problem is { } problem ? DetailError(422, problem) : null;
+
+    private static IResult NoText() => DetailError(400, "There was an error parsing the body");
 
     private static IResult NotAnObject() => DetailError(422, "request body must be a JSON object");
 
@@ -370,10 +384,17 @@ public sealed partial class UtermServer
         return fields;
     }
 
-    private static object? ConfigValue(JsonElement value) => value.ValueKind switch
+    /// <summary>A whole number as one: the branches of one conditional would all become a double.</summary>
+    private static object Number(JsonElement value)
+    {
+        if (value.TryGetInt32(out var small)) return small;
+        return value.TryGetInt64(out var large) ? (object)large : value.GetDouble();
+    }
+
+    internal static object? ConfigValue(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => value.GetString(),
-        JsonValueKind.Number => value.TryGetInt32(out var i) ? i : value.GetDouble(),
+        JsonValueKind.Number => Number(value),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.Null => null,

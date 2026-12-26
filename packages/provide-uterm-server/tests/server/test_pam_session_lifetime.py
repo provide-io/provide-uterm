@@ -178,7 +178,8 @@ async def test_relay_route_payload_is_not_ephemeral() -> None:
     request = MagicMock()
     request.app.state = SimpleNamespace(uterm_registry=registry, uterm_authz=authz)
     request.state = SimpleNamespace(uterm_principal=Principal("a"))
-    request.json = AsyncMock(return_value={"event": "open", "username": "alice", "tty": "/dev/pts/3"})
+    request.headers = {"content-type": "application/json"}
+    request.body = AsyncMock(return_value=b'{"event": "open", "username": "alice", "tty": "/dev/pts/3"}')
 
     await pam_event_capability_handlers()["pam_events.ingest"](request)
 

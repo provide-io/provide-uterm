@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { ReadStream, WriteStream } from "node:tty";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { findProgram, LocalTerminal, programOf, runs, type SharedTerminal, spawnTerminal } from "./terminals.ts";
+import { runs, stall } from "../testing/processes.ts";
+import { findProgram, LocalTerminal, programOf, type SharedTerminal, spawnTerminal } from "./terminals.ts";
 
 const ENV = { PATH: "/usr/bin:/bin" };
 
@@ -82,23 +83,44 @@ describe("a terminal for a program", () => {
     expect(all.endsWith("the-end")).toBe(true);
   });
 
-  it("takes all that is left once a program that it holds up is gone", async () => {
-    const asked: number[] = [];
-    const terminal = await spawnTerminal(
-      ["/bin/sh", "-c", "echo $$; head -c 1100000 /dev/zero; printf the-end"],
-      ENV,
-      (pid) => {
-        asked.push(pid);
-        return asked.length < 3;
-      },
-    );
-    // Nobody reads until it has ended.
-    await vi.waitFor(() => expect(asked).toHaveLength(3), 5000);
-    const all = await shown(terminal);
-    expect(all.endsWith("the-end")).toBe(true);
-    expect(all.startsWith(`${asked[0]}\r\n`)).toBe(true);
-    expect(runs(process.pid)).toBe(true);
-    expect(runs(asked[0] as number)).toBe(false);
+  it.each([
+    // What is left fits into a terminal on Linux, so that the program has ended before it is read.
+    ["held up", 1_060_000],
+    ["read", 500],
+  ])("loses nothing of a program that is %s when this process is busy at its end", async (how, size) => {
+    const terminal = await shell(`echo $$; read go; head -c ${size} /dev/zero; printf the-end`);
+    const pid = Number.parseInt(Buffer.from(await terminal.read(100)).toString(), 10);
+    await terminal.write(Buffer.from("go\n"));
+    const reading = how === "read" ? shown(terminal) : undefined;
+    const began = performance.now();
+    while (runs(pid) && performance.now() - began < 1500) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    // Longer than a terminal is kept once its program has ended.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    stall(300);
+    const all = await (reading ?? shown(terminal));
+    expect(all.slice(all.indexOf("\0"))).toBe(`${"\0".repeat(size)}the-end`);
+  });
+
+  it.each(["exec cat /dev/zero", "cat /dev/zero", "head -c 1500000 /dev/zero"])(
+    "ends a program that waits because nobody reads: %s",
+    async (program) => {
+      const terminal = await shell(`echo $$; ${program}`);
+      const pid = Number.parseInt(Buffer.from(await terminal.read(100)).toString(), 10);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await terminal.close();
+      expect(runs(pid)).toBe(false);
+      // Not all that it would have shown by then.
+      expect((await shown(terminal)).length).toBeLessThan(1_500_000);
+    },
+  );
+
+  it("shows what a program still says when it is ended", async () => {
+    const terminal = await shell('trap "echo bye; exit" HUP; echo up; while :; do sleep 0.1; done');
+    expect(Buffer.from(await terminal.read(100)).toString()).toBe("up\r\n");
+    await terminal.close();
+    expect(await shown(terminal)).toBe("bye\r\n");
   });
 
   it("ends a program that does not want to", async () => {
@@ -115,9 +137,10 @@ describe("the terminal a command runs in", () => {
     const modes: boolean[] = [];
     const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: (raw: boolean) => modes.push(raw) });
     const output = new PassThrough();
-    const terminal = new LocalTerminal(input as unknown as ReadStream, output as unknown as WriteStream);
+    const stopped = vi.fn();
+    const terminal = new LocalTerminal(input as unknown as ReadStream, output as unknown as WriteStream, stopped);
     terminal.start();
-    return { terminal, input, output, modes };
+    return { terminal, input, output, modes, stopped };
   }
 
   it("gives each key, and shows what comes", async () => {
@@ -140,9 +163,13 @@ describe("the terminal a command runs in", () => {
     ["ab\x03cd", "ab"],
     ["\x03", ""],
   ])("ends with Ctrl-C, and not before: %j", async (typed, given) => {
-    const { terminal, input } = local();
+    const { terminal, input, stopped } = local();
+    input.write("0");
+    expect((await terminal.read(1)).length).toBe(1);
+    expect(stopped).not.toHaveBeenCalled();
     input.write(typed);
     expect(await shown(terminal)).toBe(given);
+    expect(stopped).toHaveBeenCalledOnce();
   });
 
   it("ends with its input, and says so when it shows nothing any more", async () => {

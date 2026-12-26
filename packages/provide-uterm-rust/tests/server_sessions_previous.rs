@@ -166,8 +166,11 @@ impl Kept {
     async fn patch_raw(&self, id: &str, token: &str, body: &str) -> Reply {
         let path = format!("/api/previous-sessions/{id}");
         let bearer = format!("Bearer {token}");
-        let headers = [("Authorization", bearer.as_str())];
-        let headers = if token.is_empty() { &[] } else { &headers[..] };
+        let headers = [
+            ("Content-Type", "application/json"),
+            ("Authorization", bearer.as_str()),
+        ];
+        let headers = &headers[..if token.is_empty() { 1 } else { 2 }];
         self.server.raw("PATCH", &path, headers, body).await
     }
 }
@@ -612,10 +615,11 @@ async fn a_body_that_is_not_an_owner_or_visibility_is_a_422() {
     for body in [&b"\xff\xfe"[..], b"{\"owner\":\"\xff\"}"] {
         let request = Request::patch(format!("/api/previous-sessions/{ALICE_PRIVATE}"))
             .header("authorization", format!("Bearer {}", root()))
+            .header("content-type", "application/json")
             .body(Body::from(body))
             .unwrap();
         let answer = kept.server.server.handler().oneshot(request).await.unwrap();
-        assert_eq!(answer.status(), 422);
+        assert_eq!(answer.status(), 400);
     }
     assert_eq!(kept.on_disk(ALICE_PRIVATE), before);
     kept.server.stop().await;

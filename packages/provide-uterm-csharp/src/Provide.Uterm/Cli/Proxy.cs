@@ -137,6 +137,9 @@ public static class ProxyCommand
         await app.StopAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
+    /// <summary>How long one whose connection is lost is still read for what it said last.</summary>
+    private static readonly TimeSpan LastOutput = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// Builds the upstream transport for <paramref name="opts"/>. A seam so the
     /// bridge can be driven against an in-memory transport; defaults to
@@ -193,6 +196,7 @@ public static class ProxyCommand
         var browserToRemote = Task.Run(async () =>
         {
             var buf = new byte[4096];
+            var isLost = false;
             try
             {
                 while (!token.IsCancellationRequested && ws.State == WebSocketState.Open)
@@ -207,7 +211,9 @@ public static class ProxyCommand
                     {
                         var slice = new byte[result.Count];
                         Buffer.BlockCopy(buf, 0, slice, 0, result.Count);
+                        isLost = true;
                         await tr.SendAsync(slice, token).ConfigureAwait(false);
+                        isLost = false;
                     }
                 }
             }
@@ -216,7 +222,9 @@ public static class ProxyCommand
             }
             finally
             {
-                linked.Cancel();
+                // One that is gone may have said something before, which the other pump still shows.
+                if (isLost) linked.CancelAfter(LastOutput);
+                else linked.Cancel();
             }
         }, CancellationToken.None);
 

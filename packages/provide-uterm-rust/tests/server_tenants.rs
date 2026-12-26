@@ -150,15 +150,18 @@ async fn a_list_has_what_is_there_and_whose_only_for_its_tenant() {
     for (name, want) in lists {
         let place = place(&corpus).await;
         let listed = place.read(&corpus, name, "/api/sessions").await;
-        let mut owners = Map::new();
+        let (mut owners, mut tenants) = (Map::new(), Map::new());
         for one in rows(&listed) {
             let id = one["session_id"].as_str().unwrap();
             let path = format!("/api/sessions/{id}");
             let read = place.read(&corpus, name, &path).await;
-            assert_eq!(read["owner"], one["owner"], "{name} {id}");
-            owners.insert(id.to_owned(), one["owner"].clone());
+            for (whose, shown) in [("owner", &mut owners), ("tenant_id", &mut tenants)] {
+                assert_eq!(read[whose], one[whose], "{name} {id}");
+                shown.insert(id.to_owned(), one[whose].clone());
+            }
         }
         assert_eq!(json!(owners), want["owners"], "{name}");
+        assert_eq!(json!(tenants), want["tenants"], "{name}");
         assert_eq!(rows(&want["listed"]).len(), owners.len());
 
         let everything = json!({"filter": {}});
@@ -182,7 +185,7 @@ async fn who_only_watches_reads_events_without_people() {
     let golden = &corpus["events"];
     let id = golden["session_id"].as_str().unwrap();
     let written = rows(&golden["written"]);
-    assert_eq!(written.len(), 9);
+    assert_eq!(written.len(), 10);
     let place = place(&corpus).await;
     let _worker = worker(&place, id).await;
     let hub = hub(&place.server);

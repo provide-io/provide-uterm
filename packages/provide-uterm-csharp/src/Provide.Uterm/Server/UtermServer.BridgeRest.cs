@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Hub;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Patterns;
 using Provide.Uterm.ServerAuth;
 
@@ -21,9 +22,13 @@ public sealed partial class UtermServer
     /// SERVER_FEATURES). <c>viewers.revoke.subject</c>: the viewer-revoke route
     /// honours a <c>{"subject": ...}</c> body; a server without it ignores the
     /// body and revokes every share viewer of the session, so a caller must not
-    /// send one blind.
+    /// send one blind. <c>sessions.previous</c>: a captured session that has ended can be
+    /// read, and with <c>sessions.previous.owner</c> an admin can give it an owner; listed
+    /// only where such sessions are kept.
     /// </summary>
-    internal static readonly IReadOnlyList<string> ServerFeatures = ["viewers.revoke.subject"];
+    internal static IReadOnlyList<string> ServerFeatures(UtermServerConfig config) => config.SessionPersistence.PreviousKeepDays > 0
+        ? ["viewers.revoke.subject", "sessions.previous", "sessions.previous.owner"]
+        : ["viewers.revoke.subject"];
 
     private IResult HandleHealth()
     {
@@ -38,9 +43,6 @@ public sealed partial class UtermServer
             }, statusCode: 503);
         }
 
-        var backend = string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend)
-            ? "memory"
-            : _deps.Config.ControlPlane.Backend;
         var uptime = Math.Round((_clock.Wall() - _startTime) * 100) / 100;
         var active = _deps.Registry.ListWithDefinitions().Count;
         return Results.Json(new
@@ -52,16 +54,59 @@ public sealed partial class UtermServer
             version = _deps.Version,
             uptime_s = uptime,
             active_sessions = active,
-            control_plane_backend = backend,
-            features = ServerFeatures,
+            control_plane_backend = ControlPlaneBackend,
+            features = ServerFeatures(_deps.Config),
         });
     }
+
+    private string ControlPlaneBackend =>
+        string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend) ? "memory" : _deps.Config.ControlPlane.Backend;
+
+    /// <summary>What is there after a restart, and what is not.</summary>
+    private IResult HandleDurability()
+    {
+        // Without a gateway there are no registered SSH keys, kept or not.
+        string[] keys = _gateways is null ? [] : ["ssh_keys"];
+        var keeps = ControlPlaneBackend == "sqlite";
+        string[] kept = keeps ? ["resume_tokens", .. keys] : [];
+        string[] lost =
+        [
+            "tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
+            "live_session_arbitration", "session_registry_runtime_state", .. keeps ? [] : keys,
+        ];
+        return Results.Json(new
+        {
+            control_plane_backend = ControlPlaneBackend,
+            durable_state = kept,
+            process_local_state = lost,
+            ha_safe = false,
+            notes = new[]
+            {
+                "SQLite mode persists only the resume-token store" + (keys.Length > 0 ? " and the registered SSH keys." : " wired into the factory."),
+                "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+                "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+                "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+            },
+        });
+    }
+
+    private const int LongestOwner = 200;
+
+    /// <summary>How long a lease is asked for, in seconds.</summary>
+    private static (int Value, IResult? Refusal) LeaseSeconds(Dictionary<string, JsonElement> body) =>
+        WholeNumberWithin(body, "lease_s", 90, 1, 14_400);
 
     private async Task<IResult> HandleHijackAcquire(HttpContext ctx, string workerId)
     {
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        if (body.ContainsKey("owner") && NameRefusal(body, "owner", LongestOwner) is { } badOwner) return badOwner;
+        var owner = Str(body, "owner", "operator");
+        var (leaseS, badLease) = LeaseSeconds(body);
+        if (badLease is not null) return badLease;
 
         var clientId = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         if (!_deps.Hub.AllowRestAcquireFor(clientId))
@@ -75,11 +120,6 @@ public sealed partial class UtermServer
             return BridgeError(429, "rate_limited");
         }
 
-        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
-        if (unreadable is not null) return unreadable;
-        var owner = Str(body, "owner", "operator");
-        if (string.IsNullOrWhiteSpace(owner)) owner = "operator";
-        var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         await _deps.Hub.CleanupExpiredHijackAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
 
         var hijackId = NewHijackId();
@@ -119,12 +159,13 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
 
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var (leaseS, badLease) = LeaseSeconds(body);
+        if (badLease is not null) return badLease;
         var hs = _deps.Hub.GetRestSession(workerId, hijackId);
         if (hs is null) return BridgeError(404, "Invalid or expired hijack session.");
 
-        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
-        if (unreadable is not null) return unreadable;
-        var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         var newExpires = _deps.Hub.ExtendHijackLease(workerId, hijackId, hs.Owner, leaseS, _clock.Monotonic());
         if (newExpires is null) return BridgeError(404, "Invalid or expired hijack session.");
         CarryOver(ctx, workerId, hijackId);
@@ -159,9 +200,9 @@ public sealed partial class UtermServer
                 return (null, DetailError(422, "keys must be a string"));
             }
 
-            if (keys.GetString()!.EnumerateRunes().Count() > MaxKeysLength)
+            if (CodePoints.Count(keys.GetString()!) > MaxKeysLength)
             {
-                return (null, DetailError(422, $"keys should have at most {MaxKeysLength} characters"));
+                return (null, TooLong("keys", MaxKeysLength));
             }
 
             var (promptId, badPrompt) = OptionalText(body, "expect_prompt_id", MaxPromptIdLength);
@@ -196,9 +237,10 @@ public sealed partial class UtermServer
 
         var given = request.Keys;
         if (given.Length == 0) return BridgeError(400, "keys must not be empty.");
-        if (given.Length > _deps.Hub.MaxInputChars)
+        var length = CodePoints.Count(given);
+        if (length > _deps.Hub.MaxInputChars)
         {
-            return BridgeError(400, $"keys too long: {given.Length} > {_deps.Hub.MaxInputChars}");
+            return BridgeError(400, $"keys too long: {length} > {_deps.Hub.MaxInputChars}");
         }
 
         var (reason, snapshot) = await _deps.Hub.Polling.WaitForGuardAsync(
@@ -267,16 +309,18 @@ public sealed partial class UtermServer
         {
             ["type"] = "control",
             ["action"] = "step",
-            ["hijack_id"] = hijackId,
+            ["owner"] = _deps.Hub.GetRestSession(workerId, hijackId)?.Owner,
+            ["lease_s"] = 0,
             ["ts"] = _clock.Wall(),
         }, ctx.RequestAborted).ConfigureAwait(false);
         if (!sent)
         {
-            if (reason == "invalid_hijack")
+            return reason switch
             {
-                return BridgeError(404, "Invalid or expired hijack session.");
-            }
-            return BridgeError(409, "No worker connected for this session.");
+                "invalid_hijack" => BridgeError(404, "Invalid or expired hijack session."),
+                HijackLeaseManager.TunnelNotStepped => BridgeError(409, reason),
+                _ => BridgeError(409, "No worker connected for this session."),
+            };
         }
 
         CarryOver(ctx, workerId, hijackId);
@@ -372,13 +416,14 @@ public sealed partial class UtermServer
         if (!ValidateIds(workerId, hijackId, out var err)) return err!;
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.read").ConfigureAwait(false);
         if (authError is not null) return authError;
+        var (after, badAfter) = QueryWithin(ctx, "after_seq", 0, 0);
+        var (limit, badLimit) = QueryWithin(ctx, "limit", 200, 1, 2000);
+        if ((badAfter ?? badLimit) is { } refusal) return refusal;
         if (_deps.Hub.GetRestSession(workerId, hijackId) is null)
         {
             return BridgeError(404, "Invalid or expired hijack session.");
         }
 
-        var after = int.TryParse(ctx.Request.Query["after_seq"], out var a) ? a : 0;
-        var limit = int.TryParse(ctx.Request.Query["limit"], out var l) ? l : 200;
         var events = await _deps.Hub.GetRecentEventsForAsync(
             ReadsOutput(workerId, p), limit, after, OnlyWatches(workerId, p), ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new { ok = true, events }, JsonOpts);

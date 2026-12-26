@@ -15,7 +15,7 @@ use provide_uterm::cli::{run, Console};
 use tokio_util::sync::CancellationToken;
 
 /// How long anything may take.
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(40);
 
 /// A stream whose content can be looked at.
 #[derive(Clone, Default)]

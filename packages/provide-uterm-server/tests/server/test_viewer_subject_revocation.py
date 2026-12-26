@@ -39,6 +39,10 @@ _ALICE = f"share:{SESSION}:blackbetty:7"
 _BOB = f"share:{SESSION}:blackbetty:8"
 
 
+def _ops() -> dict[str, str]:
+    return {**bearer(mint_token("ops", ["admin"])), "content-type": "application/json"}
+
+
 def _share(subject: str, iat: object = 100) -> Principal:
     return Principal(subject_id=subject, roles=frozenset({"viewer"}), claims={"iat": iat})
 
@@ -232,7 +236,7 @@ def test_no_body_an_empty_one_null_or_no_subject_still_revokes_the_whole_session
     # Minted before the revoke, so its iat cannot land in a later second than the cutoff.
     bob = mint_token(_BOB, ["viewer"])
     with TestClient(app) as client:
-        response = client.post(_PATH, headers=bearer(mint_token("ops", ["admin"])), content=content)
+        response = client.post(_PATH, headers=_ops(), content=content)
         assert response.status_code == 200
         # A whole-session revoke keeps the original answer: no subject key.
         assert sorted(response.json()) == ["close_code", "close_reason", "closed", "revoked_at", "session_id"]
@@ -254,12 +258,9 @@ def test_no_body_an_empty_one_null_or_no_subject_still_revokes_the_whole_session
         b'{"subject": 7}',
         b'{"subject": "share:provide-shell:x", "extra": 1}',
         b'{"subjects": "share:provide-shell:x"}',
-        b"\xff",
-        b'{"subject": "share:provide-shell:\xff"}',
         b"{} {}",
         b"X",
         b"\xef\xbb\xbf{}",
-        "{}".encode("utf-16"),
         # Only JSON's own whitespace is blank; other whitespace is malformed.
         b"\x0c",
         b"\xc2\xa0",
@@ -268,9 +269,18 @@ def test_no_body_an_empty_one_null_or_no_subject_still_revokes_the_whole_session
 def test_a_malformed_body_is_a_422_that_revokes_nothing(content: bytes) -> None:
     app = make_app()
     with TestClient(app) as client:
-        response = client.post(_PATH, headers=bearer(mint_token("ops", ["admin"])), content=content)
+        response = client.post(_PATH, headers=_ops(), content=content)
         assert response.status_code == 422
         assert response.json() == {"detail": "invalid request body"}
+        assert app.state.uterm_authz.share_viewer_revoked_sessions() == []
+
+
+@pytest.mark.parametrize("content", [b"\xff", b'{"subject": "share:provide-shell:\xff"}', "{}".encode("utf-16")])
+def test_bytes_that_are_no_text_revoke_nothing(content: bytes) -> None:
+    app = make_app()
+    with TestClient(app) as client:
+        response = client.post(_PATH, headers=_ops(), content=content)
+        assert (response.status_code, response.json()) == (400, {"detail": "There was an error parsing the body"})
         assert app.state.uterm_authz.share_viewer_revoked_sessions() == []
 
 
@@ -346,7 +356,7 @@ def test_a_subject_spelling_a_lone_surrogate_is_malformed(escape: str, status: i
     app = make_app()
     with TestClient(app) as client:
         content = ('{"subject": "share:provide-shell:' + escape + '"}').encode()
-        response = client.post(_PATH, headers=bearer(mint_token("ops", ["admin"])), content=content)
+        response = client.post(_PATH, headers=_ops(), content=content)
         assert response.status_code == status
         if status == 422:
             assert response.json() == {"detail": "invalid request body"}
@@ -407,7 +417,7 @@ def test_a_full_subject_table_refuses_a_new_subject_but_moves_a_held_one_forward
 def test_a_body_past_the_cap_is_a_422_and_one_at_it_is_read() -> None:
     app = make_app()
     with TestClient(app) as client:
-        headers = bearer(mint_token("ops", ["admin"]))
+        headers = _ops()
         over = client.post(_PATH, headers=headers, content=b" " * (SHARE_VIEWER_REVOKE_BODY_MAX_BYTES - 1) + b"{}")
         assert over.status_code == 422
         assert over.json() == {"detail": "invalid request body"}

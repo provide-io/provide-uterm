@@ -196,7 +196,11 @@ impl DeckMuxPresence {
         if store.count() > 1 {
             self.hub.broadcast(worker_id, &result)?;
         }
-        Ok(result)
+        // Only this browser is told that it is this person. The list does not say
+        // so: whoever has another tab open already is not the last one of it.
+        let mut answer = result;
+        answer.insert("your_id".to_owned(), user_id.into());
+        Ok(answer)
     }
 
     /// Forget the connection of a disconnecting browser, broadcasting

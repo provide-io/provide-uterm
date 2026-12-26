@@ -230,15 +230,20 @@ def test_no_single_change_to_a_pass_leaves_it_good(at: int, char: str) -> None:
         )
 
 
-_SECONDS = st.integers(min_value=-20_000, max_value=20_000).map(lambda milliseconds: NOW + milliseconds / 1000)
-
-
-@given(used_at=_SECONDS, made_at=_SECONDS, restarted_at=_SECONDS, asked_at=_SECONDS, skew=st.integers(0, 15))
+# As close together as clocks may differ: far apart, the pass would have expired anyway.
+@given(
+    made_ms=st.integers(-5_000, 5_000),
+    used_ms=st.integers(-5_000, 5_000),
+    until_restart_ms=st.integers(1, 5_000),
+    until_asked_ms=st.integers(0, 5_000),
+    skew=st.integers(0, 15),
+)
 def test_a_pass_that_was_used_before_a_restart_is_not_good_after_it(
-    used_at: float, made_at: float, restarted_at: float, asked_at: float, skew: int
+    made_ms: int, used_ms: int, until_restart_ms: int, until_asked_ms: int, skew: int
 ) -> None:
-    assume(used_at < restarted_at <= asked_at)
-    used = make(now=made_at)
+    restarted_ms = used_ms + until_restart_ms
+    used_at, restarted_at, asked_at = (NOW + ms / 1000 for ms in (used_ms, restarted_ms, restarted_ms + until_asked_ms))
+    used = make(now=NOW + made_ms / 1000)
 
     def takes(started_at: float, now: float) -> bool:
         judge = verifier({"started_at": started_at, "clock_skew_seconds": skew})

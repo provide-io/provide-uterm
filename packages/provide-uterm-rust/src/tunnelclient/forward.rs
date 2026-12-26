@@ -15,7 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 
-use super::client::Client;
+use super::client::{Client, TunnelEnded};
 use super::protocol::{decode_frame, Frame, CHANNEL_TCP};
 
 /// How long after the local side ends its stream the remote may stay silent
@@ -33,8 +33,8 @@ pub enum ForwardError {
     #[error("cannot accept connections: {0}")]
     Accept(#[from] std::io::Error),
     /// The tunnel ended.
-    #[error("the server has ended the tunnel")]
-    Lost,
+    #[error(transparent)]
+    Lost(#[from] TunnelEnded),
 }
 
 /// Where the frames of the connection go whose turn it is.
@@ -54,7 +54,9 @@ async fn hand_on(client: &Client, turn: &Turn) {
         let to = turn.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some(to) = to {
             // It may be over meanwhile: then this was the last for it.
-            let _ = to.send(frame).await;
+            if client.while_connected(to.send(frame)).await.is_none() {
+                return;
+            }
         }
     }
 }
@@ -156,7 +158,7 @@ pub async fn serve_forward(
     };
     tokio::select! {
         result = serve => result,
-        () = hand_on(client, &turn) => Err(ForwardError::Lost),
+        () = hand_on(client, &turn) => Err(client.ended().await.into()),
         () = shutdown => Ok(()),
     }
 }

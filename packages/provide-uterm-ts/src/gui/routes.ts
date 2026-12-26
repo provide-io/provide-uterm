@@ -126,9 +126,20 @@ export interface GuiDeps {
 /** A request, as much of one as these handlers read. */
 export interface GuiRequest {
   principal: { tenantId?: unknown; subjectId?: unknown } | null;
-  /** The parsed body. Anything unreadable arrives as nothing. */
+  /** The parsed body, or what is said to one that could not be read. */
   body?: unknown;
 }
+
+/** A body that could not be read, and the answer to it, once it is known that the caller may do this at all. */
+export class RefusedBody {
+  readonly answer: RouteResponse;
+
+  constructor(status: number, detail: string) {
+    this.answer = { status, body: { detail } };
+  }
+}
+
+const NO_OBJECT = new RefusedBody(422, "request body must be a JSON object");
 
 /** A lease expiry as a wall-clock instant a client can read. */
 export function monoToWall(monotonic: number, clock: () => Clocks): number {
@@ -136,9 +147,14 @@ export function monoToWall(monotonic: number, clock: () => Clocks): number {
   return now.wall + (monotonic - now.monotonic);
 }
 
-/** A body as an object; anything else — a list, a number, nothing — is empty. */
-function bodyObject(body: unknown): Record<string, unknown> {
-  return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+/**
+ * A request's body as an object. Anything else — a list, a number, nothing — is
+ * refused, not taken for an empty one, which would click at the corner of the screen.
+ */
+function bodyOf({ body }: GuiRequest): Record<string, unknown> | RefusedBody {
+  return typeof body === "object" && body !== null && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : NO_OBJECT;
 }
 
 /**
@@ -263,7 +279,10 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     return { status: 403, body: { error: "insufficient privileges" } };
   }
 
-  const body = bodyObject(request.body);
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
   const targetId = strField(body, "target_id").trim();
   if (targetId === "") {
     return { status: 422, body: { error: "target_id is required for gui attach" } };
@@ -389,7 +408,10 @@ export async function guiClick(
     return leased;
   }
   const { gui } = leased;
-  const body = bodyObject(request.body);
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
   const button = strField(body, "button", "left");
   const mask = GUI_BUTTON_MASKS[button];
   if (mask === undefined) {
@@ -416,9 +438,13 @@ export async function guiType(
     return leased;
   }
   const { gui } = leased;
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
   // By code point, as the reference iterates: split into two, a single emoji
   // would arrive as two keys that are not the one that was typed.
-  for (const character of strField(body(request), "text")) {
+  for (const character of strField(body, "text")) {
     const keySym = character.codePointAt(0) as number;
     gui.injectKey(keySym, true);
     gui.injectKey(keySym, false);
@@ -438,9 +464,13 @@ export async function guiKey(
     return leased;
   }
   const { gui } = leased;
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
   // A name nobody knows sends nothing rather than a refusal, as the reference
   // does: the key table is a convenience, not the contract.
-  const keySym = GUI_KEY_SYMS[strField(body(request), "key_name")] ?? 0;
+  const keySym = GUI_KEY_SYMS[strField(body, "key_name")] ?? 0;
   gui.injectKey(keySym, true);
   gui.injectKey(keySym, false);
   return { status: 200, body: { ok: true } };
@@ -458,19 +488,17 @@ export async function guiDrag(
     return leased;
   }
   const { gui } = leased;
-  const fields = body(request);
-  const startX = intField(fields, "start_x");
-  const startY = intField(fields, "start_y");
-  const endX = intField(fields, "end_x");
-  const endY = intField(fields, "end_y");
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
+  const startX = intField(body, "start_x");
+  const startY = intField(body, "start_y");
+  const endX = intField(body, "end_x");
+  const endY = intField(body, "end_y");
   // Held between the two points, then released where it lands.
   gui.injectPointer(startX, startY, 1);
   gui.injectPointer(endX, endY, 1);
   gui.injectPointer(endX, endY, 0);
   return { status: 200, body: { ok: true } };
-}
-
-/** A request's body as an object. */
-function body(request: GuiRequest): Record<string, unknown> {
-  return bodyObject(request.body);
 }

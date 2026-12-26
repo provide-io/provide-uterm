@@ -70,19 +70,19 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 		telemetry.Drain()
 	},
 	"pam_owner": func(url string, guard *EgressGuard) {
-		pi := NewPamIntegration(ownerHookAt(url), newFakeRegistry(), guard, quietLogger())
+		pi := NewPamIntegration(ownerHookAt(url), newFakeRegistry(), nil, guard, quietLogger())
 		_, _ = pi.askOwner(context.Background(), pty.PamEvent{Username: "ada"}, "s1", false)
 	},
 	"pam_relay": func(url string, guard *EgressGuard) {
 		token := "relay-token"
 		cfg := serverconfig.PamConfig{RelayURL: &url, RelayToken: &token}
-		NewPamIntegration(cfg, newFakeRegistry(), guard, quietLogger()).
+		NewPamIntegration(cfg, newFakeRegistry(), nil, guard, quietLogger()).
 			forwardToRelay(context.Background(), map[string]any{"event": "open"})
 	},
 	"pam_tunnel": func(url string, guard *EgressGuard) {
 		token := "relay-token"
 		cfg := serverconfig.PamConfig{RelayURL: &url, RelayToken: &token}
-		NewPamIntegration(cfg, newFakeRegistry(), guard, quietLogger()).
+		NewPamIntegration(cfg, newFakeRegistry(), nil, guard, quietLogger()).
 			provisionTunnel(context.Background(), pty.PamEvent{Username: "ada"}, "s1")
 	},
 	"jwks": func(url string, guard *EgressGuard) {

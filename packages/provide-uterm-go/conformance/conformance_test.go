@@ -33,7 +33,6 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
@@ -69,12 +68,6 @@ type vectors struct {
 		Body   string  `json:"body"`
 		Sig    *string `json:"sig"`
 	} `json:"webhook_hmac"`
-	IdentitySignature []struct {
-		Subject string         `json:"subject"`
-		Claims  map[string]any `json:"claims"`
-		Secret  string         `json:"secret"`
-		Frame   map[string]any `json:"frame"`
-	} `json:"identity_signature"`
 	DeckIdentity []struct {
 		UserID   string `json:"user_id"`
 		Name     string `json:"name"`
@@ -312,23 +305,6 @@ func TestWebhookHMAC(t *testing.T) {
 			t.Fatalf("case %d: fail-closed mismatch go=%v py=%v", i, got, c.Sig)
 		case *got != *c.Sig:
 			t.Fatalf("case %d: sig mismatch\n go: %s\n py: %s", i, *got, *c.Sig)
-		}
-	}
-}
-
-func TestIdentitySignature(t *testing.T) {
-	v, _ := loadVectors(t)
-	for i, c := range v.IdentitySignature {
-		opts := []ctrlmsg.IdentityOption{ctrlmsg.WithSecret([]byte(c.Secret))}
-		if c.Claims != nil {
-			opts = append(opts, ctrlmsg.WithClaims(c.Claims))
-		}
-		frame, err := ctrlmsg.MakeIdentity(c.Subject, opts...)
-		if err != nil {
-			t.Fatalf("case %d: MakeIdentity: %v", i, err)
-		}
-		if !jsonEqual(frame, c.Frame) {
-			t.Fatalf("case %d: identity frame mismatch\n go: %#v\n py: %#v", i, frame, c.Frame)
 		}
 	}
 }

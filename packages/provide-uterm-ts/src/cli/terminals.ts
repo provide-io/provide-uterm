@@ -13,7 +13,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { ReadStream, WriteStream } from "node:tty";
-import { nodePty, TerminalInput } from "../pty/index.ts";
+import { keepLastOutput, nodePty, TerminalInput } from "../pty/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { BridgeSource } from "./share.ts";
 
@@ -25,9 +25,6 @@ export interface SharedTerminal extends BridgeSource {
 /** What waits to be read before a program has to stop writing. */
 const MAX_WAITING_BYTES = 1 << 20;
 
-/** How often a program that has to wait is looked after: its last output would go with it. */
-const LOOK_MS = 50;
-
 /** How long a program has to end once its terminal is gone. */
 const HANG_UP_MS = 1000;
 
@@ -38,6 +35,7 @@ class Unread {
   readonly #room: (much: boolean) => void;
   readonly #chunks: Uint8Array[] = [];
   #size = 0;
+  #neverWaits = false;
   #ended = false;
   #wake: () => void = () => undefined;
 
@@ -47,14 +45,24 @@ class Unread {
   }
 
   add(chunk: Uint8Array): void {
+    if (this.#ended || (this.#neverWaits && this.#size >= MAX_WAITING_BYTES)) {
+      return;
+    }
     this.#chunks.push(chunk);
     this.#size += chunk.length;
-    if (this.#size >= MAX_WAITING_BYTES) {
+    if (this.#size >= MAX_WAITING_BYTES && !this.#neverWaits) {
       this.#room(false);
     }
     this.#wake();
   }
 
+  /** Whoever writes waits no more: what there is no room for is lost from now on. */
+  neverWait(): void {
+    this.#neverWaits = true;
+    this.#room(true);
+  }
+
+  /** What came before is still read, and nothing comes any more. */
   end(): void {
     this.#ended = true;
     this.#wake();
@@ -99,16 +107,6 @@ export function findProgram(program: string, path: string): string | undefined {
   });
 }
 
-/** Whether there is a process `pid`. */
-export function runs(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 type Environment = Readonly<Record<string, string | undefined>>;
 
 /**
@@ -129,13 +127,10 @@ export function programOf(command: readonly string[], env: Environment): [string
 /**
  * Run a program in a terminal of its own, with everything `env` holds: it is
  * that of whoever shares it.
- *
- * @param isThere Whether a process is still there.
  */
 export async function spawnTerminal(
   [file, ...args]: readonly [string, ...string[]],
   env: Environment,
-  isThere: (pid: number) => boolean = runs,
 ): Promise<SharedTerminal> {
   const pty = await nodePty();
   const child = pty.spawn(file, args, {
@@ -144,22 +139,8 @@ export async function spawnTerminal(
     // Bytes, and not text it decoded.
     encoding: null,
   });
-  let look: NodeJS.Timeout | undefined;
-  const unread = new Unread((room) => {
-    clearInterval(look);
-    if (room) {
-      child.resume();
-      return;
-    }
-    child.pause();
-    look = setInterval(() => {
-      if (!isThere(child.pid)) {
-        // There is only what the terminal itself still holds.
-        clearInterval(look);
-        child.resume();
-      }
-    }, LOOK_MS);
-  });
+  keepLastOutput(child);
+  const unread = new Unread((room) => void (room ? child.resume() : child.pause()));
   child.onData((data) => unread.add(data as unknown as Uint8Array));
   const input = new TerminalInput(child, getLogger("provide.uterm.cli"));
   input.open();
@@ -167,7 +148,6 @@ export async function spawnTerminal(
   const exited = new Promise<void>((resolve) => {
     child.onExit(() => {
       alive = false;
-      clearInterval(look);
       input.close();
       unread.end();
       resolve();
@@ -183,8 +163,8 @@ export async function spawnTerminal(
         return;
       }
       child.kill();
-      // It is not read any more, and ends only when that is no reason to wait.
-      child.resume();
+      // On macOS no program ends before its terminal was read, whatever kills it.
+      unread.neverWait();
       const late = setTimeout(() => child.kill("SIGKILL"), HANG_UP_MS);
       await exited;
       clearTimeout(late);
@@ -206,6 +186,7 @@ export class LocalTerminal implements SharedTerminal {
   readonly #input: ReadStream;
   readonly #output: WriteStream;
   readonly #unread: Unread;
+  readonly #stopped: () => void;
   #raw = false;
   readonly #typed = (data: Buffer): void => {
     const end = data.indexOf(CTRL_C);
@@ -214,12 +195,15 @@ export class LocalTerminal implements SharedTerminal {
     }
     if (end !== -1) {
       this.#unread.end();
+      this.#stopped();
     }
   };
   readonly #ended = (): void => this.#unread.end();
 
-  constructor(input: ReadStream, output: WriteStream) {
+  /** @param stopped Told when somebody here presses Ctrl-C. */
+  constructor(input: ReadStream, output: WriteStream, stopped: () => void) {
     this.#input = input;
+    this.#stopped = stopped;
     this.#output = output;
     this.#unread = new Unread((room) => void (room ? input.resume() : input.pause()));
   }

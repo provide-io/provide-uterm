@@ -31,7 +31,7 @@ fn line(row: &Value) -> String {
 
 #[test]
 fn every_line_is_read_as_by_the_reference() {
-    for row in rows(&corpus(), "lines", 94) {
+    for row in rows(&corpus(), "lines", 95) {
         let mut found = match parse_public_key(&line(row)) {
             Ok(key) => json!({
                 "key_type": key.key_type,

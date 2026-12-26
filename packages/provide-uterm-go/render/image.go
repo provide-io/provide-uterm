@@ -15,7 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	// Register the stdlib decoders (PNG/JPEG/GIF; animated GIF handled
+	// Register the stdlib decoders (PNG/JPEG/GIF; animations handled
 	// explicitly below).
 	_ "image/jpeg"
 	_ "image/png"
@@ -64,56 +64,6 @@ func RenderFrame(pixels PixelAt, pxW, pxH int, sgrFn SGRFunc) string {
 	return out.String()
 }
 
-// resizeBilinear scales src to w×h with bilinear sampling. The Python
-// implementation uses PIL's Lanczos filter — a deliberate deviation: this is
-// presentation-only output with no wire-compatibility requirement, and
-// bilinear keeps the package stdlib-only.
-func resizeBilinear(src image.Image, w, h int) []RGBA8 {
-	bounds := src.Bounds()
-	sw, sh := bounds.Dx(), bounds.Dy()
-	out := make([]RGBA8, w*h)
-	for y := range h {
-		fy := (float64(y) + 0.5) * float64(sh) / float64(h)
-		sy := min(max(int(fy-0.5), 0), sh-1)
-		sy2 := min(sy+1, sh-1)
-		wy := fy - 0.5 - float64(sy)
-		if wy < 0 {
-			wy = 0
-		}
-		for x := range w {
-			fx := (float64(x) + 0.5) * float64(sw) / float64(w)
-			sx := min(max(int(fx-0.5), 0), sw-1)
-			sx2 := min(sx+1, sw-1)
-			wx := fx - 0.5 - float64(sx)
-			if wx < 0 {
-				wx = 0
-			}
-			p00 := rgbaAt(src, bounds.Min.X+sx, bounds.Min.Y+sy)
-			p10 := rgbaAt(src, bounds.Min.X+sx2, bounds.Min.Y+sy)
-			p01 := rgbaAt(src, bounds.Min.X+sx, bounds.Min.Y+sy2)
-			p11 := rgbaAt(src, bounds.Min.X+sx2, bounds.Min.Y+sy2)
-			out[y*w+x] = RGBA8{
-				R: lerp2(p00.R, p10.R, p01.R, p11.R, wx, wy),
-				G: lerp2(p00.G, p10.G, p01.G, p11.G, wx, wy),
-				B: lerp2(p00.B, p10.B, p01.B, p11.B, wx, wy),
-				A: lerp2(p00.A, p10.A, p01.A, p11.A, wx, wy),
-			}
-		}
-	}
-	return out
-}
-
-func rgbaAt(img image.Image, x, y int) RGBA8 {
-	r, g, b, a := img.At(x, y).RGBA()
-	return RGBA8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(a >> 8)}
-}
-
-func lerp2(v00, v10, v01, v11 uint8, wx, wy float64) uint8 {
-	top := float64(v00)*(1-wx) + float64(v10)*wx
-	bottom := float64(v01)*(1-wx) + float64(v11)*wx
-	return uint8(top*(1-wy) + bottom*wy + 0.5)
-}
-
 // The largest terminal size an image is rendered to, and what one animation may
 // take: frames, source pixels in all of them together, and characters written. A
 // picture is one of a single frame.
@@ -139,11 +89,44 @@ func (e *SizeError) Error() string {
 	return fmt.Sprintf("size %dx%d is outside 1x1 to %dx%d", e.Cols, e.Rows, MaxCols, MaxRows)
 }
 
+// unread are the kinds of pictures that the reference reads with Pillow and this port
+// does not, by how a file of theirs begins. A "?" stands for any byte.
+var unread = []struct{ name, begins string }{
+	{"WebP", "RIFF????WEBP"},
+	{"BMP", "BM"},
+	{"TIFF", "II*\x00"},
+	{"TIFF", "MM\x00*"},
+}
+
+// KindError reports a picture of a kind that is known and not read.
+type KindError struct{ Kind string }
+
+func (e *KindError) Error() string {
+	return e.Kind + " pictures are not read, only PNG, JPEG and GIF"
+}
+
+func refuseUnread(data []byte) error {
+	for _, kind := range unread {
+		if len(data) < len(kind.begins) {
+			continue
+		}
+		matches := true
+		for i := range len(kind.begins) {
+			matches = matches && (kind.begins[i] == '?' || kind.begins[i] == data[i])
+		}
+		if matches {
+			return &KindError{kind.name}
+		}
+	}
+	return nil
+}
+
 // ImageToANSIFrames converts raw image bytes to ANSI terminal frames plus
-// the source FPS (0 for static images). PNG, JPEG, and GIF are supported
-// (animated GIFs yield the screen after each picture); each terminal row packs
-// two pixel rows. Port of render.image.image_to_ansi_frames — formats beyond
-// the stdlib decoders (e.g. WebP) are not supported. A size outside 1x1 to
+// the source FPS (0 for static images); each terminal row packs two pixel rows.
+// PNG, JPEG, and GIF are read, and an animated PNG or GIF yields the screen after
+// each picture. Port of render.image.image_to_ansi_frames: PNG and GIF give the
+// reference's colours, and a JPEG colours close to them, for its decoder rounds in
+// another way. What else the reference reads is a *KindError. A size outside 1x1 to
 // MaxCols x MaxRows is a *SizeError, an image beyond the other limits ErrTooLarge.
 func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, float64, error) {
 	if cols < 1 || cols > MaxCols || rows < 1 || rows > MaxRows {
@@ -153,7 +136,9 @@ func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, f
 	if !ok {
 		return nil, 0, fmt.Errorf("unknown color mode %q", mode)
 	}
-	pxW, pxH := cols, rows*2
+	if err := refuseUnread(data); err != nil {
+		return nil, 0, err
+	}
 
 	// Before anything is decoded: a file of a few bytes can say that it has more
 	// pixels than memory holds.
@@ -161,24 +146,28 @@ func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, f
 	if err != nil {
 		return nil, 0, err
 	}
+	pictures, fit := 1, true
 	var hidden []*color.RGBA
-	pictures := 1
-	if format == "gif" {
-		var fit bool
-		if hidden, fit = gifHiddenColors(data); !fit {
-			return nil, 0, ErrTooLarge
-		}
+	var animated animatedPNG
+	moves := false
+	switch format {
+	case "gif":
+		hidden, fit = gifHiddenColors(data)
 		pictures = len(hidden)
+	case "png":
+		if animated, moves = readAnimatedPNG(data); moves {
+			pictures, fit = len(animated.pictures), animated.fit()
+		}
 	}
-	if pictures > MaxFrames || int64(about.Width)*int64(about.Height)*int64(pictures) > MaxPixels {
+	if !fit || pictures > MaxFrames || int64(about.Width)*int64(about.Height)*int64(pictures) > MaxPixels {
 		return nil, 0, ErrTooLarge
 	}
 
 	var frames []string
 	written := 0
-	show := func(img image.Image) error {
-		buf := resizeBilinear(img, pxW, pxH)
-		frames = append(frames, RenderFrame(func(x, y int) RGBA8 { return buf[y*pxW+x] }, pxW, pxH, sgrFn))
+	show := func(screen pixels) error {
+		screen = screen.resampled(cols, rows*2)
+		frames = append(frames, RenderFrame(func(x, y int) RGBA8 { return screen.row(y)[x] }, cols, rows*2, sgrFn))
 		written += utf8.RuneCountInString(frames[len(frames)-1])
 		if written > maxOutput {
 			return ErrTooLarge
@@ -186,23 +175,32 @@ func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, f
 		return nil
 	}
 
-	if g, err := gif.DecodeAll(bytes.NewReader(data)); err == nil {
-		fps := 0.0
-		if len(g.Image) > 1 && g.Delay[0] > 0 {
-			fps = 100.0 / float64(g.Delay[0])
-		}
-		if err := eachGIFFrame(g, hidden, show); err != nil {
+	delay := 0.0
+	switch {
+	case format == "gif":
+		var g *gif.GIF
+		if g, err = gif.DecodeAll(bytes.NewReader(data)); err != nil {
 			return nil, 0, err
 		}
-		return frames, fps, nil
+		if len(g.Image) > 1 {
+			delay = float64(g.Delay[0]) / 100
+		}
+		err = eachGIFFrame(g, hidden, func(screen image.Image) error { return show(pixelsOf(screen)) })
+	case moves:
+		delay = animated.pictures[0].delay
+		err = animated.eachScreen(show)
+	default:
+		var img image.Image
+		if img, _, err = image.Decode(bytes.NewReader(data)); err != nil {
+			return nil, 0, err
+		}
+		err = show(pixelsOf(img))
 	}
-
-	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := show(img); err != nil {
-		return nil, 0, err
+	if delay > 0 {
+		return frames, 1 / delay, nil
 	}
 	return frames, 0, nil
 }

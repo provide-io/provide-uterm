@@ -47,8 +47,16 @@ impl Fans {
             .await
     }
 
+    /// Asks for a group with a name and one member, unless `body` has others.
+    async fn create(&self, body: &Value) -> Reply {
+        let mut whole = json!({"name": "fleet", "worker_ids": ["w1"]});
+        let fields = body.as_object().unwrap().clone();
+        whole.as_object_mut().unwrap().extend(fields);
+        self.post("", &whole).await
+    }
+
     async fn group(&self, body: Value) -> String {
-        let reply = self.post("", &body).await;
+        let reply = self.create(&body).await;
         assert_eq!(reply.status, 200, "{}", reply.body);
         reply.json()["group_id"].as_str().unwrap().to_owned()
     }
@@ -91,7 +99,7 @@ async fn recorded_answers() {
         "max_response_ms": 2000, "divergence_threshold": 0.5});
     let controller = &fans.server.server.state().fanout;
     for (name, body) in [("create_defaults", json!({})), ("create_full", full)] {
-        let reply = fans.post("", &body).await;
+        let reply = fans.create(&body).await;
         same(&reply, &golden[name]["response"]);
         let id = reply.json()["group_id"].as_str().unwrap().to_owned();
         assert!(id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()));
@@ -142,7 +150,7 @@ async fn recorded_answers() {
     unknown["body"].as_object_mut().unwrap().remove("group_id");
     same(
         &fans
-            .post("", &members(json!(["w1", "never-registered"])))
+            .create(&members(json!(["w1", "never-registered"])))
             .await,
         &unknown,
     );
@@ -222,7 +230,7 @@ async fn what_a_group_may_not_be() {
         json!({"worker_ids": many}),
         json!({"worker_ids": ["w1"], "error_pattern": "(unterminated"}),
     ] {
-        let reply = fans.post("", &body).await;
+        let reply = fans.create(&body).await;
         assert_eq!(reply.status, 400, "{}", reply.body);
         assert!(reply.json()["error"].is_string());
     }
@@ -239,7 +247,7 @@ async fn what_a_group_may_not_be() {
         json!({"divergence_threshold": 1.5}),
         json!({"divergence_threshold": "x"}),
     ] {
-        let reply = fans.post("", &body).await;
+        let reply = fans.create(&body).await;
         assert_eq!(reply.status, 422, "{body}");
         let answer = reply.json();
         assert!(answer["error"].is_string() || answer["detail"].is_string());
@@ -248,7 +256,7 @@ async fn what_a_group_may_not_be() {
     for (path, body) in [
         ("send", json!([])),
         ("send", json!({"data": 7})),
-        ("send", json!({"quiesce_ms": "x"})),
+        ("send", json!({"data": "x", "quiesce_ms": "x"})),
         ("grants", json!({"grantee": ["x"]})),
         ("grants", json!({"grantee": "x".repeat(2000)})),
     ] {
@@ -275,6 +283,6 @@ async fn an_unreadable_member_is_refused() {
     }
     let body = json!({"worker_ids": ["w1", "dormant", "secret"]});
     let recorded = &golden("fanout_routes")["create_forbidden"];
-    same(&fans.post("", &body).await, recorded);
+    same(&fans.create(&body).await, recorded);
     fans.server.stop().await;
 }

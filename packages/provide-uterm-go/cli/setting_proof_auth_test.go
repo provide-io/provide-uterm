@@ -7,6 +7,8 @@ package cli
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -77,15 +79,20 @@ func keyPair(t *testing.T) (key *rsa.PrivateKey, public string, published docume
 	if err != nil {
 		t.Fatal(err)
 	}
-	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
 	text := func(number []byte) string { return base64.RawURLEncoding.EncodeToString(number) }
-	return key, string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), document{"keys": []any{document{
+	return key, publicPEM(t, &key.PublicKey), document{"keys": []any{document{
 		"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "one",
 		"n": text(key.N.Bytes()), "e": text(big.NewInt(int64(key.E)).Bytes()),
 	}}}
+}
+
+func publicPEM(t *testing.T, key any) string {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 }
 
 // byWebhook is a server whose callers are known to an identity provider at url.
@@ -223,6 +230,16 @@ var authProofs = map[string]func(*testing.T) proof{
 		},
 		answers: [2]any{401, 200},
 	}),
+	"auth.gateways": func(t *testing.T) proof {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return proof{
+			set: inAuth(document{"gateways": []any{document{"id": "office", "public_key": publicPEM(t, &key.PublicKey)}}}),
+			ask: status(ask{path: "/api/ssh-keys"}), answers: [2]any{404, 200},
+		}
+	},
 	"auth.header_mode_acknowledged": just(proof{
 		given: inAuth(document{"mode": "header"}), set: inAuth(document{"header_mode_acknowledged": true}),
 		ask: running, answers: [2]any{notStarted, "running"},

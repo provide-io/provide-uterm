@@ -44,6 +44,12 @@ pub trait BrowserSocket: Send + Sync {
         None
     }
 
+    /// Who a resume token is given to, or shown by, over this connection.
+    /// `None` where nobody is known by name.
+    fn holder(&self) -> Option<String> {
+        None
+    }
+
     /// Whether it is there to watch a public session of a tenant that its person
     /// is not of. It gets the terminal, and neither meets the people in the
     /// session nor hears what they are about to do.

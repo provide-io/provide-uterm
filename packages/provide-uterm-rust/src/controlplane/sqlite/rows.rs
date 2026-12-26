@@ -67,6 +67,7 @@ pub(super) fn resume_token(row: &Row<'_>) -> rusqlite::Result<ResumeTokenRecord>
         expires_at: row.get("expires_at")?,
         was_hijack_owner: flag(row, "was_hijack_owner")?,
         revoked_at: row.get("revoked_at")?,
+        holder: row.get("holder")?,
     })
 }
 

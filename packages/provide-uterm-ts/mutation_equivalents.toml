@@ -697,3 +697,24 @@ reason = """\
 Where the two are equal they are the same role, and either of them is the \
 answer.\
 """
+
+[[equivalent]]
+file = "src/gateway/key-files.ts"
+mutator = "BlockStatement"
+code = "} catch {"
+original = """{
+    return undefined;
+  }"""
+replacement = "{}"
+reason = "A function that ends without a value returns undefined as well."
+
+[[equivalent]]
+file = "src/gateway/key-files.ts"
+mutator = "OptionalChaining"
+code = "if (passKey.asymmetricKeyDetails?.namedCurve !== CURVE) {"
+original = "passKey.asymmetricKeyDetails?.namedCurve"
+replacement = "passKey.asymmetricKeyDetails.namedCurve"
+reason = """\
+createPrivateKey makes asymmetric keys only, and Node gives each of those its \
+details, if empty ones.\
+"""

@@ -26,7 +26,6 @@ from provide.uterm.server.gateway_pass import (
     ACT_OPEN,
     ACT_SESSIONS,
     GatewayPass,
-    PassRateError,
     PassRefusedError,
     PassVerifier,
     load_gateway_key,
@@ -178,7 +177,7 @@ class GatewayLogins:
             )
         except PassRefusedError as exc:
             self._audit("gateway.refused", exc.refused, None, peer=knock.peer, reason=exc.reason)
-            raise KnockRefusedError(429 if isinstance(exc, PassRateError) else 401) from None
+            raise KnockRefusedError(exc.status) from None
 
     def _role(self, gateway: str, record: SshKeyRecord) -> str:
         return record.role if self._may_bring_admins[gateway] else lower_role(record.role, "operator")

@@ -55,7 +55,7 @@ import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts"
 import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
 import { policyWebhookOf } from "./policy-webhook.ts";
-import { movedTo } from "./public-url.ts";
+import { movedTo, urlOf } from "./public-url.ts";
 import { ControlPlaneResumeStore } from "./resume-store.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
@@ -234,7 +234,13 @@ function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
   }
   const wrong = validateServerConfig(merged).map(({ loc, msg }) => `${loc.join(".")}: ${msg}`);
   refuse(wrong.length === 0 ? undefined : wrong.join("\n"));
-  return coerceServerConfig(merged);
+  const config = coerceServerConfig(merged);
+  const server = section<Parameters<typeof urlOf>[0] & { public_base_url: string }>(config, "server");
+  if (!(document.server as { public_base_url?: string } | undefined)?.public_base_url) {
+    // The one of the defaults goes with their own host and port.
+    server.public_base_url = urlOf(server);
+  }
+  return config;
 }
 
 /** Whether the operator wrote out where the server is, and it listens there. */

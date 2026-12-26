@@ -22,7 +22,7 @@ import { TELNET_HOST, TELNET_REMOTE_PORT } from "../defaults/index.ts";
 import { assertIpAllowed } from "../egress/index.ts";
 import { pyInt } from "../pycompat/index.ts";
 import { decodeCp437, encodeCp437 } from "../screen/index.ts";
-import type { SessionConnector, WorkerMessage } from "./base.ts";
+import { lastOutput, type SessionConnector, type WorkerMessage } from "./base.ts";
 import {
   boundedBuffer,
   controlBanner,
@@ -57,7 +57,6 @@ export const TELNET_CONNECTOR_KEYS: ReadonlySet<string> = new Set([
 export interface TelnetConnectorTransport {
   connect(host: string, port: number): Promise<void>;
   disconnect(): Promise<void>;
-  isConnected(): boolean;
   /** The address actually reached, or nothing when it could not be determined. */
   peerIp(): string | undefined;
   receive(size: number, timeoutMs: number): Promise<Uint8Array>;
@@ -169,7 +168,9 @@ export class TelnetSessionConnector implements SessionConnector {
   }
 
   isConnected(): boolean {
-    return this.#connected && this.#transport.isConnected();
+    // Not the transport's word: one whose peer has gone may still hold what
+    // the peer said last. The session ends when a read says so.
+    return this.#connected;
   }
 
   /**
@@ -206,7 +207,13 @@ export class TelnetSessionConnector implements SessionConnector {
 
   async handleInput(data: string): Promise<WorkerMessage[]> {
     if (this.isConnected()) {
-      await this.#transport.send(encodeCp437(data));
+      try {
+        await this.#transport.send(encodeCp437(data));
+      } catch {
+        const said = await lastOutput(this);
+        this.#connected = false;
+        return [...said, this.#snapshot()];
+      }
       this.#banner = `Sent ${data.length} characters upstream.`;
     }
     return [this.#snapshot()];

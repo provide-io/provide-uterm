@@ -14,6 +14,7 @@
  * does and what makes the service testable without standing up a hub.
  */
 
+import { pyLen } from "../pycompat/index.ts";
 import { type Logger, noopLogger } from "../telemetry/index.ts";
 import { type Connection, WorkerTermState } from "./models.ts";
 import type { WorkerRegistry } from "./registry.ts";
@@ -111,7 +112,7 @@ export class StateStore {
    */
   bufferAndGetCommand(ws: Connection, data: string): string | undefined {
     const buffer = (this.#buffers.get(ws) ?? "") + data;
-    if (buffer.length > this.#maxBufferChars) {
+    if (pyLen(buffer) > this.#maxBufferChars) {
       this.#buffers.delete(ws);
       return undefined;
     }

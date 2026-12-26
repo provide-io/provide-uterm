@@ -9,18 +9,20 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // Sweep intervals, matching factory_sweeps.py.
 const (
-	approvalSweepInterval     = 30 * time.Second
-	idleSweepInterval         = 60 * time.Second
-	sessionSweepInterval      = 300 * time.Second
-	recordingSweepInterval    = 300 * time.Second
-	tunnelInviteSweepInterval = 60 * time.Second
+	approvalSweepInterval  = 30 * time.Second
+	idleSweepInterval      = 60 * time.Second
+	sessionSweepInterval   = 300 * time.Second
+	recordingSweepInterval = 300 * time.Second
+	tunnelSweepInterval    = 60 * time.Second
 )
 
 // StartSweeps launches the background maintenance goroutines. They run until ctx
@@ -30,7 +32,7 @@ func (s *Server) StartSweeps(ctx context.Context) {
 		s.launchSweep(ctx, approvalSweepInterval, s.sweepApprovals)
 		s.launchSweep(ctx, idleSweepInterval, s.sweepIdleSessions)
 		s.launchSweep(ctx, sessionSweepInterval, s.sweepExpiredSessions)
-		s.launchSweep(ctx, tunnelInviteSweepInterval, s.sweepTunnelInvites)
+		s.launchSweep(ctx, tunnelSweepInterval, s.sweepTunnels)
 		if s.cfg.Recording.RetentionS > 0 && s.cfg.Recording.StoreType == "local" {
 			s.launchSweep(ctx, recordingSweepInterval, s.sweepRecordings)
 		}
@@ -38,6 +40,9 @@ func (s *Server) StartSweeps(ctx context.Context) {
 			s.launchSweep(ctx, time.Duration(s.cfg.ControlPlane.ReapIntervalS)*time.Second, s.reapControlPlane)
 		}
 		s.startNodeRegistryHeartbeat(ctx)
+		if s.logins != nil {
+			s.sweepWG.Go(func() { s.logins.KeepRechecking(ctx) })
+		}
 	})
 }
 
@@ -66,10 +71,21 @@ func (s *Server) startNodeRegistryHeartbeat(ctx context.Context) {
 	})
 }
 
-// sweepTunnelInvites drops expired one-time tunnel invites. Port of
-// sweep_expired_tunnel_invites.
-func (s *Server) sweepTunnelInvites(context.Context) {
-	s.deps.TunnelStore.SweepExpired(s.clock.Wall())
+// sweepTunnels drops expired one-time tunnel invites, and the tokens that expired, but not
+// those of a tunnel whose agent is there: it stays until its token is taken back, and that
+// is seen by the token being gone. Port of sweep_expired_tunnel_tokens.
+func (s *Server) sweepTunnels(context.Context) {
+	now := s.clock.Wall()
+	s.deps.TunnelStore.SweepExpired(now)
+	for id, tokens := range s.deps.TunnelStore.ListTokens() {
+		if now <= tokens.ExpiresAt || slices.ContainsFunc(s.visits.Of(id), func(visit *withdrawal.Visit) bool {
+			return visit.Door == withdrawal.Agent
+		}) {
+			continue
+		}
+		s.deps.TunnelStore.DeleteToken(id)
+		s.logger.Info("tunnel_token_expired", "session_id", id, "swept", true)
+	}
 }
 
 // launchSweep runs fn on a fixed cadence until ctx is done.

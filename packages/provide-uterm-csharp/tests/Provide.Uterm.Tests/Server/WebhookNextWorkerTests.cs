@@ -96,15 +96,16 @@ public sealed class WebhookNextWorkerTests
     [Fact]
     public async Task It_goes_on_with_the_next_worker()
     {
-        foreach (var row in Rows(Corpus, "lives", 9))
+        foreach (var row in Rows(Corpus, "lives", 10))
         {
             var name = Text(row, "name");
             var (server, admin, receiver) = await StartAsync();
             await using var _s = server;
             using var _a = admin;
-            (await RegisterAsync(admin, row.GetProperty("event_types"))).EnsureSuccessStatusCode();
+            var steps = row.GetProperty("steps").EnumerateArray().Select(step => step.GetString()!).ToList();
+            if (!steps.Contains("register")) (await RegisterAsync(admin, row.GetProperty("event_types"))).EnsureSuccessStatusCode();
             var worker = new Silent();
-            foreach (var step in row.GetProperty("steps").EnumerateArray().Select(step => step.GetString()!))
+            foreach (var step in steps)
             {
                 switch (step)
                 {
@@ -123,6 +124,9 @@ public sealed class WebhookNextWorkerTests
                         await receiver.HasAsync(row.GetProperty("delivered").GetArrayLength());
                         (await admin.DeleteAsync(new Uri($"/api/sessions/{C100Server.Session}", UriKind.Relative))).EnsureSuccessStatusCode();
                         break;
+                    case "register":
+                        (await RegisterAsync(admin, row.GetProperty("event_types"))).EnsureSuccessStatusCode();
+                        break;
                     case "wait":
                         break;
                     default:
@@ -139,6 +143,25 @@ public sealed class WebhookNextWorkerTests
 
             Assert.Equal(0, receiver.Waiting);
             Assert.Equal((name, row.GetProperty("listed").GetBoolean()), (name, server.Deps.Webhooks!.ListWebhooks(C100Server.Session).Count == 1));
+        }
+    }
+
+    /// <summary>What happens right after the answer is heard: the hook listens before it is said to.</summary>
+    [Fact]
+    public async Task It_hears_what_happens_from_the_answer_on()
+    {
+        var (server, admin, receiver) = await StartAsync();
+        await using var _s = server;
+        using var _a = admin;
+        Assert.True(server.Hub.Conn.RegisterWorker(C100Server.Session, new Silent()));
+        for (var i = 0; i < 30; i++)
+        {
+            using var answer = await RegisterAsync(admin, JsonElement.Parse("""["snapshot"]"""));
+            server.Hub.AppendEventData(C100Server.Session, "snapshot", new() { ["screen"] = $"{i}" });
+            Assert.Equal(System.Net.HttpStatusCode.OK, answer.StatusCode);
+            Assert.Equal($"{i}", await receiver.NextAsync());
+            var hook = (await C100Server.ReadJsonAsync(answer)).GetProperty("webhook_id").GetString();
+            (await admin.DeleteAsync(new Uri($"{Hooks}/{hook}", UriKind.Relative))).EnsureSuccessStatusCode();
         }
     }
 

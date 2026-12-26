@@ -15,8 +15,9 @@ import (
 )
 
 // TestTenantMakesCorpus replays tenantaccess_golden.json § makes: what somebody makes
-// is of their tenant, and nobody says which that is. The other parts are replayed in
-// package server.
+// is of their tenant, and nobody says which that is; and § logins: a login of alice of
+// acme is open, and somebody tells of one of the same name on the same terminal. The
+// other parts are replayed in package server.
 func TestTenantMakesCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/tenantaccess_golden.json")
 	if err != nil {
@@ -36,8 +37,13 @@ func TestTenantMakesCorpus(t *testing.T) {
 			}
 			TenantID map[string]any `json:"tenant_id"`
 		}
+		Logins []struct {
+			By, Event string
+			Status    int
+			There     bool
+		}
 	}
-	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Makes) == 0 || len(corpus.People) == 0 {
+	if err := json.Unmarshal(raw, &corpus); err != nil || min(len(corpus.Makes), len(corpus.Logins)) == 0 || len(corpus.People) == 0 {
 		t.Fatalf("%d rows, %v", len(corpus.Makes), err)
 	}
 	claims := func(name string) document {
@@ -50,9 +56,6 @@ func TestTenantMakesCorpus(t *testing.T) {
 	}
 	profile := document{"name": "p", "connector_type": "ssh", "host": "192.0.2.1"}
 	for _, row := range corpus.Makes {
-		if row.Path == "/api/pam-events" {
-			continue // this port has no such route yet
-		}
 		if row.TenantID == nil { // a change, which makes nothing
 			row.TenantID = map[string]any{"alice of acme": nil}
 		}
@@ -92,5 +95,21 @@ func TestTenantMakesCorpus(t *testing.T) {
 					"visibility": "private", "owner": "alice", "tenant_id": "acme"}},
 			})
 		}
+	}
+	for _, row := range corpus.Logins {
+		proof{ask: func(s *provenServer) any {
+			tell := func(name, event string) reply {
+				return s.do(ask{path: "/api/pam-events", claims: claims(name),
+					body: document{"event": event, "username": "alice", "tty": "/dev/pts/3"}})
+			}
+			opened, _ := tell("alice of acme", "open").object["session_id"].(string)
+			told := tell(row.By, row.Event)
+			there := s.do(ask{path: sessionsPath + "/" + opened, claims: claims("root")}).status == http.StatusOK
+			if opened == "" || told.status != row.Status || there != row.There {
+				t.Errorf("%s tells of an %s: %d %s, there %v; want %d, %v",
+					row.By, row.Event, told.status, told.body, there, row.Status, row.There)
+			}
+			return nil
+		}}.answer(t, document{})
 	}
 }

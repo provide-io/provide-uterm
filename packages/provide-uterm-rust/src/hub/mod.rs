@@ -78,7 +78,7 @@ pub use encode::{encode_browser_frame, encode_worker_frame};
 pub use errors::{
     HijackDenied, HubError, InputModeDenied, InvalidInputModeError, InvalidRole, OwnedInputDenied,
     PolicyGateError, PromptRegexError, PromptRegexErrorKind, ResumeStoreError, RoleResolveError,
-    WebSocketRejection, WorkerNotFound,
+    WebSocketRejection, WorkerNotFound, TUNNEL_STEPPED,
 };
 pub use event_reader::{EventReader, Unread, WatchError};
 pub use eventbus::{
@@ -105,6 +105,7 @@ pub use rest_input::{RestInputError, RestInputOutcome};
 pub use resthelpers::{
     compile_expect_regex, extract_prompt_id, snapshot_matches, MAX_EXPECT_REGEX_LEN,
 };
+pub(crate) use resume::new_resume_token;
 pub use resume::{InMemoryResumeStore, ResumeSession, ResumeTokenStore};
 pub use router_redaction::redact_frame_fields;
 pub use semantics::split_commands;

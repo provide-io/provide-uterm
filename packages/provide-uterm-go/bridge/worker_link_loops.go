@@ -252,9 +252,14 @@ func (b *TermBridge) dispatchControl(ctx context.Context, msg map[string]any) {
 // Repaint sends the screen as it is: for a change that no output made.
 func (b *TermBridge) Repaint() { b.sendSnapshot() }
 
-// Say sends control frames of the worker's own, in their order.
+// Say sends frames of the worker's own, in their order: control frames, and "term" for
+// what a terminal is to print.
 func (b *TermBridge) Say(frames []map[string]any) {
 	for _, frame := range frames {
+		if output, printed := frame["data"].(string); printed && frame["type"] == "term" {
+			b.enqueueOutput(output)
+			continue
+		}
 		b.enqueue(queuedFrame{control: frame})
 	}
 }

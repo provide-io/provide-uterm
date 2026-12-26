@@ -185,16 +185,11 @@ func TestServerInitValidatesWhatTheServerClaims(t *testing.T) {
 	}
 }
 
-// dialTo returns a dialer handing back a prepared connection.
-func dialTo(conn net.Conn) func(context.Context, string, string) (net.Conn, error) {
-	return func(context.Context, string, string) (net.Conn, error) { return conn, nil }
-}
-
 func TestDialCompletesTheHandshakeAndTracksAnUpdate(t *testing.T) {
 	script := append(handshakeBytes(4, 2), rawUpdateBytes(1, 0, 1, 1, []byte{255, 0, 0, 0})...)
 	conn := newScriptedConn(t, script)
 
-	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+	client, err := NewRFBClient(context.Background(), conn)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -221,19 +216,9 @@ func TestDialCompletesTheHandshakeAndTracksAnUpdate(t *testing.T) {
 	t.Fatal("raw rectangle never reached the framebuffer")
 }
 
-func TestDialReportsAFailureToConnect(t *testing.T) {
-	failing := func(context.Context, string, string) (net.Conn, error) {
-		return nil, errors.New("connection refused")
-	}
-	if _, err := DialRFB(context.Background(), "host", 5900, failing); err == nil ||
-		!strings.Contains(err.Error(), "rfb dial") {
-		t.Fatalf("dial failure: %v", err)
-	}
-}
-
 func TestDialClosesTheConnectionWhenTheHandshakeFails(t *testing.T) {
 	conn := newScriptedConn(t, []byte("HTTP/1.1 200"))
-	if _, err := DialRFB(context.Background(), "host", 5900, dialTo(conn)); err == nil {
+	if _, err := NewRFBClient(context.Background(), conn); err == nil {
 		t.Fatal("a non-RFB peer produced a client")
 	}
 	// The connection is closed, so a write must fail.
@@ -244,7 +229,7 @@ func TestDialClosesTheConnectionWhenTheHandshakeFails(t *testing.T) {
 
 func TestInputIsWrittenAndRefusedAfterClose(t *testing.T) {
 	conn := newScriptedConn(t, handshakeBytes(4, 2))
-	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+	client, err := NewRFBClient(context.Background(), conn)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -305,7 +290,7 @@ func TestReadLoopStopsOnMalformedUpdates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := newScriptedConn(t, append(handshakeBytes(4, 2), tc.suffix...))
-			client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+			client, err := NewRFBClient(context.Background(), conn)
 			if err != nil {
 				t.Fatalf("dial: %v", err)
 			}
@@ -345,7 +330,7 @@ func TestZeroAreaAndCopyRectRectanglesAreConsumedExactly(t *testing.T) {
 	script = append(script, 9, 9, 9, 0)
 
 	conn := newScriptedConn(t, script)
-	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+	client, err := NewRFBClient(context.Background(), conn)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -387,7 +372,7 @@ func TestHandshakeWriteFailuresAreReported(t *testing.T) {
 	for allowed := 0; allowed <= 5; allowed++ {
 		conn := newScriptedConn(t, handshakeBytes(4, 2))
 		failing := &failAfterWrites{Conn: conn, remaining: allowed}
-		if _, err := DialRFB(context.Background(), "host", 5900, dialTo(failing)); err == nil {
+		if _, err := NewRFBClient(context.Background(), failing); err == nil {
 			t.Fatalf("write failure after %d writes produced a client", allowed)
 		}
 	}
@@ -399,7 +384,7 @@ func TestTruncatedHandshakesAreReported(t *testing.T) {
 	// handshake must be an error, never a half-built session.
 	for _, cut := range []int{0, 12, 13, 14, 18, 30} {
 		conn := newScriptedConn(t, full[:cut])
-		if _, err := DialRFB(context.Background(), "host", 5900, dialTo(conn)); err == nil {
+		if _, err := NewRFBClient(context.Background(), conn); err == nil {
 			t.Fatalf("truncation at %d produced a client", cut)
 		}
 	}
@@ -407,7 +392,7 @@ func TestTruncatedHandshakesAreReported(t *testing.T) {
 
 func TestScreenshotAndCloseAfterThePeerGoesAway(t *testing.T) {
 	conn := newScriptedConn(t, handshakeBytes(4, 2))
-	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+	client, err := NewRFBClient(context.Background(), conn)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -427,7 +412,7 @@ func TestScreenshotAndCloseAfterThePeerGoesAway(t *testing.T) {
 
 func TestInjectingAfterThePeerLeavesReportsTheWriteError(t *testing.T) {
 	conn := newScriptedConn(t, handshakeBytes(4, 2))
-	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
+	client, err := NewRFBClient(context.Background(), conn)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

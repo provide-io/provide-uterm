@@ -60,13 +60,7 @@ public sealed partial class PatternDetector
         {
             // Only the first rule to match a category counts: otherwise one line
             // mentioning a password produces several near-identical annotations.
-            if (seenCategories.Contains(rule.Category) || !rule.AppliesTo(eventType) || rule.Pattern is null)
-            {
-                continue;
-            }
-
-            var match = rule.Pattern.Match(text);
-            if (!match.Success)
+            if (seenCategories.Contains(rule.Category) || !rule.AppliesTo(eventType) || rule.Find(text) is not { } match)
             {
                 continue;
             }

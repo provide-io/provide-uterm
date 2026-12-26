@@ -49,8 +49,8 @@ func attachErrorServer(t *testing.T, targets ...*graphical.Definition) (*testSer
 func assertAttachBody(t *testing.T, body string, want string, leaked ...string) {
 	t.Helper()
 	got := gtJSON(t, []byte(body))
-	if len(got) != 1 || got["detail"] != want {
-		t.Fatalf("body = %s, want {\"detail\": %q}", body, want)
+	if len(got) != 1 || got["error"] != want {
+		t.Fatalf("body = %s, want {\"error\": %q}", body, want)
 	}
 	for _, s := range leaked {
 		if strings.Contains(body, s) {

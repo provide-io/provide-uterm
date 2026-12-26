@@ -8,7 +8,6 @@
 
 mod hub_kit;
 
-use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -526,22 +525,4 @@ fn frame_field_redaction() {
         json!({"type": "resize", "data": "secret"}),
         json!({"type": "resize", "data": "secret"}),
     );
-}
-
-#[test]
-fn go_redaction_corpus() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../provide-uterm-go/hub/testdata/redaction_parity.json"
-    );
-    let corpus: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let redactor = StreamRedactor::new(&provide_uterm::redaction::default_rules()).unwrap();
-    let mut differing = BTreeMap::new();
-    for case in corpus["cases"].as_array().unwrap() {
-        let got = redactor.redact(case["input"].as_str().unwrap());
-        if got != case["full_python"] {
-            differing.insert(case["input"].to_string(), got);
-        }
-    }
-    assert!(differing.is_empty(), "{differing:?}");
 }

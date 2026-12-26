@@ -60,7 +60,7 @@ Highlights:
 - server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`; `audit_chain` →
   `audit`; `capture_state` / `capture_record` → `capturestate`; the egress guard
   (`conformance/EGRESS_GUARD.md`) → `egress`
-- server `connectors/*` (shell/ssh/telnet/websocket sessions) → `connectors`
+- server `connectors/*` (shell/ssh/telnet/websocket/ushell sessions) → `connectors`
 - server `bridge/fanout` (difflib-exact divergence controller) → `fanout`
 - server `gateway` (telnet/SSH listener) → `gateway`
 - server `tunnel` / `tunnel_invites` / `pam_tunnel` → `tunnel`; cli
@@ -99,6 +99,13 @@ e2e test running a real Go worker ↔ hub ↔ browser).
 > Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path;
 > `--frontend-dir` names a built frontend to serve the terminal page from.
 
+### Pictures
+
+`render` in a `ushell` session, and the `render` package, read PNG, APNG, GIF and
+JPEG. PNG and GIF come out as Pillow draws them, pixel for pixel; a JPEG comes out
+close to it, since the decoder of the standard library does not smooth colours that
+the file has fewer of than pixels. WebP, BMP and TIFF are refused by name.
+
 ### Settings
 
 The configuration document is the one every backend reads, and
@@ -106,13 +113,8 @@ The configuration document is the one every backend reads, and
 setting in it what this server does:
 
 - **applied**: it acts on the setting. That is almost all of them;
-- **refused**: ignoring the setting would leave a protection off or lose data,
-  so the server does not start when it is set to anything but its default:
-  `auth.require_upstream_proxy_secret`, since no upstream proxy's signature is
-  checked;
 - **warned**: ignoring it is harmless, and the server logs
-  `setting_without_effect` with its name: `auth.upstream_proxy_secret`,
-  `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
+  `setting_without_effect` with its name: `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
   `auto_transfer_idle_s` and `keystroke_queue` of a session, and the
   `description` and `is_static` of a graphical target.
 

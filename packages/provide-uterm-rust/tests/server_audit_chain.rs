@@ -238,7 +238,7 @@ async fn a_command_is_audited_without_its_credentials() {
     let server = audited.start().await;
     let admin = &server.tokens.admin;
     server.add_session("w1", None, "public");
-    let group = json!({"worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
+    let group = json!({"name": "g", "worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
     let made = server.send("POST", "/api/fanout/groups", admin, Some(&group));
     let id = made.await.json()["group_id"].as_str().unwrap().to_owned();
     let path = format!("/api/fanout/groups/{id}/send");
@@ -265,7 +265,7 @@ async fn a_command_over_a_socket_is_audited_like_one_over_rest() {
     server.add_session("w1", None, "public");
     let who = wanted[0]["principal"].as_str().unwrap();
     let caller = token(who, "admin", json!({}));
-    let group = json!({"worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
+    let group = json!({"name": "g", "worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
     let made = server.send("POST", "/api/fanout/groups", &caller, Some(&group));
     let id = made.await.json()["group_id"].clone();
     let before = audited.records().len();
