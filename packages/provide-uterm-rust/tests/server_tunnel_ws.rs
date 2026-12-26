@@ -588,3 +588,59 @@ async fn say_goodbye(mut socket: Socket) {
     let _ = socket.close(None).await;
     while let Some(Ok(_)) = within(socket.next()).await {}
 }
+
+#[tokio::test]
+async fn a_late_viewer_gets_only_the_current_tunnels_output() {
+    let corpus = server_support::golden("sharescreen");
+    assert_eq!(corpus["limit"], 32_768);
+    let cases = corpus["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let server = TestServer::start(config()).await;
+        let hub = &server.server.state().hub;
+        let (observer, _) = Screen::watch(&server, "tun").await;
+        let mut agent = connect(&server, "tun").await;
+        until("connected", || hub.has_worker_socket("tun")).await;
+        for step in case["steps"].as_array().unwrap() {
+            let before = hub.get_recent_events("tun", 100).len();
+            let mut recorded = false;
+            if let Some(text) = step["output"].as_str() {
+                let repeats = usize::try_from(step["repeat"].as_u64().unwrap_or(1)).unwrap();
+                say(&mut agent, &text.repeat(repeats)).await;
+                recorded = !text.is_empty();
+            } else if let Some(text) = step["snapshot"].as_str() {
+                control(&mut agent, json!({"type":"snapshot", "screen":text})).await;
+                recorded = true;
+            } else if step["replace"] == true {
+                let next = connect(&server, "tun").await;
+                close_of(&mut agent).await;
+                agent = next;
+            } else {
+                assert_eq!(step["close"], true);
+                agent.close(None).await.unwrap();
+                until("closed", || !hub.has_worker_socket("tun")).await;
+            }
+            if recorded {
+                until("one event", || {
+                    hub.get_recent_events("tun", 100).len() > before
+                })
+                .await;
+                assert_eq!(hub.get_recent_events("tun", 100).len(), before + 1);
+            }
+            let viewer = BrowserConn::new(Screen::default());
+            let joined = hub
+                .register_browser("tun", &viewer, Role::Admin, false)
+                .await
+                .unwrap();
+            let actual = joined.initial_snapshot.map(|frame| frame["screen"].clone());
+            assert_eq!(
+                actual.as_ref().unwrap_or(&Value::Null),
+                &step["screen"],
+                "{}",
+                case["name"]
+            );
+        }
+        assert!(!observer.frames("worker_connected").is_empty());
+        server.stop().await;
+    }
+}

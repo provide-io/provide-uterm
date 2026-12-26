@@ -167,7 +167,14 @@ async fn relay(
 ) -> Result<(), HubError> {
     let mut sweep = interval_at(Instant::now() + LEASE_SWEEP, LEASE_SWEEP);
     sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut output = Output::default();
+    let terminal = state
+        .tunnels
+        .get_token(id)
+        .is_none_or(|token| token.tunnel_type == "terminal");
+    let mut output = Output {
+        terminal,
+        ..Output::default()
+    };
     let ended = loop {
         let message = tokio::select! {
             message = reader.next() => message,
@@ -195,7 +202,7 @@ async fn relay(
         }
     };
     if state.hub.is_active_worker(id, worker) {
-        show(state, id, output.end()).await?;
+        show(state, id, output.end(), None).await?;
     }
     ended
 }
@@ -203,22 +210,25 @@ async fn relay(
 /// The output of the data channels as text. A character may be split between
 /// two messages of one, so what is unfinished waits for the next.
 #[derive(Default)]
-struct Output(BTreeMap<u8, Utf8Decoder>);
+struct Output {
+    terminal: bool,
+    decoders: BTreeMap<u8, Utf8Decoder>,
+}
 
 impl Output {
     fn text(&mut self, channel: u8, data: &[u8]) -> String {
-        self.0.entry(channel).or_default().decode(data)
+        self.decoders.entry(channel).or_default().decode(data)
     }
 
     /// What is left of a channel that has ended.
     fn end_of(&mut self, channel: u8) -> String {
-        let decoder = self.0.remove(&channel);
+        let decoder = self.decoders.remove(&channel);
         decoder.map_or_else(String::new, |mut decoder| decoder.finish())
     }
 
     /// What is left of all of them.
     fn end(&mut self) -> String {
-        let left = std::mem::take(&mut self.0);
+        let left = std::mem::take(&mut self.decoders);
         left.into_values()
             .map(|mut decoder| decoder.finish())
             .collect()
@@ -227,8 +237,15 @@ impl Output {
 
 /// What the terminal says is the session's output like that of any worker: it is
 /// activity, shown to the browsers, and one of the session's events.
-async fn show(state: &AppState, id: &str, text: String) -> Result<(), HubError> {
-    if text.is_empty() {
+async fn show(
+    state: &AppState,
+    id: &str,
+    text: String,
+    shared_by: Option<&WorkerConn>,
+) -> Result<(), HubError> {
+    if text.is_empty()
+        || shared_by.is_some_and(|agent| !state.hub.remember_terminal(id, agent, &text))
+    {
         return Ok(());
     }
     state.hub.touch_activity(id);
@@ -247,6 +264,8 @@ async fn handle(
     output: &mut Output,
 ) -> Result<(), HubError> {
     let hub = &state.hub;
+    let terminal = output.terminal;
+    let sharing = |channel| (terminal && channel == CHANNEL_DATA).then_some(worker);
     match message {
         TunnelMessage::Open { hijack } => {
             log_info(&format!("tunnel_open worker_id={id}"));
@@ -274,11 +293,11 @@ async fn handle(
             hub.append_event(id, &kind, message);
         }
         TunnelMessage::Output { channel, data } => {
-            show(state, id, output.text(channel, &data)).await?;
+            show(state, id, output.text(channel, &data), sharing(channel)).await?;
         }
         TunnelMessage::End(channel) => {
             log_info(&format!("tunnel_eof worker_id={id} channel={channel}"));
-            show(state, id, output.end_of(channel)).await?;
+            show(state, id, output.end_of(channel), sharing(channel)).await?;
         }
         TunnelMessage::Note(kind) => log_info(&format!("{kind} worker_id={id}")),
         TunnelMessage::Unusable(reason) => log_warn(&format!("{reason} worker_id={id}")),
