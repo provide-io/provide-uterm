@@ -7,10 +7,13 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 
 use proptest::prelude::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::super::peer::{check_peer, check_target_with, EgressBlocked};
+use super::super::peer::{
+    check_peer, check_target_with, embedded_v4, literal, within_v4, within_v6, EgressBlocked,
+};
 use super::golden::corpus;
+use crate::mcp::is_internal_host;
 
 /// The generator's name server; `None` fails to answer.
 fn resolve(name: &str) -> Option<&'static [&'static str]> {
@@ -111,6 +114,71 @@ proptest! {
         let strict = check_peer(&ip.to_string(), true);
         if internal || check_peer(&ip.to_string(), false).is_err() {
             prop_assert!(strict.is_err());
+        }
+    }
+}
+
+/// Python's `ipaddress`, whose reading of an address decides who is this
+/// machine and what is internal.
+#[test]
+fn an_address_is_what_the_reference_takes_it_for() {
+    let corpus = corpus("ipaddress_golden.json");
+    let rows = corpus["addresses"].as_array().unwrap();
+    assert_eq!(rows.len(), 82);
+    for row in rows {
+        let input = row["input"].as_str().unwrap();
+        let read = literal(input);
+        assert_eq!(read.is_some(), row["valid"], "{input:?}");
+        let Some(ip) = read else {
+            continue;
+        };
+        let zone = input.split_once('%').map(|(_, zone)| format!("%{zone}"));
+        let normalized = format!("{ip}{}", zone.unwrap_or_default());
+        assert_eq!(normalized, row["normalized"], "{input}");
+        let (packed, mapped, sixtofour) = match ip {
+            IpAddr::V4(ip) => (ip.octets().to_vec(), None, None),
+            IpAddr::V6(ip) => (
+                ip.octets().to_vec(),
+                ip.to_ipv4_mapped(),
+                embedded_v4(ip).filter(|_| ip.segments()[0] == 0x2002),
+            ),
+        };
+        let text = |ip: Option<Ipv4Addr>| ip.map(|ip| ip.to_string());
+        let got = json!([packed, text(mapped), text(sixtofour)]);
+        let want = json!([row["packed"], row["ipv4_mapped"], row["sixtofour"]]);
+        assert_eq!(got, want, "{input}");
+        let there = ip.to_canonical();
+        let link_local = match there {
+            IpAddr::V4(ip) => ip.is_link_local(),
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        };
+        let got = json!({
+            "version": if ip.is_ipv4() { 4 } else { 6 },
+            "loopback": there.is_loopback(),
+            "link_local": link_local,
+            "multicast": there.is_multicast(),
+            "unspecified": there.is_unspecified(),
+        });
+        for (property, got) in got.as_object().unwrap() {
+            assert_eq!(*got, row[property], "{input} {property}");
+        }
+        let internal = ["loopback", "link_local", "private", "reserved"];
+        let internal = internal.iter().any(|property| row[*property] == true);
+        assert_eq!(is_internal_host(input, false), internal, "{input}");
+    }
+
+    let rows = corpus["networks"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let (network, prefix) = row["network"].as_str().unwrap().split_once('/').unwrap();
+        let (network, prefix) = (literal(network).unwrap(), prefix.parse().unwrap());
+        for member in row["members"].as_array().unwrap() {
+            let within = match (literal(member["address"].as_str().unwrap()), network) {
+                (Some(IpAddr::V4(ip)), IpAddr::V4(network)) => within_v4(ip, (network, prefix)),
+                (Some(IpAddr::V6(ip)), IpAddr::V6(network)) => within_v6(ip, (network, prefix)),
+                _ => false,
+            };
+            assert_eq!(within, member["contains"], "{} {member}", row["name"]);
         }
     }
 }
