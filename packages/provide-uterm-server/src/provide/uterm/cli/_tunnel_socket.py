@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
     from websockets.asyncio.client import ClientConnection
 
@@ -41,7 +41,7 @@ class TunnelSocket:
 
 
 @asynccontextmanager
-async def tunnel_socket(ws_endpoint: str, worker_token: str) -> AsyncIterator[TunnelSocket]:
+async def tunnel_socket(ws_endpoint: str, worker_token: str) -> AsyncGenerator[TunnelSocket]:
     """Connect to *ws_endpoint*, and close the connection afterwards."""
     try:
         import websockets
