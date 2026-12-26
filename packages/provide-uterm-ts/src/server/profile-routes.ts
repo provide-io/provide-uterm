@@ -27,7 +27,7 @@ import {
 } from "./feature.ts";
 import { ProfileStore, ProfileValidationError, profileFrom } from "./profile-store.ts";
 import { jsonObject } from "./request-body.ts";
-import { answered, INSUFFICIENT_PRIVILEGES, tenantNamed } from "./session-access.ts";
+import { answered, INSUFFICIENT_PRIVILEGES, programsRefused, tenantNamed } from "./session-access.ts";
 
 const storeOf = perApp(
   (app) => new ProfileStore(settingsOf<{ directory: string }>(app, "profiles").directory, app.clock),
@@ -95,12 +95,13 @@ async function create(app: AppServices, { principal, request }: RouteCall): Prom
   if (body instanceof Response) {
     return body;
   }
-  if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
+  const kind = pyStr(body.connector_type ?? null);
+  if (!(await app.hub.authorization.canUseConnector(principal, kind))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
-  const named = tenantNamed(body);
-  if (named !== undefined) {
-    return named;
+  const refused = (await programsRefused(app, principal, kind)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   const given = (name: string): unknown => (pyTruthy(body[name] ?? null) ? body[name] : null);
   const text = (name: string): string | null => (given(name) === null ? null : stripped(given(name)) || null);
@@ -174,9 +175,9 @@ async function connect(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
-  const named = tenantNamed(body);
-  if (named !== undefined) {
-    return named;
+  const refused = (await programsRefused(app, principal, profile.connector_type)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   const { host, port, username, name, connector_type, input_mode, tags, recording_enabled } = profile;
   const known = Object.entries({ host, port, username, password: body.password ?? null });

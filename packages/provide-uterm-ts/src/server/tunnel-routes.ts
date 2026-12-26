@@ -28,7 +28,7 @@ import {
 import { mountPrefix } from "./page-html.ts";
 import { publicBaseUrl } from "./public-url.ts";
 import { jsonObject, wholeNumber } from "./request-body.ts";
-import { answered, INSUFFICIENT_PRIVILEGES, tenantNamed } from "./session-access.ts";
+import { answered, INSUFFICIENT_PRIVILEGES, programsRefused, tenantNamed } from "./session-access.ts";
 import type { SessionDefinition } from "./session-status.ts";
 import { linkCookie } from "./share-link.ts";
 import { type TunnelGrant, type TunnelSettings, tunnelsOf } from "./tunnels.ts";
@@ -78,9 +78,9 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
   if (!(await app.hub.authorization.canUseConnector(call.principal, connectorType))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
-  const named = tenantNamed(body);
-  if (named !== undefined) {
-    return named;
+  const refused = (await programsRefused(app, call.principal, connectorType)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   const sessionId = newId("connect");
   const session = {
