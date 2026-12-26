@@ -129,11 +129,17 @@ export async function resample(picture: Pixels, width: number, height: number, p
     return picture;
   }
   let scaled = await recolored(picture, weakened, pause);
-  if (width !== picture.width) {
-    scaled = await scaleRows(scaled, width, pause);
-  }
-  if (height !== picture.height) {
-    scaled = await scaleColumns(scaled, height, pause);
+  const wide = async () => {
+    scaled = width === scaled.width ? scaled : await scaleRows(scaled, width, pause);
+  };
+  const high = async () => {
+    scaled = height === scaled.height ? scaled : await scaleColumns(scaled, height, pause);
+  };
+  // The colours in between are whole numbers, so the order is seen in what comes out.
+  const lost = picture.height - height;
+  const isHighFirst = lost > 0 && lost > (picture.width - width) * 2;
+  for (const scale of isHighFirst ? [high, wide] : [wide, high]) {
+    await scale();
   }
   return recolored(scaled, restored, pause);
 }
