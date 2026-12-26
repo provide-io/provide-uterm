@@ -146,3 +146,17 @@ def test_whoever_is_closed_is_told_a_reason_of_the_corpus() -> None:
             assert end["event"] in events
         elif end:
             assert end["status"] in (401, 403, 404)
+
+
+def test_an_agent_is_there_for_as_long_as_its_token_lets_it_in() -> None:
+    rows = CORPUS["agents"]
+    assert {row["as"] for row in rows} == {None, "tunnel"}
+    for row in rows:
+        if row["came_with"] == "every worker":
+            assert (row["let_in"], row["as"], row["good_for_s"]) == (True, None, None), row
+        elif row["as"] == "tunnel":
+            assert not row["let_in"], row
+        else:
+            # The address was judged at the door, and a socket does not change it.
+            assert row["let_in"] or "issued_to" in row["tokens"], row
+            assert row["good_for_s"] == row["tokens"].get("expires_in_s"), row

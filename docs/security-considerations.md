@@ -129,7 +129,8 @@ person gets at every door; every implementation is held to it.
 
 A right is checked at the door, and again for as long as something is open that
 came through it: a terminal, a graphical console, an event stream, a request
-that waits for events or for the screen, and a lease taken over HTTP.
+that waits for events or for the screen, a lease taken over HTTP, and the socket
+of a tunnel's agent.
 
 - It is judged at once when a share or control link is revoked or rotated, when
   the owner or the visibility of the session changes, and when an API key is
@@ -171,8 +172,14 @@ that waits for events or for the screen, and a lease taken over HTTP.
   closed. The terminals of other people stay open, and nothing more comes of
   them. When a session is made under the same id, they are closed: it is another
   session.
-- An agent's own tunnel socket is not covered: `DELETE /api/tunnels/{id}/tokens`
-  keeps it from coming back.
+- The **agent of a tunnel** (`/tunnel/{id}`) has one right, the tunnel's own token.
+  When that is revoked or rotated the socket ends at once, and else at the
+  moment when the token expires (`tunnel.token_ttl_s`, an hour unless set), with
+  **4410** `the token of this tunnel is no longer valid`. Nobody is asked, and
+  the viewers are told `worker_disconnected`. At the door a token that has
+  expired, or that is bound to another address, is refused also when a proxy has
+  a name for whoever brings it. An agent that came with the token for every
+  worker (`auth.worker_bearer_token`) is not ended by any of this.
 
 `packages/provide-uterm-ts/testdata/withdrawn_golden.json` has who has to go
 after which change, and how; every implementation is held to it.

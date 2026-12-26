@@ -21,7 +21,7 @@ from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.policy import SessionPolicyResolver
 from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, SIGNED_OUT, UNANSWERED, End, NoAnswerError, Visit
-from provide.uterm.server.withdrawal_judge import CONSOLE, READER, TERMINAL, SessionJudge
+from provide.uterm.server.withdrawal_judge import AGENT, AGENT_TOKEN, CONSOLE, READER, TERMINAL, SessionJudge
 from provide.uterm.tunnel.token_hash import hash_token
 
 NOW = 1000.0
@@ -493,3 +493,55 @@ async def test_what_ends_first_decides(link_s: int, sign_in_s: int, code: int) -
     end = await world.judge.judge(visit)
     assert end is not None
     assert end.code == code
+
+
+# --- the agent of a tunnel -------------------------------------------------------------
+
+
+def agent(who: Principal = ALICE, *, own: bool = True) -> Visit:
+    """Whoever runs the program of a tunnel. They have a name of their own where a proxy gives one."""
+    return Visit("s1", AGENT, {"uterm_principal": who} | ({AGENT_TOKEN: "run"} if own else {}))
+
+
+@pytest.mark.parametrize("how", ["revoked", "rotated", "expired", "there is none"])
+async def test_an_agent_ends_with_the_token_it_came_with(how: str) -> None:
+    world = World()
+    world.tokens["s1"] |= {"worker_token_hash": hash_token("run"), "expires_at": NOW + 5}
+    runs = agent()
+    assert world.judge.let_in(runs)
+    assert not world.judge.lost(runs)
+    assert world.judge.good_for_s(runs) == 5
+    assert await world.judge.judge(runs) is None
+    if how == "revoked":
+        del world.tokens["s1"]
+    elif how == "rotated":
+        world.tokens["s1"]["worker_token_hash"] = hash_token("another")
+    elif how == "expired":
+        world.now += 5
+    else:
+        del world.tokens["s1"]["worker_token_hash"]
+    assert world.judge.lost(runs)
+    assert world.judge.good_for_s(runs) == math.inf
+    end = await world.judge.judge(runs)
+    assert end is not None
+    assert (end.code, end.reason) == (4410, "the token of this tunnel is no longer valid")
+
+
+async def test_nothing_else_is_an_agents_right() -> None:
+    """Neither who somebody is, nor what may be seen of the session, lets it run a program."""
+    world = World()
+    world.tokens["s1"]["worker_token_hash"] = hash_token("run")
+    guest = person("share:s1:guest", "viewer", None, claims={"iat": NOW - 10}, signed_in_until=NOW - 1)
+    for runs in (agent(guest), agent(world.key())):
+        world.authz.revoke_share_viewers("s1", now=NOW)
+        for record in world.keys.list_keys():
+            world.keys.revoke(record.key_id)
+        world.session = None
+        assert not world.judge.cut_off(runs)
+        assert not world.judge.lost(runs)
+        assert world.judge.good_for_s(runs) == math.inf
+        assert await world.judge.judge(runs) is None
+
+
+async def test_whoever_runs_every_tunnel_is_not_judged_by_the_token_of_one() -> None:
+    assert not World().judge.let_in(agent(own=False))

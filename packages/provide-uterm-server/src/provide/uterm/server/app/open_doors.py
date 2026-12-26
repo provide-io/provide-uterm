@@ -22,18 +22,16 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.requests import HTTPConnection  # noqa: TC002 -- FastAPI reads the annotation
 
-from provide.uterm.server.withdrawal import CHANGED_CLOSE_CODE, LINK_ENDED_CLOSE_CODE, SIGNED_OUT_CLOSE_CODE
-from provide.uterm.server.withdrawal_judge import CONSOLE, READER, TERMINAL
+from provide.uterm.server.withdrawal import CHANGED_CLOSE_CODE, LINK_ENDED_CLOSE_CODE, SIGNED_OUT_CLOSE_CODE, VISIT
+from provide.uterm.server.withdrawal_judge import AGENT, CONSOLE, READER, TERMINAL
 
 if TYPE_CHECKING:
     from provide.uterm.server.withdrawal import End, Visit, Visits
 
-#: Where the visit is kept that a connection is.
-VISIT = "uterm_visit"
-
 _SOCKETS = (
     (re.compile(r"/ws/browser/([\w\-]+)/term"), TERMINAL),
     (re.compile(r"/worker/([\w\-]+)/hijack/[0-9a-f\-]+/gui/vnc"), CONSOLE),
+    (re.compile(r"/tunnel/([\w\-]+)"), AGENT),
 )
 _LAST_EVENTS = {
     LINK_ENDED_CLOSE_CODE: "viewer_access_revoked",
@@ -68,6 +66,7 @@ def route_path(scope: Any) -> str:
 
 def _door(scope: Any) -> tuple[str, str] | None:
     """The session and the kind of door that a connection is at."""
+    doors: tuple[tuple[re.Pattern[str], str], ...]
     if scope["type"] == "websocket":
         doors = _SOCKETS
     elif scope["type"] == "http" and scope["method"] == "GET":

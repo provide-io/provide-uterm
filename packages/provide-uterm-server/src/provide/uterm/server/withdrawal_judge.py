@@ -22,7 +22,15 @@ from typing import TYPE_CHECKING, cast
 
 from provide.uterm.server.authorization_webhook import unanswered
 from provide.uterm.server.bridge.routes.rest_gui import CAP_ATTACH, CAP_DRIVE
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, SIGNED_OUT, UNANSWERED, End, NoAnswerError
+from provide.uterm.server.withdrawal import (
+    CHANGED,
+    LINK_ENDED,
+    SIGNED_OUT,
+    TUNNEL_ENDED,
+    UNANSWERED,
+    End,
+    NoAnswerError,
+)
 from provide.uterm.tunnel.token_hash import verify_token
 
 if TYPE_CHECKING:
@@ -36,6 +44,11 @@ if TYPE_CHECKING:
 
 #: The doors that somebody comes through; whatever else is open drives the session.
 TERMINAL, CONSOLE, READER = "terminal", "console", "reader"
+#: The door of the program that runs a tunnel. It has the tunnel's own token and no other
+#: right to it, whoever a proxy says that it is.
+AGENT = "agent"
+#: Where that token is kept. Whoever came with the token for every worker has none.
+AGENT_TOKEN = "uterm_agent_token"  # noqa: S105  # pragma: allowlist secret
 
 #: How many are judged at once: a policy engine is asked about each.
 _AT_ONCE = 32
@@ -45,6 +58,14 @@ _SUBJECT_OF_KEY = "apikey:"
 #: Where a connection says as what its terminal was opened; ``None`` for a session without a definition.
 ADMITTED_ROLE = "uterm_admitted_role"
 ADMITTED_ADHOC = "uterm_admitted_adhoc"
+
+
+def good_until(token: str, kind: str, tokens: Mapping[str, object]) -> float:
+    """When *token* ends as the *kind* of token of a session that has *tokens*; long ago if it is not that."""
+    if not verify_token(token, str(tokens.get(f"{kind}_token_hash", ""))):
+        return -math.inf
+    expires_at = tokens.get("expires_at")
+    return float(expires_at) if isinstance(expires_at, int | float) else math.inf
 
 
 class _May(Enum):
@@ -86,25 +107,34 @@ class SessionJudge:
     # -- what is known here ------------------------------------------------
 
     def let_in(self, visit: Visit) -> bool:
-        return self._principal(visit) is not None and (visit.door != TERMINAL or ADMITTED_ROLE in visit.state)
+        needed = {TERMINAL: ADMITTED_ROLE, AGENT: AGENT_TOKEN}.get(visit.door, "uterm_principal")
+        return self._principal(visit) is not None and needed in visit.state
 
     def lost(self, visit: Visit) -> bool:
+        if visit.door == AGENT:
+            return self._agent_expiry(visit) <= self._clock()
         left = self._left(visit)
         return left.link_gone or left.key_gone or self._sign_in_expiry(visit) <= self._clock()
 
     def cut_off(self, visit: Visit) -> bool:
-        principal = self._principal(visit)
+        principal = None if visit.door == AGENT else self._principal(visit)
         return principal is not None and self._authz.share_viewer_revoked(principal, visit.session_id)
 
     def good_for_s(self, visit: Visit) -> float:
         """What has expired already is not counted: it was judged by."""
         now = self._clock()
-        ends = [self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit)]
+        if visit.door == AGENT:
+            ends = [self._agent_expiry(visit)]
+        else:
+            ends = [self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit)]
         return min((end - now for end in ends if end > now), default=math.inf)
 
     @staticmethod
     def _principal(visit: Visit) -> Principal | None:
         return cast("Principal | None", visit.state.get("uterm_principal"))
+
+    def _agent_expiry(self, visit: Visit) -> float:
+        return good_until(str(visit.state[AGENT_TOKEN]), "worker", self._tunnel_tokens.get(visit.session_id, {}))
 
     def _sign_in_expiry(self, visit: Visit) -> float:
         principal = self._principal(visit)
@@ -115,12 +145,9 @@ class SessionJudge:
         principal = self._principal(visit)
         if principal is None or principal.link is None:
             return math.inf
+        kind = "share" if principal.link.tunnel_share else "control"
         tokens = self._tunnel_tokens.get(visit.session_id, {})
-        stored = tokens.get("share_token_hash" if principal.link.tunnel_share else "control_token_hash", "")
-        if not verify_token(str(visit.state.get("uterm_share_token", "")), str(stored)):
-            return -math.inf
-        expires_at = tokens.get("expires_at")
-        return float(expires_at) if isinstance(expires_at, int | float) else math.inf
+        return good_until(str(visit.state.get("uterm_share_token", "")), kind, tokens)
 
     def _key_expiry(self, visit: Visit) -> float:
         principal = self._principal(visit)
@@ -150,6 +177,8 @@ class SessionJudge:
     # -- judging -------------------------------------------------------------
 
     async def judge(self, visit: Visit) -> End | None:
+        if visit.door == AGENT:
+            return TUNNEL_ENDED if self.lost(visit) else None
         left = self._left(visit)
         if self.cut_off(visit):
             return LINK_ENDED

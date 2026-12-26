@@ -4,8 +4,8 @@
 #
 """What is open with a right, and ends with it.
 
-A terminal, a console, an event stream, a request that waits and a lease were
-each let in once. Every one of them is a :class:`Visit`, and :class:`Visits` has
+A terminal, a console, an event stream, a request that waits, a lease and the
+agent of a tunnel were each let in once. Every one of them is a :class:`Visit`, and :class:`Visits` has
 it judged again when something about its session, its link or its key changes,
 when a sign-in runs out, and every :data:`RECHECK_EVERY_S` for what changes elsewhere: in a policy engine,
 or by the clock. Whoever has less left than they were let in with is ended, and
@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: Where a connection's state has the visit that it is.
+VISIT = "uterm_visit"
+
 #: How long whatever is open goes unjudged at most.
 RECHECK_EVERY_S = 60.0
 #: How long nobody answers before everything ends that depends on the answer.
@@ -45,6 +48,8 @@ FIRST_RETRY_S = 1.0
 LINK_ENDED_CLOSE_CODE = 4410
 # Generic on purpose: whoever embeds this knows why and can say so.
 LINK_ENDED_REASON = "viewer access revoked"
+#: The token that an agent runs its tunnel with is good no more.
+TUNNEL_ENDED_REASON = "the token of this tunnel is no longer valid"
 #: They may do less than what this was opened for. 4403 echoes HTTP 403; to
 #: connect again gives them what is left.
 CHANGED_CLOSE_CODE = 4403
@@ -73,6 +78,7 @@ class End:
 LINK_ENDED = End(LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON)
 CHANGED = End(CHANGED_CLOSE_CODE, CHANGED_REASON)
 UNANSWERED = End(CHANGED_CLOSE_CODE, UNANSWERED_REASON)
+TUNNEL_ENDED = End(LINK_ENDED_CLOSE_CODE, TUNNEL_ENDED_REASON)
 SIGNED_OUT = End(SIGNED_OUT_CLOSE_CODE, SIGNED_OUT_REASON, 401, "authentication required")
 
 
