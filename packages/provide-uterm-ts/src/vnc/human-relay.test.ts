@@ -11,6 +11,7 @@
  * threads, has neither.
  */
 
+import { getEventListeners } from "node:events";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
@@ -21,6 +22,7 @@ import {
   isShutdownRace,
   LET_GO_WAIT_S,
   LET_GO_WITHIN_S,
+  type RelayStreams,
   RfbProtocolError,
   runHumanRelay,
 } from "./index.ts";
@@ -115,30 +117,26 @@ beforeEach(() => {
   closed = 0;
 });
 
-function relay(options: Partial<HumanRelayOptions> = {}): ReturnType<typeof runHumanRelay> {
-  return runHumanRelay(
-    {
-      browserRead: browser,
-      browserWrite: browser,
-      upstreamRead: upstream,
-      upstreamWrite: upstream,
-      closeUpstream: () => {
-        closed += 1;
-        upstream.hangUp();
-      },
-    },
-    {
-      sessionId: "s",
-      leaseId: "l",
-      principalId: "p",
-      principalRole: "operator",
-      canInject: () => true,
-      // What an owner does: it ends the browser's side too.
-      onUpstreamEof: () => browser.hangUp(),
-      ...options,
-    },
-  );
-}
+const ASKED: HumanRelayOptions = {
+  sessionId: "s",
+  leaseId: "l",
+  principalId: "p",
+  principalRole: "operator",
+  canInject: () => true,
+  // What an owner does: it ends the browser's side too.
+  onUpstreamEof: () => browser.hangUp(),
+};
+const streams = (): RelayStreams => ({
+  browserRead: browser,
+  browserWrite: browser,
+  upstreamRead: upstream,
+  upstreamWrite: upstream,
+  closeUpstream: () => {
+    closed += 1;
+    upstream.hangUp();
+  },
+});
+const relay = (options: Partial<HumanRelayOptions> = {}) => runHumanRelay(streams(), { ...ASKED, ...options });
 
 describe("what the relay moves", () => {
   it("takes the screen to the browser as it comes", async () => {
@@ -190,6 +188,16 @@ describe("what the relay moves", () => {
     await relay();
     expect(closed).toBe(1);
     expect(golden.unblock.map((row) => row.closed)).toContain(true);
+  });
+
+  it("needs nobody who wants to know that the console is gone", async () => {
+    const { onUpstreamEof: _, ...asked } = { ...ASKED };
+    const ended = runHumanRelay(streams(), asked);
+    browser.say(...HANDSHAKE);
+    upstream.hangUp();
+    await turn();
+    browser.hangUp();
+    await expect(ended).resolves.toEqual({ driven: 0, races: [] });
   });
 
   it("ends on input that is no RFB, with the console closed", async () => {
@@ -266,6 +274,38 @@ describe("the update driver", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("waits no longer once the relay has ended, whatever it was doing", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const listening = vi.spyOn(AbortSignal.prototype, "addEventListener");
+    onTestFinished(() => listening.mockRestore());
+    const ended = relay({ driveUpdateIntervalS: 60 });
+    let written = (): void => undefined;
+    browser.say(...HANDSHAKE);
+    await vi.advanceTimersByTimeAsync(0);
+    const write = vi.spyOn(upstream, "write").mockImplementation(async (data) => {
+      upstream.writes.push(data);
+      if (drives() === 1) {
+        await new Promise<void>((resolve) => {
+          written = resolve;
+        });
+      }
+    });
+    browser.say(...UPDATE);
+    await vi.waitFor(() => expect(drives()).toBe(1));
+    browser.hangUp();
+    await vi.advanceTimersByTimeAsync(LET_GO_WAIT_S * 1000);
+    written();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await ended;
+    write.mockRestore();
+    // Each wait lets go of the relay's end, which many of them wait for.
+    const signals = new Set(listening.mock.contexts as AbortSignal[]);
+    expect(signals.size).toBeGreaterThan(0);
+    expect([...signals].flatMap((signal) => getEventListeners(signal, "abort"))).toEqual([]);
+  });
+
   it("stops at the first request that does not go through", async () => {
     const ended = relay({ driveUpdateIntervalS: 0.001 });
     browser.say(...HANDSHAKE, ...UPDATE);
@@ -326,6 +366,17 @@ describe("what a client holds down", () => {
     browser.hangUp();
     await ended;
     expect(news()).toEqual([...HANDSHAKE, ...input]);
+  });
+
+  it("does not keep the end of the relay waiting", async () => {
+    const ended = relay();
+    browser.say(...HANDSHAKE, ...KEY);
+    await vi.advanceTimersByTimeAsync(0);
+    browser.hangUp();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toBe(1);
+    await ended;
+    expect(news()).toEqual([...HANDSHAKE, ...KEY, ...KEY_UP]);
   });
 
   it("does not matter to a console that is gone", async () => {
