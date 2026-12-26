@@ -203,7 +203,7 @@ async function acceptHttp(hub: SessionHub, workerId: string, { payload }: Tunnel
  *
  * @throws For one the browsers could not read, which would end their connections.
  */
-function httpMessage(payload: Uint8Array): Record<string, unknown> {
+export function httpMessage(payload: Uint8Array): Record<string, unknown> {
   const message = decodeControl(payload);
   const { type = "http" } = message;
   if (typeof type !== "string" || !type.startsWith("http")) {

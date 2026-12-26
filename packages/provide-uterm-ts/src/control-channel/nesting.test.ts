@@ -4,12 +4,32 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { loadGolden } from "../testing/golden.ts";
 import { MAX_JSON_DEPTH, nestsDeeperThan, parseJson } from "./index.ts";
 
 const lists = (depth: number, inside = ""): string => "[".repeat(depth) + inside + "]".repeat(depth);
 const objects = (depth: number): string => `${'{"a":'.repeat(depth)}1${"}".repeat(depth)}`;
 
+const { limits, texts } = loadGolden<{
+  limits: { other: number };
+  texts: { name: string; text: string; limit: number; ok: boolean; valid: boolean }[];
+}>("jsonnesting_golden.json");
+
 describe("the nesting of JSON", () => {
+  it("may be as deep as in the reference", () => {
+    expect(MAX_JSON_DEPTH).toBe(limits.other);
+  });
+
+  it.each(texts)("is counted as in the reference: $name", ({ text, limit, ok, valid }) => {
+    expect(nestsDeeperThan(text, limit)).toBe(!ok);
+    const parsed = () => parseJson(text, limit);
+    if (ok && valid) {
+      expect(parsed()).toEqual(JSON.parse(text));
+    } else {
+      expect(parsed).toThrow(SyntaxError);
+    }
+  });
+
   it.each([
     ["no container", "1", 0, false],
     ["nothing", "", 0, false],
