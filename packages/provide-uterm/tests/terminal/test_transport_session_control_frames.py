@@ -11,6 +11,8 @@ that module's _FakeTransport/_ConcreteSession fixtures.
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from typing import Any
 
 from provide.uterm.transport_session import TerminalCapture, TransportSession
@@ -144,11 +146,7 @@ async def test_operation_capture_excludes_control_frames_and_decodes_target_enco
 def test_terminal_capture_append_ignores_empty_text() -> None:
     """An empty append is a no-op and must not disturb what is already held.
 
-    The reader loop cannot currently deliver this: `_split_control_frames`
-    returns None (not empty bytes) when a payload was frames-only, and non-empty
-    bytes always decode to a non-empty string under errors="replace". The guard
-    in `_append` is therefore defensive, and this exercises it directly rather
-    than through a session that cannot reach it.
+    A read that ends inside a character can deliver bytes before any text.
     """
     capture = TerminalCapture(max_chars=8)
 
@@ -171,7 +169,7 @@ async def test_operation_capture_ignores_frame_only_payload() -> None:
     """A frame-only payload leaves no terminal text, so the capture stays empty.
 
     Distinct from the unit test above: here the reader loop short-circuits on
-    `_split_control_frames` returning None, so the capture is never appended to
+    `_split_control_frames` returning no text, so the capture is never appended to
     at all.
     """
     frame = _utf8_control_frame_bytes({"type": "online_presence", "count": 1})
@@ -230,3 +228,21 @@ async def test_operation_capture_stops_recording_when_scope_exits() -> None:
     await session.close()
 
     assert capture.text == "during"
+
+
+async def test_session_reads() -> None:
+    data = Path(__file__).resolve().parents[3] / "provide-uterm-ts/testdata/sessionreads_golden.json"
+    rows = json.loads(data.read_text(encoding="utf-8"))
+    assert len(rows) == 5
+    for row in rows:
+        for frames in (False, True):
+            reads = [bytes.fromhex(chunk) for chunk in row["reads"]]
+            transport = _FakeTransport([*reads, ConnectionResetError("done")])
+            session = _ConcreteSession(transport, receive_encoding=row["encoding"], control_frames=frames)
+            with session.capture_output() as capture:
+                await session.connect()
+                assert session._read_task is not None
+                await asyncio.wait_for(session._read_task, timeout=5)
+                await session.close()
+            assert capture.text == row["text"], (row["name"], frames, capture.text)
+            assert session._emulator.get_raw_tail() == row["text"]

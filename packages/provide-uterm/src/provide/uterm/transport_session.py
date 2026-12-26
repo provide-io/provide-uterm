@@ -27,6 +27,7 @@ Requires the ``emulator`` extra::
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import time
 from collections import deque
@@ -495,77 +496,14 @@ class TransportSession:
 
     async def _reader_loop(self) -> None:
         """Background task: read from transport (IAC-stripped), feed into emulator."""
+        decoder = codecs.getincrementaldecoder(self._receive_encoding)(errors="replace")
+        if self._control_decoder is not None:
+            self._control_decoder = ControlFrameDecoder()
         try:
             while self._connected:
                 raw = await self._transport.receive(4096, timeout_ms=500)
                 if raw:
-                    data: bytes | None = raw
-                    if self._control_decoder is not None:
-                        data = self._split_control_frames(raw)
-                    if data is None:
-                        continue
-                    if self._captures:
-                        terminal_text = data.decode(self._receive_encoding, errors="replace")
-                        for capture in tuple(self._captures):
-                            capture._append(terminal_text)
-                    # Fan out to any registered watchers BEFORE the emulator
-                    # consumes the bytes, so they see the raw wire content
-                    # (ANSI SGR codes etc.) and not pyte's decoded display.
-                    if self._watchers:
-                        for cb in self._watchers:
-                            with contextlib.suppress(Exception):
-                                cb({}, data)
-                    _t0 = time.monotonic()
-                    self._bytes_total += len(data)
-                    self._emulator.process(data)
-                    self._change_seq += 1
-                    snapshot = deepcopy(self._emulator.get_snapshot())
-                    self._append_terminal_frame(
-                        TerminalFrame(
-                            sequence=self._change_seq,
-                            snapshot=snapshot,
-                            transcript_delta=data.decode(self._receive_encoding, errors="replace"),
-                        )
-                    )
-                    self._notify_terminal_frame_waiters()
-                    self._update_event.set()
-                    # This loop is the only consumer of the socket, and every
-                    # step above runs per CHUNK — including a deepcopy of the
-                    # whole screen snapshot. Upstreams deliver in bursts (a
-                    # gateway was measured emitting 8 frames inside 0.4ms), so
-                    # a slow step here stalls the reader and strands the bytes
-                    # behind it while a client's poll window expires. Report
-                    # the cases worth acting on rather than every chunk.
-                    _elapsed = time.monotonic() - _t0
-                    if _elapsed >= 0.25:
-                        logger.warning(
-                            "reader_chunk_slow",
-                            t=round(time.time(), 3),
-                            elapsed_s=round(_elapsed, 3),
-                            chunk_bytes=len(data),
-                            seq=self._change_seq,
-                        )
-                    # One line per CHUNK, deliberately unthrottled. A throttled
-                    # heartbeat cannot distinguish "consumed immediately, then
-                    # idle" from "consumed N seconds late" — both produce the
-                    # same sparse log, which is exactly the ambiguity that made
-                    # an earlier reading of these logs wrong. A session handles
-                    # on the order of tens of chunks per interaction, so the
-                    # volume is trivial and the timing becomes unambiguous.
-                    #
-                    # Wall clock is carried IN the message: consumers of this
-                    # log (a supervisor capturing worker stdout) may render bare
-                    # text with no timestamp of their own.
-                    # TRACE: one line per socket read — 14,848 in a single
-                    # measured run. Decisive when a client sees a frozen screen,
-                    # noise otherwise.
-                    logger.trace(
-                        "reader_chunk",
-                        t=round(time.time(), 3),
-                        seq=self._change_seq,
-                        chunk_bytes=len(data),
-                        bytes_total=self._bytes_total,
-                    )
+                    self._publish_read(raw, decoder.decode(raw))
         except asyncio.CancelledError:
             # Cancellation is the normal shutdown path for the read loop; nothing to report.
             pass
@@ -574,21 +512,90 @@ class TransportSession:
         except (ConnectionResetError, OSError, ConnectionError) as exc:
             self._close_info = close_from_exception(exc)
         finally:
-            self._connected = False
-            self._terminal_frame_closed = True
-            self._notify_terminal_frame_waiters()
+            try:
+                tail = decoder.decode(b"", final=True)
+                if tail:
+                    self._publish_read(b"", tail)
+            finally:
+                self._connected = False
+                self._terminal_frame_closed = True
+                self._notify_terminal_frame_waiters()
 
-    def _split_control_frames(self, data: bytes) -> bytes | None:
-        """Run *data* through the control-frame decoder.
+    def _publish_read(self, data: bytes, terminal_text: str) -> None:
+        """Keep unframed watchers byte-exact while captures follow the stream decoder."""
+        if self._control_decoder is not None:
+            terminal_text = self._split_control_frames(terminal_text)
+            if not terminal_text:
+                return
+            data = terminal_text.encode(self._receive_encoding, errors="replace")
+        if self._captures:
+            for capture in tuple(self._captures):
+                capture._append(terminal_text)
+        # Fan out to any registered watchers BEFORE the emulator
+        # consumes the bytes, so they see the raw wire content
+        # (ANSI SGR codes etc.) and not pyte's decoded display.
+        if data and self._watchers:
+            for cb in self._watchers:
+                with contextlib.suppress(Exception):
+                    cb({}, data)
+        _t0 = time.monotonic()
+        self._bytes_total += len(data)
+        if data:
+            self._emulator.process(data)
+        else:
+            self._emulator.process(b"", final=True)
+        self._change_seq += 1
+        snapshot = deepcopy(self._emulator.get_snapshot())
+        self._append_terminal_frame(
+            TerminalFrame(
+                sequence=self._change_seq,
+                snapshot=snapshot,
+                transcript_delta=terminal_text,
+            )
+        )
+        self._notify_terminal_frame_waiters()
+        self._update_event.set()
+        # This loop is the only consumer of the socket, and every
+        # step above runs per CHUNK — including a deepcopy of the
+        # whole screen snapshot. Upstreams deliver in bursts (a
+        # gateway was measured emitting 8 frames inside 0.4ms), so
+        # a slow step here stalls the reader and strands the bytes
+        # behind it while a client's poll window expires. Report
+        # the cases worth acting on rather than every chunk.
+        _elapsed = time.monotonic() - _t0
+        if _elapsed >= 0.25:
+            logger.warning(
+                "reader_chunk_slow",
+                t=round(time.time(), 3),
+                elapsed_s=round(_elapsed, 3),
+                chunk_bytes=len(data),
+                seq=self._change_seq,
+            )
+        # One line per CHUNK, deliberately unthrottled. A throttled
+        # heartbeat cannot distinguish "consumed immediately, then
+        # idle" from "consumed N seconds late" — both produce the
+        # same sparse log, which is exactly the ambiguity that made
+        # an earlier reading of these logs wrong. A session handles
+        # on the order of tens of chunks per interaction, so the
+        # volume is trivial and the timing becomes unambiguous.
+        #
+        # Wall clock is carried IN the message: consumers of this
+        # log (a supervisor capturing worker stdout) may render bare
+        # text with no timestamp of their own.
+        # TRACE: one line per socket read — 14,848 in a single
+        # measured run. Decisive when a client sees a frozen screen,
+        # noise otherwise.
+        logger.trace(
+            "reader_chunk",
+            t=round(time.time(), 3),
+            seq=self._change_seq,
+            chunk_bytes=len(data),
+            bytes_total=self._bytes_total,
+        )
 
-        Control chunks are dispatched to control-frame watchers; data chunks
-        are re-joined and returned using the configured receive encoding.
-        Returns ``None`` when
-        the chunk contained only control frames (nothing left for the caller
-        to feed onward this round).
-        """
+    def _split_control_frames(self, text: str) -> str:
+        """Dispatch control chunks and return only the terminal output."""
         assert self._control_decoder is not None  # guarded by the caller
-        text = data.decode(self._receive_encoding, errors="replace")
         terminal_text_parts: list[str] = []
         for chunk in self._control_decoder.feed(text):
             if isinstance(chunk, DataChunk):
@@ -597,6 +604,4 @@ class TransportSession:
                 for cb in self._control_watchers:
                     with contextlib.suppress(Exception):
                         cb(chunk.control)
-        if not terminal_text_parts:
-            return None
-        return "".join(terminal_text_parts).encode(self._receive_encoding, errors="replace")
+        return "".join(terminal_text_parts)
