@@ -211,7 +211,7 @@ func (s *Server) browserHijackStep(ctx context.Context, workerID string, bc *bro
 	result, _ := s.deps.Hub.SendBrowserOwnedInput(ctx, workerID, bc,
 		controlMsg("step", "dashboard", 0, s.clock.Wall(), ""))
 	if !result.Sent {
-		s.writeFrame(ctx, bc, frames.MakeErrorFrame("No worker connected for this session."))
+		s.writeFrame(ctx, bc, frames.MakeErrorFrame(whyNotSent(result)))
 		return
 	}
 	s.deps.Hub.Metric("hijack_steps_total", 1)

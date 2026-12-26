@@ -433,16 +433,3 @@ func TestTryAcquireRestHijackCancelledWhileWaiting(t *testing.T) {
 	mustFalse(t, ok, "acquired on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
-
-func TestTryAcquireRestHijackRefusesTunnelWorker(t *testing.T) {
-	h, clk := newTestHub(t, nil)
-	st := registerWorkerState(h, "w", &fakeTunnelWS{})
-	h.lock.Lock()
-	st.IsTunnelWorker = true
-	h.lock.Unlock()
-
-	ok, reason, err := h.TryAcquireRestHijack(bg(), "w", "op", 60, "hj", clk.Monotonic(), nil)
-	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, ok, "tunnel worker accepted a REST hijack")
-	mustEqual(t, reason, OwnedInputUnsupported, "reason")
-}

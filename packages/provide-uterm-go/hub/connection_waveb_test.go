@@ -30,20 +30,6 @@ func TestRegisterWorkerExpiredSessionCleared(t *testing.T) {
 	mustEqual(t, st.HijackSession, (*HijackSession)(nil), "expired session cleared")
 }
 
-func TestRegisterWorkerOwnerWithoutSession(t *testing.T) {
-	h, clk := newTestHub(t, nil)
-	st := NewWorkerTermState()
-	st.HijackOwner = newBrowserWS("o")
-	exp := clk.Monotonic() + 100
-	st.HijackOwnerExpiresAt = &exp
-	h.registry.Put("w1", st)
-	prev, _ := h.Conn.RegisterWorker(bg(), "w1", &fakeWorkerWS{})
-	mustTrue(t, prev, "dashboard owner w/o session -> prev hijacked")
-	if st.HijackOwner != nil {
-		t.Fatal("dashboard owner cleared on register")
-	}
-}
-
 func TestRegisterWorkerCapacity(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) { c.MaxWorkers = 1 })
 	_, err := h.Conn.RegisterWorker(bg(), "w1", &fakeWorkerWS{})

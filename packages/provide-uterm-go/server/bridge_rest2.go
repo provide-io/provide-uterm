@@ -143,7 +143,14 @@ func writeOwnedInputRefusal(w http.ResponseWriter, result hub.OwnedInputResult) 
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	bridgeError(w, http.StatusConflict, "No worker connected for this session.")
+	bridgeError(w, http.StatusConflict, whyNotSent(result))
+}
+
+func whyNotSent(result hub.OwnedInputResult) string {
+	if result.Reason == hub.TunnelNotStepped {
+		return result.Reason
+	}
+	return "No worker connected for this session."
 }
 
 func (s *Server) handleHijackStep(w http.ResponseWriter, r *http.Request) {
