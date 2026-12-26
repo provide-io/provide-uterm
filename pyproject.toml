@@ -638,6 +638,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm/tests/deckmux/test_names.py",
     "packages/provide-uterm/tests/deckmux/test_edge.py",
     "packages/provide-uterm/tests/deckmux/test_service_mutants.py",
+    "packages/provide-uterm/tests/deckmux/test_connections.py",
     "packages/provide-uterm-platform/tests/pty/test_validate.py",
     "packages/provide-uterm-platform/tests/pty/test_uid_map.py",
     "packages/provide-uterm-platform/tests/pty/test_capture.py",

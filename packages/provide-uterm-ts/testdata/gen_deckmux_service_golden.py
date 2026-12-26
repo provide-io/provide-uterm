@@ -433,39 +433,72 @@ async def _scenario_colors() -> dict[str, Any]:
     }
 
 
-async def _scenario_prune() -> dict[str, Any]:
-    """A browser that dropped without saying so is cleared by the next joiner.
+async def _scenario_idle() -> dict[str, Any]:
+    """Who only watches stays on the list, however long they sit still.
 
-    Otherwise it holds a colour and a slot in everybody's participant list
-    forever, as a cursor that never moves.
+    A connection that dropped is taken off by its own end, not by the clock.
+    """
+    service = DeckMuxPresence(_Hub())
+    await service.on_browser_connect("w1", _Socket(), "viewer")
+    watcher = service.get_presence_store("w1").get_all()[0]
+    watcher.last_activity_at = time.time() - 3600
+    return {"joiner_sync": await service.on_browser_connect("w1", _Socket(), "viewer")}
+
+
+async def _scenario_tabs() -> dict[str, Any]:
+    """One person's second tab, and each of the two closed.
+
+    The second takes nothing from the first: the control it has, where it looks
+    and its colour stay, only the role is the newest one's. Nobody has left until
+    the last of them is closed. A connection that never joined takes nobody away,
+    though it is that same person's.
     """
     hub = _Hub()
     service = DeckMuxPresence(hub)
-    stale = _Socket()
-    await service.on_browser_connect("w1", stale, "viewer")
+    alice = _Principal("sre:alice", "Alice")
+    other, first, second = _Socket(), _Socket(), _Socket()
+    await service.on_browser_connect("w1", other, "viewer")
+    await service.on_browser_connect("w1", first, "viewer", alice)
+    await service.handle_message("w1", first, {"type": "control_request"}, alice)
+    await service.handle_message("w1", first, {"type": "presence_update", "scroll_line": 7}, alice)
     _wire(hub)
+    second_sync = await service.on_browser_connect("w1", second, "operator", alice)
+    after_second = _wire(hub)
+    closed = {}
+    for name, tab in (("never_joined", _Socket()), ("first", first), ("first_again", first), ("second", second)):
+        await service.on_browser_disconnect("w1", tab)
+        closed[name] = {
+            "broadcast": _wire(hub),
+            "users": [user.user_id for user in service.get_presence_store("w1").get_all()],
+        }
+    return {"second_sync": second_sync, "broadcast_after_second": after_second, "closed": closed}
 
-    store = service.get_presence_store("w1")
-    ghost = store.get_all()[0]
-    ghost_id = ghost.user_id
-    # Older than the debris window, as a connection that died without a close
-    # frame would look.
-    ghost.last_activity_at = time.time() - 100
 
-    joiner_sync = await service.on_browser_connect("w1", _Socket(), "viewer")
+async def _scenario_last_one_out() -> dict[str, Any]:
+    """Nothing of a session is kept once nobody is in it.
+
+    Not even what they had typed: whoever comes next under the id asks for
+    control and must not get the keys of the last one.
+    """
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    alice = _Principal("sre:alice", "Alice")
+    first = _Socket()
+    await service.on_browser_connect("w1", first, "viewer", alice)
+    await service.handle_message("w1", first, {"type": "queued_input", "keys": "ls"}, alice)
     _wire(hub)
-
-    return {
-        "ghost_id": ghost_id,
-        "users_after_join": [user["user_id"] for user in joiner_sync["users"]],
-        "ghost_survived": any(user["user_id"] == ghost_id for user in joiner_sync["users"]),
-    }
+    await service.on_browser_disconnect("w1", first)
+    left = _wire(hub)
+    kept = sorted({*service.presence_stores, *service.transfer_managers})
+    again = _Socket()
+    sync = await service.on_browser_connect("w1", again, "viewer", alice)
+    await service.handle_message("w1", again, {"type": "control_request"}, alice)
+    return {"broadcast_on_leave": left, "kept": kept, "sync_again": sync, "broadcast_on_grant": _wire(hub)}
 
 
 async def _scenario_containers() -> dict[str, Any]:
-    """Per-worker containers, and what cleanup takes."""
-    hub = _Hub()
-    service = DeckMuxPresence(hub)
+    """Per-worker containers."""
+    service = DeckMuxPresence(_Hub())
 
     store_a = service.get_presence_store("w1")
     store_b = service.get_presence_store("w2")
@@ -477,10 +510,6 @@ async def _scenario_containers() -> dict[str, Any]:
     # returns the manager that already exists.
     ignored_config = service.get_transfer_manager("w2", {"auto_transfer_idle_s": 999})
 
-    service.cleanup("w1")
-    after_cleanup_is_new = service.get_presence_store("w1") is not store_a
-    service.cleanup("nobody")
-
     return {
         "separate_stores": store_a is not store_b,
         "same_store_when_asked_twice": same_store,
@@ -489,7 +518,6 @@ async def _scenario_containers() -> dict[str, Any]:
         "configured_idle_s": configured_tm._auto_idle_s,
         "configured_queue_mode": configured_tm.queue_mode,
         "config_ignored_on_second_call": ignored_config._auto_idle_s,
-        "cleanup_replaces_the_store": after_cleanup_is_new,
     }
 
 
@@ -504,7 +532,9 @@ async def _build() -> dict[str, Any]:
         "control": _scenario_control,
         "guards": _scenario_guards,
         "colors": _scenario_colors,
-        "prune": _scenario_prune,
+        "idle": _scenario_idle,
+        "tabs": _scenario_tabs,
+        "last_one_out": _scenario_last_one_out,
         "containers": _scenario_containers,
     }
     recorded: dict[str, Any] = {}
