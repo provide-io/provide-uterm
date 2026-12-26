@@ -57,6 +57,11 @@ func TestEgressProxyCorpus(t *testing.T) {
 				m := NewWebhookRegistry(WebhookOptions{
 					Guard: guard, AllowLoopbackDestinations: row.Permitted, RetryDelays: []time.Duration{},
 				})
+				// Each row checks one attempt. Check the override before a
+				// failed request can trigger all three default retries.
+				if len(m.retryDelays) != 0 {
+					t.Fatalf("expected one attempt, got retries %v", m.retryDelays)
+				}
 				if err := m.ValidateURL(target); (err != nil) != (row.Outcome == "refused") {
 					t.Errorf("%s, permitted=%v: registration answers %v", target, row.Permitted, err)
 				}
