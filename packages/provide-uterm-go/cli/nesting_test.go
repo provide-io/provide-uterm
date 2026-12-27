@@ -26,7 +26,7 @@ func nesting(depth int) string { return strings.Repeat("[", depth) + strings.Rep
 func TestWhatACommandIsSentNestsNoDeeperThanItMay(t *testing.T) {
 	for depth, may := range nestings {
 		pad := `"pad":` + nesting(depth-1) + `}`
-		action := []byte(`{"type":"http_action","id":"r1",` + pad)
+		action := []byte(`{"type":"http_action","id":"r1","action":"forward",` + pad)
 		for isText, data := range map[bool][]byte{true: action, false: tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, action, 0)} {
 			if _, ok := decodeActionMessage(isText, data); ok != may {
 				t.Errorf("an action %d deep, as text %v: %v", depth, isText, ok)

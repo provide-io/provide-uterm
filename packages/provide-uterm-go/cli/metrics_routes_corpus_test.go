@@ -18,6 +18,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // knowsVera is an identity provider that knows one login, the token vera.
@@ -45,7 +46,7 @@ func knowsVera(t *testing.T) string {
 // TestMetricsRoutesCorpus replays metricsroutes_golden: both metrics routes need a
 // login, however the server knows its callers.
 func TestMetricsRoutesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/metricsroutes_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "metricsroutes_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

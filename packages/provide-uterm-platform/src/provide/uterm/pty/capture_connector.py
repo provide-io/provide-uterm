@@ -33,12 +33,13 @@ from __future__ import annotations
 import asyncio
 import codecs
 import hashlib
-import logging
 import re
 import time
 from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.pty.capture import (
     CHANNEL_CONNECT,
@@ -57,7 +58,7 @@ from provide.uterm.pty.capture import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _VALID_CONFIG_KEYS = frozenset(
     {

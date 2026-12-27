@@ -15,12 +15,12 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
-import logging
 import time
 from typing import TYPE_CHECKING, Any
 
 from starlette.websockets import WebSocket
 
+from provide.telemetry import get_logger
 from provide.uterm.control_channel import ControlFrameDecoder, DataChunk
 from provide.uterm.server.bridge.browser_outbox import BrowserOutbox, SessionPace
 from provide.uterm.server.bridge.identity import Principal
@@ -30,7 +30,7 @@ from provide.uterm.tunnel.protocol import CHANNEL_DATA
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import TermHub
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # The size that the terminal over there opens with.
 _COLS, _ROWS = 80, 24

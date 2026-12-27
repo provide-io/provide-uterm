@@ -22,7 +22,7 @@ public sealed class HijackGuardTests
 {
     private const string File = "rest_helpers_golden.json";
     private const PatternFlags Flags = PatternFlags.IgnoreCase | PatternFlags.Multiline;
-    private const string Send = "/worker/demo/hijack/h1/send";
+    private const string Send = "/worker/demo/hijack/a1/send";
 
     private static Dictionary<string, object?>? Snapshot(JsonElement row) =>
         row.GetProperty("snapshot") is { ValueKind: JsonValueKind.Object } snapshot
@@ -147,7 +147,7 @@ public sealed class HijackGuardTests
         s.Hub.Conn.RegisterWorker(C100Server.Session, worker);
         s.Hub.Registry.Get(C100Server.Session)!.HijackSession = new HijackSession
         {
-            HijackId = "h1", Owner = "alice", AcquiredBy = "alice", LeaseExpiresAt = s.Hub.Clock.Monotonic() + 600,
+            HijackId = "a1", Owner = "alice", AcquiredBy = "alice", LeaseExpiresAt = s.Hub.Clock.Monotonic() + 600,
         };
         return (s, worker, s.Http(s.AdminToken));
     }

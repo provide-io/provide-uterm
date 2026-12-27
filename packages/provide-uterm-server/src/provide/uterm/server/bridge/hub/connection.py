@@ -113,6 +113,8 @@ async def close_inactive(hub: TermHub, worker_id: str, ws: WebSocket) -> None:
 def _let_stand(st: WorkerTermState, ws: WebSocket, arrival: int, *, is_tunnel_worker: bool) -> WebSocket | None:
     """Make *ws* the connection of the worker, and return another that it replaces."""
     replaced = st.worker_ws
+    if replaced is not ws and (is_tunnel_worker or st.is_tunnel_worker):
+        st.last_snapshot = None
     st.worker_ws = ws
     st.worker_arrival = arrival
     st.is_tunnel_worker = is_tunnel_worker
@@ -395,7 +397,7 @@ class ConnectionManager:
                     if st is not state or st.worker_ws is not ws:
                         return False, False
                     was_hijacked = st.hijack_session is not None or st.hijack_owner is not None
-                    st.worker_ws = None
+                    st.detach_worker()
                     st.hijack_session = None
                     st.hijack_owner = None
                     st.hijack_owner_expires_at = None
@@ -572,7 +574,7 @@ class ConnectionManager:
         was_owner = hub.is_dashboard_hijack_active(st) and st.hijack_owner is ws
         rest_still_active = False
         resume_without_owner = False
-        st.browsers.pop(ws, None)
+        st.remove_browser(ws)
         # Decrement per-principal browser count if this ws was counted.
         person = hub._ws_principal.pop(ws, None)
         if person is not None:

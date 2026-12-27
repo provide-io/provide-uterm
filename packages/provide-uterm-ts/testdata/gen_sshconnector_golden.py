@@ -135,6 +135,10 @@ def _key(seed: int) -> str:
 
 
 CONFIG_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("explicit UTF-8", {**CHECKED, "encoding": "utf-8"}),
+    ("a CP437 host", {**CHECKED, "encoding": "cp437"}),
+    ("encoding is exact", {**CHECKED, "encoding": "UTF-8"}),
+    ("encoding cannot be null", {**CHECKED, "encoding": None}),
     ("a host key file", {"known_hosts": "/etc/ssh/known_hosts"}),
     ("no host key file at all", {}),
     ("a host key file given null", {"known_hosts": None}),
@@ -185,8 +189,16 @@ CONFIG_CASES: list[tuple[str, dict[str, Any]]] = [
 
 DRIVE_CASES: list[tuple[str, dict[str, Any], list[bytes | str], list[tuple[str, Any]]]] = [
     ("a session that says nothing", {}, [], []),
+    ("UTF-8 across reads", {}, [b"\xc3", b"\xa9\xe7\x95", b"\x8c"], [("poll", None)] * 3),
+    ("incomplete UTF-8 at EOF", {}, [b"\xf0\x9f", b""], [("poll", None)] * 2),
+    ("CP437 input", {"encoding": "cp437"}, [], [("input", "é界🙂")]),
     ("one chunk of output", {}, [b"ada@shell:~$ \r\n"], [("poll", None)]),
-    ("output with high-byte drawing characters", {}, [bytes([0xC9, 0xCD, 0xBB, 0x0A])], [("poll", None)]),
+    (
+        "output with high-byte drawing characters",
+        {"encoding": "cp437"},
+        [bytes([0xC9, 0xCD, 0xBB, 0x0A])],
+        [("poll", None)],
+    ),
     ("output that arrives as text", {}, ["already decoded\n"], [("poll", None)]),
     ("output as text with a character latin-1 cannot hold", {}, ["snow ☃\n"], [("poll", None)]),
     ("output as text at the last character latin-1 can hold", {}, ["ÿ\n"], [("poll", None)]),

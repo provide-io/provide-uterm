@@ -5,7 +5,9 @@
 
 using System.Net;
 using System.Net.WebSockets;
-using Provide.Uterm.Defaults;
+using System.Text;
+using Provide.Uterm.Emulator;
+using Provide.Uterm.Screen;
 using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Transports;
@@ -16,8 +18,12 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     /// <summary>Hard cap on a single reassembled message (bytes).</summary>
     public const int DefaultMaxMessageBytes = 1 * 1024 * 1024;
 
-    /// <summary>How long the peer has to answer a goodbye.</summary>
-    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(TerminalDefaults.WsCloseTimeout);
+    internal const int MaxConfiguredBytes = 1 << 24;
+
+    internal static int MessageLimit(int maxMessageBytes) =>
+        maxMessageBytes is >= 1 and <= MaxConfiguredBytes
+            ? maxMessageBytes
+            : throw new ArgumentOutOfRangeException(nameof(maxMessageBytes));
 
     /// <summary>What comes at once, at most.</summary>
     private const int MostAtOnce = 16 * 1024;
@@ -77,6 +83,8 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         // What is shown of the URL holds no credential, and nor may the cause of a failure.
         var shown = ConnectorSecrets.PlaceOf(url);
         var ws = new ClientWebSocket();
+        ws.Options.KeepAliveInterval = options.Ws.PingInterval;
+        ws.Options.KeepAliveTimeout = options.Ws.PingTimeout;
         if (!string.IsNullOrEmpty(options.Ws.Origin))
         {
             ws.Options.SetRequestHeader("Origin", options.Ws.Origin);
@@ -151,7 +159,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         }
 
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        patience.CancelAfter(CloseTimeout);
+        patience.CancelAfter(_options.Ws.CloseTimeout);
         try
         {
             var isOpen = ws.State == WebSocketState.Open;
@@ -205,8 +213,17 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     /// The next message, whole and however long <paramref name="maxBytes"/> says, or nothing if
     /// none came in time. The connection stays, and the message is for whoever asks next.
     /// </summary>
-    public async Task<byte[]> ReceiveAsync(int maxBytes, TimeSpan timeout, CancellationToken cancellationToken = default) =>
-        (await ReceiveMessageAsync(timeout, cancellationToken).ConfigureAwait(false))?.Data ?? [];
+    public async Task<byte[]> ReceiveAsync(int maxBytes, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var message = await ReceiveMessageAsync(timeout, cancellationToken).ConfigureAwait(false);
+        if (message is not { IsText: true }) return message?.Data ?? [];
+        return _options.Ws.TextFrameEncoding switch
+        {
+            ReceiveEncoding.Cp437 => Cp437.Encode(Encoding.UTF8.GetString(message.Data)),
+            ReceiveEncoding.Latin1 => Encoding.Convert(Encoding.UTF8, Encoding.Latin1, message.Data),
+            _ => message.Data,
+        };
+    }
 
     /// <summary>The next message, or null if none came in time.</summary>
     internal async Task<Message?> ReceiveMessageAsync(TimeSpan timeout, CancellationToken cancellationToken)
@@ -248,6 +265,15 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
             var close = TransportClose.FromWebSocketFrames(received, Volatile.Read(ref _sentClose), receivedThenSent: false);
             await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
             throw new TransportClosedException("connection closed", close);
+        }
+        catch (OperationCanceledException ex) when (ws.State == WebSocketState.Aborted
+            && ex.InnerException is WebSocketException or AggregateException { InnerException: WebSocketException })
+        {
+            // ReadAsync does not take a caller token. A missed pong aborts the socket in
+            // ManagedWebSocket itself, so the reference's status is available locally only.
+            var close = new TransportClose(CloseInitiator.Local, (int)WebSocketCloseStatus.InternalServerError, "keepalive ping timeout");
+            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            throw new TransportClosedException("connection closed", close, ex);
         }
         catch (Exception ex) when (IsSocketFailure(ex))
         {

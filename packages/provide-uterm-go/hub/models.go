@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 )
@@ -176,6 +177,7 @@ type WorkerTermState struct {
 	// screen_for_one.go.
 	AwaitingScreen   map[BrowserConn]bool
 	ScreenAskedAt    *float64
+	screenTimer      *time.Timer
 	Events           []map[string]any
 	EventSeq         int
 	MinEventSeq      int

@@ -76,6 +76,7 @@ public static class ServerFactory
             PolicyGate = PolicyWebhook(cfg) is { } policyWebhook ? new WebhookPolicyGate(policyWebhook) : null,
             MaxWorkers = cfg.MaxWorkers,
             WorkerFrameOnInvalid = cfg.WorkerFrameOnInvalid,
+            JoinScreenTimeout = cfg.JoinScreenTimeout,
             MaxConnectionsPerPrincipal = cfg.MaxConnectionsPerPrincipal,
             BrowserRateLimitPerSec = cfg.BrowserRateLimitPerSec,
             RestAcquireRateLimitPerSec = cfg.RestAcquireRateLimitPerSec,

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -41,7 +42,7 @@ func TestWatchBringsTheDefaultTokenOnlyWhereItMay(t *testing.T) {
 			Token      string
 		}
 	}
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/watch_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "watch_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestACommandAsksOnceWhereverItIsSent(t *testing.T) {
 		},
 		"watch": func(server string) error {
 			program, ended := runWatchProgram(t, "horizontal")
-			watchWSLoop(context.Background(), server, http.Header{"Authorization": {"Bearer typed"}}, program)
+			watchWSLoop(context.Background(), server, http.Header{"Authorization": {"Bearer typed"}}, program, 1<<20)
 			program.Quit()
 			if model := (<-ended).(watchModel); model.connected {
 				return nil

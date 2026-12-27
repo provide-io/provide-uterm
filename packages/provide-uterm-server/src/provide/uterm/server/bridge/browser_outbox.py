@@ -193,7 +193,10 @@ class BrowserOutbox:
                 await asyncio.wait({self._writer}, timeout=_LAST_WORDS_S)
                 self._end()
             if self._under.application_state != WebSocketState.DISCONNECTED:
-                await self._under.send(message)
+                if message["type"] == "websocket.close":
+                    await self._close(message)
+                else:
+                    await self._under.send(message)
             return
         if self._ended:
             raise WebSocketDisconnect(CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON)
@@ -256,7 +259,14 @@ class BrowserOutbox:
             logger.warning("browser_outbox_ended error=%s", type(exc).__name__)
             self._end()
         with suppress(Exception):
-            await self._under.close(CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON)
+            await self._close({"type": "websocket.close", "code": CLOSE_TOO_SLOW, "reason": CLOSE_TOO_SLOW_REASON})
+
+    async def _close(self, message: Any) -> None:
+        """Bound the close write itself, even when the browser no longer reads."""
+        self._end()
+        with suppress(TimeoutError):
+            async with asyncio.timeout(_LAST_WORDS_S):
+                await self._under.send(message)
 
     async def _pass_on(self, message: Any) -> None:
         self._sending = asyncio.create_task(self._under.send(message))

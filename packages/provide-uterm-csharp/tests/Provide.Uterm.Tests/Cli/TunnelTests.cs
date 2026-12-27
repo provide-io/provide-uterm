@@ -135,9 +135,11 @@ public sealed class CliTunnelTests
         /// <summary>How often it was said that a connection has said its last.</summary>
         internal int Lasts => Far.Frames.Count(one => one is { Channel: Tcp, IsEof: true });
 
+        internal Task StopAsync() => _stop.CancelAsync();
+
         public async ValueTask DisposeAsync()
         {
-            await _stop.CancelAsync();
+            await StopAsync();
             await Running.WaitAsync(RunningCommand.Soon);
             foreach (var one in _clients) one.Dispose();
             _listener.Dispose();
@@ -271,6 +273,33 @@ public sealed class CliTunnelTests
         await sending.WaitAsync(RunningCommand.Soon);
         await SayAsync(await one.DialAsync(), "3");
         await one.UntilSaidAsync("123");
+    }
+
+    [Fact]
+    public async Task Stopping_interrupts_a_blocked_write_to_a_forwarded_connection()
+    {
+        await using var one = await Forwarded.StartAsync(toTakeIn: 10);
+        var stuck = await one.DialAsync();
+        stuck.Socket.ReceiveBufferSize = 4096;
+        await SayAsync(stuck, "ready");
+        await one.UntilSaidAsync("ready");
+        var part = new string('x', 500_000);
+        var sending = Task.Run(async () =>
+        {
+            try
+            {
+                for (var i = 0; i < 40; i++) await one.Far.SendAsync(Tcp, part);
+            }
+            catch (Exception error) when (Uterm.TunnelClient.Client.IsEnd(error))
+            {
+                // Stopping closes the tunnel while the far end is still sending.
+            }
+        });
+        await Task.Delay(500);
+        Assert.False(sending.IsCompleted);
+        await one.StopAsync();
+        await one.Running.WaitAsync(TimeSpan.FromSeconds(2));
+        await sending.WaitAsync(RunningCommand.Soon);
     }
 
     [Fact]

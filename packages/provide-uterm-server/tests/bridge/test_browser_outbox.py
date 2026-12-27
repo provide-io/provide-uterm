@@ -43,6 +43,8 @@ class _Connection:
         self.screen: str | None = "a screen"
         self.may_see = True
         self.refuses_a_close = False
+        self.blocks_close = False
+        self.close_started = False
         self.asked = 0
         self.pace = SessionPace()
         scope: dict[str, Any] = {"type": "websocket", "path": "/", "headers": [], "query_string": b""}
@@ -75,6 +77,9 @@ class _Connection:
             await self.open.wait()
             if self.fails is not None:
                 raise self.fails
+        if message["type"] == "websocket.close" and self.blocks_close:
+            self.close_started = True
+            await asyncio.Event().wait()
         if message["type"] == "websocket.close" and self.refuses_a_close:
             raise RuntimeError("closed already")
         self.sent.append(message)
@@ -263,6 +268,26 @@ async def test_a_connection_that_ends_during_a_send_leaves_nothing_behind() -> N
         await sender
     assert (told.value.code, told.value.reason) == (1013, "reading too slowly")
     assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+@pytest.mark.parametrize("slow", [False, True])
+async def test_stalled_close_has_a_deadline(monkeypatch: pytest.MonkeyPatch, slow: bool) -> None:
+    monkeypatch.setattr(browser_outbox, "_LAST_WORDS_S", 0.05)
+    connection = _Connection()
+    connection.blocks_close = True
+    try:
+        async with asyncio.timeout(1):
+            if slow:
+                connection.may_see = False
+                await _with_dropped_output(connection)
+                await connection.writer_done()
+            else:
+                browser = await connection.accepted()
+                await browser.close(4410, "revoked")
+        assert connection.close_started
+    finally:
+        await connection.outbox.stop()
+    assert not connection.pace.outboxes
 
 
 async def test_a_close_that_cannot_go_out_is_no_error() -> None:

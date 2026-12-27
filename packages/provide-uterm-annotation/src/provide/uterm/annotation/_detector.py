@@ -6,9 +6,13 @@
 
 from __future__ import annotations
 
+from provide.telemetry import get_logger
+
 from provide.uterm.annotation._masking import mask_secrets
 from provide.uterm.annotation._models import Annotation, AnnotationSpan, DetectionRule, annotation_match_key
 from provide.uterm.annotation._rules import BUILTIN_RULES
+
+logger = get_logger(__name__)
 
 _DESCRIPTION_TRUNCATE = 80
 # Placeholder used in the fallback description so the raw match (a potential
@@ -75,6 +79,7 @@ class PatternDetector:
             except (KeyError, IndexError):
                 # A malformed template must not leak the raw match (a potential
                 # secret) into the description, which flows to telemetry/logs.
+                logger.warning("annotation_invalid_description_template")
                 description = f"{rule.label}: {_FALLBACK_PLACEHOLDER}"
             results.append(
                 Annotation(

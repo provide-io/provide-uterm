@@ -30,7 +30,7 @@ fi
 # one at a time and removed once run, which a CI runner's disk needs.
 built="${CARGO_TARGET_DIR:-fuzz/target}/${host}/release"
 
-log="$(mktemp)"
+log="$(mktemp "${TMPDIR:-/tmp}/uterm-fuzz.XXXXXXXXXX")"
 trap 'rm -f "${log}"' EXIT
 summary=""
 for target in ${targets}; do

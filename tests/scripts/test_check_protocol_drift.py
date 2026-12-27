@@ -216,7 +216,7 @@ def test_undiffable_ref_is_an_error_not_a_pass(monkeypatch) -> None:
 # ---------------------------------------------------------------------------
 # The capture wire's channel bytes
 #
-# Python, Go, TypeScript and the C shim each declare the capture channels. Go
+# All five ports and the C shim each declare the capture channels. Go
 # had only three of Python's four for as long as stats existed, and nothing
 # noticed: an unknown channel is ignored, so nothing fails, the port just
 # quietly does less.
@@ -245,11 +245,13 @@ def _channel_sites(monkeypatch, tmp_path: Path, python: str, go: str, c: str) ->
 
 
 def test_every_capture_channel_site_is_real() -> None:
+    languages = {label.split("/")[0] for label, _, _ in check_protocol_drift.CAPTURE_CHANNEL_SITES}
+    assert languages == {"python", "go", "typescript", "rust", "csharp", "c"}
     for label, relative, pattern in check_protocol_drift.CAPTURE_CHANNEL_SITES:
         path = check_protocol_drift.ROOT / relative
         assert path.is_file(), f"{label}: {relative} does not exist"
         names = dict(re.findall(pattern, path.read_text(encoding="utf-8"), re.MULTILINE))
-        assert {"STDOUT", "STDIN", "CONNECT", "STATS", "GEOMETRY"} <= {n.upper() for n in names}, label
+        assert {"STDOUT", "STDIN", "CONNECT", "STATS", "GEOMETRY", "INPUT"} <= {n.upper() for n in names}, label
 
 
 def test_agreeing_capture_channels_pass(monkeypatch, tmp_path: Path) -> None:
@@ -285,3 +287,11 @@ def test_a_site_declaring_no_capture_channels_is_an_error(monkeypatch, tmp_path:
     errors = check_protocol_drift.check_capture_channels()
 
     assert any("no capture channel declarations" in error for error in errors)
+
+
+def test_tunnel_security_changes_require_the_protocol_matrix(monkeypatch) -> None:
+    for source in ("gateway_redirects", "inspect_actions", "tunnel_registration"):
+        path = f"spec/{source}.json"
+        monkeypatch.setattr(check_protocol_drift, "_changed_files", lambda _ref, path=path: [path])
+        errors = check_protocol_drift.check_docs_followed("base")
+        assert errors and path in errors[0]

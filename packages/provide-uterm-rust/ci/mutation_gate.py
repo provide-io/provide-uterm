@@ -229,24 +229,60 @@ def run_mutants(selection: list[str], jobs: int, part: str) -> None:
         raise SystemExit(f"mutation gate: cargo mutants failed (exit {done.returncode})")
 
 
-def score(keys: dict[str, AllowKey]) -> int:
-    """Judge the reports against the allowlist."""
+def score(keys: dict[str, AllowKey], expected: set[str] | None = None) -> int:
+    """Judge complete reports against the allowlist, including when rescoring."""
     allowed = load_allowlist()
     outcomes: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for part in PARTS:
+        if expected is not None and not any(part_of(keys[name][0]) == part for name in expected):
+            continue
         report = output(part) / "mutants.out"
-        if (report / "outcomes.json").exists():
-            found = json.loads((report / "outcomes.json").read_text(encoding="utf-8"))["outcomes"]
-            for outcome in found:
-                if outcome["summary"] == "Timeout" and FAILED_TEST.search((report / outcome["log_path"]).read_bytes()):
-                    outcome["summary"] = "CaughtMutant"
-            outcomes += found
+        if not report.exists():
+            continue
+        manifest = report / "mutants.json"
+        results = report / "outcomes.json"
+        if not manifest.is_file() or not results.is_file():
+            print(f"FAIL: incomplete mutation report for {part}")
+            return 1
+        selected = [entry["name"] for entry in json.loads(manifest.read_text(encoding="utf-8"))]
+        found = json.loads(results.read_text(encoding="utf-8"))["outcomes"]
+        if sum(row["scenario"] == "Baseline" for row in found) != 1:
+            print(f"FAIL: missing or duplicate baseline for {part}")
+            return 1
+        names = []
+        for outcome in found:
+            if outcome["scenario"] == "Baseline":
+                if outcome["summary"] != "Success":
+                    print(f"FAIL: unsuccessful baseline for {part}")
+                    return 1
+                continue
+            name = outcome["scenario"]["Mutant"]["name"]
+            if name in seen or name not in keys:
+                print(f"FAIL: unexpected or duplicate mutant: {name}")
+                return 1
+            seen.add(name)
+            names.append(name)
+            log = (report / outcome["log_path"]).read_bytes()
+            if re.search(rb"signal: 9(?:,|\b)|\bSIGKILL:", log):
+                print(f"FAIL: process killed during mutation: {name}")
+                return 1
+            if outcome["summary"] == "Timeout" and FAILED_TEST.search(log):
+                outcome["summary"] = "CaughtMutant"
+            if outcome["summary"] not in {"CaughtMutant", "Unviable", "MissedMutant", "Timeout"}:
+                print(f"FAIL: unexpected outcome for {name}")
+                return 1
+            outcomes.append(outcome)
+        if sorted(names) != sorted(selected):
+            print(f"FAIL: results for {part} do not match its selected mutants")
+            return 1
+    if not seen or (expected is not None and seen != expected):
+        print("FAIL: missing or unexpected mutation results")
+        return 1
     tally: dict[str, dict[str, int]] = {}
     unexcused: list[str] = []
     stale: list[str] = []
     for outcome in outcomes:
-        if outcome["scenario"] == "Baseline":
-            continue
         name = outcome["scenario"]["Mutant"]["name"]
         summary = outcome["summary"]
         key = keys[name]
@@ -303,7 +339,7 @@ def main() -> int:
     if not args.iterate:
         for part in PARTS:
             shutil.rmtree(output(part), ignore_errors=True)
-    tested = 0
+    tested: set[str] = set()
     with tempfile.TemporaryDirectory(prefix="umutsel") as scratch:
         extra: list[str] = []
         if args.changed_only:
@@ -318,14 +354,14 @@ def main() -> int:
         for part in PARTS:
             chosen = [glob for glob in globs if part_of(glob) == part]
             selection = [*write_config(Path(scratch) / "mutants.toml", chosen), *extra]
-            count = len(list_mutants(selection)) if chosen else 0
-            if count:
+            mutants = list_mutants(selection) if chosen else []
+            if mutants:
                 run_mutants(selection, args.jobs, part)
-            tested += count
+            tested.update(mutant["name"] for mutant in mutants)
     if not tested:
         print("mutation gate skipped: nothing in the perimeter was selected")
         return 0
-    return score(keys)
+    return score(keys, tested)
 
 
 if __name__ == "__main__":

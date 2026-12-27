@@ -426,8 +426,39 @@ async def _row(name: str, names: list[str], steps: list[dict[str, Any]]) -> dict
     }
 
 
+async def _blocked_close(code: int, reason: str) -> list[Any]:
+    """A transport may stop accepting writes even before the close frame."""
+    browser = _Browser("blocked")
+    attempted: list[Any] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "websocket.close":
+            attempted.extend([message["code"], message["reason"]])
+            await asyncio.Event().wait()
+
+    async def unused() -> None:
+        raise AssertionError("closing must not request a screen")
+
+    outbox = BrowserOutbox(
+        WebSocket(browser.scope, browser.receive, send),
+        SessionPace(),
+        idle_limit_s=IDLE_S,
+        last_screen=unused,
+        ask_for_screen=unused,
+    )
+    try:
+        await outbox.socket.accept()
+        async with asyncio.timeout(5):
+            await outbox.socket.close(code, reason)
+    finally:
+        await outbox.stop()
+    assert attempted == [code, reason]
+    return attempted
+
+
 async def corpus() -> dict[str, Any]:
     return {
+        "blocked_close": [await _blocked_close(1000, "bye"), await _blocked_close(4410, "revoked")],
         "connecting": [await _connecting(*row) for row in CONNECTING],
         "connecting_policy": [
             await _connecting_policy(role, fails, frames)

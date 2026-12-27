@@ -5,44 +5,62 @@
 //! of `provide-telemetry`.
 
 use axum::http::{HeaderMap, HeaderValue};
-use provide_telemetry::context::ContextGuard;
-use provide_telemetry::{get_trace_context, set_trace_context};
+use provide_telemetry::context::get_context;
+use provide_telemetry::propagation::PropagationGuard;
+use provide_telemetry::{
+    bind_propagation_context, extract_w3c_context, get_trace_context, should_allow,
+    PropagationContext,
+};
 
 const TRACEPARENT: &str = "traceparent";
 
-/// The trace a task works for, to be taken along to another task.
+/// The trace a task works for, including the caller's sampling decision.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Trace {
-    trace_id: Option<String>,
-    span_id: Option<String>,
-}
+pub(crate) struct Trace(Option<String>);
 
 impl Trace {
-    /// The current task's.
+    pub(crate) fn extract(value: Option<&str>) -> PropagationContext {
+        let parent = value.filter(|raw| {
+            raw.len() == 55
+                && raw.starts_with("00-")
+                && !raw.bytes().any(|b| b.is_ascii_uppercase())
+                && should_allow("context", None)
+        });
+        extract_w3c_context(parent, None, None)
+    }
+
     pub(crate) fn current() -> Self {
-        let mut context = get_trace_context();
-        let mut take = |name| context.remove(name).flatten();
-        Self {
-            trace_id: take("trace_id"),
-            span_id: take("span_id"),
-        }
+        let mut ids = get_trace_context();
+        let Some(trace) = ids.remove("trace_id").flatten() else {
+            return Self::default();
+        };
+        let Some(span) = ids.remove("span_id").flatten() else {
+            return Self::default();
+        };
+        let fields = get_context();
+        let remote = Self::extract(fields.get(TRACEPARENT).and_then(serde_json::Value::as_str));
+        // A new local trace has no parent flags. Never copy them from a different trace.
+        let flags = remote
+            .traceparent
+            .as_deref()
+            .filter(|_| remote.trace_id.as_ref() == Some(&trace))
+            .and_then(|raw| raw.rsplit_once('-'))
+            .map_or("01", |(_, flags)| flags);
+        Self(Self::extract(Some(&format!("00-{trace}-{span}-{flags}"))).traceparent)
     }
 
-    /// Makes it the current task's until the guard is dropped.
-    pub(crate) fn enter(self) -> ContextGuard {
-        set_trace_context(self.trace_id, self.span_id)
+    /// Bind only the validated parent, without baggage or vendor state.
+    pub(crate) fn enter(self) -> PropagationGuard {
+        bind_propagation_context(Self::extract(self.0.as_deref()))
     }
 
-    /// Adds the `traceparent` header, if there is a trace: an id of zeros says
-    /// that there is none.
     pub(crate) fn add_to(&self, headers: &mut HeaderMap) {
-        let is_real = |id: &&String| id.bytes().any(|byte| byte != b'0');
-        let trace_id = self.trace_id.as_ref().filter(is_real);
-        let span_id = self.span_id.as_ref().filter(is_real);
-        if let (Some(trace_id), Some(span_id)) = (trace_id, span_id) {
-            if let Ok(value) = HeaderValue::from_str(&format!("00-{trace_id}-{span_id}-01")) {
-                headers.insert(TRACEPARENT, value);
-            }
+        if let Some(value) = self
+            .0
+            .as_ref()
+            .and_then(|parent| HeaderValue::from_str(parent).ok())
+        {
+            headers.insert(TRACEPARENT, value);
         }
     }
 }
@@ -52,11 +70,11 @@ mod tests {
     use super::*;
 
     fn header(trace_id: Option<&str>, span_id: Option<&str>) -> Option<String> {
-        let trace = Trace {
-            trace_id: trace_id.map(str::to_owned),
-            span_id: span_id.map(str::to_owned),
-        };
-        let _entered = trace.enter();
+        let _local = provide_telemetry::set_trace_context(
+            trace_id.map(str::to_owned),
+            span_id.map(str::to_owned),
+        );
+        let _entered = Trace::current().enter();
         let mut headers = HeaderMap::new();
         Trace::current().add_to(&mut headers);
         let value = headers.get(TRACEPARENT)?;

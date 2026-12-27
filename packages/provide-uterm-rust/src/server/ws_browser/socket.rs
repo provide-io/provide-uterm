@@ -107,6 +107,8 @@ pub(super) struct Browser {
     /// Whether it has held the session since it last gave it back. Whether it
     /// does now, only the hub knows.
     pub(super) owned: bool,
+    pub(super) collaboration: Option<crate::hub::Collaboration>,
+    pub(super) participant: Option<String>,
     left: bool,
 }
 
@@ -143,7 +145,12 @@ async fn serve(opened: Opened, sender: WsSender, mut reader: WsReader) {
             return;
         }
     };
+    let collaboration = crate::hub::Collaboration::for_session(
+        state.registry.definition(&worker_id).await.as_deref(),
+    );
     let mut browser = Browser {
+        collaboration,
+        participant: None,
         state,
         worker_id,
         principal,
@@ -287,15 +294,19 @@ impl Browser {
         self.send_message(&hello).await?;
         self.send_hijack_state().await?;
         if let Some(roster) = self.join_presence() {
+            self.participant = roster
+                .get("your_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if let Some(user) = &self.participant {
+                hub.join_turns(&self.worker_id, self.conn(), user);
+            }
             self.send_message(&roster).await?;
         }
-        match registration.initial_snapshot {
-            // Already redacted for this browser.
-            Some(snapshot) => self.send_message(&snapshot).await?,
-            None => {
-                hub.request_snapshot(&self.worker_id).await;
-            }
+        if let Some(snapshot) = registration.initial_snapshot {
+            self.send_message(&snapshot).await?;
         }
+        hub.request_screen_for(&self.worker_id, self.conn()).await;
         hub.activate_browser_broadcasts(&self.worker_id, self.conn())
             .await;
         hub.show_pending_approvals(&self.worker_id, self.conn(), self.role)

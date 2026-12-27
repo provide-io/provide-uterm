@@ -40,15 +40,23 @@ func newWatchCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f := cmd.Flags()
+			limit, _ := f.GetInt("max-message-bytes")
+			if !wsalive.ValidMessageLimit(limit) {
+				return usageErrorf("--max-message-bytes must be between 1 and %d", wsalive.MaxMessageBytesLimit)
+			}
 			server, _ := f.GetString("server")
 			layout, _ := f.GetString("layout")
 			token, _ := f.GetString("token")
 			tokenFile, _ := f.GetString("token-file")
-			return runWatch(cmd.Context(), args[0], server, layout, token, tokenFile)
+			if layout != "horizontal" && layout != "vertical" && layout != "modal" {
+				return usageErrorf("--layout must be horizontal, vertical, or modal, got %q", layout)
+			}
+			return runWatch(cmd.Context(), args[0], server, layout, token, tokenFile, limit)
 		},
 	}
 	f := cmd.Flags()
 	f.StringP("server", "s", "", "tunnel server URL")
+	f.Int("max-message-bytes", wsalive.DefaultMaxMessageBytes, "maximum incoming WebSocket message in bytes (1 to 16777216)")
 	f.String("layout", "horizontal", "initial layout mode: horizontal, vertical, modal")
 	f.String("token", "", "bearer token for auth")
 	f.String("token-file", "", fmt.Sprintf("path to token file (default: %s, but not for a link to another machine without --server)", tokenFileDefault()))
@@ -76,7 +84,7 @@ func resolveWatchServer(tunnelArg, server string) (string, error) {
 		}
 	}
 	if server == "" {
-		return "", fmt.Errorf("--server is required when passing a bare tunnel ID")
+		return "", usageErrorf("--server is required when passing a bare tunnel ID")
 	}
 	return server, nil
 }
@@ -135,7 +143,7 @@ func watchDial(tunnelArg, server, token, tokenFile string) (wsURL string, header
 }
 
 // runWatch wires the WS reader to the bubbletea program.
-func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile string) error {
+func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile string, limit int) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -146,7 +154,7 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 
 	model := newWatchModel(extractTunnelID(tunnelArg), layout)
 	program := tea.NewProgram(model, tea.WithContext(ctx), tea.WithAltScreen())
-	go watchWSLoop(ctx, wsURL, header, program)
+	go watchWSLoop(ctx, wsURL, header, program, limit)
 	_, err = program.Run()
 	return err
 }
@@ -155,7 +163,7 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 // into the running bubbletea program. It reports connection-state changes and
 // retries are left to the operator (the process is interactive). It follows no
 // redirect: the token is for the server that was asked.
-func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program *tea.Program) {
+func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program *tea.Program, limit int) {
 	conn, answer, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 		HTTPHeader: header,
 		HTTPClient: egress.NamedClient(nil),
@@ -168,7 +176,7 @@ func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program 
 		program.Send(state)
 		return
 	}
-	conn.SetReadLimit(-1)
+	conn.SetReadLimit(int64(limit))
 	defer conn.CloseNow() //nolint:errcheck // best-effort close
 	program.Send(connStateMsg{connected: true})
 	frames := newHTTPFrames()

@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """HTTP API request handlers and the route dispatcher.
 
 Exposes the per-route async handlers (``_handle_sessions``,
@@ -9,13 +13,13 @@ indirection used by the RouteDef capability map, and the top-level
 from __future__ import annotations
 
 import json as _json
-import logging
 import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.cloudflare.api._body import TOO_LONG, BodyTooLongError, body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
@@ -30,7 +34,7 @@ from provide.uterm.cloudflare.entry.spa import _resolve_spa_route, _spa_response
 
 from provide.uterm.server.bridge.identity import Principal
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _NOBODY = Principal(subject_id="anonymous")
 _WHERE_NOBODY_SIGNS_IN = Principal(subject_id="dev-user", roles=frozenset({"admin"}))
@@ -101,6 +105,11 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     )
     if problem is not None:
         return json_response({"error": problem}, status=422)
+    from provide.uterm.cloudflare.turns import FIELDS
+    from provide.uterm.cloudflare.turns import problem as turn_problem
+
+    if issue := turn_problem(body):
+        return json_response({"error": issue}, status=422)
     connector_type = body.get("connector_type") or "shell"
     principal = await _decode_jwt_principal(request, config)
     if principal is not None and not may_make_sessions(principal):
@@ -110,12 +119,17 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     prefix = "ushell" if connector_type == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
     display_name = body.get("display_name") or session_id
-    input_mode = body.get("input_mode") or "open"
+    input_mode = body.get("input_mode")
+    if input_mode is None:
+        input_mode = "open"
+    if input_mode not in ("hijack", "open"):
+        return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=422)
     tags = body.get("tags") or []
     created_at = time.time()
     owner = principal.subject_id if principal is not None else None
     visibility = "private" if principal is not None else "public"
     entry = {
+        **{key: body[key] for key in FIELDS if key in body},
         "session_id": session_id,
         "display_name": display_name,
         "created_at": created_at,

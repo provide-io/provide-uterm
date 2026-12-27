@@ -21,14 +21,10 @@ fn thread_s() -> f64 {
     worked.as_secs_f64()
 }
 
-/// The least of three times.
-fn takes_s(work: impl Fn()) -> f64 {
-    let once = || {
-        let began = thread_s();
-        work();
-        thread_s() - began
-    };
-    (0..3).map(|_| once()).fold(f64::INFINITY, f64::min)
+fn takes_s(work: impl FnOnce()) -> f64 {
+    let began = thread_s();
+    work();
+    thread_s() - began
 }
 
 /// `short` characters, and four times as many: that takes sixteen times as long
@@ -36,11 +32,28 @@ fn takes_s(work: impl Fn()) -> f64 {
 fn is_linear(short: usize, begin: &str, again: &str, work: impl Fn(&str)) {
     let text = |chars: usize| begin.to_owned() + &again.repeat(chars / again.len());
     let (short, long) = (text(short), text(4 * short));
-    let (short_s, long_s) = (takes_s(|| work(&short)), takes_s(|| work(&long)));
-    assert!(
-        long_s < 8.0 * short_s,
-        "{begin:?} {again:?}: {short_s} {long_s}"
-    );
+    // Time equal volumes of input in each sample. A single short run is
+    // much more sensitive to scheduling noise than a long one. Alternate
+    // their order and compare the median slope across adjacent pairs.
+    let batch = || {
+        takes_s(|| {
+            for _ in 0..4 {
+                work(&short);
+            }
+        })
+    };
+    let single = || takes_s(|| work(&long));
+    let mut ratios: [f64; 5] = std::array::from_fn(|i| {
+        let (short_s, long_s) = if i % 2 == 0 {
+            (batch(), single())
+        } else {
+            let elapsed = single();
+            (batch(), elapsed)
+        };
+        4.0 * long_s / short_s
+    });
+    ratios.sort_by(f64::total_cmp);
+    assert!(ratios[2] < 8.0, "{begin:?} {again:?}: {ratios:?}");
 }
 
 #[test]

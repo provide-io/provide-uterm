@@ -40,7 +40,31 @@ public sealed class VncDoorTests
 
         var end = await viewer.ReceiveAsync(new byte[1024], limit.Token);
         Assert.Equal(WebSocketMessageType.Close, end.MessageType);
+        if (viewer.State == WebSocketState.CloseReceived)
+            await viewer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", limit.Token);
         return ((int)end.CloseStatus!, end.CloseStatusDescription);
+    }
+
+    [Fact]
+    public async Task A_console_refusal_allows_the_viewer_time_to_acknowledge_the_close()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = limit.Token;
+        await using var server = await C100Server.StartAsync(new() { Configure = cfg => cfg.Sessions[^1].AutoStart = false });
+        server.Hub.Conn.RegisterWorker(C100Server.Session, new SilentWorker());
+        using var viewer = new ClientWebSocket();
+        viewer.Options.SetRequestHeader("Authorization", "Bearer " + server.AdminToken);
+        var url = new Uri($"ws{server.BaseUrl[4..]}/worker/{C100Server.Session}/hijack/{Lease}/gui/vnc");
+        await viewer.ConnectAsync(url, ct);
+        var end = await viewer.ReceiveAsync(new byte[1024], ct);
+        Assert.Equal(WebSocketCloseStatus.PolicyViolation, end.CloseStatus);
+        Assert.Equal("invalid or expired hijack session", end.CloseStatusDescription);
+        // A busy viewer may take longer than the short write timeout to process
+        // the HTTP upgrade and the immediately following close frame.
+        await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+        var visit = Assert.Single(server.Server.OpenVisits.Of(C100Server.Session), item => item.Door == Door.Console);
+        await viewer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", ct);
+        while (!visit.Over.IsCancellationRequested) await Task.Delay(5, ct);
     }
 
     private sealed class SilentWorker : IWorkerWs

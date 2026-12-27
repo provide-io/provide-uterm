@@ -5,6 +5,7 @@
 
 /** Asking for a tunnel: what is sent, and what becomes of each answer. */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { freePort } from "../testing/free-port.ts";
 import { ANSWER, tunnelServer } from "../testing/tunnel-server.ts";
@@ -18,6 +19,18 @@ function ask(server: string, more: { token?: string; localPort?: number } = {}, 
 }
 
 describe("asking for a tunnel", () => {
+  const spec = new URL("../../../../spec/tunnel_registration.json", import.meta.url);
+  const cases: { body: string; padding: number; accept: boolean }[] = JSON.parse(readFileSync(spec, "utf8"));
+  it("has every registration case", () => expect(cases).toHaveLength(9));
+  it.each(cases)("checks the reply $body with $padding extra bytes", async ({ body, padding, accept }) => {
+    const { url } = await tunnelServer({ body: body + " ".repeat(padding) });
+    if (accept) {
+      expect(await ask(url)).toMatchObject({ ws_endpoint: "/ws" });
+    } else {
+      await expect(ask(url)).rejects.toThrow("invalid tunnel response");
+    }
+  });
+
   it("says what it is for and who asks", async () => {
     const { url, asked } = await tunnelServer();
     expect(await ask(`${url}//`, { token: "secret", localPort: 80 })).toEqual(ANSWER);

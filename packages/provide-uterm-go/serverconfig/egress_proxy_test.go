@@ -14,11 +14,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func readCorpus(t *testing.T, name string, into any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/" + name + "_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, name+"_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +103,7 @@ func TestEgressProxyURLCorpus(t *testing.T) {
 // serverdefaults_golden.json.
 func TestSecurityDefaultsCorpus(t *testing.T) {
 	var corpus struct{ Config map[string]map[string]any }
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/serverdefaults_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "serverdefaults_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,6 +43,9 @@ internal sealed class CaptureStateStore
     /// <summary>The seconds since 1970 now.</summary>
     internal Func<double> Now { get; set; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
+    private bool Persist { get; init; }
+    internal int ScrollbackLines => _scrollbackLines;
+    private string LiveDirectory => Path.Combine(_directory, "live");
     private string PreviousDirectory => Path.Combine(_directory, Previous);
 
     private string PreviousFile(string sessionId) => Path.Combine(PreviousDirectory, sessionId + ".json");
@@ -51,7 +54,7 @@ internal sealed class CaptureStateStore
     /// <exception cref="ArgumentException">Its directory is not for this user alone.</exception>
     public static CaptureStateStore? For(SessionPersistenceConfig settings, Action<string, string> log)
     {
-        if (settings.PreviousKeepDays == 0) return null;
+        if (!settings.PersistCapture && settings.PreviousKeepDays == 0) return null;
         if (OsPlatform.IsWindows) throw new ArgumentException("session_persistence: logins are captured on Unix only");
         try
         {
@@ -62,7 +65,7 @@ internal sealed class CaptureStateStore
             throw new ArgumentException($"session_persistence.state_dir {unusable.Message}");
         }
 
-        return new CaptureStateStore(settings.StateDir!, settings.PreviousKeepDays, settings.PreviousScrollbackLines, log);
+        return new CaptureStateStore(settings.StateDir!, settings.PreviousKeepDays, settings.PreviousScrollbackLines, log) { Persist = settings.PersistCapture };
     }
 
     /// <summary>Whether this is a session that is kept: one that a login of PAM made.</summary>
@@ -77,6 +80,28 @@ internal sealed class CaptureStateStore
             if (_records.TryGetValue(definition.SessionId, out var known)) return known;
             return _records[definition.SessionId] = new CaptureRecord { Definition = definition, RecordingInstance = recordingInstance };
         }
+    }
+
+    internal void Adopt(CaptureRecord record)
+    {
+        lock (_gate) _records.Add(record.SessionId, record);
+    }
+
+    internal CaptureRecord? Current(string id)
+    {
+        lock (_gate) return _records.GetValueOrDefault(id);
+    }
+
+    internal Task SaveAsync(string id)
+    {
+        if (!Persist || Current(id) is null) return Task.CompletedTask;
+        return InTurnAsync(id, async () =>
+        {
+            CaptureRecord? record;
+            lock (_gate)
+                record = _records.TryGetValue(id, out var now) ? now.With(now.Definition) : null;
+            return record is not null && await WriteAsync(record).ConfigureAwait(false);
+        });
     }
 
     /// <summary>What a session shows now, and the rows that have gone off above it.</summary>
@@ -98,13 +123,23 @@ internal sealed class CaptureStateStore
         {
             CaptureRecord? record;
             lock (_gate) _records.Remove(sessionId, out record);
-            if (record?.Screen is null) return false;
-            record.EndedAt = Now();
-            if (!await WriteAsync(record).ConfigureAwait(false)) return false;
-            List(record);
+            if (record is null) return false;
+            await FinishAsync(record, Now()).ConfigureAwait(false);
             return true;
         }).ConfigureAwait(false);
         _turns.TryRemove(sessionId, out _);
+    }
+
+    internal async Task FinishAsync(CaptureRecord record, double endedAt)
+    {
+        if (_keepDays > 0 && record.Screen is not null && endedAt >= Now() - ((double)_keepDays * SecondsPerDay))
+        {
+            record.EndedAt = endedAt;
+            if (await WriteAsync(record).ConfigureAwait(false)) List(record);
+        }
+
+        if (Persist && RecordFiles.Problem(LiveDirectory) is null)
+            Delete(Path.Combine(LiveDirectory, record.SessionId + ".json"));
     }
 
     /// <summary>One at a time for each session, so that no two write its file.</summary>
@@ -132,8 +167,9 @@ internal sealed class CaptureStateStore
             if (content.Length > RecordFiles.MaxBytes) content = record.ToJson(withScrollback: false);
             if (content.Length > RecordFiles.MaxBytes) throw new RecordException($"{content.Length} bytes is too large");
             RecordFiles.MakeDirectory(_directory);
-            RecordFiles.MakeDirectory(PreviousDirectory);
-            RecordFiles.Write(PreviousFile(record.SessionId), content);
+            var directory = record.EndedAt is null ? LiveDirectory : PreviousDirectory;
+            RecordFiles.MakeDirectory(directory);
+            RecordFiles.Write(Path.Combine(directory, record.SessionId + ".json"), content);
             return true;
         }
         catch (Exception unwritten) when (unwritten is IOException or UnauthorizedAccessException or RecordException)
@@ -194,8 +230,18 @@ internal sealed class CaptureStateStore
     /// <summary>Read the list of previous sessions from their files. What is no record is left where it is, and logged.</summary>
     public void Load()
     {
-        var found = new Dictionary<string, CaptureRecord>(StringComparer.Ordinal);
-        foreach (var path in Files())
+        if (_keepDays == 0) return;
+        var found = ReadRecords(PreviousDirectory, Previous)
+            .ToDictionary(r => r.SessionId, r => r.With(r.Definition, withScreen: false), StringComparer.Ordinal);
+        lock (_gate) _previous = found;
+        Prune();
+    }
+
+    internal IEnumerable<CaptureRecord> LoadLive() => Persist ? ReadRecords(LiveDirectory, "live") : [];
+
+    private IEnumerable<CaptureRecord> ReadRecords(string directory, string kind)
+    {
+        foreach (var path in Files(directory))
         {
             var name = Path.GetFileName(path);
             if (name.StartsWith(RecordFiles.BeingWritten, StringComparison.Ordinal))
@@ -204,25 +250,22 @@ internal sealed class CaptureStateStore
                 continue;
             }
 
-            if (Path.GetExtension(name) != ".json" || ReadFile(Path.GetFileNameWithoutExtension(name)) is not { } record) continue;
+            if (Path.GetExtension(name) != ".json" || ReadFile(Path.GetFileNameWithoutExtension(name), kind) is not { } record) continue;
             if (record.IgnoredKeys.Count > 0)
             {
                 _log("info", $"capture_state_keys_ignored path={path} keys={string.Join(',', record.IgnoredKeys)}");
             }
 
-            found[record.SessionId] = record.With(record.Definition, withScreen: false);
+            yield return record;
         }
-
-        lock (_gate) _previous = found;
-        Prune();
     }
 
-    private List<string> Files()
+    private List<string> Files(string directory)
     {
-        var problem = RecordFiles.Problem(PreviousDirectory);
+        var problem = RecordFiles.Problem(directory);
         if (problem == RecordFiles.Missing) return [];
-        if (problem is null) return [.. Directory.EnumerateFileSystemEntries(PreviousDirectory).Order(StringComparer.Ordinal)];
-        _log("warning", $"capture_state_dir_ignored path={PreviousDirectory} error={problem}");
+        if (problem is null) return [.. Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.Ordinal)];
+        _log("warning", $"capture_state_dir_ignored path={directory} error={problem}");
         return [];
     }
 
@@ -253,12 +296,12 @@ internal sealed class CaptureStateStore
     public async Task<CaptureRecord?> ReadAsync(string sessionId) =>
         Find(sessionId) is null ? null : await Task.Run(() => ReadFile(sessionId)).ConfigureAwait(false);
 
-    private CaptureRecord? ReadFile(string sessionId)
+    private CaptureRecord? ReadFile(string sessionId, string kind = Previous)
     {
-        var path = PreviousFile(sessionId);
+        var path = kind == Previous ? PreviousFile(sessionId) : Path.Combine(LiveDirectory, sessionId + ".json");
         try
         {
-            return CaptureRecord.Parse(RecordFiles.Read(path), sessionId, Previous);
+            return CaptureRecord.Parse(RecordFiles.Read(path), sessionId, kind);
         }
         catch (Exception refused) when (refused is RecordException or IOException or UnauthorizedAccessException)
         {

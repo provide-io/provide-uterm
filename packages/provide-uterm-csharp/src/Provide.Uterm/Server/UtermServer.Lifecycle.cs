@@ -51,6 +51,7 @@ public sealed partial class UtermServer
 
         builder.Services.AddSingleton(this);
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(TerminalDefaults.ShutdownLimitS));
+        builder.Services.Configure<WebSocketOptions>(TerminalDefaults.ConfigureWebSockets);
         var app = builder.Build();
         app.UseMiddleware<TelemetryMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>(_deps.Config.Security);
@@ -91,6 +92,7 @@ public sealed partial class UtermServer
         }
 
         StartCaptureState();
+        await StartPamAsync(app.Lifetime.ApplicationStopping).ConfigureAwait(false);
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         BaseAddress = app.Urls.FirstOrDefault();
         MarkReady();
@@ -137,6 +139,7 @@ public sealed partial class UtermServer
         // against a half-disposed server.
         await ShutdownWebhooksAsync().ConfigureAwait(false);
         await StopSweepsAsync().ConfigureAwait(false);
+        await Task.WhenAll(_pamBridges.Keys.Select(StopPamRelayAsync)).ConfigureAwait(false);
         if (_app is not null)
         {
             // Disposing says nothing to what waits for the end, unlike stopping.

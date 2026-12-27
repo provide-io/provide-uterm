@@ -299,13 +299,14 @@ class TerminalEmulator:
         self._last_snapshot: dict[str, Any] | None = None
         self._raw_tail: str = ""
 
-    def process(self, data: bytes) -> None:
+    def process(self, data: bytes, *, final: bool = False) -> None:
         """Decode and feed raw terminal bytes through the emulator.
 
         Args:
             data: Raw bytes from a transport or file.
+            final: Flush an incomplete character at the end of the stream.
         """
-        text = self._decoder.decode(data)
+        text = self._decoder.decode(data, final=final)
         self._stream.feed(text)
         # Retain a bounded tail of the raw decoded stream (ANSI/control intact)
         # so consumers can recover content that scrolled off pyte's viewport

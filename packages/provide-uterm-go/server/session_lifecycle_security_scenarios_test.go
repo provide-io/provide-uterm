@@ -24,6 +24,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -96,7 +97,7 @@ func lifecycleString(value string) *string { return &value }
 func TestSessionLifecycleSecurityScenarios(t *testing.T) {
 	contractPath := os.Getenv("SESSION_LIFECYCLE_SCENARIO_CONTRACT")
 	if contractPath == "" {
-		contractPath = filepath.Join("..", "..", "..", "spec", "session_lifecycle_security_scenarios.json")
+		contractPath = filepath.Join(sharedcorpus.RepoRoot(t), "spec", "session_lifecycle_security_scenarios.json")
 	}
 	content, err := os.ReadFile(contractPath)
 	if err != nil {

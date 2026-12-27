@@ -321,7 +321,7 @@ class HijackLeaseManager:
                         async with self._lock:
                             st = self._registry._workers.get(worker_id)
                             if st is state and st.worker_ws is worker_ws:  # pragma: no branch
-                                st.worker_ws = None
+                                st.detach_worker()
                                 st.ownership_generation += 1
                         return False, "no_worker"
 
@@ -437,7 +437,7 @@ class HijackLeaseManager:
                 if st is not state:
                     return False
                 for ws in dead:
-                    st.browsers.pop(ws, None)
+                    st.remove_browser(ws)
                     if self._hub.is_dashboard_hijack_active(st) and st.hijack_owner is ws:
                         st.hijack_owner = None
                         st.hijack_owner_expires_at = None

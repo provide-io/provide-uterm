@@ -40,7 +40,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleGuiAttach(HttpContext ctx, string workerId)
     {
-        if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
+        if (!WorkerPathId(workerId)) return DetailError(422, "invalid worker_id");
         using var life = _deps.Hub.Registry.WatchSession(workerId);
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
@@ -76,32 +76,24 @@ public sealed partial class UtermServer
             {
                 session = new MemoryGraphicalSession(Math.Max(1, target.Width), Math.Max(1, target.Height));
             }
-            else if (protocol == GraphicalTargetConstants.ProtocolRfb)
+            else if (protocol is GraphicalTargetConstants.ProtocolRfb or GraphicalTargetConstants.ProtocolLitevirt)
             {
-                var (rfbHost, rfbPort) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
                 limit.CancelAfter(ConsoleHandshakeTimeout);
-                System.Net.IPAddress[] addresses;
+                DialConsole dial;
                 try
                 {
-                    // Connector-grade egress: cloud-metadata always blocked.
-                    // Private/loopback follows block_private_connector_targets so
-                    // internal RFB targets remain usable when the flag is off.
-                    var blockPrivate = _deps.Config.Security.BlockPrivateConnectorTargets;
-                    addresses = await EgressGuard
-                        .AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, limit.Token)
-                        .ConfigureAwait(false);
+                    dial = await ConsoleDialAsync(target, limit.Token).ConfigureAwait(false);
                 }
                 catch (Exception) when (limit.IsCancellationRequested)
                 {
                     return NotInTime(target.TargetId);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not GraphicalTargetException)
                 {
                     GuiLog.Info("gui_attach_egress_blocked", new Dictionary<string, object?>
                     {
                         ["target"] = target.TargetId,
-                        ["host"] = rfbHost,
                         ["reason"] = ex.Message,
                     });
                     return BridgeError(403, AttachEgressRefused);
@@ -110,8 +102,9 @@ public sealed partial class UtermServer
                 var client = new Vnc.RfbClient();
                 try
                 {
-                    var tcp = await RfbDialer(addresses, rfbPort, limit.Token).ConfigureAwait(false);
-                    await client.StartAsync(tcp, limit.Token).ConfigureAwait(false);
+                    var (stream, tcp) = await dial(limit.Token).ConfigureAwait(false);
+                    if (tcp is null) await client.StartAsync(stream, limit.Token).ConfigureAwait(false);
+                    else await client.StartAsync(tcp, limit.Token).ConfigureAwait(false);
                 }
                 catch (Exception) when (limit.IsCancellationRequested)
                 {
@@ -128,12 +121,6 @@ public sealed partial class UtermServer
                 }
 
                 session = client;
-            }
-            else if (protocol == GraphicalTargetConstants.ProtocolLitevirt)
-            {
-                // litevirt targets are a canonical protocol, but this C# port ships
-                // no litevirt (gRPC) client — attach is not supported here.
-                return BridgeError(501, "graphical protocol not supported: litevirt");
             }
             else
             {

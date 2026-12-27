@@ -129,7 +129,7 @@ internal static class ShareBridge
     internal static async Task<bool> RunAsync(Client tunnel, ISharedTerminal terminal, Task stopped)
     {
         using var over = new CancellationTokenSource();
-        var typed = Channel.CreateBounded<byte[]>(MostTyped);
+        var typed = Channel.CreateBounded<ReadOnlyMemory<byte>>(MostTyped);
         var showing = ShowAsync(tunnel, terminal, over.Token);
         var receiving = ReceiveAsync(tunnel, typed.Writer, over.Token);
         var typing = TypeAsync(terminal, typed.Reader, over.Token);
@@ -178,7 +178,7 @@ internal static class ShareBridge
     }
 
     /// <summary>Take what viewers type, until the tunnel ends.</summary>
-    private static async Task ReceiveAsync(Client tunnel, ChannelWriter<byte[]> typed, CancellationToken ct)
+    private static async Task ReceiveAsync(Client tunnel, ChannelWriter<ReadOnlyMemory<byte>> typed, CancellationToken ct)
     {
         try
         {
@@ -187,16 +187,25 @@ internal static class ShareBridge
                 // Every message is a frame: its header is not for the program, nor is another channel.
                 if (message is not [TunnelProtocol.ChannelData, _, _, ..]) continue;
                 // A program that takes nothing holds up the reading in the end, and then it takes a ping to see a lost tunnel.
-                while (!typed.TryWrite(message[2..]) && tunnel.Connected) await Task.Delay(Look, ct).ConfigureAwait(false);
+                var input = message.AsMemory(2);
+                while (!typed.TryWrite(input))
+                {
+                    if (!tunnel.Connected) return;
+                    await Task.Delay(Look, ct).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception error) when (Client.IsEnd(error))
         {
             // Nobody types any more.
         }
+        finally
+        {
+            typed.TryComplete();
+        }
     }
 
-    private static async Task TypeAsync(ISharedTerminal terminal, ChannelReader<byte[]> typed, CancellationToken ct)
+    private static async Task TypeAsync(ISharedTerminal terminal, ChannelReader<ReadOnlyMemory<byte>> typed, CancellationToken ct)
     {
         try
         {

@@ -230,6 +230,37 @@ impl TermHub {
         Ok(applied == Some(true))
     }
 
+    /// Keep only this agent's terminal text for late viewers. An explicit
+    /// snapshot replaces the baseline. Ordinary output stays a single event.
+    pub(crate) fn remember_terminal(&self, id: &str, agent: &WorkerConn, text: &str) -> bool {
+        const LIMIT: usize = 32_768;
+        let ts = self.wall();
+        self.with_worker(id, |st, _| {
+            if !st.is_tunnel_worker || st.worker_ws.as_ref() != Some(agent) {
+                return false;
+            }
+            let previous = st
+                .last_snapshot
+                .as_ref()
+                .and_then(|s| s.get("screen"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            // Scan only the suffix, even when the last snapshot was large.
+            let mut suffix = text
+                .chars()
+                .rev()
+                .chain(previous.chars().rev())
+                .take(LIMIT)
+                .collect::<Vec<_>>();
+            suffix.reverse();
+            let screen: String = suffix.into_iter().collect();
+            let snapshot = object(json!({"type":"snapshot", "screen":screen, "ts":ts}));
+            st.last_snapshot = Some(std::sync::Arc::new(snapshot));
+            true
+        })
+        .unwrap_or(false)
+    }
+
     /// Replaces the stored snapshot, without an event. Browsers get the
     /// snapshots of [`commit_snapshot_event`](Self::commit_snapshot_event).
     pub fn update_last_snapshot(&self, worker_id: &str, snapshot: Event) {
@@ -274,6 +305,11 @@ impl TermHub {
                     return Step::Wait(slot.latch.clone());
                 }
                 let was_hijacked = st.clear_leases();
+                if st.is_tunnel_worker {
+                    st.last_snapshot = None;
+                }
+                st.turns.clear();
+                st.cancel_screen_timer();
                 Step::Done(st.worker_ws.take().map(|ws| (ws, was_hijacked)))
             })
             .await?;

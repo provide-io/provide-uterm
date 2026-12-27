@@ -110,6 +110,14 @@ infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
 `scripts/run_fanout_security_scenarios.py`.
 
+## Hosted SSH terminal encoding
+
+Set `connector_config.encoding` to `"utf-8"` (the default) or `"cp437"`.
+The same setting controls keystrokes and output. UTF-8 characters can span
+multiple reads. Invalid sequences and an incomplete final character appear
+as U+FFFD. CP437 hosts receive `?` for each unrepresentable character.
+All other values, including explicit null, are rejected.
+
 ## Logging in through an SSH gateway
 
 The design, and what every port is held to, is in
@@ -135,7 +143,7 @@ A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
 | `/docs`, `/redoc` and `/openapi.json` | served; they come with the web framework | not there |
 | A host name to listen on that has several addresses, as `localhost` has | listens on all of them | Rust and TypeScript: on its IPv4 address |
 | Half of a character in what a client sends (`"\ud800"` in JSON) | becomes `?` | Go: becomes U+FFFD |
-| `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | Go: PNG, APNG, GIF and JPEG. Rust: all but a TIFF in YCbCr or Lab colours. TypeScript: also WebP, BMP and TIFF, with the exceptions its README names. What is not read is refused by name |
+| `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | Go: PNG, APNG, GIF and JPEG. C# also reads WebP. Rust: all but a TIFF in YCbCr or Lab colours. TypeScript: also WebP, BMP and TIFF, with the exceptions its README names. What is not read is refused by name |
 
 ## Hijack control
 
@@ -150,7 +158,7 @@ next drift fails a test rather than sitting here. `mcp_supported` and
 `false`; the frame schema defaults them to `false` for a consumer that reads
 them positionally.
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `hello.hijack_control` | `ws` | `ws` |
 | `hello.hijack_step_supported` | `true` | `true` |
@@ -172,7 +180,7 @@ them positionally.
 
 Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; always enabled on the CF backend (SQLite-backed).
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `hello.resume_supported` | `true` when store configured, else absent | `true` always |
 | `hello.resume_token` | opaque token (256-bit, urlsafe) | the same, and a digest of whom it was given to (corpus `cfresumetoken`) |
@@ -196,6 +204,19 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
 - Resume tokens are opaque session handles. They restore the lower of the
   token's role and the browser's own, and only for whoever they were given to;
   consumers on FastAPI with further conditions provide `on_resume` when constructing `TermHub`.
+
+### MCP tools
+
+Python, Rust, Go and TypeScript share the [MCP wire corpus](../packages/provide-uterm-ts/testdata/mcpwire_golden.json).
+It records 28 schemas in argument order, 141 calls and 49 argument cases.
+The Rust crate exposes the server through its `mcp` module and ships the
+`uterm-mcp` program for standard input and output. TypeScript callers attach
+an SDK transport. C# has no `uterm-mcp` program.
+
+The Go SDK includes an empty `annotations` object in tool descriptions.
+Its replay omits that empty field when comparing schemas. An unknown tool
+produces a protocol error in Go before a handler runs. The Python corpus
+represents that refusal as a tool result.
 
 ### Transport close (client side)
 
@@ -238,6 +259,18 @@ Binary multiplexed WebSocket framing for terminal sharing, TCP forwarding, and H
 
 `[1 byte channel][1 byte flags][N bytes payload]` per binary WebSocket message.
 
+Tunnel clients accept up to 1 MiB (1,048,576 bytes) per message by default.
+The two header bytes count toward this limit. Fragmenting a message does
+not reset the count. An oversized message ends the connection.
+
+The watch viewer and control clients also default to 1 MiB. Set
+`uterm watch --max-message-bytes N` to accept a different maximum.
+The allowed range is 1 through 16,777,216 bytes, inclusive. For control
+connections, Python and Rust use `max_message_bytes`, TypeScript uses
+`maxMessageBytes`, Go uses `MaxMessageBytes` and C# uses the
+`maxMessageBytes` constructor argument on `TermBridge`. These options
+apply to WebSocket messages. Logical frames have separate size checks.
+
 | Channel | Name | Payload | CLI command |
 |---------|------|---------|-------------|
 | `0x00` | Control | JSON: `open`, `resize`, `close`, `error` | all |
@@ -247,9 +280,29 @@ Binary multiplexed WebSocket framing for terminal sharing, TCP forwarding, and H
 
 Flags: `0x00` = data, `0x01` = EOF (half-close).
 
+### Input limits and failure behavior
+
+The five native clients use the same examples for each decision. Byte counts
+use UTF-8, including the bytes of multibyte characters. JSON nesting counts
+the outer object as level one.
+
+| Input | Accepted | On rejection | Shared cases |
+|---|---|---|---|
+| Gateway redirect | Same authority, absolute path up to 8,192 bytes, optional query. Preserve existing percent escapes. Omit destinations from diagnostics. | Never follow a target containing a second authority, a scheme, a fragment, a space or control characters. | [Redirects](../spec/gateway_redirects.json) |
+| Tunnel registration reply | JSON object up to 65,536 bytes and 64 levels deep. Known string fields can also be null. | Fail registration before opening the tunnel. Bound and sanitize error text. | [Registration](../spec/tunnel_registration.json) |
+| Inspection command | UTF-8 JSON object up to 64 levels deep, in text or a binary HTTP frame. Both toggles require a boolean `enabled`. A decision requires a nonempty string `id` and an explicit `forward`, `drop` or `modify`. Optional replacements on `modify` are a string map of headers and a canonical base64 body. | Ignore malformed commands without changing either switch or resolving a request. The existing timeout and its configured action still apply. | [Actions](../spec/inspect_actions.json) |
+| Watch and control | Integer byte limit in the range above. | Reject an invalid setting before connecting. End the connection on an oversized message. | [Message limits](../packages/provide-uterm-ts/testdata/tunnelclient_golden.json) |
+
+Before a full run, use `uv run python scripts/run_tunnel_security.py` in a
+prepared checkout with the native dependencies installed and .NET packages
+restored. The check runs Rust first. Use `--backend rust` to focus on one
+port or `--validate-only` to check the fixtures without starting any clients.
+Changes to a limit should include examples on both sides of the boundary and
+a check of what happens to the connection after rejection.
+
 ### Tunnel endpoints
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket in the Python Worker, a *tunnel* worker in the TypeScript one |
 | Browser endpoint | `WSS /ws/browser/{id}/term` | same |
@@ -261,9 +314,9 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 | What is open when its right ends | closed: `4410 viewer access revoked` when a link gave it and nothing is left, else `4403 your access to this session has changed`; `4403 your access to this session cannot be checked` after 5 minutes without an answer of the policy engine; `4401 your sign-in has ended` when the JWT runs out that opened it, which means come back and sign in anew; a lease taken over HTTP is carried over by a newer sign-in of the same person that uses it. An event stream ends with `viewer_access_revoked`, `access_changed` or `sign_in_ended`, a request that waits with 401, 403 or 404 (corpus `withdrawn`; see [security considerations](./security-considerations.md#what-is-open-ends-with-the-right-to-it)). | closed likewise, but for the policy engine, which it does not have, and the event stream, which ends with its answer (row 25 of the [divergence matrix](./cloudflare-divergence-matrix.md)) |
 | The agent's socket when its token ends | closed: `4410 the token of this tunnel is no longer valid`, at once when the tokens are revoked or rotated. That they expire ends no agent, and lets no other in. One opened with the token for every worker stays (corpus `withdrawn`, `agents`) | closed likewise |
 | `POST /api/sessions/{id}/viewers/revoke` | served: refuses every `share:{id}:...` viewer token issued up to now and closes live share-viewer sockets with `4410 viewer access revoked` (also Go, C#, Rust, TS). An optional body `{"subject": "share:{id}:..."}` does the same for that one subject only: the session's other viewers keep watching and a token minted for the subject later is admitted. No body, a blank one, `null` or `{}` revokes the whole session, which also drops that session's subject cutoffs at or before it. Any other body, one past 4 KiB, or a subject that is not a string or spells a lone surrogate is `422 invalid request body`; a subject without the `share:{id}:` prefix, with nothing after it, or past 512 UTF-8 bytes is `422 subject must be a share subject of this session`. A new subject is refused with `429` when the session already holds 100 subject cutoffs or all sessions together hold 10 000. A subject revoke's answer adds `"subject"` (the subject applied); a whole-session answer has no `subject` key. Servers that support the body list `viewers.revoke.subject` in `/api/health` `features`; an older server ignores the body and revokes every viewer, so check before sending one. The browser elements treat 4410 as final and do not reconnect (`uterm:close` reports it) | not served (no share-viewer grants) |
-| `GET /api/previous-sessions` | served (also Go, Rust, TS, C#; C# captures no logins yet, and reads what another port left): `{"sessions": [{"id", "display_name", "owner", "ended_at", "cols", "rows"}]}`, newest first (ties by id), only the ended PAM capture sessions the caller may read. History is read by fewer than the live session was: its owner, an admin, and an operator unless it was private, admin and operator being the caller's standing, asked of the authorization provider once a request rather than once a record (admin: the provider's `is_admin` with `session.control.hijack`, the take-over capability the live read's admin role requires, so a webhook provider decides it; an admin scoped to a session is admin of only that one; operator: the operator role, as the live read's role resolution reads it); nobody else, not even for a public session, and never a share viewer (a `share:` subject, a watch or a tunnel share), whatever its token: a grant is for the live stream, and its revocations are not kept across a restart. Each must also pass `can_read_session` on the definition it ended with. Empty when `session_persistence.previous_keep_days` is 0. Listed in `/api/health` `features` as `sessions.previous` when on, with `sessions.previous.owner` beside it (the same condition) for a client that needs to know the `PATCH` below is served | not served (no capture sessions) |
+| `GET /api/previous-sessions` | served (also Go, Rust, TS, C#): `{"sessions": [{"id", "display_name", "owner", "ended_at", "cols", "rows"}]}`, newest first (ties by id), only the ended PAM capture sessions the caller may read. History is read by fewer than the live session was: its owner, an admin, and an operator unless it was private, admin and operator being the caller's standing, asked of the authorization provider once a request rather than once a record (admin: the provider's `is_admin` with `session.control.hijack`, the take-over capability the live read's admin role requires, so a webhook provider decides it; an admin scoped to a session is admin of only that one; operator: the operator role, as the live read's role resolution reads it); nobody else, not even for a public session, and never a share viewer (a `share:` subject, a watch or a tunnel share), whatever its token: a grant is for the live stream, and its revocations are not kept across a restart. Each must also pass `can_read_session` on the definition it ended with. Empty when `session_persistence.previous_keep_days` is 0. Listed in `/api/health` `features` as `sessions.previous` when on, with `sessions.previous.owner` beside it (the same condition) for a client that needs to know the `PATCH` below is served | not served (no capture sessions) |
 | `GET /api/previous-sessions/{id}` | served (also Go, Rust, TS): the listing's fields plus `"screen"` (the last `ansi_screen()`, rows joined with LF) and `"scrollback"` (plain-text rows that scrolled off above it, oldest first, at most `previous_scrollback_lines`), both through the output-redaction policy the live screen is redacted by, its rules fetched once a read; a policy that cannot answer: `503 output policy unavailable`, never the unredacted screen. Unknown, or its file gone since: `404 unknown previous session: {id}`; not readable by the caller (by the listing's rule): `403 insufficient privileges`, as the live session's read answers; a path-unsafe id: `422` | not served |
-| `PATCH /api/previous-sessions/{id}` | served (also Go, Rust, TS, C#; C# captures no logins yet, and reads what another port left): reassigns an ended session, with a JSON object holding `owner` (a string, the live session's own rule for one) and/or `visibility` (`public`, `operator` or `private`) and nothing else; an empty body, another key, a `null` or a non-string owner, or a bad visibility: `422`. Only a caller that is both a global admin in the listing's sense (the provider's `is_admin` together with `session.control.hijack`, so neither an admin scoped to a session nor an admin token whose `scope` leaves out the take-over capability is one) and allowed the live `PATCH` by `can_mutate_session` with `session.control.update` may make the change, and a share viewer never may. Anyone else: `403 admin privileges required`. The body is judged only after the caller and the session, so the order is `401`, then `404`, then `403`, then `422`, whatever the body is, a missing, malformed or non-object one included (`422 invalid request body`). Unknown, off, or its file gone or unreadable since it was listed: `404 unknown previous session: {id}`. Answers `200` with the listing's fields for the record (no screen, no scrollback); the screen, the scrollback and `ended_at` are kept, and the change survives a restart. The new owner counts against the 20-per-owner cap, newest first, so a record that falls outside it is deleted by the change and answers `404`; a file that cannot be rewritten answers `500 previous session not saved` and leaves the old one. Audited as `previous_session.update` on success, with the body as its detail. Clients: Python `HijackClient.update_previous_session(session_id, *, owner=None, visibility=None)`, TypeScript `updatePreviousSession(sessionId, { owner?, visibility? })` | not served |
+| `PATCH /api/previous-sessions/{id}` | served (also Go, Rust, TS, C#): reassigns an ended session, with a JSON object holding `owner` (a string, the live session's own rule for one) and/or `visibility` (`public`, `operator` or `private`) and nothing else; an empty body, another key, a `null` or a non-string owner, or a bad visibility: `422`. Only a caller that is both a global admin in the listing's sense (the provider's `is_admin` together with `session.control.hijack`, so neither an admin scoped to a session nor an admin token whose `scope` leaves out the take-over capability is one) and allowed the live `PATCH` by `can_mutate_session` with `session.control.update` may make the change, and a share viewer never may. Anyone else: `403 admin privileges required`. The body is judged only after the caller and the session, so the order is `401`, then `404`, then `403`, then `422`, whatever the body is, a missing, malformed or non-object one included (`422 invalid request body`). Unknown, off, or its file gone or unreadable since it was listed: `404 unknown previous session: {id}`. Answers `200` with the listing's fields for the record (no screen, no scrollback); the screen, the scrollback and `ended_at` are kept, and the change survives a restart. The new owner counts against the 20-per-owner cap, newest first, so a record that falls outside it is deleted by the change and answers `404`; a file that cannot be rewritten answers `500 previous session not saved` and leaves the old one. Audited as `previous_session.update` on success, with the body as its detail. Clients: Python `HijackClient.update_previous_session(session_id, *, owner=None, visibility=None)`, TypeScript `updatePreviousSession(sessionId, { owner?, visibility? })` | not served |
 | Share URL (`?invite=...`) | `/s/{id}` → set HttpOnly cookie, 302 clean redirect | `/s/{id}` → set HttpOnly cookie, 302 clean redirect |
 | Inspect view | `/app/inspect/{id}` | `/app/inspect/{id}` |
 
@@ -283,7 +336,7 @@ and pinned as row 11 of
 
 ### Tunnel auth
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Agent auth | Global `worker_bearer_token` OR per-session `worker_token`; a `TermHub` that a program builds without a token admits no worker unless it passes `allow_workers_without_token=True` | same; the worker does not start without `WORKER_BEARER_TOKEN` |
 | Share token | `uterm_tunnel_{id}` cookie only after invite bootstrap | `uterm_tunnel_{id}` cookie only after invite bootstrap |
@@ -297,7 +350,7 @@ and pinned as row 11 of
 
 ### HTTP inspection (channel 0x03)
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Channel 0x03 broadcast | `hub.broadcast()` + `hub.append_event()` | `runtime.broadcast_worker_frame()` |
 | HTTP req/res JSON | Parsed, tagged `_channel: "http"`, broadcast to browsers | same |
@@ -316,8 +369,7 @@ owner adds. Owner-only socket (`0600`) unless
 
 ### Capture socket mode
 
-`[pam] capture_socket_mode` (Python, Go, Rust and TypeScript; C# accepts and checks
-the key, and binds nothing) is the permission every capture socket the server
+`[pam] capture_socket_mode` is the permission every capture socket the server
 binds for a `pty_capture` session gets: the ones PAM asks for in
 `capture_socket_dir`, the ones a sessions API create names in its
 `connector_config.socket_path` (a play mirror beside them, say), and the ones
@@ -387,11 +439,11 @@ so read and type into the terminal.
   paints the snapshot, so a page that sizes its own terminal can follow.
 - Declared in `provide.uterm.pty.capture` (Python), `pty/capture.go` (Go),
   `src/pty/captureframe.rs` (Rust),
-  `src/pty/capture.ts` (TypeScript) and
+  `src/pty/capture.ts` (TypeScript), `Pty/CaptureConnector.cs` (C#) and
   `native/capture/capture.c` (the shim). `scripts/check_protocol_drift.py`
-  requires all five to declare the same channels with the same bytes.
+  requires all six to declare the same channels with the same bytes.
 - `capture_geometry_frame` in `spec/behavior_vectors.json` (generated from the
-  Python reference) holds the Python, Go, Rust and TypeScript connectors
+  Python reference) holds all five connectors
   to one reading of each frame.
 - `capture_input_frame` in `spec/behavior_vectors.json` holds `parse_input_path`
   (the parser) to the same shapes across ports: accepted absolute path, root-only,
@@ -413,12 +465,10 @@ so read and type into the terminal.
   connect, so the first `0x06` wins and subsequent ones are idempotent.
 - The TypeScript connector treats the frames as Rust's does, but refuses `0x06`
   on every system with `peer_unverifiable`: Node has no `SO_PEERCRED`.
-- C# has no capture connector.
 
 ### Capture sessions across a restart
 
-`[session_persistence]` (Python, Go, Rust and TypeScript; C# accepts and bounds the
-keys, with the same refusals, and keeps nothing). A PAM capture session, one
+`[session_persistence]`. A PAM capture session, one
 whose id is `pam-<user>-capture-<pid>-<start ticks>` (`<user>` ASCII
 `[A-Za-z0-9_-]`, the id at most 200 bytes, pid and ticks int64), is kept in one
 JSON file under `state_dir`: `live/<id>.json` while it exists,
@@ -464,7 +514,7 @@ and refuse the same files.
   missing key that has a default takes the model's (`display_name` the id,
   `input_mode` `open`, `auto_start` true, `tags` `[]`, `recording_enabled`
   null, `created_at` now, `ephemeral` and `presence` false,
-  `auto_transfer_idle_s` 30, `keystroke_queue` `display`). `session_id`,
+  `auto_transfer_idle_s` 30, `keystroke_queue` `display`, `keystroke_replay_confirm` true). `session_id`,
   `connector_type`, `connector_config`, `owner`, `tenant_id` and `visibility`
   are never defaulted, since a default would change what the session connects to
   or who reads it: without one, `bad session: <key>`. A `tenant_id` is null or
@@ -591,7 +641,7 @@ That is unchanged from today — the shim has no reconnect logic (C9).
 
 Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `GET /api/health` | served (no auth) | served (no auth) |
 | Response: `status` | `"ok"` or `"unavailable"` | `"ok"` (via `ok: true`) |
@@ -599,13 +649,13 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 | Response: `uptime_s` | seconds since server start | not included |
 | Response: `active_sessions` | count from session registry | not included |
 | Response: `control_plane_backend` | `"memory"` or `"sqlite"` | not included |
-| Response: `features` | `["viewers.revoke.subject"]` when ready (also Go, C#, TS, Rust): optional behaviour a client cannot otherwise detect; absent from the 503 answers. Python, Go, Rust and TS add `sessions.capture.persist` when `session_persistence.persist_capture` is on, `sessions.previous` and `sessions.previous.owner` when `session_persistence.previous_keep_days` is above 0, and `capture.socket_mode` when `pam.capture_socket_mode` is `0o660` | not included |
+| Response: `features` | `["viewers.revoke.subject"]` when ready (also Go, C#, TS, Rust): optional behaviour a client cannot otherwise detect; absent from the 503 answers. All five hosted servers add `sessions.capture.persist` when `session_persistence.persist_capture` is on, `sessions.previous` and `sessions.previous.owner` when `session_persistence.previous_keep_days` is above 0, and `capture.socket_mode` when `pam.capture_socket_mode` is `0o660` | not included |
 | `GET /healthz` | served (minimal, no deps) | unsupported |
 | Auth required | no | no |
 
 ## Security headers
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `security.mode` | `"strict"` / `"dev"` (SecurityConfig) | `SECURITY_MODE` env var |
 | Content-Security-Policy | strict: full CSP; dev: not set | same |
@@ -620,20 +670,37 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
 ## DeckMux (collaborative presence)
 
-Real-time collaborative presence for terminal sessions. Enabled per session with `presence: true`.
+Set `presence: true` on a session to share a participant roster and coordinate
+turns. Defined sessions default to private participation with presence off.
+Watch-only links receive no roster. Taking a turn leaves access checks, input
+mode and the hijack lease in force.
+
+A participant can request an unclaimed turn, release their own turn, or wait
+behind the current holder. With waiters, the holder gets a warning up to ten
+seconds before the idle timeout. Typing restarts the timer. Set
+`auto_transfer_idle_s` to zero to disable automatic handover. The default
+is 30 seconds.
+
+Each waiting tab can queue up to 256 characters. Only that tab receives its
+queued text. The default `keystroke_queue: display` shows control characters
+as symbols. With `keystroke_queue: replay` the browser asks for confirmation
+before sending the queued input through the usual input path. Declining
+discards it. Set `keystroke_replay_confirm: false` only if automatic replay
+is appropriate even when the terminal prompt may have changed. Disconnecting
+discards queued text. Worker hibernation also clears pending turns and text.
 
 On the server, `user_id` is the tenant, a slash and the subject of whoever signed in
 (`acme/alice`; `/alice` for somebody without a tenant), and `name` is what to show. It
 is one person however many tabs they have. A browser without an identity gets an id of
 its own. The Worker names connections, not people.
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Session config: `presence` | `SessionDefinition.presence` | KV session entry |
 | `presence_update` relay | TermHub broadcast | DO broadcast |
 | `presence_sync` on join | sent from hub mixin | sent from DO |
 | `presence_leave` on disconnect | sent from hub mixin | sent from DO |
-| `control_request` / `control_transfer` | via hijack lease system | via DO lease state |
+| `control_request` / `control_transfer` | Advisory turn per session | Advisory turn per Durable Object |
 | Auto-transfer (idle owner) | background check in hub | event-driven in DO |
 | Keystroke queue | in-memory buffer | in-memory buffer |
 | Hibernation recovery | N/A (always running) | ephemeral re-announce |
@@ -648,21 +715,16 @@ its own. The Worker names connections, not people.
 |---|---|---|
 | Browser -> Server | `presence_update` | `scroll_line`, `scroll_range`, `selection`, `pin`, `typing` |
 | Browser -> Server | `queued_input` | `keys` (buffered keystrokes from non-owner) |
-| Browser -> Server | `control_request` | `target` (user to request control from) |
+| Browser -> Server | `control_request` | No additional fields |
 | Server -> Browser | `presence_update` | `user_id`, `name`, `color`, `role`, scroll/selection/pin state |
 | Server -> Browser | `presence_sync` | `users` (full state array), `config`; `your_id` (which of them the browser is) in the one it gets as it connects |
 | Server -> Browser | `presence_leave` | `user_id` |
 | Server -> Browser | `control_transfer` | `from_user_id`, `to_user_id`, `reason`, `queued_keys` |
-| Server -> Browser | `auto_transfer_warning` | `seconds_remaining` |
+| Server -> Browser | `auto_transfer_warning` | `from_user_id`, `to_user_id`, `seconds_remaining` |
 
-These are the seven message types defined in
-`packages/provide-uterm/src/provide/uterm/deckmux/_protocol.py`. Control is
-*requested* via a `control_request` and *granted* via a single
-`control_transfer` whose `reason` is one of `handover`, `auto_idle`,
-`admin_takeover`, or `lease_expired`; there are no separate
-handover/deny/notification/denied message types — those flows are handled by the
-hijack lease system. `auto_transfer_warning` is the only idle-warning
-Server -> Browser message.
+A `control_transfer` announces the new owner. An empty `to_user_id` means
+the turn is free. Manual changes use `handover` and idle transfers use
+`auto_idle`. Other participants receive an empty `queued_keys` field.
 
 All messages use the existing control channel (DLE+STX JSON framing). 200ms client-side debounce on presence updates. The deckmux module is part of the `provide-uterm` core package.
 

@@ -17,24 +17,24 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import sys
-import urllib.error
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+
 if TYPE_CHECKING:
     import argparse
 
-from provide.uterm.cli._opener import open_named
+from provide.uterm.cli._opener import register_tunnel
 from provide.uterm.cli._tcp_forward import TcpForward
 from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import CHANNEL_TCP, encode_control
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -66,18 +66,7 @@ def _create_tunnel(server: str, display_name: str, token: str | None, local_port
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
-    try:
-        with open_named(req) as resp:
-            return json.loads(resp.read())  # type: ignore[no-any-return]
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        with suppress(Exception):
-            detail = exc.read().decode(errors="replace")
-        print(f"error: tunnel creation failed (HTTP {exc.code}): {detail}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except urllib.error.URLError as exc:
-        print(f"error: cannot reach server: {exc.reason}", file=sys.stderr)
-        raise SystemExit(1) from exc
+    return register_tunnel(req)
 
 
 # ---------------------------------------------------------------------------

@@ -6,6 +6,38 @@
     10,
     30
   ],
+  "message_limits": [
+    {
+      "bytes": 0,
+      "valid": false
+    },
+    {
+      "bytes": 1,
+      "valid": true
+    },
+    {
+      "bytes": 1048576,
+      "valid": true
+    },
+    {
+      "bytes": 16777216,
+      "valid": true
+    },
+    {
+      "bytes": 16777217,
+      "valid": false
+    }
+  ],
+  "receive_limits": [
+    {
+      "bytes": 1048576,
+      "accepted": true
+    },
+    {
+      "bytes": 1048577,
+      "accepted": false
+    }
+  ],
   "delays": [
     {
       "attempt": 0,

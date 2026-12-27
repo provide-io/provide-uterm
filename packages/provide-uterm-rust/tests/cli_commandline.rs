@@ -141,3 +141,20 @@ fn every_command_takes_what_it_takes_in_the_reference() {
         wanted.keys().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn listen_help_names_every_color_mode() {
+    let mut root = command();
+    let help = root
+        .find_subcommand_mut("listen")
+        .expect("listen")
+        .render_long_help()
+        .to_string();
+    for mode in ["passthrough", "256", "16"] {
+        assert!(
+            help.split(|c: char| !c.is_alphanumeric())
+                .any(|word| word == mode),
+            "{mode} missing from {help}"
+        );
+    }
+}

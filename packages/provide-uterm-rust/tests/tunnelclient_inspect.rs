@@ -181,7 +181,15 @@ async fn dropped_request_never_reaches_the_target() {
     });
     let sent = proxy.event().await;
     assert_eq!(sent["intercepted"], true);
-    // Answered at once: the request is already registered.
+    // Bad commands leave the same request pending for the next decision.
+    for msg in [
+        json!({"type": "http_intercept_toggle"}),
+        json!({"type": "http_inspect_toggle", "enabled": 0}),
+        json!({"type": "http_action", "id": sent["id"], "action": "other"}),
+        json!({"type": "http_action", "id": sent["id"], "action": "modify", "body_b64": "?"}),
+    ] {
+        proxy.action(msg).await;
+    }
     proxy
         .action(json!({"type": "http_action", "id": sent["id"], "action": "drop"}))
         .await;
@@ -203,7 +211,7 @@ async fn modified_request_is_sent_with_safe_headers_and_new_framing() {
     let post = "POST /m HTTP/1.1\r\nHost: h\r\nContent-Length: 3\r\nX-Keep: k\r\n\
                 Connection: close\r\n\r\nold";
     for headers in [
-        Some(json!({"X-New": 1.5, "Authorization": "Bearer x"})),
+        Some(json!({"X-New": "1.5", "Authorization": "Bearer x"})),
         None,
     ] {
         let request = tokio::spawn(async move { roundtrip(port, post).await });
@@ -245,7 +253,7 @@ async fn toggles_release_waiters_and_broadcast_state() {
     assert_eq!(proxy.event().await["type"], "http_req");
     // Truthiness, as the reference's bool() reads it: an empty string is off.
     proxy
-        .action(json!({"type": "http_inspect_toggle", "enabled": ""}))
+        .action(json!({"type": "http_inspect_toggle", "enabled": false}))
         .await;
     let state = proxy.event().await;
     assert_eq!(
@@ -256,13 +264,17 @@ async fn toggles_release_waiters_and_broadcast_state() {
     assert!(request.await.expect("join").starts_with("HTTP/1.1 200"));
     assert_eq!(proxy.gate.pending_count(), 0);
 
-    proxy.action(json!({"type": "http_inspect_toggle"})).await;
+    proxy
+        .action(json!({"type": "http_inspect_toggle", "enabled": true}))
+        .await;
     assert_eq!(proxy.event().await["inspect_enabled"], true);
     proxy
-        .action(json!({"type": "http_intercept_toggle", "enabled": 1}))
+        .action(json!({"type": "http_intercept_toggle", "enabled": true}))
         .await;
     assert_eq!(proxy.event().await["enabled"], true);
-    proxy.action(json!({"type": "http_intercept_toggle"})).await;
+    proxy
+        .action(json!({"type": "http_intercept_toggle", "enabled": false}))
+        .await;
     assert_eq!(proxy.event().await["enabled"], false);
     proxy
         .action(json!({"type": "http_action", "id": "nobody", "action": "drop"}))
@@ -397,10 +409,25 @@ async fn response_headers_golden() {
     }
 }
 
+#[test]
+fn actions_have_the_same_shape_in_both_encodings() {
+    let raw = std::fs::read_to_string("../../spec/inspect_actions.json").expect("action corpus");
+    let rows: Vec<Value> = serde_json::from_str(&raw).expect("action rows");
+    assert_eq!(rows.len(), 46);
+    for row in rows {
+        let text = row["text"].as_str().expect("text").as_bytes();
+        let frame = encode_frame(CHANNEL_HTTP, text, FLAG_DATA);
+        for (is_text, data) in [(true, text), (false, frame.as_slice())] {
+            let accepted = decode_action_message(is_text, data).is_some();
+            assert_eq!(accepted, row["accept"], "text={is_text} {row}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn action_messages_and_parameters() {
     let frame = |channel, body: &[u8]| encode_frame(channel, body, FLAG_DATA);
-    let action = br#"{"type":"http_action"}"#;
+    let action = br#"{"type":"http_action","id":"r1","action":"forward"}"#;
     assert!(decode_action_message(false, &frame(CHANNEL_HTTP, action)).is_some());
     assert!(decode_action_message(false, &frame(CHANNEL_DATA, action)).is_none());
     assert!(decode_action_message(false, &frame(CHANNEL_HTTP, b"[1]")).is_none());
@@ -409,6 +436,8 @@ async fn action_messages_and_parameters() {
     assert!(decode_action_message(true, action).is_some());
     assert!(decode_action_message(true, br#"{"type":"other"}"#).is_none());
     assert!(decode_action_message(true, b"\xff").is_none());
+    let invalid = b"{\"type\":\"http_action\",\"id\":\"\xff\"}";
+    assert!(decode_action_message(false, &frame(CHANNEL_HTTP, invalid)).is_none());
 
     let (client, _peer) = connected("").await;
     let gate = Arc::new(InterceptGate::new(1.0, "drop"));

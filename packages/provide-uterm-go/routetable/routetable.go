@@ -10,6 +10,7 @@ package routetable
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -32,6 +33,9 @@ func (t *Table) Handle(pattern string, handler http.Handler) {
 func (t *Table) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
 	t.Handle(pattern, http.HandlerFunc(handler))
 }
+
+// Registered reports whether pattern is a literal registered by the application.
+func (t *Table) Registered(pattern string) bool { return slices.Contains(t.patterns, pattern) }
 
 // Example is a request that a pattern matches.
 type Example struct{ Pattern, Method, Path string }

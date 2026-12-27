@@ -21,7 +21,7 @@ Four independent drifts, none of which any existing check could see:
    covers the two ``conformance/fuzz`` corpora and does not reach these.
 
 3. **Capture-channel disagreement.** The capture wire's channel bytes are
-   declared in Python, Go, TypeScript, Rust and the C shim. An unknown channel is
+   declared in Python, Go, TypeScript, Rust, C# and the C shim. An unknown channel is
    ignored by design, so a port missing one fails nothing -- it just quietly
    does less (Go lacked ``stats`` for as long as it existed). Every site must
    name the same channels with the same bytes.
@@ -140,6 +140,11 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
         r"^pub const CHANNEL_([A-Z][A-Z0-9_]*): u8 = (0x[0-9A-Fa-f]+);",
     ),
     (
+        "csharp/pty.capture",
+        "packages/provide-uterm-csharp/src/Provide.Uterm/Pty/CaptureConnector.cs",
+        r"^\s*internal const byte Channel([A-Z][A-Za-z0-9]*) = (0x[0-9A-Fa-f]+);",
+    ),
+    (
         "c/native.capture",
         "packages/provide-uterm-platform/native/capture/capture.c",
         r"^#define\s+CHANNEL_([A-Z][A-Z0-9_]*)\s+(0x[0-9A-Fa-f]+)\b",
@@ -250,6 +255,9 @@ PROTOCOL_SOURCES: tuple[str, ...] = (
     "spec/uterm-api.yaml",
     "spec/session_lifecycle_security_scenarios.json",
     "spec/fanout_security_scenarios.json",
+    "spec/gateway_redirects.json",
+    "spec/inspect_actions.json",
+    "spec/tunnel_registration.json",
     "packages/provide-uterm/src/provide/uterm/bridge/schemas.py",
     *(path for _, path, _ in VERSION_SITES),
     *(path for _, path, _ in CAPTURE_CHANNEL_SITES),

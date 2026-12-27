@@ -6,6 +6,7 @@
 using System.Collections.Concurrent;
 using Provide.Uterm.CaptureState;
 using Provide.Uterm.Platform;
+using Provide.Uterm.Pty;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Tests.CaptureState;
@@ -151,8 +152,17 @@ public sealed class CaptureStateStoreTests : IDisposable
             Ignored("pam-ada-capture-5-10", "too large"),
             $"info capture_state_keys_ignored path={FileOf("pam-ada-capture-6-10")} keys=aim,zeal",
         };
-        // The superuser reads what nobody may.
-        said.Add(Ignored("pam-ada-capture-7-10", UnixFiles.User == 0 ? "session id is not the file's name" : "cannot open: EACCES"));
+        // Root inside an unprivileged container can lack permission to read mode 000.
+        const string restricted = "pam-ada-capture-7-10";
+        try
+        {
+            using var readable = File.OpenRead(FileOf(restricted));
+            said.Add(Ignored(restricted, "session id is not the file's name"));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            said.Add(Ignored(restricted, "cannot open: EACCES"));
+        }
         Assert.Equal(said, _log);
         Assert.False(File.Exists(Path.Combine(Previous, ".tmp-left")));
         Assert.True(File.Exists(Path.Combine(Previous, "notes.txt")));
@@ -273,5 +283,24 @@ public sealed class CaptureStateStoreTests : IDisposable
             new[] { 1, 2, 5, 13, 17, 20, 21, 24, 28, 30, 9999 }.Select(UnixFiles.ErrorName));
         Assert.Equal("cannot stat: ENAMETOOLONG", RecordFiles.Problem("/" + new string('x', 5000)));
         Assert.Equal((0, true), (UnixFiles.Look("/").Error, UnixFiles.Look("/").Found.IsDirectory));
+    }
+
+    [Fact]
+    public async Task Only_live_output_adds_scrollback_and_a_restored_screen_keeps_its_rows()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var store = Store(lines: 1);
+        const string id = "pam-ada-capture-2-10";
+        var session = Login(id);
+        session.ConnectorConfig = new() { ["socket_path"] = Path.Combine(Kept, "test.sock"), ["cols"] = 12, ["rows"] = 2 };
+        store.Track(session, "instance");
+        var active = new CaptureConnector(id, session.ConnectorConfig, store);
+        active.Apply([new(1, "old\nnew\nleft\nright"u8.ToArray())]);
+        await active.SaveAsync();
+        var expected = active.GetSnapshot()["screen"];
+        var restarted = new CaptureConnector(id, session.ConnectorConfig, store);
+        Assert.Equal(expected, restarted.GetSnapshot()["screen"]);
+        await store.EndAsync(id);
+        Assert.Equal(["new"], (await store.ReadAsync(id))!.Scrollback);
     }
 }

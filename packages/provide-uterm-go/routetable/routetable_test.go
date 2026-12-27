@@ -32,6 +32,9 @@ func TestEveryPatternMatchesItsExamples(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 	for _, example := range got {
+		if !table.Registered(example.Pattern) || table.Registered("GET /never-registered") {
+			t.Fatal("only registered patterns may be used as route labels")
+		}
 		if _, pattern := table.Handler(httptest.NewRequest(example.Method, example.Path, nil)); pattern != example.Pattern {
 			t.Errorf("%s %s is served by %q, not %q", example.Method, example.Path, pattern, example.Pattern)
 		}

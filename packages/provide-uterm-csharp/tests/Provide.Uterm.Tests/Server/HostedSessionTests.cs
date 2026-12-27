@@ -161,6 +161,21 @@ public sealed class HostedSessionTests
     }
 
     [Fact]
+    public async Task The_server_reports_an_unknown_registered_connector_as_permanently_failed()
+    {
+        await using var server = await C100Server.StartAsync(new()
+        {
+            Configure = config => config.Sessions[^1].ConnectorType = "no-such-connector",
+        });
+        using var http = server.Http(server.AdminToken);
+        var (code, status) = await SendAsync(http, "POST", $"/api/sessions/{C100Server.Session}/connect", "{}");
+        Assert.Equal(200, code);
+        Assert.Equal(Expected("unsupported_connector"), (
+            Text(status, "lifecycle_state"), status.GetProperty("connected").GetBoolean(),
+            Text(status, "last_error"), status.GetProperty("stopped_at").ValueKind == JsonValueKind.Number));
+    }
+
+    [Fact]
     public async Task What_can_never_work_is_not_tried_again()
     {
         foreach (var refusal in new Exception[]

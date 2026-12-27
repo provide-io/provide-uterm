@@ -19,6 +19,26 @@ public sealed class UshellScreenCorpusTests
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
 
     [Fact]
+    public async Task Welcome_preserves_the_requested_input_mode()
+    {
+        foreach (var row in Rows(Screens, "modes", 4))
+        {
+            var shell = new UshellConnector("s1", new() { InputMode = Text(row, "configured")! });
+            await shell.OpenAsync(default);
+            if (row.GetProperty("set_before").GetString() is { } mode) shell.SetMode(mode);
+            Assert.Equal(Text(row, "welcome"), shell.Poll()[0]["input_mode"]);
+            await shell.EndAsync();
+        }
+    }
+
+    [Fact]
+    public void Invalid_modes_are_refused()
+    {
+        Assert.Throws<ArgumentException>(() => new UshellConnector("s1", new() { InputMode = "unknown" }));
+        Assert.Throws<ArgumentException>(() => new UshellConnector("s1").SetMode("unknown"));
+    }
+
+    [Fact]
     public void The_limits_are_those_of_the_reference()
     {
         Assert.Equal(KeptScreen.MaxLines, Golden(Screens, "lines").GetInt32());

@@ -22,12 +22,25 @@ public sealed class IacNegotiatorTests
 
     private static Dictionary<string, string> Map(JsonElement map) => map.EnumerateObject().ToDictionary(one => one.Name, one => one.Value.GetString()!);
 
+    [Theory]
+    [InlineData(4095, true)]
+    [InlineData(4096, false)]
+    public void A_split_terminator_returns_to_plain_input_even_after_an_oversize_answer(int characters, bool accepted)
+    {
+        var negotiator = new IacNegotiator();
+        Assert.Empty(negotiator.Feed([255, 250, 24, 0]).Typed);
+        Assert.Empty(negotiator.Feed(Enumerable.Repeat((byte)'A', characters).ToArray()).Typed);
+        Assert.Empty(negotiator.Feed([255]).Typed);
+        Assert.Equal("next"u8.ToArray(), negotiator.Feed([240, .. "next"u8]).Typed);
+        Assert.Equal(accepted ? new string('a', characters) : "", negotiator.Term);
+    }
+
     [Fact]
     public void Each_stream_is_read_as_the_reference_reads_it()
     {
         Assert.Equal(Bytes(Golden.GetProperty("start")), IacNegotiator.Questions);
         var rows = Golden.GetProperty("streams").EnumerateArray().ToList();
-        Assert.Equal(50, rows.Count);
+        Assert.Equal(54, rows.Count);
         foreach (var row in rows)
         {
             var negotiator = new IacNegotiator();

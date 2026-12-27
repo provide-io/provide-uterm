@@ -187,7 +187,7 @@ def test_a_terminal_that_the_server_has_let_go_is_only_read() -> None:
 
 
 @pytest.mark.parametrize("child", [None, CHILD])
-async def test_stop_closes_the_end_of_the_server_first(child: int | None) -> None:
+async def test_stop_waits_for_the_child_then_closes_the_master_before_the_slave(child: int | None) -> None:
     connector, terminal = make_connector(), _Terminal([], [CHILD])
     connector._master_fd, connector._slave_fd, connector._child_pid = MASTER, SLAVE, child
     with (
@@ -195,7 +195,7 @@ async def test_stop_closes_the_end_of_the_server_first(child: int | None) -> Non
         patch("provide.uterm.pty.connector.os.kill"),
     ):
         await connector.stop()
-    assert terminal.log == ["close 71", "close 72", *(["wait"] if child else [])]
+    assert terminal.log == [*(["wait"] if child else []), "close 71", "close 72"]
     assert (connector._master_fd, connector._slave_fd) == (None, None)
 
 

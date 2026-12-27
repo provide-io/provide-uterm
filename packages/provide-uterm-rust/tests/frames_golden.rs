@@ -307,3 +307,13 @@ fn typescript_corpus() {
     }
     assert_eq!(replayed, 29);
 }
+
+#[test]
+fn a_worker_snapshot_can_identify_its_request() {
+    let raw = json!({"type":"snapshot","screen":"now","req_id":"join:one"});
+    let frame = decode_frame(raw.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        loads(&encode_frame(frame.as_frame()).unwrap()).unwrap(),
+        raw
+    );
+}

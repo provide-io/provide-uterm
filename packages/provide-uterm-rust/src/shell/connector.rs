@@ -3,6 +3,7 @@
 
 //! The session connector that serves the shell without another process.
 
+use crate::pty::InputMode;
 use std::collections::{BTreeMap, VecDeque};
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -88,6 +89,8 @@ fn screen_hash(screen: &str) -> String {
 /// Configuration of a [`UshellConnector`].
 #[derive(Clone, Default)]
 pub struct ConnectorConfig {
+    /// Who may type when the session starts.
+    pub input_mode: InputMode,
     /// A name for people; empty for the session id.
     pub display_name: String,
     /// Entries added to the context's values.
@@ -107,6 +110,7 @@ struct Waiting {
 
 #[derive(Default)]
 struct State {
+    input_mode: InputMode,
     connected: bool,
     welcomed: bool,
     flow_paused: bool,
@@ -138,7 +142,10 @@ impl State {
             return Vec::new();
         }
         if !mem::replace(&mut self.welcomed, true) {
-            return vec![worker_hello("open"), self.show(format!("{BANNER}{PROMPT}"))];
+            return vec![
+                worker_hello(self.input_mode.as_str()),
+                self.show(format!("{BANNER}{PROMPT}")),
+            ];
         }
         let pending = mem::take(&mut self.pending);
         let frames: Vec<Frame> = pending.into_iter().map(|waiting| waiting.frame).collect();
@@ -244,7 +251,13 @@ impl UshellConnector {
             session_id: session_id.to_owned(),
             display_name,
             dispatcher: CommandDispatcher::with_web(context, config.web),
-            shared: Arc::default(),
+            shared: Arc::new(Shared {
+                state: Mutex::new(State {
+                    input_mode: config.input_mode,
+                    ..State::default()
+                }),
+                ..Shared::default()
+            }),
         }
     }
 
@@ -422,9 +435,10 @@ impl UshellConnector {
         vec![state.show(format!("{CLEAR_SCREEN}{PROMPT}"))]
     }
 
-    /// Accepts a mode, which changes nothing, and advertises it.
+    /// Retains the mode for the welcome and advertises it to the hub.
     #[must_use]
-    pub fn set_mode(&self, mode: &str) -> Vec<Frame> {
-        vec![worker_hello(mode)]
+    pub fn set_mode(&self, mode: InputMode) -> Vec<Frame> {
+        self.shared.lock().input_mode = mode;
+        vec![worker_hello(mode.as_str())]
     }
 }

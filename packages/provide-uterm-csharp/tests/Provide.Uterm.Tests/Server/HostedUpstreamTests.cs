@@ -187,7 +187,7 @@ public sealed class HostedUpstreamTests
         var browser = await server.BrowserAsync(server.AdminToken, id);
         await UntilShownAsync(browser, "welcome to the shell");
         await browser.SendAsync("naïve words\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
-        await UntilShownAsync(browser, "na├»ve words"); // UTF-8 there, code page 437 here, as in the reference
+        await UntilShownAsync(browser, "naïve words");
         await browser.SendAsync("bye\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
         var ended = await UntilAsync(http, id, status => State(status) == "stopped");
         Assert.Equal("the session's program or peer ended", ended.GetProperty("last_error").GetString());

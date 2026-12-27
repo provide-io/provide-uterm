@@ -119,7 +119,7 @@ public sealed class GatewaySessionTests
     public async Task Nobody_reconnects_for_a_client_that_has_gone()
     {
         var local = new ScriptedDuplexStream();
-        var session = RunAsync(() => GatewayDrive.RunAsync(local, Start, Again with { ReconnectDelay = Timeout.InfiniteTimeSpan }), Lost("one"), null);
+        var session = RunAsync(() => GatewayDrive.RunAsync(local, Start, Again with { ReconnectDelay = Timeout.InfiniteTimeSpan }), null, null);
         await local.FirstWrite.WaitAsync(Limit);
         local.EnqueueEof();
         Assert.Single(await session);

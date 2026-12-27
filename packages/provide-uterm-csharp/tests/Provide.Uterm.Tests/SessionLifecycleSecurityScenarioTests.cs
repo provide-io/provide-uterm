@@ -491,6 +491,7 @@ public sealed class SessionLifecycleSecurityScenarioTests
             {
                 SessionId = workerId,
                 DisplayName = workerId,
+                Presence = true,
                 AutoStart = false,
                 InputMode = InputModes.Open,
                 Visibility = "public",

@@ -19,19 +19,19 @@ same JWT codepath production does.
 
 from __future__ import annotations
 
-import logging
 import os
 import secrets
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from provide.telemetry import get_logger
 from provide.uterm.file_io import write_private
 
 if TYPE_CHECKING:
     from provide.uterm.server.models import AuthConfig
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Default location for the auto-issued dev token. Lives under the user's
 # cache directory so it survives sessions but is never committed. Tests

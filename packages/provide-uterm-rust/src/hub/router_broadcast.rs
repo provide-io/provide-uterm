@@ -6,9 +6,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::serverconfig::JoinScreenTimeout;
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 use super::encode::{encode_browser_frame, encode_typed, encode_worker_frame, kind};
 use super::errors::HubError;
@@ -24,6 +26,9 @@ use crate::deckmux::{
     MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE,
 };
 use crate::frames::{make_hijack_state_frame, HijackStateFrame};
+
+const SCREEN_QUESTION_PREFIX: &str = "join:";
+const SCREEN_QUESTION_LOST_S: f64 = 5.0;
 
 /// Longest wait for one socket to take one frame.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
@@ -114,6 +119,124 @@ impl TermHub {
             .await
     }
 
+    /// Requests a fresh screen for a new or lagging browser. One answer
+    /// serves all browsers that joined while the question was in flight.
+    pub async fn request_screen_for(&self, worker_id: &str, browser: &BrowserConn) {
+        let target = self.with_worker(worker_id, |st, now| {
+            let worker = st.worker_ws.clone()?;
+            if st.is_tunnel_worker || !st.browsers.contains_key(browser) {
+                return None;
+            }
+            st.awaiting_screen.insert(browser.clone());
+            if st
+                .screen_asked_at
+                .is_some_and(|then| now - then < SCREEN_QUESTION_LOST_S)
+            {
+                return None;
+            }
+            st.cancel_screen_timer();
+            st.screen_asked_at = Some(now);
+            if self.config().join_screen_timeout != JoinScreenTimeout::Keep {
+                st.screen_timer = Some(CancellationToken::new());
+            }
+            Some((worker, st.screen_timer.clone()))
+        });
+        if let Some(Some((worker, timer))) = target {
+            self.ask_for_screen(worker_id, &worker).await;
+            if let Some(timer) = timer {
+                let hub = self.clone();
+                let id = worker_id.to_owned();
+                let deadline =
+                    tokio::time::Instant::now() + Duration::from_secs_f64(SCREEN_QUESTION_LOST_S);
+                self.spawn_background(async move {
+                    tokio::select! {
+                        () = timer.cancelled() => (),
+                        () = tokio::time::sleep_until(deadline) => hub.screen_timeout(&id, &worker, &timer).await,
+                    }
+                });
+            }
+        }
+    }
+
+    async fn ask_for_screen(&self, worker_id: &str, worker: &WorkerConn) {
+        let id = format!("{SCREEN_QUESTION_PREFIX}{}", self.new_id());
+        let msg = Event::from_iter([
+            ("type".to_owned(), "snapshot_req".into()),
+            ("req_id".to_owned(), id.into()),
+            ("ts".to_owned(), self.wall().into()),
+        ]);
+        self.deliver(worker_id, worker, false, &msg).await;
+    }
+
+    async fn screen_timeout(&self, id: &str, worker: &WorkerConn, timer: &CancellationToken) {
+        let current =
+            |st: &WorkerTermState| !timer.is_cancelled() && st.worker_ws.as_ref() == Some(worker);
+        let mode = self.config().join_screen_timeout;
+        let waiting = self.with_worker(id, |st, now| {
+            if !current(st) || st.awaiting_screen.is_empty() {
+                return None;
+            }
+            if mode == JoinScreenTimeout::Retry {
+                st.screen_asked_at = Some(now);
+            }
+            Some(st.awaiting_screen.clone())
+        });
+        let Some(Some(viewers)) = waiting else {
+            return;
+        };
+        match mode {
+            JoinScreenTimeout::Retry => self.ask_for_screen(id, worker).await,
+            JoinScreenTimeout::Warn => {
+                let msg = Event::from_iter([
+                    ("type".to_owned(), "error".into()),
+                    (
+                        "message".to_owned(),
+                        "The worker has not sent its current screen.".into(),
+                    ),
+                ]);
+                let _ = self
+                    .broadcast_while(id, &msg, |ws| viewers.contains(ws), current)
+                    .await;
+            }
+            JoinScreenTimeout::Keep => {}
+        }
+    }
+
+    /// Routes a worker's rebuilt screen. Only ordinary snapshots advance
+    /// the timeline or wake a lease holder waiting for a new screen.
+    ///
+    /// # Errors
+    /// As [`broadcast`](Self::broadcast).
+    pub async fn receive_snapshot(
+        &self,
+        worker_id: &str,
+        worker: &WorkerConn,
+        snapshot: &Event,
+        request: Option<&str>,
+    ) -> Result<(), HubError> {
+        if !request.is_some_and(|id| id.starts_with(SCREEN_QUESTION_PREFIX)) {
+            if let Some(committed) = self.commit_snapshot_event(worker_id, snapshot, worker) {
+                self.broadcast_snapshot(worker_id, &committed, worker)
+                    .await?;
+            }
+            return Ok(());
+        }
+        let current = |st: &WorkerTermState| st.worker_ws.as_ref() == Some(worker);
+        let waiting = self.with_worker(worker_id, |st, _| {
+            if !current(st) {
+                return None;
+            }
+            st.cancel_screen_timer();
+            st.screen_asked_at = None;
+            Some(std::mem::take(&mut st.awaiting_screen))
+        });
+        if let Some(Some(viewers)) = waiting {
+            self.broadcast_while(worker_id, snapshot, |ws| viewers.contains(ws), current)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Broadcasts a snapshot returned by
     /// [`commit_snapshot_event`](Self::commit_snapshot_event), unless a newer
     /// one or another worker connection has replaced it.
@@ -132,7 +255,7 @@ impl TermHub {
             .await
     }
 
-    async fn broadcast_while(
+    pub(super) async fn broadcast_while(
         &self,
         worker_id: &str,
         msg: &Event,

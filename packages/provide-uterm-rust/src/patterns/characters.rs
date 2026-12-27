@@ -34,14 +34,11 @@ const LIKE_ASCII: u8 = 0b111 << 4;
 const KINDS: u8 = 0b111_1111;
 
 const fn bits(text: &str) -> u128 {
-    let text = text.as_bytes();
-    let (mut set, mut at) = (0, 0);
-    while at < text.len() {
-        // Reason: `at` is below the length, and every byte below 128.
-        #[allow(clippy::indexing_slicing)]
-        let one = text[at];
+    let mut remaining = text.as_bytes();
+    let mut set = 0;
+    while let Some((&one, rest)) = remaining.split_first() {
         set |= 1 << one;
-        at += 1;
+        remaining = rest;
     }
     set
 }
@@ -221,6 +218,56 @@ impl Not for Characters {
         Self {
             ascii: !self.ascii,
             kinds: !self.kinds & KINDS,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Category, Characters, Flags, Kind, Part};
+
+    fn literal(ch: char, flags: Flags) -> Characters {
+        Characters::of(&Part::Literal(u32::from(ch)), flags)
+    }
+
+    #[test]
+    fn categories_partition_ascii_and_unicode() {
+        let mut covered = Characters::NONE;
+        for ch in ('\0'..='\x7f').chain(['٣', 'É', '\u{2003}', '🎲', 'İ', '\u{212a}', 'ſ']) {
+            let one = literal(ch, Flags::NONE);
+            assert!(one.meets(one), "{ch:?}");
+            assert!(!covered.meets(one), "{ch:?}");
+            covered = covered | one;
+            let digit = ch.is_ascii_digit() || ch == '٣';
+            let space = ch.is_whitespace() || ('\x1c'..='\x1f').contains(&ch);
+            let word = ch.is_alphanumeric() || ch == '_';
+            for (kind, matched) in [
+                (Kind::Digit, digit),
+                (Kind::Space, space),
+                (Kind::Word, word),
+            ] {
+                for not in [false, true] {
+                    let category = Category { kind, not };
+                    let normal = Characters::in_category(category, Flags::NONE);
+                    let ascii = Characters::in_category(category, Flags::ASCII);
+                    let in_ascii = ch.is_ascii() && matched && !('\x1c'..='\x1f').contains(&ch);
+                    assert_eq!(normal.meets(one), matched != not, "{ch:?} {category:?}");
+                    assert_eq!(ascii.meets(one), in_ascii != not, "{ch:?} {category:?}");
+                }
+            }
+        }
+        assert_eq!(covered, Characters::EVERY);
+    }
+
+    #[test]
+    fn ignore_case_includes_unicode_peers_of_ascii_letters() {
+        for group in ["iIİı", "kK\u{212a}", "sSſ", "aA", "zZ"] {
+            let expected = group
+                .chars()
+                .fold(Characters::NONE, |set, ch| set | literal(ch, Flags::NONE));
+            for ch in group.chars() {
+                assert_eq!(literal(ch, Flags::IGNORE_CASE), expected, "{ch:?}");
+            }
         }
     }
 }

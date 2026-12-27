@@ -17,6 +17,16 @@ use crate::hub::MIN_RATE_PER_SEC;
 use crate::pycompat::float_repr;
 
 literal! {
+    /// What a late viewer gets when a worker does not answer in five seconds.
+    pub enum JoinScreenTimeout {
+        #[default]
+        Keep = "keep",
+        Retry = "retry",
+        Warn = "warn",
+    }
+}
+
+literal! {
     /// What a malformed frame from a worker does.
     pub enum InvalidFramePolicy {
         /// Only the frame is lost.
@@ -95,6 +105,8 @@ model! {
         rest_acquire_rate_limit_per_sec: f64 = 5.0 => rate("rest_acquire_rate_limit_per_sec"),
         /// Hijack sends and steps a second over REST.
         rest_send_rate_limit_per_sec: f64 = 20.0 => rate("rest_send_rate_limit_per_sec"),
+        /// Response to a missing initial screen.
+        join_screen_timeout: JoinScreenTimeout = JoinScreenTimeout::Keep,
         /// What a malformed frame from a worker does.
         worker_frame_on_invalid: InvalidFramePolicy = InvalidFramePolicy::Drop,
         /// Browser connections one user may have.

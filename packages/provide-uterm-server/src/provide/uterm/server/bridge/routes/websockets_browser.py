@@ -161,6 +161,9 @@ async def dispatch_browser_event(
 
     if mtype in ("input", "hijack_request", "hijack_release"):
         await hub.touch_activity(worker_id)
+    activity = getattr(hub, "presence_activity", None)
+    if mtype == "input" and activity:
+        activity(worker_id, websocket)
     owned_hijack = await handle_browser_message(hub, websocket, worker_id, role, msg_b, owned_hijack)
     return role, can_hijack, owned_hijack
 

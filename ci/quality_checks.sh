@@ -101,14 +101,15 @@ step "fuzz-corpus"        bash ci/check_fuzz_corpus.sh
 # builder_golden.json are committed twice, and neither duplication had anything
 # holding it together.
 step "protocol-drift"     uv run python scripts/check_protocol_drift.py
-# The two cross-language behaviour contracts. --validate-only checks the
+# Cross-language behaviour contracts. --validate-only checks the
 # contract's own shape -- category cardinality, exact backend cells, truthful
 # served/unsupported/unserved statuses -- without launching the native adapters,
 # so it is fast enough for the static gate. The executable halves stay in the
 # live-matrix and conformance jobs.
 step "lifecycle-contract" uv run python scripts/run_session_lifecycle_security_scenarios.py --validate-only
 step "fanout-contract"    uv run python scripts/run_fanout_security_scenarios.py --validate-only
-# The tests OF those two validators, which assert on their behaviour and on
+step "tunnel-contract"    uv run python scripts/run_tunnel_security.py --validate-only
+# The tests of the lifecycle and fanout validators, which assert on their behaviour and on
 # their error text. They live in tests/conformance/, outside the default pytest
 # testpaths, so in CI they ran only in live-matrix -- behind three cells that
 # each need the go, dotnet and node toolchains. Rewording a validator message

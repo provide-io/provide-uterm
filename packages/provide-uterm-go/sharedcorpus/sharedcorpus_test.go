@@ -6,6 +6,7 @@
 package sharedcorpus
 
 import (
+	"path/filepath"
 	"testing"
 )
 
@@ -28,6 +29,7 @@ func TestRead(t *testing.T) {
 	if Read(f, "no such", &corpus); f.fatal != 1 {
 		t.Error("one that is not there is none")
 	}
+	t.Setenv("UTERM_TEST_REPO_ROOT", "")
 	t.Chdir("/")
 	if Path(f, "x"); f.fatal != 2 {
 		t.Error("the corpora are found from within the module")
@@ -45,5 +47,21 @@ func TestSame(t *testing.T) {
 	}
 	if Same(f, "what is no JSON", func() {}, nil); f.fatal != 1 {
 		t.Error("it has no JSON")
+	}
+}
+
+// Gremlins copies only the Go module. Its tests use the original checkout's
+// shared fixtures even though the copied module has no TypeScript neighbour.
+func TestIsolatedModule(t *testing.T) {
+	root, err := filepath.Abs(RepoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("UTERM_TEST_REPO_ROOT", root)
+	t.Chdir(t.TempDir())
+	var corpus struct{ Buckets []any }
+	Read(t, "ratelimit", &corpus)
+	if len(corpus.Buckets) == 0 {
+		t.Fatal("empty rate limit corpus")
 	}
 }

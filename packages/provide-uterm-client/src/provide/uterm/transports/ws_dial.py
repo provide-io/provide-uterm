@@ -19,6 +19,17 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
 
+DEFAULT_WS_MESSAGE_BYTES = 1 << 20
+MAX_WS_MESSAGE_BYTES = 1 << 24
+
+
+def message_limit(value: int) -> int:
+    """Validate the receive bound before opening a socket."""
+    if type(value) is not int or not 1 <= value <= MAX_WS_MESSAGE_BYTES:
+        raise ValueError(f"max_message_bytes must be an integer between 1 and {MAX_WS_MESSAGE_BYTES}")
+    return value
+
+
 @asynccontextmanager
 async def unquoted(url: str) -> AsyncGenerator[None]:
     """Open a WebSocket to *url* in here: what is wrong with it is said without quoting it.

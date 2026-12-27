@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // TestTenantMakesCorpus replays tenantaccess_golden.json § makes: what somebody makes
@@ -19,7 +21,7 @@ import (
 // acme is open, and somebody tells of one of the same name on the same terminal. The
 // other parts are replayed in package server.
 func TestTenantMakesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/tenantaccess_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "tenantaccess_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

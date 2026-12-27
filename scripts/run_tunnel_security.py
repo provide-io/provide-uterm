@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Check shared boundary cases and run their native tests in each port."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = (
+    "spec/gateway_redirects.json",
+    "spec/inspect_actions.json",
+    "spec/tunnel_registration.json",
+    "packages/provide-uterm-ts/testdata/tunnelclient_golden.json",
+)
+
+
+def depth(value: object) -> int:
+    if isinstance(value, dict):
+        return 1 + max(map(depth, value.values()), default=0)
+    if isinstance(value, list):
+        return 1 + max(map(depth, value), default=0)
+    return 0
+
+
+def validate(root: Path) -> None:
+    """Check the intent of the boundary examples independently of native parsers."""
+    redirect, inspect, registration, watch = (
+        json.loads((root / path).read_text(encoding="utf-8")) for path in FIXTURES
+    )
+    allowed, refused = set(redirect["accepted"]), set(redirect["rejected"])
+    if (
+        redirect["max_bytes"] != 8192
+        or allowed & refused
+        or not {"/", "/next%20room?q=%23"} <= allowed
+        or not {"//other", "/a#b", "/a b", "/\x00", "/\x7f", "/\x8a"} <= refused
+    ):
+        raise ValueError("gateway_redirects needs distinct safe paths and refusal cases")
+
+    for name, rows, key in (("inspect_actions", inspect, "text"), ("tunnel_registration", registration, "body")):
+        levels = set()
+        for row in rows:
+            if type(row["accept"]) is not bool or not isinstance(row[key], str):
+                raise ValueError(f"{name} needs a string payload and a boolean verdict")
+            try:
+                parsed = json.loads(row[key])
+            except json.JSONDecodeError:
+                parsed = None
+            if row["accept"] and not isinstance(parsed, dict):
+                raise ValueError(f"{name} accepts a malformed message")
+            levels.add((depth(parsed), row["accept"]))
+        if not {(64, True), (65, False)} <= levels:
+            raise ValueError(f"{name} needs examples at both sides of the nesting limit")
+
+    actions = {row["text"]: row["accept"] for row in inspect}
+    invalid = (
+        "[]",
+        "null",
+        "{}",
+        '{"type":"other"}',
+        '{"type":"http_inspect_toggle"}',
+        '{"type":"http_intercept_toggle"}',
+        '{"type":"http_intercept_toggle","enabled":"false"}',
+        '{"type":"http_action","id":1,"action":"drop"}',
+        '{"type":"http_action","id":"r1","action":"other"}',
+        '{"type":"http_action","id":"r1","action":"modify","headers":[]}',
+        '{"type":"http_action","id":"r1","action":"modify","body_b64":"YR=="}',
+    )
+    if len(actions) != len(inspect) or any(actions.get(text) is not False for text in invalid):
+        raise ValueError("inspect_actions needs distinct refusal cases for malformed controls")
+    if any(type(row["padding"]) is not int or not 0 <= row["padding"] <= 65537 for row in registration):
+        raise ValueError("tunnel_registration needs bounded integer padding")
+    lengths = {(len(row["body"].encode()) + row["padding"], row["accept"]) for row in registration}
+    if not {(65536, True), (65537, False)} <= lengths:
+        raise ValueError("tunnel_registration needs both sides of the UTF-8 byte limit")
+    if any(type(row["bytes"]) is not int or type(row["valid"]) is not bool for row in watch["message_limits"]):
+        raise ValueError("tunnelclient_golden needs integer byte counts and boolean verdicts")
+    limits = {row["bytes"]: row["valid"] for row in watch["message_limits"]}
+    if any(limits.get(n) is not (1 <= n <= 16777216) for n in (0, 1, 1048576, 16777216, 16777217)):
+        raise ValueError("tunnelclient_golden needs the default and both message-size boundaries")
+
+
+class Suite(NamedTuple):
+    directory: str
+    command: tuple[str, ...]
+    passed: str
+    required: tuple[str, ...]
+
+
+RUST_CASES = (
+    "shared_redirect_paths",
+    "actions_have_the_same_shape_in_both_encodings",
+    "registration_answers_have_byte_depth_and_type_limits",
+    "watch_and_control_message_limits",
+    "a_message_past_the_limit_ends_the_connection",
+    "the_tree_is_sound_and_has_the_reference_commands_and_options",
+    "every_command_takes_what_it_takes_in_the_reference",
+)
+GO_CASES = (
+    "TestSharedRedirectPaths",
+    "TestInspectActionCorpus",
+    "TestTunnelRegistrationCorpus",
+    "TestTunnelRegistrationRefusal",
+    "TestWatchMessageLimits",
+    "TestWatchReadLimit",
+)
+CSHARP_CASES = (
+    "Redirect_paths_match_the_shared_corpus",
+    "Redirect_warnings_omit_the_destination",
+    "Answers_have_byte_depth_and_field_type_limits",
+    "Only_known_action_objects_change_inspection_state_or_release_a_request",
+    "Invalid_text_in_an_action_leaves_the_gate_alone",
+    "Watch_and_control_accept_the_shared_message_limits",
+)
+SUITES = {
+    "rust": Suite(
+        "packages/provide-uterm-rust",
+        (
+            "cargo",
+            "test",
+            "--locked",
+            "--all-features",
+            "--lib",
+            "--test",
+            "gateway_policy",
+            "--test",
+            "tunnelclient_inspect",
+            "--test",
+            "tunnelclient_client",
+            "--test",
+            "client_control_ws",
+            "--test",
+            "cli_commands",
+            "--test",
+            "cli_commandline",
+            "--",
+            *RUST_CASES,
+        ),
+        r"^test .* \.\.\. ok$",
+        RUST_CASES,
+    ),
+    "python": Suite(
+        ".",
+        (
+            sys.executable,
+            "-m",
+            "pytest",
+            "-o",
+            "addopts=--import-mode=importlib",
+            "-v",
+            "--color=no",
+            "packages/provide-uterm-server/tests/gateway/test_redirect.py",
+            "packages/provide-uterm-server/tests/tunnel/test_registration_bounds.py",
+            "packages/provide-uterm-server/tests/tunnel/test_run_inspect_integration_part2.py",
+            "packages/provide-uterm-server/tests/tunnel/test_watch_cli.py::TestWatchArgParsing",
+        ),
+        r" PASSED\b",
+        (
+            "test_shared_paths",
+            "test_redirect_diagnostics_omit_paths_and_connection_errors",
+            "test_registration_limits",
+            "test_inspect_action_messages",
+            "test_ws_receiver_handles_invalid_json",
+            "test_message_limits",
+        ),
+    ),
+    "go": Suite(
+        "packages/provide-uterm-go",
+        ("go", "test", "-race", "-count=1", "-v", "./cli", "./gateway", "-run", "^(" + "|".join(GO_CASES) + ")$"),
+        r"^--- PASS: ",
+        GO_CASES,
+    ),
+    "typescript": Suite(
+        "packages/provide-uterm-ts",
+        (
+            "node",
+            "../../node_modules/vitest/vitest.mjs",
+            "run",
+            "--maxWorkers=2",
+            "--reporter=verbose",
+            "src/gateway/upstream.test.ts",
+            "src/tunnelclient/register.test.ts",
+            "src/tunnelclient/inspect-proxy.test.ts",
+            "src/cli/watch-command.test.ts",
+            "src/client/control-ws.test.ts",
+        ),
+        r"^\s*✓ ",
+        (
+            "preserves accepted paths",
+            "checks the reply",
+            "is an action or nothing",
+            "checks --max-message-bytes",
+            "bytes at construction",
+        ),
+    ),
+    "csharp": Suite(
+        "packages/provide-uterm-csharp",
+        (
+            "dotnet",
+            "test",
+            "--no-restore",
+            "tests/Provide.Uterm.Tests",
+            "-c",
+            "Release",
+            "--logger",
+            "console;verbosity=normal",
+            "--filter",
+            "|".join(f"FullyQualifiedName~{case}" for case in CSHARP_CASES),
+        ),
+        r"^\s*Passed ",
+        CSHARP_CASES,
+    ),
+}
+
+
+def verify(suite: Suite, output: str) -> None:
+    """A successful command with no matching tests cannot establish parity."""
+    lines = re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines()
+    passed = [line for line in lines if re.search(suite.passed, line)]
+    # Each registration example runs in share, inspect and tunnel in Python.
+    # Vitest reports a separate result for each row of its parameterized cases.
+    required_counts = {
+        "test_registration_limits": 27,
+        "Redirect_warnings_omit_the_destination": 2,
+        "checks the reply": 9,
+        "is an action or nothing": 46,
+        "checks --max-message-bytes": 5,
+        "bytes at construction": 5,
+    }
+    missing = [name for name in suite.required if sum(name in line for line in passed) < required_counts.get(name, 1)]
+    if missing:
+        raise ValueError(f"{suite.directory} missing passed tests: {', '.join(missing)}")
+
+
+def run(suite: Suite) -> None:
+    result = subprocess.run(
+        suite.command,
+        cwd=ROOT / suite.directory,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    try:
+        result.check_returncode()
+        verify(suite, result.stdout)
+    except (ValueError, subprocess.CalledProcessError):
+        print(result.stdout, file=sys.stderr)
+        raise
+
+
+def execute(backends: list[str]) -> None:
+    for backend in backends:
+        suite = SUITES[backend]
+        if not shutil.which(suite.command[0]):
+            raise FileNotFoundError(suite.command[0])
+        if backend == "typescript" and not (ROOT / suite.directory / suite.command[1]).is_file():
+            raise FileNotFoundError("install the workspace Vitest dependency first")
+    for backend in backends:
+        print(f"Checking {backend}", flush=True)
+        run(SUITES[backend])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--validate-only", action="store_true")
+    parser.add_argument("--backend", action="append", choices=SUITES)
+    args = parser.parse_args()
+    try:
+        validate(ROOT)
+        if not args.validate_only:
+            execute(args.backend or list(SUITES))
+    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
+        print(f"Tunnel security check failed: {error}", file=sys.stderr)
+        return 1
+    print("Tunnel security checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -386,13 +386,17 @@ def create_server_app(
     # Callers may still pass hub_class=TermHub to opt out, or a custom subclass.
     if hub_class is None:
         from provide.uterm.deckmux import DeckMuxMixin
+        from provide.uterm.server.hosted_presence import HostedPresence
 
         class _DefaultTermHub(DeckMuxMixin, TermHub):
             """Reference server hub with DeckMux presence routing enabled."""
 
             def __init__(self, **kwargs: Any) -> None:
                 super().__init__(**kwargs)
-                self._deckmux_init()
+                self.deckmux = HostedPresence(self, lambda name: registry.definition(name) if registry else None)
+                self.presence_enabled = self.deckmux.enabled
+                self.presence_activity = self.deckmux.activity
+                self.reset_turn = self.deckmux.reset
 
         _hub_class: type[TermHub] = _DefaultTermHub
     else:
@@ -402,6 +406,7 @@ def create_server_app(
         session_tenant=_session_tenant,
         on_metric=_inc_metric,
         worker_token=config.auth.worker_bearer_token,
+        join_screen_timeout=config.join_screen_timeout,
         worker_frame_on_invalid=config.worker_frame_on_invalid,
         resume_store=resume_store,
         on_resume=_on_resume,

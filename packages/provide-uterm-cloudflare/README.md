@@ -62,6 +62,25 @@ npx wrangler secret put JWT_ADMIN_EMAILS              # their addresses, with co
 - **WS session resumption** — browser reconnects reclaim their role and hijack ownership via one-time tokens stored in DO SQLite; see `docs/cf-do-architecture.md`.
 - **Quick-connect** — `POST /api/connect` creates sessions in KV; SPA serves the connect form at `/app/connect`. Supports shell, websocket, and ushell connector types.
 
+## Presence and finished tunnels
+
+On `POST /api/connect`, set `presence` to `true` to let browsers see each
+other and request an advisory turn. A turn never changes input permissions or
+hijack leases. A waiting browser gets a private preview of its own keys. With
+`keystroke_queue` set to `replay` instead of the default `display`, that browser
+can send those keys through the normal input path when its turn starts.
+`keystroke_replay_confirm` defaults to `true`. Set `auto_transfer_idle_s` to
+zero to disable automatic handoff, or to a positive number of seconds to wait
+for an idle owner (default 30). Only the owner gets a warning in the last ten
+seconds. Session settings override `DECKMUX_KEYSTROKE_QUEUE`,
+`DECKMUX_KEYSTROKE_REPLAY_CONFIRM` and `DECKMUX_AUTO_TRANSFER_IDLE_S`.
+
+The Durable Object keeps advisory turns and queued keys in memory. If the
+object is evicted, those turns and keys are lost. Each tab loses its queued
+keys on disconnect. A tunnel's screen clears when its agent disconnects.
+The finished tunnel expires after `SESSION_RETENTION_S` seconds (default
+86400, allowed range 1 through 2147483647). Reconnecting cancels expiry.
+
 ## Auth modes
 
 Set `AUTH_MODE` in `wrangler.toml` or `.dev.vars`. `jwt` is the **only**

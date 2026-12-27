@@ -61,6 +61,7 @@ type serverBundle struct {
 func newServerCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "server",
+		Args:         cobra.NoArgs,
 		Short:        "run the reference hosted terminal server",
 		Long:         "Run the provide-uterm reference server (Go port of the FastAPI + TermHub stack).",
 		SilenceUsage: true,
@@ -232,6 +233,7 @@ func buildServerFromConfig(
 		EventBus:                   bus,
 		OnMetric:                   metrics.Inc,
 		WorkerToken:                cfg.Auth.WorkerBearerToken,
+		JoinScreenTimeout:          cfg.JoinScreenTimeout,
 		WorkerFrameOnInvalid:       cfg.WorkerFrameOnInvalid,
 		BrowserRateLimitPerSec:     cfg.BrowserRateLimitPerSec,
 		RestAcquireRateLimitPerSec: cfg.RestAcquireRateLimitPerSec,

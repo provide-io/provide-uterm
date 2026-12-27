@@ -12,12 +12,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
-
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // startEchoServer starts a loopback TCP server that writes a banner then echoes
@@ -87,7 +86,7 @@ func TestProxyBidirectional(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	opts := proxyOptions{Host: host, BBSPort: port, Path: "/ws/terminal", Transport: "telnet"}
+	opts := proxyOptions{Host: host, BBSPort: port, Path: "/ws/terminal"}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- serveProxy(ctx, ln, proxyHandler(opts)) }()
 
@@ -141,7 +140,7 @@ func TestProxyConnectFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	opts := proxyOptions{Host: "127.0.0.1", BBSPort: deadPort, Path: "/ws/terminal", Transport: "telnet"}
+	opts := proxyOptions{Host: "127.0.0.1", BBSPort: deadPort, Path: "/ws/terminal"}
 	go func() { _ = serveProxy(ctx, ln, proxyHandler(opts)) }()
 
 	dialCtx, dialCancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -163,12 +162,11 @@ func TestProxyConnectFailure(t *testing.T) {
 	}
 }
 
-func TestNewProxyTransport(t *testing.T) {
-	if _, ok := newProxyTransport("telnet").(*transports.TelnetTransport); !ok {
-		t.Fatal("telnet kind should build a TelnetTransport")
-	}
-	if _, ok := newProxyTransport("ssh").(*transports.SSHTransport); !ok {
-		t.Fatal("ssh kind should build an SSHTransport")
+func TestProxySSHRefusedBeforeListening(t *testing.T) {
+	var out, errw bytes.Buffer
+	args := []string{"proxy", "example.invalid", "22", "--transport", "ssh", "--bind", "127.0.0.1", "--port", "0", "--frontend-dir", t.TempDir()}
+	if code := Execute(args, &out, &errw); code != 1 || out.Len() != 0 || !strings.Contains(errw.String(), "SSH proxy is unavailable") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errw.String())
 	}
 }
 
@@ -190,7 +188,7 @@ func TestServeProxyListenerError(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	_ = ln.Close() // serving on a closed listener surfaces a non-graceful error
-	opts := proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws", Transport: "telnet"}
+	opts := proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws"}
 	if err := serveProxy(context.Background(), ln, proxyHandler(opts)); err == nil {
 		t.Fatal("expected serveProxy error on closed listener")
 	}
@@ -198,14 +196,14 @@ func TestServeProxyListenerError(t *testing.T) {
 
 func TestRunProxyBindError(t *testing.T) {
 	// A nil context also exercises the background-context fallback branch.
-	err := runProxy(nil, io.Discard, proxyOptions{Bind: "300.300.300.300", Port: 0, Path: "/ws", Transport: "telnet"}) //nolint:staticcheck // nil ctx intentional
+	err := runProxy(nil, io.Discard, proxyOptions{Bind: "300.300.300.300", Port: 0, Path: "/ws"}) //nolint:staticcheck // nil ctx intentional
 	if err == nil {
 		t.Fatal("expected bind error for invalid address")
 	}
 }
 
 func TestProxyHandlerAcceptFailure(t *testing.T) {
-	srv := httptest.NewServer(proxyHandler(proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws/terminal", Transport: "telnet"}))
+	srv := httptest.NewServer(proxyHandler(proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws/terminal"}))
 	defer srv.Close()
 	// A plain GET (no WebSocket upgrade) makes websocket.Accept fail; the
 	// handler must return without dialing upstream.

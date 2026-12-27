@@ -30,6 +30,11 @@ def is_a_shell(session_id: str) -> bool:
     return session_id.startswith(_SHELL_PREFIX)
 
 
+def is_generated_shell(session_id: str) -> bool:
+    """Whether a shell has the name format assigned by the connect route."""
+    return re.fullmatch(r"ushell-[0-9a-f]{12}", session_id) is not None
+
+
 def path_of(request: object) -> str:
     """The path that was asked for, as the caller wrote it before it was encoded.
 

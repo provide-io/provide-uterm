@@ -179,10 +179,11 @@ pub(super) fn hello_frame() -> String {
 /// makes no valid URL.
 #[must_use]
 pub fn apply_redirect(current: &str, path: &str) -> Option<String> {
-    if !path.starts_with('/')
+    if path.len() > MAX_REDIRECT_BYTES
+        || !path.starts_with('/')
         || path.starts_with("//")
         || path.contains("://")
-        || path.len() > MAX_REDIRECT_BYTES
+        || path.contains(char::is_control)
     {
         return None;
     }

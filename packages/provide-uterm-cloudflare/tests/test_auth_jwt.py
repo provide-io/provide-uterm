@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 from __future__ import annotations
 
 import time
@@ -198,8 +202,10 @@ def test_config_reads_jwt_role_map_from_env() -> None:
     assert cfg.jwt.jwt_role_map == {"engineering": "admin", "ops": "operator"}
 
 
-def test_config_jwt_role_map_invalid_json_ignored() -> None:
-    """Invalid JWT_ROLE_MAP JSON is silently ignored (empty map)."""
+def test_config_jwt_role_map_invalid_json_ignored(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Warn without publishing the invalid role map."""
     from provide.uterm.cloudflare.config import CloudflareConfig
 
     class _FakeEnv:
@@ -210,6 +216,10 @@ def test_config_jwt_role_map_invalid_json_ignored() -> None:
 
     cfg = CloudflareConfig.from_env(_FakeEnv())
     assert cfg.jwt.jwt_role_map == {}
+    captured = capsys.readouterr()
+    diagnostics = caplog.text + captured.out + captured.err
+    assert "JWT_ROLE_MAP" in diagnostics
+    assert _FakeEnv.JWT_ROLE_MAP not in diagnostics
 
 
 # ---------------------------------------------------------------------------

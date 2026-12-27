@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // makeChannelFrame builds a DLE/STX control-framed message wrapping obj.
@@ -183,7 +184,7 @@ func TestDecodeBody(t *testing.T) {
 
 // TestWatchFramesCorpus replays watch_golden.json § frames.
 func TestWatchFramesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/watch_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "watch_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

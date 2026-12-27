@@ -13,7 +13,7 @@ import (
 
 // TestRunWatchBareIDNoServer covers the validation path before the TUI starts.
 func TestRunWatchBareIDNoServer(t *testing.T) {
-	if err := runWatch(context.Background(), "bare-id", "", "horizontal", "", ""); err == nil {
+	if err := runWatch(context.Background(), "bare-id", "", "horizontal", "", "", 1<<20); err == nil {
 		t.Fatal("bare id without --server should error before launching the TUI")
 	}
 }

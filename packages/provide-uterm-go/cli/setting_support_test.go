@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // telltale is a value that would betray itself in a message.
@@ -57,7 +58,7 @@ func TestEverySettingIsDecidedOn(t *testing.T) {
 		t.Errorf("the configuration has\n%v\nthe table\n%v", known, decided)
 	}
 
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/configschema_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "configschema_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,9 +103,6 @@ func TestEverySettingHasAReason(t *testing.T) {
 var otherThanDefault = map[string]map[string]any{
 	"tunnel.token_transport":         {"tunnel": map[string]any{"token_transport": "query"}},
 	"governance.external_connectors": {"governance": map[string]any{"external_connectors": []any{telltale}}},
-	"sessions.presence":              oneSession("presence", true),
-	"sessions.auto_transfer_idle_s":  oneSession("auto_transfer_idle_s", 5),
-	"sessions.keystroke_queue":       oneSession("keystroke_queue", "replay"),
 	"graphical_targets.description":  oneTarget("description", telltale),
 	"graphical_targets.is_static":    oneTarget("is_static", true),
 }

@@ -665,6 +665,18 @@ fn a_store_that_cannot_be_used() {
         .is_err());
 }
 
+#[test]
+fn a_copy_keeps_the_origin_of_the_address_while_an_export_names_it() {
+    let inferred = load("").unwrap();
+    let url = &inferred.server.public_base_url;
+    let named = load(&format!("[server]\npublic_base_url = {url:?}")).unwrap();
+    assert!(!inferred.clone().server.names_public_address());
+    assert!(named.server.names_public_address());
+    assert_eq!(inferred.server.to_value(), named.server.to_value());
+    let exported = UtermServerConfig::from_value(&inferred.to_value()).unwrap();
+    assert_eq!(exported.server, named.server);
+}
+
 fn scalar() -> impl Strategy<Value = ConfigValue> {
     prop_oneof![
         Just(ConfigValue::Null),
@@ -714,10 +726,13 @@ proptest! {
         let Ok(config) = config_from_mapping(&document, &LoadOptions::default()) else {
             return Ok(());
         };
-        let mut again = UtermServerConfig::from_value(&config.to_value()).unwrap();
-        // The document says the address, and not that nobody had written it.
-        again.server.assumed_base_url.clone_from(&config.server.assumed_base_url);
-        prop_assert_eq!(&again, &config);
+        let settings = config.to_value();
+        let again = UtermServerConfig::from_value(&settings).unwrap();
+        prop_assert_eq!(again.to_value(), settings);
+        prop_assert!(again.server.names_public_address());
+        let mut expected = config.clone();
+        expected.server.assumed_base_url = None;
+        prop_assert_eq!(again, expected);
         prop_assert!(config.browser_rate_limit_per_sec.is_finite());
         prop_assert!(config.auth.webhook_idp_timeout_s.is_finite());
         prop_assert!(config.max_workers >= 1);

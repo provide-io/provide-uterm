@@ -6,9 +6,9 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any, get_args
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
 from provide.uterm.cloudflare.api._body import NOT_AN_OBJECT, BodyTooLongError, read_json
 from provide.uterm.cloudflare.auth.access import belongs, runs_the_deployment
@@ -18,7 +18,7 @@ from provide.uterm.cloudflare.state.registry import SESSION_KEY_PREFIX, kv_keys,
 from provide.uterm.bridge.contracts import SessionLifecycle
 from provide.uterm.json_nesting import loads
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # As on the hosted server, and that of a session that no worker has come to yet.
 _STATES = (*sorted(get_args(SessionLifecycle)), "waiting")
@@ -55,7 +55,7 @@ async def _delete(request: object, env: Any, key: str) -> bool:
     try:
         return await end_session(request, env, session_id, listed=True)
     except Exception as exc:
-        logger.warning("session not deleted session_id=%s: %s", session_id, exc)
+        logger.warning("session not deleted session_id=%s: %s", session_id, type(exc).__name__)
         return False
 
 

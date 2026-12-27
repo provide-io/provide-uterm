@@ -13,11 +13,10 @@ into the API layer.
 from __future__ import annotations
 
 import json
-import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.telemetry import get_tracer
+from provide.telemetry import get_logger, get_tracer
 from provide.uterm.cloudflare._invitations import unseal
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.cloudflare.auth.visitor import NOBODY, SIGNED_OUT, Visitor
@@ -50,7 +49,7 @@ else:
         from cf_types import Response  # type: ignore[import-not-found]
         from state.registry import is_described, is_of_another  # type: ignore[import-not-found,no-redef]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 _INVITE_REDEEM_PREFIX = "/_internal/tunnel-invite/"

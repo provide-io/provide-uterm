@@ -20,10 +20,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.auth.visitor import CHANGED, LINK_ENDED, SIGNED_OUT, TUNNEL_ENDED, Visitor
 
 from provide.uterm.json_nesting import loads
@@ -31,6 +31,7 @@ from provide.uterm.json_nesting import loads
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.auth.visitor import End, Link, Rights
     from provide.uterm.cloudflare.cf_types import CFWebSocket
+    from provide.uterm.cloudflare.contracts import RuntimeProtocol
     from provide.uterm.cloudflare.do.persistence import schedule_alarm
     from provide.uterm.cloudflare.state.registry import KV_REFRESH_S
 else:
@@ -41,7 +42,7 @@ else:
         from do.persistence import schedule_alarm  # type: ignore[import-not-found,no-redef]
         from state.registry import KV_REFRESH_S  # type: ignore[import-not-found,no-redef]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 _ROLES = ("viewer", "operator", "admin")
@@ -63,6 +64,10 @@ class _WithdrawalMixin:
     """Mixin that ends for SessionRuntime what is open without a right to it, and has its alarm."""
 
     if TYPE_CHECKING:
+        turns: Any
+        config: Any
+        last_snapshot: Any
+        _is_tunnel: Any
         ctx: Any
         store: Any
         worker_id: str
@@ -215,6 +220,22 @@ class _WithdrawalMixin:
         kept = self.store.load_tunnel_invite_state(self.worker_id) or {}
         self.store.save_tunnel_invite_state(self.worker_id, {**kept, name: value})
 
+    def _tunnel_changed(self, ws: CFWebSocket | None, *, joining: bool) -> None:
+        """Start retention at disconnect, or cancel it when another worker takes over."""
+        self.turns.reset()
+        if ws is not None and self._is_tunnel(ws):
+            self.last_snapshot = None
+            if not joining:
+                due = time.time() + self.config.session_retention_s
+                self._keep("_tunnel_due", due)
+                self.wake_at(due)
+                return
+        if joining and self._tunnel_due() is not None:
+            self._keep("_tunnel_due", None)
+
+    def _tunnel_due(self) -> float | None:
+        return (self.store.load_tunnel_invite_state(self.worker_id) or {}).get("_tunnel_due")
+
     def wake_at(self, at: float) -> None:
         """Have the alarm go off no later than at *at*, in seconds since 1970.
 
@@ -251,6 +272,16 @@ class _WithdrawalMixin:
             return
         self._alarm_at = None
         self._keep(_ALARM_AT, None)
+        due = self._tunnel_due()
+        if due is not None:
+            if due <= time.time():
+                from provide.uterm.cloudflare.api.http_routes._session import delete_session
+
+                await delete_session(cast("RuntimeProtocol", self), due=due)
+                if self._deleted_at is not None:
+                    return
+            else:
+                self.wake_at(due)
         await self.catch_up_shell()
         async with self.input_delivery_guard():
             expired = await self.end_expired_lease()

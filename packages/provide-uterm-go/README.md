@@ -164,6 +164,12 @@ cleanliness are enforced across every package. New files need the SPDX header bl
 `testdata/` golden corpora are excluded from detect-secrets (synthetic test
 vectors, not credentials).
 
+The CLI tests start hundreds of independent loopback servers for settings and
+request bodies. On shared hosts where sockets accumulate in TIME_WAIT, run
+`UTERM_TEST_SERVER_DELAY_MS=100 go test ./cli` to pause before each of these
+servers starts. The setting accepts whole milliseconds from 1 through 1000.
+Leave it unset for the default of no delay.
+
 ### Interop gate
 
 ```bash
@@ -181,21 +187,29 @@ via `packages/provide-uterm-client/tests/test_go_server_interop.py`
 
 ### Mutation gate
 
-```bash
-make mutation-gate   # gremlins over sanitizer/colors/filters/lineeditor/redaction/channels/frames
-```
+Run `make mutation-gate` with Python 3.11 or later and the Go toolchain.
+[`ci/mutation_gate.py`](ci/mutation_gate.py) uses a pinned
+[gremlins](https://github.com/go-gremlins/gremlins) release via `go run`.
+An uncovered mutant, a timeout, or a survivor without a documented equivalent
+in [`mutation_equivalents.toml`](mutation_equivalents.toml) fails the gate.
 
-Coverage proves lines execute; mutation testing proves the tests actually
-*assert* on behavior. `make mutation-gate` runs
-[gremlins](https://github.com/go-gremlins/gremlins) (via `go run`, no `go.mod`
-entry) over a small perimeter of already-~100%-covered pure-function packages —
-`sanitizer`, `colors`, `filters`, `lineeditor`, `redaction`, `channels`,
-`frames` — and enforces the same bar as
-the Python side: **every mutant must be KILLED**, except a documented allowlist
-of genuinely-equivalent survivors in `mutation_equivalents.toml`. The gate
-(`ci/mutation_gate.py`, stdlib-only, needs `python3` >= 3.11) fails on any
-unexcused survivor, uncovered mutant, or timeout. It is kept out of
-`quality-gate` because it is minutes-slow and needs Python; the CI
-`go-mutation-gate` job runs it separately. The perimeter is intentionally small
-(mutation testing recompiles+reruns the test binary per mutant); extend it one
-well-covered package at a time.
+The `PERIMETER` list in the script names every package and source file under
+test. The baseline and mutants both run in isolated copies of the Go module.
+Shared fixtures come from the original checkout via `UTERM_TEST_REPO_ROOT`.
+The gate respects a smaller `GOMAXPROCS`, uses at most four workers, and runs
+one worker for `server`, `cli`, `egress` and `withdrawal` to limit concurrent sockets.
+
+Each mutant runs the full package tests except in the three scopes below.
+For those scopes the gate runs the full unmodified package first, then
+requires the selected tests to exercise every previously covered statement
+block in the files under mutation. An empty selection or a loss of
+coverage fails the gate. It prints the test names before each comparison.
+
+| Mutated files | Tests repeated per mutant |
+| --- | --- |
+| `server/server_egress.go` | `server_egress*_test.go`, `egress_proxy_corpus_test.go` |
+| `server/server_egress_webhook.go`, `server/server_webhooks.go` | `server_egress*_test.go`, `server_webhooks*_test.go`, `webhook_answers_corpus_test.go`, `egress_proxy_corpus_test.go`, `TestUnregisterSession` |
+| `cli/registry.go` | `registry*_test.go`, `TestACreatedCaptureSessionIsWrittenAndRewrittenAsItChanges`, `TestADeletedRunningSessionSavesItsScreenFirst` |
+
+Each pattern selects all top-level Go tests in matching files in the package,
+including their subtests. CI runs the gate in the separate `go-mutation-gate` job.

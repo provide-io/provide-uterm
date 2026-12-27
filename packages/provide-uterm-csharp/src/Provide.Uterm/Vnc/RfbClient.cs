@@ -26,7 +26,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     public const int MaxDimension = RgbaImage.MaxDimension;
 
     private TcpClient? _tcp;
-    private NetworkStream? _stream;
+    private Stream? _stream;
     private FramebufferTracker? _tracker;
     private readonly object _lock = new();
     private CancellationTokenSource? _loopCts;
@@ -59,7 +59,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     {
         try
         {
-            await HandshakeAsync(tcp, cancellationToken).ConfigureAwait(false);
+            await HandshakeAsync(tcp.GetStream(), tcp, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -68,9 +68,14 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         }
     }
 
-    private async Task HandshakeAsync(TcpClient tcp, CancellationToken cancellationToken)
+    internal async Task StartAsync(Stream stream, CancellationToken cancellationToken)
     {
-        var stream = tcp.GetStream();
+        try { await HandshakeAsync(stream, null, cancellationToken).ConfigureAwait(false); }
+        catch { await stream.DisposeAsync().ConfigureAwait(false); throw; }
+    }
+
+    private async Task HandshakeAsync(Stream stream, TcpClient? tcp, CancellationToken cancellationToken)
+    {
 
         // ProtocolVersion
         var verBuf = new byte[12];
@@ -180,7 +185,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
 
     public void InjectPointer(int x, int y, byte buttonMask)
     {
-        NetworkStream? stream;
+        Stream? stream;
         lock (_lock) stream = _stream;
         if (stream is null)
         {
@@ -200,7 +205,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
 
     public void InjectKey(uint keySym, bool down)
     {
-        NetworkStream? stream;
+        Stream? stream;
         lock (_lock) stream = _stream;
         if (stream is null)
         {
@@ -281,7 +286,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         get { lock (_lock) return _loop; }
     }
 
-    private async Task ReadLoopAsync(NetworkStream stream, CancellationToken ct)
+    private async Task ReadLoopAsync(Stream stream, CancellationToken ct)
     {
 
         try
@@ -416,7 +421,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         }
     }
 
-    private static async Task SendSetPixelFormatAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task SendSetPixelFormatAsync(Stream stream, CancellationToken ct)
     {
         // 32bpp little-endian true color, 8-8-8
         var msg = new byte[20];
@@ -435,7 +440,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         await stream.WriteAsync(msg, ct).ConfigureAwait(false);
     }
 
-    private static async Task SendSetEncodingsAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task SendSetEncodingsAsync(Stream stream, CancellationToken ct)
     {
         var msg = new byte[4 + 8];
         msg[0] = 2;
@@ -445,8 +450,8 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         await stream.WriteAsync(msg, ct).ConfigureAwait(false);
     }
 
-    private static async Task SendFramebufferUpdateRequestAsync(
-        NetworkStream stream, int width, int height, bool incremental, CancellationToken ct)
+    internal static async Task SendFramebufferUpdateRequestAsync(
+        Stream stream, int width, int height, bool incremental, CancellationToken ct)
     {
         var msg = new byte[10];
         msg[0] = 3;

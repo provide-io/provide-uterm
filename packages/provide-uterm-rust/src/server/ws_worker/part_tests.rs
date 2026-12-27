@@ -115,7 +115,7 @@ fn flags_and_counters_of_a_snapshot_are_read() {
         "type": "snapshot", "ts": true, "cursor": {"x": true, "y": "2"},
         "chunks_read": -1, "bytes_read": u64::MAX,
     });
-    let Ok(Some(WorkerFrame::Snapshot(frame))) = build(object(sent), 9.0, false) else {
+    let Ok(Some(WorkerFrame::Snapshot(frame, _))) = build(object(sent), 9.0, false) else {
         panic!("no snapshot");
     };
     assert_eq!(frame["ts"], json!(1.0));

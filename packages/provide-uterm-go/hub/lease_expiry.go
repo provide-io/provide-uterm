@@ -238,7 +238,7 @@ func (lm *HijackLeaseManager) RemoveDeadBrowsers(ctx context.Context, workerID s
 		}
 		if st != nil {
 			for _, ws := range dead {
-				delete(st.Browsers, ws)
+				st.removeBrowser(ws)
 				if lm.hub.IsDashboardHijackActive(st) && st.HijackOwner == ws {
 					if termHub, isTermHub := lm.hub.(*TermHub); isTermHub {
 						if err := termHub.markBrowserResumeOwnerLocked(opCtx, ws, true); err != nil {

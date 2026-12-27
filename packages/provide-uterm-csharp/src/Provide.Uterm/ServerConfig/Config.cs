@@ -194,6 +194,8 @@ public sealed class ControlPlaneConfig
 /// <summary>What stays of the sessions of captured logins, and where; see docs/operations/recording-data-handling.md.</summary>
 public sealed class SessionPersistenceConfig
 {
+    public bool PersistCapture { get; set; }
+
     /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
     public int PreviousKeepDays { get; set; }
 
@@ -303,7 +305,7 @@ public sealed class SessionDefinition
     internal static bool ConnectsElsewhere(string connectorType) => connectorType is "ssh" or "telnet" or "websocket";
 
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
-    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
+    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "pty_capture", "shell", "ssh", "telnet", "ushell", "websocket"];
 
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";
@@ -339,6 +341,10 @@ public sealed class SessionDefinition
 
     /// <summary>Whether the session is discarded once nobody holds it.</summary>
     public bool Ephemeral { get; set; }
+    public bool Presence { get; set; }
+    public long AutoTransferIdleS { get; set; } = 30;
+    public string KeystrokeQueue { get; set; } = "display";
+    public bool KeystrokeReplayConfirm { get; set; } = true;
 }
 
 public sealed class GraphicalTargetDefinition
@@ -367,6 +373,7 @@ public sealed class UtermServerConfig
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
     public AuditConfig Audit { get; set; } = new();
+    public PamConfig Pam { get; set; } = new();
     public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
@@ -497,6 +504,7 @@ public sealed class UtermServerConfig
 
     /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
     public string WorkerFrameOnInvalid { get; set; } = "drop";
+    public string JoinScreenTimeout { get; set; } = "keep";
 
     public static UtermServerConfig Default()
     {
@@ -527,4 +535,22 @@ public sealed class UtermServerConfig
         Visibility = "public",
         Owner = null,
     };
+}
+
+public sealed class PamConfig
+{
+    public string Mode { get; set; } = "notify";
+    public bool AutoSession { get; set; }
+    public string AutoSessionCommand { get; set; } = "/bin/bash";
+    public string? NotifySocket { get; set; }
+    public List<long>? RequirePeerUids { get; set; }
+    public string? CaptureSocketDir { get; set; }
+    public int CaptureSocketMode { get; set; } = 384;
+    public string? RelayUrl { get; set; }
+    public string? RelayToken { get; set; }
+    public string? CaptureOwnerHookUrl { get; set; }
+    public string? CaptureOwnerHookSecret { get; set; }
+    public double CaptureOwnerHookTimeoutS { get; set; } = 1;
+    public string CaptureOwner { get; set; } = "pam_user";
+    public string? TenantId { get; set; }
 }

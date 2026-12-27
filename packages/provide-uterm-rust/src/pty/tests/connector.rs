@@ -382,6 +382,25 @@ async fn starting_twice_is_refused_and_starting_again_is_not() {
     connector.stop().await;
 }
 
+/// A cleanup handler can still write to its terminal before saving.
+#[tokio::test]
+async fn a_hangup_does_not_interrupt_the_childs_cleanup() {
+    let dir = short_dir();
+    let file = socket_in(&dir, "saved");
+    let case: Value =
+        serde_json::from_str(&std::fs::read_to_string("../../spec/pty_shutdown.json").unwrap())
+            .unwrap();
+    let connector = connector(
+        "/bin/sh",
+        &["-c", case["script"].as_str().unwrap(), &file],
+        json!({}),
+    );
+    connector.start().await.unwrap();
+    screen_with(&connector, case["ready"].as_str().unwrap()).await;
+    connector.stop().await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), case["saved"]);
+}
+
 /// The hangup comes first, so a child can put its affairs in order.
 #[tokio::test]
 async fn a_child_may_act_on_the_hangup() {
@@ -456,7 +475,7 @@ async fn a_blocked_write_does_not_block_stopping() {
 async fn a_command_that_does_not_exist() {
     let dir = short_dir();
     let connector = connector(&socket_in(&dir, "missing-binary"), &[], json!({}));
-    assert_err(connector.start().await, "spawn");
+    assert_err(connector.start().await, "cannot run");
     assert!(!connector.is_connected());
 }
 

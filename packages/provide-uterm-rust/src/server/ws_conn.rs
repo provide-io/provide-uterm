@@ -596,7 +596,11 @@ impl Screens for SessionScreens {
     }
 
     async fn ask(&self) {
-        self.hub.request_snapshot(&self.worker_id).await;
+        if let Some(browser) = self.browser.get().and_then(Weak::upgrade) {
+            self.hub
+                .request_screen_for(&self.worker_id, &BrowserConn::from_arc(browser))
+                .await;
+        }
     }
 }
 

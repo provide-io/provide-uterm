@@ -32,7 +32,7 @@ public sealed partial class UtermServer
     private async Task<(Principal? P, SessionDefinition? Def, IResult? Error)> TryGatedSession(
         HttpContext ctx, string sessionId, string cap, bool atTerminal = false)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!SessionPathId(sessionId))
         {
             return (null, null, DetailError(422, "invalid session_id"));
         }
@@ -55,7 +55,7 @@ public sealed partial class UtermServer
 
     private async Task<(Principal? P, IResult? Error)> TryReadableSession(HttpContext ctx, string sessionId, bool toAnalyze = false)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!SessionPathId(sessionId))
         {
             return (null, DetailError(422, "invalid session_id"));
         }

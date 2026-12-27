@@ -23,6 +23,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -420,7 +421,7 @@ func (row leaseRow) play(t *testing.T) leaseRow {
 // once the lease is taken. Here it waits for the lease and is told before it has the
 // place (hub.ConnectionManager.RegisterWorker), so that nobody ever stands there untold.
 func TestWorkerLeaseCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/workerlease_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "workerlease_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

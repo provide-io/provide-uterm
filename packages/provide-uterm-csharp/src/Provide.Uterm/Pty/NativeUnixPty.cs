@@ -105,6 +105,12 @@ internal static class NativeUnixPty
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawn_file_actions_addclose(IntPtr fileActions, int fildes);
 
+    [DllImport("libc")]
+    private static extern int posix_spawn_file_actions_addchdir_np(IntPtr fileActions, string path);
+
+    [DllImport("libc")]
+    private static extern int posix_spawn_file_actions_addclosefrom_np(IntPtr fileActions, int first);
+
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawnattr_init(IntPtr attr);
 
@@ -178,7 +184,7 @@ internal static class NativeUnixPty
     /// </summary>
     /// <exception cref="ProgramStartException">There is no such program, or it cannot be run.</exception>
     internal static SafeUnixFdStream Spawn(
-        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false)
+        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false)
     {
         var ws = SizeOf(cols, rows);
         if (openpty(out var master, out var slave, IntPtr.Zero, IntPtr.Zero, ref ws) != 0)
@@ -242,12 +248,16 @@ internal static class NativeUnixPty
                 throw new InvalidOperationException("posix_spawn_file_actions setup failed");
             }
 
+            if (switching && (posix_spawn_file_actions_addchdir_np(actionsMem, "/") != 0 ||
+                posix_spawn_file_actions_addclosefrom_np(actionsMem, 3) != 0))
+                throw new InvalidOperationException("cannot isolate the PTY program");
+
             argv = BuildTexts(argTexts);
             envp = BuildTexts(envTexts);
             var rc = posix_spawn(out var pid, file, actionsMem, attrMem, argv, envp);
             if (rc != 0)
             {
-                throw new ProgramStartException(file, Marshal.GetPInvokeErrorMessage(rc));
+                throw new ProgramStartException(file, Marshal.GetPInvokeErrorMessage(rc), rc);
             }
 
             return new SafeUnixFdStream(master, slave, new UnixChild(pid));
@@ -357,11 +367,12 @@ internal static class NativeUnixPty
 }
 
 /// <summary>A program that could not be started.</summary>
-internal sealed class ProgramStartException(string file, string reason) : Exception($"cannot start {file}: {reason}")
+internal sealed class ProgramStartException(string file, string reason, int error = 0) : Exception($"cannot start {file}: {reason}")
 {
     internal string File { get; } = file;
 
     internal string Reason { get; } = reason;
+    internal int Error { get; } = error;
 }
 
 /// <summary>
@@ -442,6 +453,7 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
 
     private readonly object _lock = new();
     private int _slave = slave;
+    private int _hungUp;
     private bool _disposed;
 
     /// <summary>Whether everything the program said has been read, and it has gone.</summary>
@@ -484,7 +496,7 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         }
     }
 
-    private int ReadOnce(Span<byte> buffer)
+    internal int ReadOnce(Span<byte> buffer)
     {
         lock (_lock)
         {
@@ -533,7 +545,7 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         }
     }
 
-    private int WriteOnce(ReadOnlySpan<byte> buffer)
+    internal int WriteOnce(ReadOnlySpan<byte> buffer)
     {
         lock (_lock)
         {
@@ -563,7 +575,11 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     /// <summary>Tell the program that its terminal goes away. What it still says can be read.</summary>
-    internal void HangUp() => child.Send(UnixChild.HangUp, toAll: false);
+    internal void HangUp()
+    {
+        // The share command can already have requested the final output.
+        if (Interlocked.Exchange(ref _hungUp, 1) == 0) child.Send(UnixChild.HangUp, toAll: false);
+    }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
@@ -574,39 +590,59 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         _slave = -1;
     }
 
-    /// <summary>
-    /// Close the terminal, once. That is before the program is waited for: one that has ended
-    /// may still wait for somebody to read what it said.
-    /// </summary>
-    private bool CloseTerminal(int signal, bool toAll)
+    /// <summary>Give one caller exclusive use of the descriptors for shutdown.</summary>
+    private bool BeginShutdown()
     {
         lock (_lock)
         {
             if (_disposed) return false;
             _disposed = true;
-            child.Send(signal, toAll);
-            _ = close(master);
-            CloseSlave();
             return true;
         }
     }
 
+    private void FinishShutdown()
+    {
+        child.Send(UnixChild.Killed, toAll: true);
+        _ = close(master);
+        CloseSlave();
+    }
+
     /// <summary>
-    /// End the program as a terminal that goes away does, and give it a second to put its
-    /// things in order. Then it and all of its group are ended.
+    /// Send the program a hangup and let it finish before closing the master.
+    /// Closing it earlier can deliver a second hangup during cleanup.
     /// </summary>
     public async Task EndAsync()
     {
-        if (!CloseTerminal(UnixChild.HangUp, toAll: false)) return;
-        for (var looked = 0; looked < Looks && !child.HasEnded(); looked++) await Task.Delay(Look).ConfigureAwait(false);
-        child.Send(UnixChild.Killed, toAll: true);
+        if (!BeginShutdown()) return;
+        try
+        {
+            HangUp();
+            var discard = new byte[4096];
+            for (var looked = 0; looked < Looks && !child.HasEnded(); looked++)
+            {
+                // Unread output can delay exit on macOS. The master is nonblocking.
+                _ = read(master, ref discard[0], discard.Length);
+                await Task.Delay(Look).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            FinishShutdown();
+        }
+
         for (var until = DateTime.UtcNow + LongestEnd; !child.IsWaitedFor() && DateTime.UtcNow < until;) await Task.Delay(5).ConfigureAwait(false);
     }
 
     /// <summary>End the program, all of its group and the terminal at once.</summary>
     protected override void Dispose(bool disposing)
     {
-        if (CloseTerminal(UnixChild.Killed, toAll: true)) SpinWait.SpinUntil(child.IsWaitedFor, LongestEnd);
+        if (BeginShutdown())
+        {
+            FinishShutdown();
+            SpinWait.SpinUntil(child.IsWaitedFor, LongestEnd);
+        }
+
         base.Dispose(disposing);
     }
 

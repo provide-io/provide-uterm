@@ -22,8 +22,8 @@ import {
 } from "node:http";
 import { promisify } from "node:util";
 import { brotliDecompress, gunzip, inflate, inflateRaw, zstdDecompress } from "node:zlib";
+import { parseJson } from "../control-channel/index.ts";
 import { LOOPBACK } from "../defaults/index.ts";
-import { pyStr } from "../pycompat/index.ts";
 import { pyRoundTo } from "../pycompat/rounding.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { CHANNEL_DATA, CHANNEL_HTTP, encodeControl, encodeFrame } from "../tunnel/index.ts";
@@ -150,11 +150,6 @@ interface Forwarded {
   body: Uint8Array;
 }
 
-/** Python's `bool`, of a value that came as JSON. */
-function truthy(value: unknown): boolean {
-  return typeof value === "object" && value !== null ? Object.keys(value).length > 0 : Boolean(value);
-}
-
 /** What one run of `uterm-ts inspect` is. */
 export class InspectProxy {
   readonly #tunnel: TunnelSocket;
@@ -218,24 +213,24 @@ export class InspectProxy {
     }
   }
 
-  async #act(action: Record<string, unknown>): Promise<void> {
+  async #act(action: InspectCommand): Promise<void> {
     const gate = this.#gate;
     if (action.type === "http_action") {
       const logger = getLogger("provide.uterm.cli");
-      const id = pyStr(action.id ?? "");
+      const { id } = action;
       const decision = parseActionMessage(action, {
         headersDenied: (names) => logger.warn({ names }, "intercept_headers_denied"),
-        invalidBody: () => logger.warn({ id }, "intercept_invalid_body"),
+        invalidBody: () => logger.warn({}, "intercept_invalid_body"),
       });
       if (!gate.resolve(id, decision)) {
-        logger.warn({ id }, "intercept_unknown_id");
+        logger.warn({}, "intercept_unknown_id");
       }
       return;
     }
     if (action.type === "http_intercept_toggle") {
-      gate.enabled = truthy(action.enabled);
+      gate.enabled = action.enabled;
     } else {
-      gate.inspectEnabled = truthy(action.enabled ?? true);
+      gate.inspectEnabled = action.enabled;
       gate.enabled &&= gate.inspectEnabled;
     }
     if (!gate.enabled) {
@@ -409,23 +404,34 @@ export class InspectProxy {
   }
 }
 
-/** What viewers send as text, besides frames. */
-const ACTIONS: ReadonlySet<unknown> = new Set(["http_action", "http_intercept_toggle", "http_inspect_toggle"]);
+type InspectCommand =
+  | { type: "http_intercept_toggle" | "http_inspect_toggle"; enabled: boolean }
+  | { type: "http_action"; id: string; action: "forward" | "drop" | "modify" };
+
+function isCommand(value: unknown): value is InspectCommand {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { type, id, action, enabled, headers, body_b64: body } = value as Record<string, unknown>;
+  if (type === "http_intercept_toggle" || type === "http_inspect_toggle") return typeof enabled === "boolean";
+  if (type !== "http_action" || typeof id !== "string" || id.length === 0) return false;
+  if (action === "forward" || action === "drop") return true;
+  if (action !== "modify") return false;
+  if (headers !== undefined) {
+    if (typeof headers !== "object" || headers === null || Array.isArray(headers)) return false;
+    if (!Object.values(headers).every((item) => typeof item === "string")) return false;
+  }
+  return body === undefined || (typeof body === "string" && Buffer.from(body, "base64").toString("base64") === body);
+}
 
 /** What a viewer asks for with `message`, or nothing. */
-export function actionOf(message: Uint8Array | string): Record<string, unknown> | undefined {
+export function actionOf(message: Uint8Array | string): InspectCommand | undefined {
   const frame = typeof message === "string" ? undefined : frameOf(message);
   const text = typeof message === "string" ? message : frame?.channel === CHANNEL_HTTP ? frame.payload : undefined;
   if (text === undefined) {
     return undefined;
   }
   try {
-    const action: unknown = JSON.parse(
-      typeof text === "string" ? text : new TextDecoder("utf-8", { fatal: true }).decode(text),
-    );
-    return typeof action === "object" && action !== null && ACTIONS.has((action as Record<string, unknown>).type)
-      ? (action as Record<string, unknown>)
-      : undefined;
+    const action = parseJson(typeof text === "string" ? text : new TextDecoder("utf-8", { fatal: true }).decode(text));
+    return isCommand(action) ? action : undefined;
   } catch {
     return undefined;
   }

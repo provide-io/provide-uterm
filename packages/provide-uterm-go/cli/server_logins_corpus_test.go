@@ -15,11 +15,12 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func loginsCorpus(t *testing.T, section string, rows any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/serverlogins_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "serverlogins_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

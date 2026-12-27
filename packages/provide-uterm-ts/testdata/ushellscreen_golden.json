@@ -1,4 +1,26 @@
 {
+  "modes": [
+    {
+      "configured": "open",
+      "set_before": null,
+      "welcome": "open"
+    },
+    {
+      "configured": "hijack",
+      "set_before": null,
+      "welcome": "hijack"
+    },
+    {
+      "configured": "open",
+      "set_before": "hijack",
+      "welcome": "hijack"
+    },
+    {
+      "configured": "hijack",
+      "set_before": "open",
+      "welcome": "open"
+    }
+  ],
   "lines": 100,
   "chars": 163840,
   "clear": "\u001b[2J\u001b[H",

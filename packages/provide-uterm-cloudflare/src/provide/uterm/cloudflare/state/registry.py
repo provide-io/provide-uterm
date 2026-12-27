@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Fleet-wide session registry backed by Cloudflare KV.
 
 Each Durable Object instance writes its session status to KV under the key
@@ -11,9 +15,9 @@ stale for the global network, but <1s for requests routed to the same colo.
 from __future__ import annotations
 
 import json
-import logging
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
 from provide.uterm.session_entry import TUNNEL_SECRETS, without_secrets
 
 from provide.uterm.json_nesting import loads
@@ -21,7 +25,7 @@ from provide.uterm.json_nesting import loads
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 SESSION_KEY_PREFIX = "session:"
 KV_REFRESH_S = 60  # alarm reschedule interval for KV heartbeat (exported)
@@ -161,7 +165,7 @@ async def update_kv_session(
         # Entries are deleted with their session.
         await kv.put(key, json.dumps(status, ensure_ascii=True))
     except Exception as exc:
-        logger.debug("kv put %s failed: %s", key, exc)
+        logger.debug("kv put %s failed: %s", key, type(exc).__name__)
         return False
     return True
 
@@ -177,7 +181,7 @@ async def read_entry(kv: Any, key: str) -> dict[str, Any] | None:
     try:
         raw = await kv_text(kv, key)
     except Exception as exc:
-        logger.warning("kv get %s failed, its status is not written: %s", key, exc)
+        logger.warning("kv get %s failed, its status is not written: %s", key, type(exc).__name__)
         return None
     if raw is None:
         return {}
@@ -198,7 +202,7 @@ async def get_kv_session(env: Any, worker_id: str) -> dict[str, Any] | None:
         raw = await kv_text(kv, key)
         return loads(raw) if raw is not None else None
     except Exception as exc:
-        logger.debug("kv get %s failed: %s", key, exc)
+        logger.debug("kv get %s failed: %s", key, type(exc).__name__)
         return None
 
 
@@ -234,7 +238,7 @@ async def delete_kv_session(env: Any, worker_id: str) -> None:
     try:
         await kv.delete(key)
     except Exception as exc:
-        logger.debug("kv delete %s failed: %s", key, exc)
+        logger.debug("kv delete %s failed: %s", key, type(exc).__name__)
 
 
 def _public_session_row(entry: dict[str, Any]) -> dict[str, Any]:
@@ -258,7 +262,7 @@ async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
     try:
         keys = await kv_keys(kv, SESSION_KEY_PREFIX)
     except Exception as exc:
-        logger.warning("kv list failed: %s", exc)
+        logger.warning("kv list failed: %s", type(exc).__name__)
         return []
 
     sessions: list[dict[str, Any]] = []
@@ -270,5 +274,5 @@ async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
                 if isinstance(entry, dict):
                     sessions.append(_public_session_row(entry))
         except Exception as exc:
-            logger.debug("kv get %s failed: %s", key_name, exc)
+            logger.debug("kv get %s failed: %s", key_name, type(exc).__name__)
     return sessions

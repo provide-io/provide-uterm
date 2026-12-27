@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import hashlib
 import time
@@ -33,6 +34,7 @@ class SshSessionConnector(SessionConnector):
     _VALID_CONFIG_KEYS: frozenset[str] = frozenset(
         {
             "host",
+            "encoding",
             "port",
             "username",
             "password",
@@ -79,6 +81,11 @@ class SshSessionConnector(SessionConnector):
         unknown = set(config) - self._VALID_CONFIG_KEYS
         if unknown:
             raise ValueError(f"unknown ssh connector_config keys: {sorted(unknown)}")
+        encoding = config.get("encoding", "utf-8")
+        if encoding not in ("utf-8", "cp437"):
+            raise ValueError("ssh connector_config.encoding must be 'utf-8' or 'cp437'")
+        self._encoding: str = encoding
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         client_keys = SshSessionConnector._load_client_keys(config)
         self._session_id = session_id
         self._display_name = display_name
@@ -208,6 +215,7 @@ class SshSessionConnector(SessionConnector):
         self._conn = conn
         self._process = process
         self._stdin = process.stdin
+        self._decoder.reset()
         self._stdout = process.stdout
         self._connected = True
 
@@ -246,11 +254,12 @@ class SshSessionConnector(SessionConnector):
             logger.warning("ssh_connector receive failed: %s", exc)
             data = b""
         if not data:
-            self._connected = False  # the shell has ended, or the connection is lost
-            return []
-        payload = data.encode("latin-1", errors="replace") if isinstance(data, str) else data
+            self._connected = False
+        payload = data.encode(self._encoding, errors="replace") if isinstance(data, str) else data
         self._bytes_received += len(payload)
-        text = decode_cp437(payload)
+        text = decode_cp437(payload) if self._encoding == "cp437" else self._decoder.decode(payload, final=not data)
+        if not text:
+            return []
         self._screen_buffer = (self._screen_buffer + text)[-32_000:]
         self._banner = f"Received {self._bytes_received} bytes from SSH upstream."
         return [{"type": "term", "data": text, "ts": time.time()}, self._snapshot()]
@@ -259,7 +268,7 @@ class SshSessionConnector(SessionConnector):
         stdin = self._stdin
         if self.is_connected() and stdin is not None:
             try:
-                stdin.write(data.encode("utf-8", errors="replace"))
+                stdin.write(data.encode(self._encoding, errors="replace"))
                 await stdin.drain()
             except Exception as exc:
                 logger.warning("ssh_connector send failed: %s", exc)

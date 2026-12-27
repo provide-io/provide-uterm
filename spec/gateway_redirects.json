@@ -1,0 +1,8 @@
+{
+  "max_bytes": 8192,
+  "accepted": ["/", "/next?room=1", "/next%20room?q=%23", "/abc?x=?"],
+  "rejected": [
+    "", "relative", "//other", "/next?url=ws://other", "/a#b", "/a b",
+    "/\u0000", "/\t", "/\r\n", "/\u007f", "/\u0080", "/\u008a", "/q?x=\u009f"
+  ]
+}

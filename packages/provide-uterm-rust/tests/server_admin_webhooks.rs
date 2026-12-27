@@ -303,11 +303,13 @@ async fn a_delivery_belongs_to_the_trace_it_was_asked_for_in() {
     let mut receiver = Receiver::start(|_| status(200)).await;
     let rig = rig(config(), Names::of(&[])).await;
     let trace = format!("00-{}-{}-01", "4b".repeat(16), "c7".repeat(8));
+    let unsampled = format!("00-{}-{}-00", "4b".repeat(16), "c7".repeat(8));
     let zeros = format!("00-{}-{}-01", "0".repeat(32), "0".repeat(16));
     let (trace, zeros) = (trace.as_str(), zeros.as_str());
     let bearer = format!("Bearer {}", rig.server.tokens.operator);
     for (sent, delivered) in [
         (Some(trace), Some(trace)),
+        (Some(unsampled.as_str()), Some(unsampled.as_str())),
         // What is no trace is not made one, and none lasts past its request.
         (Some(zeros), None),
         (Some("00-short-1-01"), None),

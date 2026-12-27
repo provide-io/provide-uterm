@@ -46,13 +46,13 @@ Session ids
 from __future__ import annotations
 
 import asyncio
-import logging
 import re
 import secrets
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from provide.telemetry import get_logger
 from provide.uterm.server.connector_secrets import display_url
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from provide.uterm.server.pam_tunnel import PamTunnelBridge
     from provide.uterm.server.registry import SessionRegistry
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Fire-and-forget tasks (the capture-owner hook call). A task that loses all
 # references can be GC'd before it completes, so each is held here until it

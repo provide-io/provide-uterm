@@ -3,7 +3,7 @@
 
 //! Per-worker state (Go `hub/models.go`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -180,6 +180,11 @@ pub struct WorkerTermState {
     /// Whether the current socket's `worker_hello` was processed, so that
     /// `input_mode` is no longer just the default.
     pub hello_applied: bool,
+    /// Browsers waiting for the current worker's screen.
+    pub(super) awaiting_screen: HashSet<BrowserConn>,
+    pub(super) screen_asked_at: Option<f64>,
+    pub(super) screen_timer: Option<tokio_util::sync::CancellationToken>,
+    pub(super) turns: super::turns::Turns,
     /// The newest screen, unredacted.
     pub last_snapshot: Option<Arc<Event>>,
     /// Recent events, redacted, oldest first.
@@ -230,6 +235,10 @@ impl WorkerTermState {
             input_mode: InputMode::Hijack,
             input_mode_set_by_operator: false,
             hello_applied: false,
+            turns: super::turns::Turns::default(),
+            awaiting_screen: HashSet::new(),
+            screen_asked_at: None,
+            screen_timer: None,
             last_snapshot: None,
             events: VecDeque::new(),
             event_seq: 0,
@@ -312,9 +321,31 @@ impl WorkerTermState {
         self.bump_generation();
     }
 
+    pub(super) fn cancel_screen_timer(&mut self) {
+        if let Some(timer) = self.screen_timer.take() {
+            timer.cancel();
+        }
+    }
+
+    pub(super) fn stop_waiting(&mut self, ws: &BrowserConn) {
+        self.turns.leave(ws);
+        if self.awaiting_screen.remove(ws)
+            && self.awaiting_screen.is_empty()
+            && self.screen_timer.is_some()
+        {
+            self.cancel_screen_timer();
+            self.screen_asked_at = None;
+        }
+    }
+
     /// Detaches `worker` if it is still the current socket.
     pub(super) fn detach_worker(&mut self, worker: &WorkerConn) {
         if self.worker_ws.as_ref() == Some(worker) {
+            if self.is_tunnel_worker {
+                self.last_snapshot = None;
+            }
+            self.cancel_screen_timer();
+            self.turns.clear();
             self.worker_ws = None;
             self.bump_generation();
         }
@@ -327,8 +358,15 @@ impl WorkerTermState {
         arrival: Arrival,
         is_tunnel: bool,
     ) -> Option<WorkerConn> {
+        self.cancel_screen_timer();
+        self.awaiting_screen.clear();
+        self.screen_asked_at = None;
         let before = self.worker_ws.replace(ws.clone());
         if before.as_ref() != Some(ws) {
+            self.turns.clear();
+            if self.is_tunnel_worker || is_tunnel {
+                self.last_snapshot = None;
+            }
             self.bump_generation();
         }
         self.worker_arrival = arrival;

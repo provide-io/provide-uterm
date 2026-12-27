@@ -12,6 +12,7 @@ flow to telemetry/logs.
 from __future__ import annotations
 
 import re
+from unittest.mock import patch
 
 from provide.uterm.annotation._detector import PatternDetector
 from provide.uterm.annotation._models import DetectionRule
@@ -78,7 +79,9 @@ class TestDetectorDescriptionFallback:
             category="credentials",
         )
         detector = PatternDetector(rules=[leaky_rule])
-        results = detector.detect("read", f"export KEY={secret}", seq=3)
+        with patch("provide.uterm.annotation._detector.logger", create=True) as logger:
+            results = detector.detect("read", f"export KEY={secret}", seq=3)
+        logger.warning.assert_called_once_with("annotation_invalid_description_template")
         assert len(results) == 1
         description = results[0].description
         # The secret substring must be absent from the description.

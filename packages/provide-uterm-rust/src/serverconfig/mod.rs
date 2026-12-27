@@ -54,7 +54,7 @@ pub use profiles::{
     ConnectionProfile, FileProfileStore, ProfileConnector, ProfileError, ProfileVisibility,
     MAX_PROFILE_STORE_BYTES,
 };
-pub use root::{InvalidFramePolicy, UtermServerConfig};
+pub use root::{InvalidFramePolicy, JoinScreenTimeout, UtermServerConfig};
 pub use sections::{
     AuditConfig, ControlChannelMode, ControlPlaneBackend, ControlPlaneConfig, CookieSameSite,
     Environment, GovernanceConfig, GraphicalTargetConfig, ProfileStoreConfig, RecordingConfig,

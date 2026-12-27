@@ -3,24 +3,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 
-"""I/O, broadcast, and alarm mixin for SessionRuntime.
-
-Provides ``_SessionRuntimeIoMixin`` with request helpers, hijack state
-broadcast, worker I/O, and the alarm handler.
-"""
+"""SessionRuntime request handling, broadcasts, worker I/O and alarms."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
-import logging
 import secrets
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.telemetry import get_tracer
+from provide.telemetry import get_logger, get_tracer
+from provide.uterm.cloudflare._session_ids import is_a_shell, is_generated_shell
 from provide.uterm.cloudflare.api._body import read_text
 from provide.uterm.cloudflare.auth.visitor import READS_TOO_SLOWLY
 
@@ -74,7 +70,7 @@ if TYPE_CHECKING:
     from .flow_control import FlowController
 
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 _WORKER_SEND_TIMEOUT_S = 5.0
@@ -147,6 +143,7 @@ class _SessionRuntimeIoMixin:
         browser_resume_tokens: dict[str, str]
         worker_ws: Any
         _credentials_at: float
+        turns: Any
         _alarm_at: float | None
         _entry_lock: Any
         _ushell: SessionShell | None
@@ -183,6 +180,7 @@ class _SessionRuntimeIoMixin:
         async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None: ...
         def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
         def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]: ...
+        def _tunnel_changed(self, ws: CFWebSocket | None, *, joining: bool) -> None: ...
         def wake_at(self, at: float) -> None: ...
         def hang_up(self, ws: CFWebSocket, end: End) -> None: ...
 
@@ -195,6 +193,9 @@ class _SessionRuntimeIoMixin:
     async def register_worker_socket(self, ws: CFWebSocket) -> bool:
         """Install a new worker generation and reapply an active pause first."""
         async with self.input_delivery_guard():
+            if self._deleted_at is not None:
+                ws.close(1001, "session deleted")
+                return False
             generation = self._socket_worker_generation(ws) or secrets.token_urlsafe(18)
             if self.worker_ws is ws and self._worker_generation == generation:
                 return True
@@ -216,7 +217,9 @@ class _SessionRuntimeIoMixin:
                         timeout=_WORKER_SEND_TIMEOUT_S,
                     )
                 except Exception as exc:
-                    logger.warning("replacement worker pause failed worker_id=%s: %s", self.worker_id, exc)
+                    logger.warning(
+                        "replacement worker pause failed worker_id=%s: %s", self.worker_id, type(exc).__name__
+                    )
                     with contextlib.suppress(Exception):
                         ws.close(1011, "failed to restore active lease")
                     return False
@@ -235,6 +238,7 @@ class _SessionRuntimeIoMixin:
                 with contextlib.suppress(Exception):
                     ws._ut_role = "worker"  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
                     ws._ut_worker_generation = generation  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            self._tunnel_changed(old_worker, joining=True)
             self.worker_ws = ws
             self._worker_generation = generation
             self.store.save_worker_generation(self.worker_id, generation)
@@ -255,9 +259,7 @@ class _SessionRuntimeIoMixin:
                     else:
                         ws.close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
                 return False
-            # A hibernation callback may wrap the same edge WebSocket in a new
-            # Python proxy. The server-issued generation, not proxy identity,
-            # determines whether it is the current worker.
+            # After hibernation a new proxy can wrap the same socket. Check its generation.
             self.worker_ws = ws
             return True
 
@@ -267,6 +269,7 @@ class _SessionRuntimeIoMixin:
             generation = self._socket_worker_generation(ws)
             if not generation or generation != self._worker_generation:
                 return False
+            self._tunnel_changed(ws, joining=False)
             self.worker_ws = None
             self._worker_generation = None
             self.store.save_worker_generation(self.worker_id, None)
@@ -279,6 +282,7 @@ class _SessionRuntimeIoMixin:
         the caller after this method releases the delivery guard.
         """
         ws_id = self.ws_key(ws)
+        self.turns.leave(ws_id)
         released = False
         async with self.input_delivery_guard():
             self._restore_browser_identity(ws)
@@ -302,10 +306,6 @@ class _SessionRuntimeIoMixin:
             await end_shell(self)
         return released
 
-    # ------------------------------------------------------------------
-    # State restore (called from SessionRuntime.__init__)
-    # ------------------------------------------------------------------
-
     def _restore_state(self) -> None:
         saved_meta = self.store.load_session_meta(self.worker_id)
         if saved_meta is not None:
@@ -316,12 +316,14 @@ class _SessionRuntimeIoMixin:
         invites = self.store.load_tunnel_invite_state(self.worker_id) or {}
         self._credentials_at = float(invites.get("_credentials_at") or 0.0)
         self._alarm_at = invites.get("_alarm_at")
+        # Generated shells wait for the registry to supply the configured input mode.
+        if is_a_shell(self.worker_id) and not is_generated_shell(self.worker_id):
+            self.input_mode = "open"
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
         deleted_at = row.get("deleted_at")
-        # Durable Object SQL exposes NULL as Pyodide's JsNull proxy rather than
-        # Python None.  Treat only real numeric timestamps as tombstones.
+        # Only numeric timestamps are tombstones. SQL NULL arrives as a Pyodide JsNull proxy.
         if isinstance(deleted_at, (float, int)):
             self._deleted_at = float(deleted_at)
             # An earlier version left the session's data where it was.
@@ -418,6 +420,8 @@ class _SessionRuntimeIoMixin:
         async with self._entry_lock:
             if self._deleted_at is not None:
                 return True
+            if is_generated_shell(self.worker_id) and not is_described(self.meta):
+                return False
             done = await update_kv_session(
                 self.env,
                 self.worker_id,
@@ -485,7 +489,7 @@ class _SessionRuntimeIoMixin:
         try:
             await asyncio.wait_for(self.send_ws(worker, payload), timeout=_WORKER_SEND_TIMEOUT_S)
         except Exception as exc:
-            logger.warning("worker send failed worker_id=%s: %s", self.worker_id, exc)
+            logger.warning("worker send failed worker_id=%s: %s", self.worker_id, type(exc).__name__)
             if self.worker_ws is worker:
                 self.worker_ws = None
             with contextlib.suppress(Exception):

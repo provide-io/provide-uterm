@@ -13,9 +13,11 @@ namespace Provide.Uterm.Platform;
 /// </summary>
 internal static class UnixFiles
 {
-    internal readonly record struct Found(int Mode, uint User, long Size)
+    internal readonly record struct Found(int Mode, uint User, long Size, ulong Inode)
     {
         private const int TypeMask = 0xF000;
+
+        public bool IsSocket => (Mode & TypeMask) == 0xC000;
 
         public bool IsRegular => (Mode & TypeMask) == 0x8000;
 
@@ -91,8 +93,8 @@ internal static class UnixFiles
         if (ask(said) != 0) return (default, Marshal.GetLastPInvokeError());
         // struct stat of macOS, and struct statx, which is the same for every Linux.
         return (Mac
-            ? new Found(BitConverter.ToUInt16(said, 4), BitConverter.ToUInt32(said, 16), BitConverter.ToInt64(said, 96))
-            : new Found(BitConverter.ToUInt16(said, 28), BitConverter.ToUInt32(said, 20), BitConverter.ToInt64(said, 40)), 0);
+            ? new Found(BitConverter.ToUInt16(said, 4), BitConverter.ToUInt32(said, 16), BitConverter.ToInt64(said, 96), BitConverter.ToUInt64(said, 8))
+            : new Found(BitConverter.ToUInt16(said, 28), BitConverter.ToUInt32(said, 20), BitConverter.ToInt64(said, 40), BitConverter.ToUInt64(said, 32)), 0);
     }
 
     private const int CurrentDirectory = -100;

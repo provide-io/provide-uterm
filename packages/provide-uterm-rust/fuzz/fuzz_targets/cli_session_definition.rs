@@ -7,9 +7,9 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use provide_uterm::cli::{create_definition, update_definition};
 use provide_uterm::connectors::registered_types;
 use provide_uterm::recording::{InMemoryStore, Store as _};
+use provide_uterm::server::{create_definition, update_definition};
 use provide_uterm::serverconfig::Visibility;
 use serde_json::{Map, Value};
 

@@ -13,13 +13,13 @@ the mixin modules in this package.
 from __future__ import annotations
 
 import asyncio
-import logging
 import secrets
 import time
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from provide.telemetry import get_tracer
+from provide.telemetry import get_logger, get_tracer
+from provide.uterm.cloudflare._session_ids import is_a_shell
 
 from provide.uterm.json_nesting import loads
 
@@ -52,7 +52,7 @@ from .lifecycle import _LifecycleMixin
 from .withdrawal import _WithdrawalMixin
 from .ws_helpers import _WsHelperMixin
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 # How long what the registry said of this session is believed.
@@ -81,7 +81,10 @@ class SessionRuntime(
 
     def __init__(self, ctx: Any, env: Any):
         super().__init__(ctx, env)
+        from provide.uterm.cloudflare.turns import Turns
+
         self.config = CloudflareConfig.from_env(env)
+        self.turns = Turns(self)
         sql_exec = getattr(getattr(ctx, "storage", object()), "sql", None)
         if sql_exec is None or not hasattr(sql_exec, "exec"):
             raise RuntimeError("Durable Object sqlite storage is required")
@@ -210,17 +213,27 @@ class SessionRuntime(
             return
         self._entry_due_at = now + _ENTRY_TTL_S
         self._learn_credentials(entry)
-        # Kept nowhere else, and so read with the tokens each time.
-        self.meta["presence"] = bool(entry.get("presence"))
-        if is_described(self.meta):
+        if not is_described(self.meta) and is_described(entry):
+            self._learn_what_it_is(entry)
             return
-        if not is_described(entry):
+        self._learn_turn_settings(entry)
+        if not is_described(self.meta):
             # What a worker's connection left there says nothing of the session.
             self._entry_due_at = now + _ENTRY_RETRY_S
-            return
-        self._learn_what_it_is(entry)
+
+    def _learn_turn_settings(self, entry: dict[str, Any]) -> None:
+        # Kept nowhere else, and so read with the tokens each time.
+        from provide.uterm.cloudflare.turns import FIELDS, problem
+
+        self.meta["presence"] = entry.get("presence") is True and problem(entry) is None
+        self.turns.overrides = {k: entry[k] for k in FIELDS[1:] if k in entry}
+        if not self.meta["presence"]:
+            self.turns.reset()
 
     def _learn_what_it_is(self, entry: dict[str, Any]) -> None:
+        self._learn_turn_settings(entry)
+        if is_a_shell(self.worker_id):
+            self.input_mode = "open" if entry.get("input_mode", "open") == "open" else "hijack"
         self.meta = {
             "display_name": entry.get("display_name") or self.worker_id,
             "connector_type": entry.get("connector_type") or "unknown",
@@ -229,7 +242,7 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
             "tenant_id": entry.get("tenant_id"),
-            "presence": bool(entry.get("presence")),
+            "presence": self.meta["presence"],
         }
 
     def _learn_credentials(self, entry: dict[str, Any]) -> None:
@@ -253,6 +266,8 @@ class SessionRuntime(
 
     def _store_what_it_is(self) -> None:
         if is_described(self.meta) and not self._meta_stored:
+            if is_a_shell(self.worker_id):
+                self.store.save_input_mode(self.worker_id, self.input_mode)
             self.store.save_session_meta(self.worker_id, self.meta)
             self._meta_stored = True
 
@@ -266,7 +281,7 @@ class SessionRuntime(
             raw = await kv_text(kv, f"session:{self.worker_id}")
             entry = loads(raw) if raw is not None else {}
         except Exception as exc:
-            logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
+            logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, type(exc).__name__)
             self._registry_unreadable = True
             return None
         if isinstance(entry, dict) and is_outdated(entry, self._credentials_at):

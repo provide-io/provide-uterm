@@ -18,6 +18,13 @@ the Go, C# and TypeScript ports. The crate is `provide-uterm`, the library is
 
 ## Install
 
+To use this checkout from another Cargo project, point Cargo at the crate
+directory. For example, with the checkout beside your project, run
+`cargo add --path ../provide-uterm/packages/provide-uterm-rust` in your project.
+Use `provide_uterm` in Rust imports.
+
+For a published release, use the registry commands below.
+
 ```bash
 cargo add provide-uterm       # the library
 cargo install provide-uterm   # the binaries
@@ -30,6 +37,19 @@ the whole server sets up a session of those two, since they reach its machine. W
 [`tokio`](https://docs.rs/tokio), and JSON is
 [`serde_json`](https://docs.rs/serde_json)'s: most programs need both beside
 this crate.
+
+## Logging and tracing
+
+The library uses `provide-telemetry` for logging and W3C trace context. If your
+application configures logging, add `provide-telemetry = "0.12"` to its
+dependencies and call `provide_telemetry::logger::configure_logging` once at
+startup. To direct logs to a writer owned by the application, use
+`provide_telemetry::set_log_output`. Both settings apply to the process.
+
+The HTTP server reads the caller’s trace context. For example, a session
+webhook registered with a valid `traceparent` carries the trace and span IDs
+into the background delivery task. The server omits invalid or all-zero IDs
+from outbound trace headers.
 
 ## Examples
 
@@ -134,6 +154,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+Use `config.clone()` to copy server settings in memory. This preserves whether
+the operator supplied `server.public_base_url`, which the SSH gateway requires.
+`config.to_value()` exports the effective settings, including an inferred URL
+and cleartext secrets. Reading that document back treats the URL as explicit.
+Keep exports out of logs.
 
 ### Take over a session with the HTTP client
 
@@ -360,6 +386,12 @@ floor and the supply-chain checks; `make fuzz-smoke` runs each fuzz target
 briefly, and `make mutation-gate` changes the security-critical modules one
 operator at a time and fails if the tests do not notice. Porting rules are in
 [`PORTING.md`](https://github.com/provide-io/provide-uterm/blob/main/packages/provide-uterm-rust/PORTING.md).
+
+The `server_browser_frame` and `server_worker_frame` fuzz targets open a
+loopback TCP connection for each input. On shared hosts, set
+`UTERM_FUZZ_SOCKET_DELAY_MS` to an integer from 1 to 1000 to pause before
+each connection. For example, 20 limits each process to at most 50 new
+connections per second. By default there is no pause.
 
 ## Licence
 

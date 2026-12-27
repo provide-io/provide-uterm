@@ -246,8 +246,8 @@ func TestInspectSendHTTPDropsUnencodableEvent(t *testing.T) {
 }
 
 func TestActionRIDFractionalNumber(t *testing.T) {
-	if got := actionRID(1.5); got != "1.5" {
-		t.Fatalf("actionRID(1.5) = %q", got)
+	if _, ok := decodeActionMessage(true, []byte(`{"type":"http_action","id":1.5,"action":"forward"}`)); ok {
+		t.Fatal("accepted fractional request id")
 	}
 }
 
@@ -407,29 +407,6 @@ func TestBridgeProxyStopsWhenTheBrowserIsGone(t *testing.T) {
 	defer c.CloseNow() //nolint:errcheck // test cleanup
 	if _, _, err := c.Read(ctx); err == nil {
 		t.Fatal("output reached a browser whose socket was closed")
-	}
-}
-
-// An SSH proxy session dials with host-key verification off (the proxy has no
-// host-key surface) and reports an unreachable upstream to the browser.
-func TestProxyHandlerSSHUpstreamUnreachable(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	srv := httptest.NewServer(proxyHandler(proxyOptions{Host: "127.0.0.1", BBSPort: port, Path: "/ws", Transport: "ssh"}))
-	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.CloseNow() //nolint:errcheck // test cleanup
-	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusInternalError {
-		t.Fatalf("read = %v, want an internal-error close", err)
 	}
 }
 

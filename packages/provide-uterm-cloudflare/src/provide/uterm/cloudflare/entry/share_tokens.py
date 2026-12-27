@@ -1,16 +1,21 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Share-token cookie helpers for tunnel routes."""
 
 from __future__ import annotations
 
-import logging
 from http.cookies import SimpleCookie
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+from provide.telemetry import get_logger
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.entry.fallback_stubs import Response
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _share_token_cookie_header(request: object, tunnel_id: str, token: str | None = None) -> str | None:
@@ -30,14 +35,14 @@ def _share_token_cookie_header(request: object, tunnel_id: str, token: str | Non
             if cookie_key in cookies:
                 token = cookies[cookie_key].value
         except Exception as exc:
-            logger.debug("share_token_cookie_parse_failed: %s", exc)
+            logger.debug("share_token_cookie_parse_failed: %s", type(exc).__name__)
             token = None
     if token is None:
         return None
     try:
         secure = str(urlparse(str(getattr(request, "url", ""))).scheme).lower() == "https"
     except Exception as exc:
-        logger.debug("share_token_cookie_secure_parse_failed: %s", exc)
+        logger.debug("share_token_cookie_secure_parse_failed: %s", type(exc).__name__)
         secure = False
     parts = [f"uterm_tunnel_{tunnel_id}={token}", "Path=/", "HttpOnly", "SameSite=Lax"]
     if secure:

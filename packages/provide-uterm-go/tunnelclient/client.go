@@ -129,9 +129,9 @@ func (c *Client) Connect(ctx context.Context) error {
 		}
 		return errors.New(egress.ErrorText(err)) // the URL may hold a password
 	}
-	// Tunnel frames (terminal output, HTTP bodies) can exceed the 32 KiB
-	// default read cap; disable it as the transports client does.
-	conn.SetReadLimit(-1)
+	// Match the tunnel server's default. The 1 MiB limit covers the whole
+	// message, including the two-byte tunnel header on binary frames.
+	conn.SetReadLimit(1 << 20)
 	life, cut := context.WithCancel(context.Background())
 	c.mu.Lock()
 	c.link = &link{Conn: conn, writing: make(chan struct{}, 1), life: life, cut: cut}

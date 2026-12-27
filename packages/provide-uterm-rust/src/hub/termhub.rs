@@ -83,6 +83,8 @@ pub struct TermHubConfig {
     pub allow_workers_without_token: bool,
     /// Policy for malformed worker frames.
     pub worker_frame_on_invalid: WorkerFrameOnInvalid,
+    /// Action when a joining browser waits five seconds for a fresh screen.
+    pub join_screen_timeout: crate::serverconfig::JoinScreenTimeout,
     /// Events kept per worker (2000; at least 1).
     pub event_deque_maxlen: usize,
     /// Where resume tokens live; `None` disables resuming.
@@ -143,6 +145,7 @@ impl Default for TermHubConfig {
             worker_token: None,
             allow_workers_without_token: false,
             worker_frame_on_invalid: WorkerFrameOnInvalid::Drop,
+            join_screen_timeout: crate::serverconfig::JoinScreenTimeout::Keep,
             event_deque_maxlen: 2000,
             resume_store: None,
             resume_ttl_s: 300.0,

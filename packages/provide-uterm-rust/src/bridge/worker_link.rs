@@ -320,7 +320,7 @@ impl TermBridge {
         let running = self.running.lock().await.take();
         if let Some(Running { stop, mut task }) = running {
             let sent = async {
-                self.inner.send_snapshot().await;
+                self.inner.send_snapshot(None).await;
                 stop.send_replace(Stop::Finish);
                 (&mut task).await
             };
@@ -533,8 +533,11 @@ impl Inner {
     }
 
     /// Queues a snapshot behind the output that preceded it, waiting for room.
-    pub(super) async fn send_snapshot(self: &Arc<Self>) {
-        if let Some(snapshot) = self.snapshot() {
+    pub(super) async fn send_snapshot(self: &Arc<Self>, request: Option<&str>) {
+        if let Some(mut snapshot) = self.snapshot() {
+            if let Some(id) = request {
+                snapshot.insert("req_id".to_owned(), id.into());
+            }
             // The receiver lives as long as `self`.
             let _ = self.frames.send(Outbound::Control(snapshot)).await;
         }
@@ -575,7 +578,10 @@ impl Inner {
         let text = |key| message.get(key).and_then(Value::as_str).unwrap_or_default();
         let message_type = text("type");
         match message_type {
-            "snapshot_req" => self.send_snapshot().await,
+            "snapshot_req" => {
+                self.send_snapshot(message.get("req_id").and_then(Value::as_str))
+                    .await;
+            }
             "control" => match text("action") {
                 "pause" => self.set_hijacked(true).await,
                 "resume" => self.set_hijacked(false).await,

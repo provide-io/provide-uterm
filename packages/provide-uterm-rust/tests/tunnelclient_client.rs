@@ -199,16 +199,26 @@ async fn a_dead_connection_is_noticed_by_keepalive() {
 }
 
 #[tokio::test]
-async fn oversized_messages_end_the_connection() {
-    let (client, mut peer) = connected("").await;
-    let send = async {
-        peer.try_send(vec![0; MAX_MESSAGE_BYTES + 1]).await;
-    };
-    let receive = async { within(client.recv()).await };
-    let send = tokio::time::timeout(Duration::from_secs(5), send);
-    let (_sent, received) = tokio::join!(send, receive);
-    assert!(matches!(received, Err(ClientError::Transport(_))));
-    assert!(!client.connected());
+async fn receive_limits_include_the_whole_tunnel_header() {
+    let corpus: Value = serde_json::from_str(include_str!(
+        "../../provide-uterm-ts/testdata/tunnelclient_golden.json"
+    ))
+    .expect("tunnel corpus");
+    let rows = corpus["receive_limits"].as_array().expect("receive limits");
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let count: usize = serde_json::from_value(row["bytes"].clone()).expect("byte count");
+        let (client, mut peer) = connected("").await;
+        let send = peer.try_send(vec![0; count]);
+        let ((), received) = tokio::join!(within(send), within(client.recv()));
+        if row["accepted"].as_bool().expect("acceptance") {
+            assert_eq!(received.expect("complete frame").payload.len(), count - 2);
+            assert!(client.connected());
+        } else {
+            assert!(matches!(received, Err(ClientError::Transport(_))));
+            assert!(!client.connected());
+        }
+    }
 }
 
 #[tokio::test]
@@ -318,6 +328,24 @@ async fn create_tunnel_posts_and_parses() {
         resolve_ws_endpoint(&server, &info.ws_endpoint),
         server.replacen("http", "ws", 1) + "tunnel/s1"
     );
+}
+
+#[tokio::test]
+async fn registration_answers_have_byte_depth_and_type_limits() {
+    let data = std::fs::read_to_string("../../spec/tunnel_registration.json").expect("corpus");
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&data).expect("rows");
+    assert_eq!(rows.len(), 9);
+    for row in rows {
+        let count = usize::try_from(row["padding"].as_u64().expect("padding")).expect("size");
+        let body = format!(
+            "{}{}",
+            row["body"].as_str().expect("body"),
+            " ".repeat(count)
+        );
+        let (server, _seen) = api("200 OK", &body).await;
+        let response = within(create_tunnel(&server, &Map::new(), "", "ua")).await;
+        assert_eq!(response.is_ok(), row["accept"], "{row}");
+    }
 }
 
 #[tokio::test]

@@ -141,6 +141,11 @@ func (d *DeckMuxPresence) GetTransferManager(workerID string, config map[string]
 // is also broadcast so they observe the new user. Mirrors
 // _service.on_browser_connect.
 func (d *DeckMuxPresence) OnBrowserConnect(workerID string, ws Conn, role string, principal any) (map[string]any, error) {
+	return d.ConnectConfigured(workerID, ws, role, principal, map[string]any{"auto_transfer_idle_s": 30, "keystroke_queue": "display"})
+}
+
+// ConnectConfigured includes the session settings in every participant's sync.
+func (d *DeckMuxPresence) ConnectConfigured(workerID string, ws Conn, role string, principal any, config map[string]any) (map[string]any, error) {
 	userID := ws.DeckMuxAnonID()
 	var name string
 	if who, ok := principal.(Principal); ok {
@@ -152,7 +157,7 @@ func (d *DeckMuxPresence) OnBrowserConnect(workerID string, ws Conn, role string
 		name = GenerateName(userID)
 	}
 
-	result, others := d.join(workerID, ws, userID, name, role)
+	result, others := d.join(workerID, ws, userID, name, role, config)
 
 	// Only this browser is told that it is this person. The list does not say so: whoever
 	// has another tab open already is not the last one of it.
@@ -171,7 +176,7 @@ func (d *DeckMuxPresence) OnBrowserConnect(workerID string, ws Conn, role string
 
 // join notes the connection ws of userID and returns who is there now, and whether
 // that is anybody else.
-func (d *DeckMuxPresence) join(workerID string, ws Conn, userID, name, role string) (sync map[string]any, others bool) {
+func (d *DeckMuxPresence) join(workerID string, ws Conn, userID, name, role string, config map[string]any) (sync map[string]any, others bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	store := d.presenceStore(workerID)
@@ -183,7 +188,7 @@ func (d *DeckMuxPresence) join(workerID string, ws Conn, userID, name, role stri
 	if !store.SetRole(userID, role) {
 		store.Add(userID, name, GenerateColor(userID, store.TakenColors()), role, GenerateInitials(name))
 	}
-	config := map[string]any{"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
+
 	return store.GetSyncPayload(config), store.Count() > 1
 }
 

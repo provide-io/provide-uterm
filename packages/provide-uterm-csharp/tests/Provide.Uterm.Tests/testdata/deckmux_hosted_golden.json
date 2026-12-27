@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "display": "ls↵",
+      "keys": "ls\r",
+      "public": "",
+      "queue": "display",
+      "transfer": "ls↵"
+    },
+    {
+      "display": "ls↵",
+      "keys": "ls\r",
+      "public": "",
+      "queue": "replay",
+      "transfer": "ls\r"
+    }
+  ],
+  "idle_s": 30,
+  "warn_s": 10
+}

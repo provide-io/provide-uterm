@@ -68,6 +68,12 @@ internal sealed class IacNegotiator
         for (var at = 0; at < data.Length;)
         {
             var next = at + 1 < data.Length ? data[at + 1] : (byte?)null;
+            // IAC can begin an escaped byte or the terminator of an answer.
+            if (data[at] == Iac && next is null)
+            {
+                _unfinished = data[at..];
+                break;
+            }
             if (_answering is not null)
             {
                 if (data[at] == Iac && next == Se) FinishAnswer();
@@ -82,7 +88,7 @@ internal sealed class IacNegotiator
                 continue;
             }
 
-            if (next is null || (next is >= Sb and <= Dont && at + 2 == data.Length))
+            if (next is >= Sb and <= Dont && at + 2 == data.Length)
             {
                 // The rest of the command is still to come.
                 _unfinished = data[at..];

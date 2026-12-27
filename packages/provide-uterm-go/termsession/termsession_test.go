@@ -742,8 +742,7 @@ func TestReceiveEncodingUTF8JoinsACharacterSplitBetweenReads(t *testing.T) {
 	waitForScreen(t, s, "中é!")
 }
 
-// With control frames on, a UTF-8 session's data chunks are decoded and
-// re-encoded as UTF-8, not CP437: each read on its own, as in the reference.
+// A UTF-8 session keeps its encoding after an inline control frame.
 func TestReceiveEncodingUTF8WithControlFrames(t *testing.T) {
 	frame := controlFrameBytes(t, map[string]any{"type": "render_speed", "cps": float64(2400)})
 	ft := &fakeTransport{}

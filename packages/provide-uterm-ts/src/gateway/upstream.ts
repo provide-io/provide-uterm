@@ -114,7 +114,13 @@ export function openingFrames(held: ResumeToken | undefined): string[] {
  * host, or a whole URL.
  */
 export function applyRedirect(current: string, path: string): string | undefined {
-  if (!path.startsWith("/") || path.startsWith("//") || path.includes("://") || path.length > MAX_FIELD_LENGTH) {
+  if (
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    path.includes("://") ||
+    Buffer.byteLength(path) > MAX_FIELD_LENGTH ||
+    /[ \p{Cc}\p{Cs}]/u.test(path)
+  ) {
     return undefined;
   }
   // The path begins with one slash, so whatever is in it, the host stays as it is.

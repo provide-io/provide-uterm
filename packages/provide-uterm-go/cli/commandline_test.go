@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -65,7 +66,7 @@ func takenBy(cmd *cobra.Command) []takenArgument {
 // TestCommandsTakeWhatTheReferenceTakes holds the parser to
 // commandline_golden.json, the list of what each command of the reference takes.
 func TestCommandsTakeWhatTheReferenceTakes(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/commandline_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "commandline_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

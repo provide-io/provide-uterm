@@ -28,16 +28,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from provide.telemetry import get_logger
+
 from provide.uterm.pty.socket_utils import bind_with_mode, validate_socket_path
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _MAX_LINE = 16384  # bytes — must hold SSH_AUTH_INFO_0 key lines (up to 4 keys,
 # each ~8KB base64 for RSA-4096) in the capture open event.

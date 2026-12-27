@@ -46,12 +46,14 @@ type UshellConnector struct {
 
 var _ Speaker = (*UshellConnector)(nil)
 
-// newUshell is the Factory of the command shell. Like the reference, it takes any config
-// and reads nothing in it that somebody could have set.
+// newUshell builds the command shell with the mode and web client from the registry.
 func newUshell(sessionID, displayName string, config map[string]any) (Connector, error) {
 	c := &UshellConnector{sessionID: sessionID, ready: make(chan struct{}, 1)}
 	web, _ := config[UshellWebKey].(http.RoundTripper)
-	c.shell = shell.NewUshellConnector(sessionID, shell.ConnectorConfig{DisplayName: displayName, Web: web, Ready: c.wake})
+	c.shell = shell.NewUshellConnector(sessionID, shell.ConnectorConfig{
+		DisplayName: displayName, Web: web, Ready: c.wake,
+		InputMode: configStr(config, "input_mode", "open"),
+	})
 	return c, nil
 }
 
@@ -165,8 +167,7 @@ func (c *UshellConnector) HandleControl(action string) error {
 	return nil
 }
 
-// SetMode implements [Connector]. The shell is open whatever it is told, and says the
-// mode that it is told.
+// SetMode implements [Connector]. On the first link it also releases the welcome.
 func (c *UshellConnector) SetMode(mode string) error {
 	c.saying.Lock()
 	defer c.saying.Unlock()

@@ -355,7 +355,7 @@ impl TermHub {
             send_to_browser(ws, &payload).await?;
         }
         if has_missed {
-            self.request_snapshot(worker_id).await;
+            self.request_screen_for(worker_id, ws).await;
         }
         Ok(())
     }
@@ -393,6 +393,7 @@ impl TermHub {
                 if let Some(slot) = &st.slot {
                     return Step::Wait(slot.latch.clone());
                 }
+                st.stop_waiting(ws);
                 let registered = st.browsers.remove(ws).is_some();
                 out.was_owner = st.is_dashboard_owner(ws, now);
                 if out.was_owner {
@@ -421,6 +422,7 @@ impl TermHub {
             Ok(left) => left,
             Err(error) => {
                 self.with_worker(worker_id, |st, now| {
+                    st.stop_waiting(ws);
                     st.browsers.remove(ws);
                     if st.is_dashboard_owner(ws, now) {
                         st.clear_owner();

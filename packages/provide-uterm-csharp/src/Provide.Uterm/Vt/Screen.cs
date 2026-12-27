@@ -121,32 +121,37 @@ public partial class Screen
         var outList = new string[_lines];
         for (var y = 0; y < _lines; y++)
         {
-            var line = Line(y);
-            var def = DefaultChar();
-            var b = new StringBuilder();
-            var isWide = false;
-            for (var x = 0; x < _columns; x++)
-            {
-                if (isWide)
-                {
-                    isWide = false;
-                    continue;
-                }
-
-                var data = VtHelpers.CellAt(line, x, def).Data;
-                if (!string.IsNullOrEmpty(data))
-                {
-                    var r = char.ConvertToUtf32(data, 0);
-                    isWide = Wcwidth.RuneWidth(r) == 2;
-                }
-
-                b.Append(data);
-            }
-
-            outList[y] = b.ToString();
+            outList[y] = DisplayLine(y);
         }
 
         return outList;
+    }
+
+    private string DisplayLine(int y)
+    {
+        var line = Line(y);
+        var def = DefaultChar();
+        var b = new StringBuilder();
+        var isWide = false;
+        for (var x = 0; x < _columns; x++)
+        {
+            if (isWide)
+            {
+                isWide = false;
+                continue;
+            }
+
+            var data = VtHelpers.CellAt(line, x, def).Data;
+            if (!string.IsNullOrEmpty(data))
+            {
+                var r = char.ConvertToUtf32(data, 0);
+                isWide = Wcwidth.RuneWidth(r) == 2;
+            }
+
+            b.Append(data);
+        }
+
+        return b.ToString();
     }
 
     public void Reset()

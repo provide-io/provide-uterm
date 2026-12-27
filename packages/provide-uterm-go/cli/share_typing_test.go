@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -56,7 +57,7 @@ func (s *silentTerminal) Write(typed []byte) (int, error) {
 // TestShareBridgesCorpus replays what share_golden § bridges receives: only the
 // payload of a frame for the terminal is typed into it.
 func TestShareBridgesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/share_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "share_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

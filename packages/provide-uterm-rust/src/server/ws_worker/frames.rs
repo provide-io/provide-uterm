@@ -116,7 +116,7 @@ fn analysis(message: &Event, now: f64) -> Event {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum WorkerFrame {
     /// The whole screen.
-    Snapshot(Event),
+    Snapshot(Event, Option<String>),
     /// What the worker makes of the screen.
     Analysis(Event),
     /// Anything the worker says about itself.
@@ -135,7 +135,13 @@ pub(super) fn build(
         Some("snapshot" | "analysis" | "status") if garbled => {
             return invalid("frame", "half of a character");
         }
-        Some("snapshot") => WorkerFrame::Snapshot(snapshot(&message, now)?),
+        Some("snapshot") => WorkerFrame::Snapshot(
+            snapshot(&message, now)?,
+            message
+                .get("req_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        ),
         Some("analysis") => WorkerFrame::Analysis(analysis(&message, now)),
         Some("status") => {
             let mut status = message;

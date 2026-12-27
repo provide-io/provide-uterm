@@ -256,11 +256,11 @@ describe("ProvideHijack construction", () => {
 // ── Connection lifecycle ──────────────────────────────────────────────────────
 
 describe("WebSocket lifecycle", () => {
-  it("sends snapshot_req on open", () => {
+  it("leaves the initial screen request to the server", () => {
     const { widget: _ } = makeWidget();
     getWs().open();
     const frame = getWs().sent.find((s) => s.includes('"snapshot_req"'));
-    expect(frame).toBeTruthy();
+    expect(frame).toBeUndefined();
   });
 
   it("resets state on close", () => {

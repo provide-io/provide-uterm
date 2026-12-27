@@ -49,20 +49,15 @@ public partial class HighCoverageBoostTests
         h.StopWatchdog();
         h.StopWatchdog(); // second stop safe
 
-        // Blocked await released by RequestStep
         h.SetHijacked(true);
-        var waited = false;
-        var t = Task.Run(async () =>
-        {
-            await h.AwaitIfHijacked();
-            waited = true;
-        });
-        await Task.Delay(30);
-        Assert.False(waited);
-        h.RequestStep(0); // Max(1,0)=1
-        await t.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.True(waited);
+        var blocked = h.AwaitIfHijacked();
+        h.RequestStep(0);
+        Assert.False(blocked.IsCompleted);
+        h.RequestStep(1);
+        await h.AwaitIfHijacked().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(blocked.IsCompleted);
         h.SetHijacked(false);
+        await blocked.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
     // ---------- Server routes ----------

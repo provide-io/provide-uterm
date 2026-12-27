@@ -74,17 +74,27 @@ func (r *MessageRouter) broadcastToThePeople(ctx context.Context, workerID strin
 
 // broadcast is Broadcast to those that msg is for.
 func (r *MessageRouter) broadcast(ctx context.Context, workerID string, msg map[string]any, isFor func(BrowserConn) bool) error {
+	return r.broadcastFrom(ctx, workerID, msg, isFor, nil)
+}
+
+// A terminal share updates its screen and chooses recipients under the same lock.
+// A browser joining at that instant gets either the live output or its snapshot.
+func (r *MessageRouter) broadcastFrom(ctx context.Context, workerID string, msg map[string]any, isFor func(BrowserConn) bool, share WorkerWS) error {
 	hub := r.hub
 	encodedDefault, err := encodeBrowserFrame(msg)
 	hub.lock.Lock()
 	st := hub.registry.Get(workerID)
-	if st == nil {
+	if st == nil || share != nil && st.WorkerWS != share {
 		hub.lock.Unlock()
 		return nil
 	}
 	if err != nil {
 		hub.lock.Unlock()
 		return err
+	}
+	if share != nil {
+		before, _ := st.LastSnapshot["screen"].(string)
+		st.LastSnapshot = map[string]any{"type": "snapshot", "screen": sharedScreen(before, str(msg["data"])), "ts": msg["ts"]}
 	}
 	var browsers []browserRole
 	for ws, role := range st.Browsers {
@@ -336,7 +346,7 @@ func (r *MessageRouter) SendWorker(ctx context.Context, workerID string, msg map
 	hub.lock.Lock()
 	st2 := hub.registry.Get(workerID)
 	if st2 != nil && st2.WorkerWS == ws {
-		st2.WorkerWS = nil
+		st2.clearWorker()
 	}
 	hub.lock.Unlock()
 	if ctx.Err() != nil {

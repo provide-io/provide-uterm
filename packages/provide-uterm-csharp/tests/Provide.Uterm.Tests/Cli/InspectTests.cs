@@ -388,6 +388,7 @@ public sealed class CliInspectTests
         asking = one.AskAsync("/", "POST", "old", ("x-a", "1"));
         await one.EventAsync("http_req", 2);
         await one.OrderAsync(new { type = "http_action", id = "r2", action = "modify", body_b64 = "?" });
+        await one.OrderAsync(new { type = "http_action", id = "r2", action = "forward" });
         (await asking).Dispose();
         Assert.Equal(("/", $"content-length: 3\nhost: 127.0.0.1:{one.TargetPort}\nx-a: 1", "old"), one.Seen.Last());
     }
@@ -400,6 +401,10 @@ public sealed class CliInspectTests
         await using var one = await Inspected.StartAsync(Ok, Holding(1, "drop"));
         var asking = one.AskAsync("/");
         await one.EventAsync("http_req");
+        await one.OrderAsync(new { type = "http_intercept_toggle" });
+        await one.OrderAsync(new { type = "http_inspect_toggle", enabled = 0 });
+        await one.OrderAsync(new { type = "http_action", id = "r1", action = "other" });
+        await one.OrderAsync(new { type = "http_action", id = "r1", action = "modify", body_b64 = "?" });
         if (isSaid) await one.OrderAsync(new { type = "http_action", id = "r1", action = "drop" });
         using var answer = await asking;
         Assert.Equal((502, "Request dropped by interceptor"), ((int)answer.StatusCode, await answer.Content.ReadAsStringAsync()));
@@ -414,14 +419,14 @@ public sealed class CliInspectTests
         await using var one = await Inspected.StartAsync(Ok, Holding());
         var asking = one.AskAsync("/");
         await one.EventAsync("http_req");
-        await one.OrderAsync(new { type = "http_intercept_toggle", enabled = Array.Empty<int>() });
+        await one.OrderAsync(new { type = "http_intercept_toggle", enabled = false });
         (await asking).Dispose();
-        await one.OrderAsync(new { type = "http_intercept_toggle", enabled = 1 });
+        await one.OrderAsync(new { type = "http_intercept_toggle", enabled = true });
         await one.Proxy.TakeAsync("""{"type":"http_inspect_toggle","enabled":false}"""u8.ToArray());
         Assert.Equal([(true, true), (false, true), (true, true), (false, false)], States());
         var shown = one.Events().Count;
         (await one.AskAsync("/")).Dispose();
-        await one.OrderAsync(new { type = "http_inspect_toggle" });
+        await one.OrderAsync(new { type = "http_inspect_toggle", enabled = true });
         Assert.Equal((false, true), States()[^1]);
         Assert.Equal(shown + 1, one.Events().Count);
 

@@ -290,3 +290,10 @@ async def test_http_action_dropped_no_worker() -> None:
     runtime.worker_ws = None
     await handle_socket_message(runtime, _Ws(), _raw("http_action", id="r1", action="drop"), is_worker=False)
     assert not runtime._sent
+
+
+async def test_queue_without_a_controller_is_never_broadcast() -> None:
+    runtime = _Runtime()
+    runtime.meta["presence"] = True
+    await handle_socket_message(runtime, _Ws(), _raw("queued_input", keys="private"), is_worker=False)
+    assert not runtime._sent

@@ -44,66 +44,32 @@ fn the_tree_is_sound_and_has_the_reference_commands_and_options() {
         .map(clap::Command::get_name)
         .collect();
     assert_eq!(names, COMMANDS);
-    for (name, options) in [
-        (
-            "proxy",
-            &["port", "bind", "path", "frontend-dir", "transport"][..],
-        ),
-        (
-            "listen",
-            &[
-                "port",
-                "bind",
-                "color-mode",
-                "text-encoding",
-                "no-iac-negotiate",
-                "allow-unauthenticated-telnet",
-            ],
-        ),
-        (
-            "share",
-            &["server", "token", "token-file", "attach", "display-name"],
-        ),
-        ("tunnel", &["server", "token", "token-file", "display-name"]),
-        (
-            "inspect",
-            &[
-                "server",
-                "listen-port",
-                "token",
-                "token-file",
-                "display-name",
-                "intercept",
-                "intercept-timeout",
-                "intercept-timeout-action",
-            ],
-        ),
-        ("watch", &["server", "layout", "token", "token-file"]),
-        ("server", &["config", "host", "port", "frontend-dir"]),
-        ("gateway init", &[]),
-        (
-            "gateway run",
-            &["server", "id", "keys", "ca", "bind", "port"],
-        ),
-        (
-            "ssh-key add",
-            &[
-                "name",
-                "subject",
-                "role",
-                "days",
-                "server",
-                "ca",
-                "token",
-                "token-file",
-            ],
-        ),
-        (
-            "ssh-key list",
-            &["all", "server", "ca", "token", "token-file"],
-        ),
-        ("ssh-key remove", &["server", "ca", "token", "token-file"]),
-    ] {
+    // Check display order against the same command inventory as cli_commandline.
+    // Only the positions of Rust's extra frontend directory flags are local.
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/commandline_golden.json"
+    );
+    let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("inventory"))
+        .expect("command JSON");
+    let commands = reference["commands"].as_array().expect("commands");
+    assert_eq!(commands.len(), 17);
+    for row in commands {
+        let name = row["command"].as_str().expect("command");
+        if name.is_empty() {
+            continue;
+        }
+        let mut options: Vec<_> = row["arguments"]
+            .as_array()
+            .expect("arguments")
+            .iter()
+            .filter_map(|arg| arg["name"].as_str().expect("argument").strip_prefix("--"))
+            .collect();
+        match name {
+            "proxy" => options.insert(3, "frontend-dir"),
+            "server" => options.push("frontend-dir"),
+            _ => {}
+        }
         assert_eq!(long_options(name), options, "{name}");
     }
 }

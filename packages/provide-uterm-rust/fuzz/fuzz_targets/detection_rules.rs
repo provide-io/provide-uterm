@@ -18,7 +18,8 @@ fuzz_target!(|input: (&str, &str)| {
     if rules.prompts.len() > 16 {
         return;
     }
-    check_ruleset_re2(&rules);
+    let diagnostics = check_ruleset_re2(&rules);
+    assert!(diagnostics.iter().all(|message| !message.is_empty()));
     let mut flows = FlowEngine::new(&rules);
     for flow in rules.flows.iter().take(8) {
         let _ = flows.advance(&flow.id, screen, None);

@@ -71,6 +71,14 @@ def test_every_selected_suite_is_in_the_copy_that_mutmut_runs() -> None:
     assert missing == []
 
 
+def test_the_pty_shutdown_fixture_follows_the_selected_stop_suite() -> None:
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    assert "packages/provide-uterm-platform/tests/pty/test_connector_stop.py" in _root_selection()
+    fixture = Path("spec/pty_shutdown.json")
+    assert (REPOSITORY_ROOT / fixture).is_file()
+    assert any(fixture.is_relative_to(entry) for entry in config["also_copy"])
+
+
 def _relative_imports(suite: Path) -> set[Path]:
     """Where the modules are that *suite* names from where it is, relative to the repository."""
     found = set()

@@ -65,7 +65,9 @@ fn startup_golden() {
             let url = config.server.public_base_url.clone();
             config.server.assume_public_base_url(url);
         }
+        let copy = config.clone();
         let got = validate_gateways(&config).err();
+        assert_eq!(validate_gateways(&copy).err(), got);
         let got = got.map(|error| error.to_string());
         assert_eq!(json!(got), row["error"], "{}", row["name"]);
     }

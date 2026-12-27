@@ -39,6 +39,7 @@ type TerminalEmulator struct {
 	// decode is for the whole stream: a transport hands over whatever its last
 	// read returned, which can end inside a multibyte character.
 	decode  func(data []byte) string
+	finish  func() string
 	screen  *vt.Screen
 	stream  *vt.Stream
 	dirty   bool
@@ -71,21 +72,42 @@ func NewWithEncoding(cols, rows int, term string, encoding Encoding) *TerminalEm
 	// mode. A CP437 session keeps the default, so a stray SO in ANSI art
 	// stays inert.
 	stream.UseUTF8 = encoding != UTF8
-	return &TerminalEmulator{
+	e := &TerminalEmulator{
 		cols:   cols,
 		rows:   rows,
 		term:   term,
-		decode: encoding.Decoder(),
+		decode: encoding.Decode,
 		screen: s,
 		stream: stream,
 		dirty:  true,
 	}
+	if encoding == UTF8 {
+		decoder := new(screen.UTF8Decoder)
+		e.decode, e.finish = decoder.Decode, decoder.End
+	}
+	return e
 }
 
 // Process feeds raw bytes through the emulator, decoded with its encoding,
 // retaining a bounded tail of the decoded stream (ANSI/control intact).
 func (e *TerminalEmulator) Process(data []byte) {
-	text := e.decode(data)
+	e.feed(e.decode(data))
+}
+
+// Finish displays a trailing incomplete character once, at end of stream.
+func (e *TerminalEmulator) Finish() bool {
+	if e.finish == nil {
+		return false
+	}
+	text := e.finish()
+	if text == "" {
+		return false
+	}
+	e.feed(text)
+	return true
+}
+
+func (e *TerminalEmulator) feed(text string) {
 	e.stream.Feed(text)
 	e.rawTail = screen.LastChars(e.rawTail+text, rawTailMax)
 	e.dirty = true

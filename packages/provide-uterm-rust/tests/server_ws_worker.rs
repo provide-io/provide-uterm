@@ -541,3 +541,36 @@ async fn a_worker_that_was_told_goodbye_is_not_heard() {
         }
     }
 }
+
+#[tokio::test]
+async fn the_joining_browser_alone_sees_the_fresh_screen() {
+    let server = Setup::new()
+        .hub(|hub| hub.output_policy_gate = Some(Arc::new(Censor)))
+        .start()
+        .await;
+    let (mut here, _) = browser(&server, "s", &server.tokens.admin).await;
+    let mut source = worker(&server, "s").await;
+    source.send(json!({"type":"snapshot","screen":"old"})).await;
+    here.until("snapshot").await;
+    let (mut late, _) = browser(&server, "s", &server.tokens.viewer).await;
+    assert_eq!(late.until("snapshot").await["screen"], "old");
+    let question = source.until("snapshot_req").await;
+    assert!(question["req_id"].as_str().unwrap().starts_with("join:"));
+    source
+        .send(json!({"type":"snapshot","screen":SECRET,"req_id":question["req_id"]}))
+        .await;
+    source.raw("next").await;
+    let answer = late.until_any(&["snapshot", "term"]).await;
+    assert_eq!(answer["screen"], HIDDEN);
+    assert!(!answer.contains_key("req_id"));
+    assert!(!answer.contains_key("event_seq"));
+    assert_eq!(late.until_any(&["snapshot", "term"]).await["data"], "next");
+    loop {
+        let frame = here.next().await;
+        assert_ne!(frame["type"], "snapshot");
+        if frame["type"] == "term" {
+            break;
+        }
+    }
+    server.stop().await;
+}

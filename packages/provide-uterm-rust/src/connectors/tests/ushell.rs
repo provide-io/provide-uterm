@@ -10,7 +10,6 @@ use std::time::Duration;
 use serde_json::Map;
 
 use super::super::{build, Connector, ConnectorError, Notice};
-use crate::pty::InputMode;
 use crate::shell::{BANNER, CLEAR_SCREEN, PROMPT};
 
 type Told = Arc<Mutex<Vec<String>>>;
@@ -21,9 +20,8 @@ fn told_by(connector: &dyn Connector) -> Told {
     connector.add_watch(Box::new(move |notice| {
         telling.lock().expect("told").push(match notice {
             Notice::Text(text) => text.to_owned(),
-            Notice::Mode(InputMode::Open) => "(open)".to_owned(),
+            Notice::Mode(mode) => format!("({})", mode.as_str()),
             Notice::Repaint => "(repaint)".to_owned(),
-            other => panic!("{other:?}"),
         });
     }));
     told
@@ -69,7 +67,7 @@ async fn it_tells_what_it_shows_once_the_hub_knows_of_it() {
     assert!(matches!(refused, ConnectorError::InvalidMode(_)));
     connector.set_mode("hijack").expect("a mode");
     let welcome = format!("{BANNER}{PROMPT}");
-    let want = ["(repaint)", "(open)", welcome.as_str()];
+    let want = ["(repaint)", "(hijack)", welcome.as_str()];
     assert_eq!(until_told(&told, &welcome).await, want);
     let shown = connector.snapshot();
     assert_eq!(shown.screen, welcome);

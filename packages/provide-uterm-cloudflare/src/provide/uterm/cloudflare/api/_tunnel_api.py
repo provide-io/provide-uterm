@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import json
-import logging
 import secrets
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare._invitations import seal
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
@@ -38,7 +38,7 @@ else:
         from cf_types import Response, json_response  # type: ignore[import-not-found,no-redef]
         from state.registry import entry_has_digest_of, kv_text  # type: ignore[import-not-found,no-redef]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _TUNNEL_INVITE_TTL_S = 300
 
@@ -223,7 +223,7 @@ async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: 
         told = int(response.status) == 200
     except Exception as exc:
         told = False
-        logger.debug("session unreachable tunnel_id=%s: %s", tunnel_id, exc)
+        logger.debug("session unreachable tunnel_id=%s: %s", tunnel_id, type(exc).__name__)
     if not told:
         logger.warning("session not told of its other tokens, old ones may work for a minute tunnel_id=%s", tunnel_id)
     await kv.put(f"session:{tunnel_id}", json.dumps(entry))

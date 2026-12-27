@@ -144,7 +144,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var fixture = await BootAsync();
         await using var server = fixture.Server;
         Assert.True((await fixture.Hub.Lease.TryAcquireRestAsync(
-            "resume-worker", "rest-owner", 30, "released-rest", 10)).Ok);
+            "resume-worker", "rest-owner", 30, "abcd-efff", 10)).Ok);
         var successor = new RecordingBrowser();
         fixture.Hub.Conn.RegisterBrowser("resume-worker", successor, "admin");
         fixture.Worker.DelayNextResume();
@@ -152,7 +152,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + fixture.Token);
 
         var release = http.PostAsync(
-            "/worker/resume-worker/hijack/released-rest/release", new StringContent(""));
+            "/worker/resume-worker/hijack/abcd-efff/release", new StringContent(""));
         await fixture.Worker.ResumeAttempted.WaitAsync(TimeSpan.FromSeconds(5));
         var raced = fixture.Hub.Lease.TryAcquireWsAsync("resume-worker", successor);
         try

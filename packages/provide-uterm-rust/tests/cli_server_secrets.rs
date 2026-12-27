@@ -490,6 +490,27 @@ async fn credentials_that_are_taken_are_not_written_down() {
     for session in ["main", id.as_str()] {
         present(&url, session, &secret("presented")).await;
     }
+    let private_path = format!("/{}", secret("path"));
+    let request_id = secret("request-id");
+    ask(
+        &url,
+        "GET",
+        &private_path,
+        &[("x-request-id", &request_id)],
+        None,
+    )
+    .await;
+    ask(
+        &url,
+        "GET",
+        "/healthz",
+        &[
+            ("baggage", "item=hunter2-private"),
+            ("tracestate", "vendor=hunter2-private"),
+        ],
+        None,
+    )
+    .await;
     drop(agent);
 
     // Each service was asked, and its failure reported.
@@ -572,5 +593,30 @@ async fn a_database_that_cannot_be_opened_is_not_written_down() {
         let said = String::from_utf8(said).expect("text");
         assert!(!said.is_empty());
         assert_kept(&said, &[]);
+    }
+}
+
+#[tokio::test]
+async fn the_sdk_admits_request_logs_by_consent_and_sampling() {
+    for (setting, value, admitted) in [
+        ("PROVIDE_CONSENT_LEVEL", "full", true),
+        ("PROVIDE_CONSENT_LEVEL", "none", false),
+        ("PROVIDE_SAMPLING_LOGS_RATE", "0", false),
+    ] {
+        let home = Home::new();
+        let mut command = uterm_server(&home, &home.config(""));
+        command
+            .env("PROVIDE_CONSENT_LEVEL", "full")
+            .env("PROVIDE_SAMPLING_LOGS_RATE", "1")
+            .env(setting, value);
+        let server = Process::watch(command).await;
+        let (status, _, _) = ask(&server.url, "GET", "/healthz", &[], None).await;
+        assert_eq!(status, 200);
+        let logs = server.stop().await;
+        assert_eq!(
+            logs.contains("http_request method=GET route=/healthz "),
+            admitted,
+            "{setting}={value}"
+        );
     }
 }

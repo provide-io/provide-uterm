@@ -76,6 +76,7 @@ fn message(kind: u8, text: &str) -> String {
 }
 
 fuzz_target!(|messages: Vec<(u8, &str)>| {
+    provide_uterm_fuzz::pace_connection();
     let (runtime, address) = &*SERVER;
     let exchange = async {
         let mut request = format!("ws://{address}/ws/worker/w/term")

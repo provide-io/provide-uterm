@@ -268,13 +268,9 @@ impl Connection<'_> {
     async fn pass_on(&self, frame: WorkerFrame) {
         let (hub, worker_id) = (&self.state.hub, self.worker_id);
         match frame {
-            WorkerFrame::Snapshot(snapshot) => {
-                // `None`: another connection serves the worker now.
-                let Some(committed) = hub.commit_snapshot_event(worker_id, &snapshot, self.conn)
-                else {
-                    return;
-                };
-                let sent = hub.broadcast_snapshot(worker_id, &committed, self.conn);
+            WorkerFrame::Snapshot(snapshot, request) => {
+                let sent =
+                    hub.receive_snapshot(worker_id, self.conn, &snapshot, request.as_deref());
                 if let Err(error) = sent.await {
                     log_warn(&format!(
                         "snapshot_not_broadcast worker_id={worker_id} error={error}"

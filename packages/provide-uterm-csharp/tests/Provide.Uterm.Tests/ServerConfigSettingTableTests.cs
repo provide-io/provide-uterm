@@ -19,6 +19,19 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class ServerConfigSettingTableTests
 {
+    [Fact]
+    public void Capture_is_hosted_without_an_external_worker() =>
+        Assert.Empty(Load("[[sessions]]\nsession_id = \"s1\"\nconnector_type = \"pty_capture\"").Unserved);
+
+    [Fact]
+    public void Join_timeouts_choose_one_response()
+    {
+        Assert.Equal("keep", Load("").JoinScreenTimeout);
+        foreach (var action in new[] { "keep", "retry", "warn" })
+            Assert.Equal(action, Load($"join_screen_timeout = \"{action}\"").JoinScreenTimeout);
+        Assert.Throws<ArgumentException>(() => Load("join_screen_timeout = \"always\""));
+    }
+
     private const string Secret = "hunter2-kept-quiet"; // pragma: allowlist secret
 
     private static readonly JsonElement Schema = Golden("configschema_golden.json");
@@ -285,7 +298,7 @@ public sealed class ServerConfigSettingTableTests
     [InlineData("[[sessions]]\nsession_id = \" \"", "session_id is required for each [[sessions]] entry")]
     [InlineData(
         "[[sessions]]\nsession_id = \"s1\"\nconnector_type = \"serial\"",
-        "invalid connector_type for 's1': 'serial' \u2014 must be one of ['pty', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']")]
+        "invalid connector_type for 's1': 'serial' \u2014 must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']")]
     [InlineData("nonsense = 1\n[server]\nhsot = 1", "nonsense: Extra inputs are not permitted")]
     [InlineData("max_workers = 0\n[server]\nhsot = 1", "server.hsot: Extra inputs are not permitted")]
     [InlineData("[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \" \"", "control_plane.database_url is required when control_plane.backend='sqlite'")]
@@ -356,12 +369,11 @@ public sealed class ServerConfigSettingTableTests
     {
         var told = new List<string>();
         SettingSupport.Require(
-            Load("[pam]\nmode = \"capture\"\n[[sessions]]\nsession_id = \"s1\"\npresence = true").Unserved,
+            Load("[pam]\nmode = \"capture\"\n[[sessions]]\nsession_id = \"s1\"\ncreated_at = 2024-01-01T00:00:00Z").Unserved,
             (message, fields) => told.Add($"{message} {string.Join(' ', fields.Select(one => $"{one.Key}={one.Value}"))}"));
         Assert.Equal(
             [
-                "setting_without_effect name=pam.mode reason=it serves no PAM integration",
-                "setting_without_effect name=sessions.presence reason=presence is shown on every session session_id=s1",
+                "setting_without_effect name=sessions.created_at reason=a session is as old as the server's run session_id=s1",
             ],
             told.Order(StringComparer.Ordinal));
     }
@@ -379,5 +391,62 @@ public sealed class ServerConfigSettingTableTests
     {
         var root = Directory.GetParent(ServerConfigNestedKeyTests.LocateGolden())!.Parent!.Parent!.Parent!.FullName;
         SettingSupport.Require(ConfigLoader.Load(Path.Combine(root, file)).Unserved, (_, _) => { });
+    }
+
+    [Fact]
+    public void Gateway_and_capture_options_are_bound_to_their_own_fields()
+    {
+        const string HookSample = "hook-" + Secret;
+        var cfg = Load($"""
+            [auth]
+            ssh_key_max_idle_days = 19
+            [[auth.gateways]]
+            id = "office"
+            public_key = "{OfficeKey}"
+            allow_admin = true
+            [pam]
+            mode = "capture"
+            notify_socket = "/run/notify"
+            require_peer_uids = [0, 12]
+            capture_socket_dir = "/run/logins"
+            capture_socket_mode = 0o660
+            auto_session = true
+            auto_session_command = "/bin/sh"
+            relay_url = "https://relay.example"
+            relay_token = "{Secret}"
+            capture_owner = "hook"
+            capture_owner_hook_url = "https://owner.example"
+            capture_owner_hook_secret = "{HookSample}"
+            capture_owner_hook_timeout_s = 1.75
+            tenant_id = "lab"
+            [session_persistence]
+            persist_capture = true
+            previous_keep_days = 11
+            previous_scrollback_lines = 231
+            state_dir = "/var/state"
+            """);
+        Assert.Equal(19, cfg.Auth.SshKeyMaxIdleDays);
+        var key = Golden("gatewaypass_golden.json").GetProperty("keys").GetProperty("office").GetProperty("public_pem").GetString()!;
+        Assert.Equal(new GatewayConfig("office", key, true), Assert.Single(cfg.Auth.Gateways));
+        var pam = cfg.Pam;
+        Assert.Equal("capture", pam.Mode);
+        Assert.Equal("/run/notify", pam.NotifySocket);
+        Assert.Equal([0L, 12L], pam.RequirePeerUids);
+        Assert.Equal("/run/logins", pam.CaptureSocketDir);
+        Assert.Equal(432, pam.CaptureSocketMode);
+        Assert.True(pam.AutoSession);
+        Assert.Equal("/bin/sh", pam.AutoSessionCommand);
+        Assert.Equal("https://relay.example", pam.RelayUrl);
+        Assert.Equal(Secret, pam.RelayToken);
+        Assert.Equal("hook", pam.CaptureOwner);
+        Assert.Equal("https://owner.example", pam.CaptureOwnerHookUrl);
+        Assert.Equal(HookSample, pam.CaptureOwnerHookSecret);
+        Assert.Equal(1.75, pam.CaptureOwnerHookTimeoutS);
+        Assert.Equal("lab", pam.TenantId);
+        var kept = cfg.SessionPersistence;
+        Assert.True(kept.PersistCapture);
+        Assert.Equal(11, kept.PreviousKeepDays);
+        Assert.Equal(231, kept.PreviousScrollbackLines);
+        Assert.Equal("/var/state", kept.StateDir);
     }
 }

@@ -30,7 +30,7 @@ var validConfigKeys = map[string]struct{}{
 	"rows": {}, "input_mode": {},
 }
 
-// Grace-window tuning for Stop: a child that outlives SIGHUP + PTY EOF is given
+// Grace-window tuning for Stop: a child that outlives SIGHUP is given
 // stopGraceWindow to run its hangup path before being SIGKILLed. Mirrors
 // connector.py's _STOP_GRACE_POLLS (20) * _STOP_GRACE_POLL_S (0.05s) ≈ 1s.
 // A var (not const) so tests can shorten it to exercise the SIGKILL path fast.
@@ -342,20 +342,34 @@ func (c *PTYConnector) Stop(ctx context.Context) error {
 	c.mu.Lock()
 	child := c.child
 	master := c.master
-	waitDone := c.waitDone
+	waitDone, readDone := c.waitDone, c.readDone
 	c.child = nil
 	c.master = nil
 	c.mu.Unlock()
 
 	if child != nil {
+		deadline := time.Now().Add(stopGraceWindow)
 		if child.cmd.Process != nil {
 			_ = child.cmd.Process.Signal(syscall.SIGHUP)
 		}
-		if master != nil {
-			_ = master.Close() // slave receives HUP; unblocks readLoop
+		// With no reader, macOS can hold up exit indefinitely on unread
+		// output. There is nothing that can drain it in that case.
+		if readDone == nil && master != nil {
+			_ = master.Close()
+			master = nil
 		}
+		// Closing the master sends another hangup and can interrupt the
+		// handler. Keep reading until the child exits, then use only the
+		// remainder of the same grace window to drain its last output.
 		c.reapChild(child, waitDone)
-	} else if master != nil {
+		if readDone != nil {
+			select {
+			case <-readDone:
+			case <-time.After(time.Until(deadline)):
+			}
+		}
+	}
+	if master != nil {
 		_ = master.Close()
 	}
 
@@ -399,6 +413,11 @@ func (c *PTYConnector) reapChild(child *spawnedChild, waitDone chan struct{}) {
 		_ = processgroup.Signal(process.Pid, syscall.SIGKILL)
 		_ = process.Kill()
 		defer processgroup.KillTheRest(process.Pid)
+	}
+	// A stalled output sink may still be holding up exit on macOS.
+	// Release the master before the final wait, even in that case.
+	if child.master != nil {
+		_ = child.master.Close()
 	}
 	<-waitDone
 }

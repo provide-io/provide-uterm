@@ -15,6 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
@@ -76,6 +79,8 @@ func readTunnelToken(token, tokenFile string) string {
 // Errors mirror the Python messages (Execute prepends "error: "). A redirect is an
 // answer that is no success.
 func createTunnel(ctx context.Context, server string, body map[string]any, token, userAgent string) (tunnelInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	url := strings.TrimRight(server, "/") + "/api/tunnels"
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
@@ -92,15 +97,29 @@ func createTunnel(ctx context.Context, server string, body map[string]any, token
 		return tunnelInfo{}, fmt.Errorf("cannot reach server: %s", egress.ErrorText(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
+	const maxBytes = 64 * 1024
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if resp.StatusCode >= 300 {
-		return tunnelInfo{}, fmt.Errorf("tunnel creation failed (HTTP %d): %s", resp.StatusCode, string(raw))
+		var detail strings.Builder
+		if readErr == nil && len(raw) <= maxBytes {
+			left := 2048
+			for _, ch := range string(raw) {
+				if !unicode.IsControl(ch) {
+					detail.WriteRune(ch)
+					left--
+					if left == 0 {
+						break
+					}
+				}
+			}
+		}
+		return tunnelInfo{}, fmt.Errorf("tunnel creation failed (HTTP %d): %s", resp.StatusCode, detail.String())
 	}
-	var info tunnelInfo
-	if err := boundedjson.Unmarshal(raw, &info); err != nil {
-		return tunnelInfo{}, fmt.Errorf("invalid tunnel response: %w", err)
+	var info *tunnelInfo
+	if readErr != nil || len(raw) > maxBytes || !utf8.Valid(raw) || boundedjson.Unmarshal(raw, &info) != nil || info == nil {
+		return tunnelInfo{}, fmt.Errorf("invalid tunnel response")
 	}
-	return info, nil
+	return *info, nil
 }
 
 // resolveWSEndpoint turns a possibly-relative ws_endpoint into an absolute URL

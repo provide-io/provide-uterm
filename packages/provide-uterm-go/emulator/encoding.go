@@ -17,8 +17,7 @@ type Encoding int
 
 const (
 	// CP437 maps every byte to a character: what a BBS draws its interface
-	// in, and what the telnet, SSH and websocket connectors decode, as in the
-	// reference.
+	// in, and what Telnet and explicitly configured CP437 SSH sessions decode.
 	CP437 Encoding = iota
 	// UTF8 is decoded across reads, so a character split between two arrives
 	// whole, and invalid bytes become one U+FFFD per maximal subpart. A UTF-8

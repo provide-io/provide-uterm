@@ -111,3 +111,62 @@ def test_a_tunnel_is_not_idle_while_it_shows_something() -> None:
         ("tunnel", "a screen"): False,
         ("tunnel", "the size of the terminal"): False,
     }
+
+
+def test_late_viewer_gets_the_active_share_with_redaction() -> None:
+    from provide.uterm.server.bridge.hub.ext import RedactionRule
+
+    class Rules:
+        async def get_redaction_rules(self, _context: Any) -> list[RedactionRule]:
+            return [RedactionRule(pattern="hidden", replacement="***")]
+
+    hub = TermHub(
+        resolve_browser_role=lambda _ws, _id: "viewer", allow_workers_without_token=True, output_policy_gate=Rules()
+    )
+    app = FastAPI()
+    app.include_router(hub.create_router(extra_route_registrars=[register_tunnel_routes]))
+    with TestClient(app) as client, connect_test_ws(client, "/ws/browser/w1/term") as first:
+        with client.websocket_connect("/tunnel/w1") as agent:
+            while first.receive_json()["type"] != "worker_connected":
+                pass
+            data = "hidden é界🙂".encode()
+            for chunk in [data[:-2], data[-2:]]:
+                agent.send_bytes(encode_frame(CHANNEL_DATA, chunk))
+            agent.send_bytes(encode_frame(CHANNEL_CONTROL, json.dumps({"type": "open"}).encode()))
+            while first.receive_json()["type"] != "hijack_state":
+                pass
+            state = hub.registry.require("w1")
+            assert state.last_snapshot is not None
+            assert state.last_snapshot["screen"] == "hidden é界🙂"
+            with connect_test_ws(client, "/ws/browser/w1/term") as late:
+                assert late.receive_json()["type"] == "hello"
+                assert late.receive_json()["type"] == "hijack_state"
+                snapshot = late.receive_json()
+                assert snapshot["type"] == "snapshot"
+                assert snapshot["screen"] == "*** é界🙂"
+                assert "hidden" not in str(snapshot)
+            assert not any(event["type"] == "snapshot" for event in state.events)
+        while first.receive_json()["type"] != "worker_disconnected":
+            pass
+        assert state.last_snapshot is None
+
+
+async def test_only_the_current_agent_can_supply_the_share_screen() -> None:
+    from unittest.mock import AsyncMock
+
+    from provide.uterm.tunnel.fastapi_routes import SHARE_SCREEN_CHARS, _show
+
+    hub = TermHub(allow_workers_without_token=True)
+    first, second = AsyncMock(), AsyncMock()
+    await hub.register_worker("one", first, is_tunnel_worker=True)
+    await _show(hub, "one", "old", first)
+    await hub.register_worker("one", second, is_tunnel_worker=True)
+    assert await hub.get_last_snapshot("one") is None
+    await _show(hub, "one", "🙂" * (SHARE_SCREEN_CHARS + 1), second)
+    await _show(hub, "one", "stale", first)
+    await _show(hub, "other", "more", first)
+    await hub.deregister_worker("one", first)
+    assert (await hub.get_last_snapshot("one"))["screen"] == "🙂" * SHARE_SCREEN_CHARS
+    assert await hub.get_last_snapshot("other") is None
+    await hub.register_worker("one", AsyncMock())
+    assert await hub.get_last_snapshot("one") is None
