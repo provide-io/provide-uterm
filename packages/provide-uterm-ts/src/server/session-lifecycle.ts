@@ -20,6 +20,7 @@ import type { CaptureRecord, CaptureStateStore } from "../capturestate/index.ts"
 import type { EgressBlockedError, Resolver } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { retireRecording } from "../recording/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
 import { changeFromBody, SessionValidationError, sessionFromBody } from "./session-body.ts";
@@ -334,7 +335,7 @@ export class SessionLifecycle {
       this.#lingering.delete(sessionId);
       if ((this.#hub.registry.get(sessionId)?.browsers.size ?? 0) === 0) {
         this.remove(sessionId).catch((error: unknown) =>
-          this.#logger.warn({ session_id: sessionId, error: (error as Error).message }, "session_removal_failed"),
+          this.#logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "session_removal_failed"),
         );
       }
     }, this.#options.ephemeralGraceMs ?? EPHEMERAL_GRACE_MS);

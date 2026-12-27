@@ -151,7 +151,7 @@ describe("the audit of how browsers type", () => {
     const { hub, log } = await audited({ behavioral_audit_interval_s: 5 });
     const [closed] = await audit(5, await joinBrowser(hub));
     expect({ code: closed?.code, reason: closeReason(closed?.reason as string) }).toEqual(close);
-    expect(log.events("behavioral_audit_denied")).toEqual([{ worker_id: "w1", reason: reason || "anomaly detected" }]);
+    expect(log.events("behavioral_audit_denied")).toEqual([{ worker_id: "w1" }]);
   });
 
   it.each(ANSWERS)("goes by an answer: $name", async ({ body, status, headers, secret, outcome }) => {
@@ -182,7 +182,8 @@ describe("the audit of how browsers type", () => {
       const { hub, log } = await audited({ behavioral_fail_open: open });
       const [closed] = await audit(30, await joinBrowser(hub));
       expect(closed === undefined).toBe(open);
-      expect(log.events("behavioral_audit_webhook_failed")[0]).toEqual({ worker_id: "w1", error });
+      expect(log.events("behavioral_audit_webhook_failed")[0]).toEqual({ worker_id: "w1", error: "Error" });
+      expect(JSON.stringify(log.lines)).not.toContain(error);
       expect(JSON.stringify(log.lines)).not.toContain("hunter2");
     }
   });
@@ -243,6 +244,6 @@ describe("the audit of how browsers type", () => {
     });
     vi.advanceTimersByTime(30_000);
     await aMoment();
-    expect(log.events("background_service_failed")).toEqual([{ error, name: "behavioral_audit" }]);
+    expect(log.events("background_service_failed")).toEqual([{ error: "Error", name: "behavioral_audit" }]);
   });
 });

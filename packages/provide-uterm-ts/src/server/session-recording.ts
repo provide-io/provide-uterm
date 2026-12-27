@@ -34,8 +34,8 @@ import {
 import { defaultRedactionRules, type Redactor, StreamRedactor } from "../redaction/index.ts";
 import { encodeCp437, MAX_ESCAPE_CARRY, splitIncompleteEscape, stripAnsi } from "../screen/index.ts";
 import { type ControlChannelMode, SessionLogger } from "../session-logger/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { errorText } from "./error-text.ts";
 import { type RecordingWebhookOptions, WebhookRecordingStore } from "./recording-webhook.ts";
 import { SettledScreens } from "./settled-screens.ts";
 
@@ -387,7 +387,7 @@ export class SessionRecording {
         message = await take();
       } catch (error) {
         screens.failed();
-        const said = { session_id: this.#sessionId, error: errorText(error) };
+        const said = { session_id: this.#sessionId, error: diagnosticCode(error) };
         this.#failures.warn(said, "hosted_session_settled_screen_failed");
         return;
       }

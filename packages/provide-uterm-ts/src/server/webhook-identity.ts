@@ -26,6 +26,7 @@ import {
   verifiedDigest,
   WEBHOOK_MAX_AGE_S,
 } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { AuditLog } from "./audit-log.ts";
 import { cookiesOf } from "./cookies.ts";
@@ -103,7 +104,7 @@ export class WebhookIdentity implements IdentityProvider {
     } catch (caught) {
       // One that answers "no" ends up here just as one that is down.
       const [shown, error] = [displayUrl(url), failureText(caught, url)];
-      logger.warn({ url: shown, error }, "webhook_auth_failed");
+      logger.warn({ url: shown, error: diagnosticCode(caught) }, "webhook_auth_failed");
       audit.record({ action: "auth.webhook_idp_failure", detail: { url: shown, error } });
       return anonymousPrincipal();
     }

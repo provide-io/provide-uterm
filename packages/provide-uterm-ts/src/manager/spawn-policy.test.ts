@@ -94,7 +94,7 @@ describe("the webhook that is asked before an agent is started", () => {
     const { allowed, failures } = await ask({ url });
     expect(allowed).toBe(false);
     expect(failures).toHaveLength(1);
-    expect(JSON.stringify(failures)).toContain("metadata");
+    expect(failures).toMatchObject([{ error: "Error" }]);
     expect(JSON.stringify(failures)).not.toContain("hunter2");
   });
 

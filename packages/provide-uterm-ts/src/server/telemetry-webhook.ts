@@ -11,7 +11,7 @@
  * nothing up: what it does not take is lost.
  */
 
-import { failureText } from "../egress/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { ServerFeature } from "./feature.ts";
 import { postSigned, type SignedBody, signedBody, type WebhookEndpoint } from "./webhook-question.ts";
@@ -72,7 +72,7 @@ export class TelemetryWebhook implements TelemetrySink {
       try {
         await postSigned(service, next, { statusOnly: true });
       } catch (error) {
-        this.#logger.debug({ error: failureText(error, service.url) }, "telemetry_webhook_failed");
+        this.#logger.debug({ error: diagnosticCode(error) }, "telemetry_webhook_failed");
       }
     }
     this.#delivery = undefined;

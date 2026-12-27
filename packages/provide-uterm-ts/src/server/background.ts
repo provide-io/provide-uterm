@@ -5,6 +5,7 @@
 
 /** What the server does without being asked. */
 
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { AppServices, Stop } from "./feature.ts";
 
 /** The longest a timer of the platform waits. With more it does not wait at all. */
@@ -27,7 +28,9 @@ export function every(
     const ending = new AbortController();
     const next = () => {
       running ??= run(app, ending.signal)
-        .catch((error: unknown) => app.hub.logger.error({ error, name }, "background_service_failed"))
+        .catch((error: unknown) =>
+          app.hub.logger.error({ error: diagnosticCode(error), name }, "background_service_failed"),
+        )
         .finally(() => {
           running = undefined;
         });

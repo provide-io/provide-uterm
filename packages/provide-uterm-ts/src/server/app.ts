@@ -33,6 +33,7 @@ import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts"
 import type { OutboundWay } from "../egress/index.ts";
 import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { requestScope } from "../telemetry/request.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
@@ -281,7 +282,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         throw error;
       }
       // The request is in order, and it is no fault of this server's.
-      requestLogger.warn({ worker_id: error.workerId, error: error.message }, "output_policy_failed");
+      requestLogger.warn({ worker_id: error.workerId, error: diagnosticCode(error) }, "output_policy_failed");
       return refusal(503, "output policy unavailable");
     }
   }

@@ -155,9 +155,7 @@ describe("a captured login", () => {
     await notify(notifySocket(), captured(), captured());
     await told("pam_session_create_failed");
     expect(events("pam_session_created")).toHaveLength(1);
-    expect(events("pam_session_create_failed")).toEqual([
-      { session_id: ID, error: expect.stringContaining("already exists") },
-    ]);
+    expect(events("pam_session_create_failed")).toEqual([{ session_id: ID, error: "Error" }]);
     expect(await session(server)).toMatchObject({ session_id: ID });
   });
 
@@ -321,9 +319,7 @@ describe("the owner's service", () => {
     };
     await notify(notifySocket(), captured());
     await told("pam_capture_owner_hook_failed");
-    expect(events("pam_capture_owner_hook_failed")).toEqual([
-      { session_id: ID, reason: `not_changed unknown session: ${ID}` },
-    ]);
+    expect(events("pam_capture_owner_hook_failed")).toEqual([{ session_id: ID, reason: "not_changed" }]);
   });
 
   it("holds up neither the login nor the end of the server", async () => {
@@ -413,7 +409,7 @@ describe("a relay", () => {
     const server = await up(RELAY, {}, portOf(other.url));
     await notify(notifySocket(), captured());
     await told("pam_tunnel_start_failed");
-    expect(events("pam_tunnel_start_failed")).toEqual([{ session_id: ID, error: expect.stringContaining("HTTP 500") }]);
+    expect(events("pam_tunnel_start_failed")).toEqual([{ session_id: ID, error: "Error" }]);
     expect(await session(server)).toMatchObject({ lifecycle_state: "running" });
   });
 

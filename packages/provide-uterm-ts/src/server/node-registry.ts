@@ -10,7 +10,7 @@
  * and workers there are, never which.
  */
 
-import { failureText } from "../egress/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { every } from "./background.ts";
 import type { AppServices, ServerFeature } from "./feature.ts";
 import { askWebhook, governanceWebhook, type WebhookEndpoint } from "./webhook-question.ts";
@@ -38,7 +38,7 @@ async function announce(
     await askWebhook({ ...registry, signal }, status, { headers, statusOnly: true });
   } catch (error) {
     if (!signal.aborted) {
-      hub.logger.warn({ error: failureText(error, registry.url) }, "node_registry_heartbeat_failed");
+      hub.logger.warn({ error: diagnosticCode(error) }, "node_registry_heartbeat_failed");
     }
   }
 }

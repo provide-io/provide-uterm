@@ -14,6 +14,7 @@
 
 import type { BrowserRole } from "../hub/index.ts";
 import { filterKnownRoles } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import {
   type AuthorizablePrincipal,
@@ -172,7 +173,7 @@ export class WebhookAuthorization implements AuthorizationProvider {
       return await answerTo(this.#engine, question);
     } catch (error) {
       const { message } = error as Error;
-      this.#logger.warn({ action: question.action, error: message }, "webhook_authz_failed");
+      this.#logger.warn({ action: question.action, error: diagnosticCode(error) }, "webhook_authz_failed");
       this.#silence(`${question.action}: ${message}`);
       return {};
     }

@@ -166,11 +166,11 @@ describe("a recording store that fails under the poll loop", () => {
     // same store: both logged, neither thrown.
     expect(warnings).toStrictEqual([
       {
-        fields: { session_id: "w1", error: "ENOSPC: no space left on device" },
+        fields: { session_id: "w1", error: "Error" },
         msg: "hosted_session_runtime_failed",
       },
       {
-        fields: { session_id: "w1", error: "ENOSPC: no space left on device" },
+        fields: { session_id: "w1", error: "Error" },
         msg: "hosted_session_recording_failed",
       },
     ]);
@@ -231,12 +231,13 @@ describe("a recording store that fails under the poll loop", () => {
     const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", { now: () => 5, sleep });
     await vi.waitFor(() => expect(waits).toStrictEqual([POLL_ERROR_BACKOFF_MS[0]]));
     await attachment.detach();
+    expect(JSON.stringify(records)).not.toContain("read failed");
     expect(records.filter(({ level }) => level === "WARN")).toMatchObject([
       {
         name: "provide.uterm.server.runtime",
         message: "hosted_session_runtime_failed",
         session_id: "w1",
-        error: "read failed",
+        error: "Error",
       },
     ]);
     expect(unhandled).toStrictEqual([]);
@@ -277,7 +278,7 @@ describe("a failure that quotes a secret", () => {
     const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", options);
     await vi.waitFor(() => expect(warnings).toHaveLength(1));
     await attachment.detach();
-    expect(JSON.stringify(warnings)).toContain("refused with");
+    expect(JSON.stringify(warnings)).not.toContain("refused with");
     expect(JSON.stringify(warnings)).not.toContain("hunter2");
   });
 });
@@ -310,7 +311,7 @@ describe("a failure on the way back from the link", () => {
     hub.router.broadcast = broadcast;
     await attachment.detach();
 
-    expect(warnings.map((warning) => warning.fields)).toStrictEqual([{ session_id: "w1", error: "broadcast failed" }]);
+    expect(warnings.map((warning) => warning.fields)).toStrictEqual([{ session_id: "w1", error: "Error" }]);
     const recorded = await store.getEntries("w1", { event: "runtime_error" });
     expect(recorded.map((entry) => entry.data)).toStrictEqual([{ error: "broadcast failed" }]);
     expect(unhandled).toStrictEqual([]);

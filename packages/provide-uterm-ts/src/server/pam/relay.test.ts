@@ -64,9 +64,8 @@ describe("an event for the relay", () => {
     const { logger, events } = recording();
     const other = await tunnelServer({ status, body: "secret page" });
     await new Relay(wayTo(other.url), new SessionHub({ logger })).forward(pamEvent());
-    expect(events("pam_relay_forward_failed")).toEqual([
-      { error: expect.stringMatching(`^http://relay.example.*: ${reason}$`) },
-    ]);
+    expect(JSON.stringify(events("pam_relay_forward_failed"))).not.toContain(reason);
+    expect(events("pam_relay_forward_failed")).toEqual([{ error: "Error" }]);
   });
 
   it("is dropped when nobody is there, without the token in the log", async () => {

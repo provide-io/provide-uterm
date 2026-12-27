@@ -47,6 +47,7 @@ import type { InputMode } from "../hub/index.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import type { Send } from "../shell/web.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
 import { errorText } from "./error-text.ts";
@@ -358,7 +359,7 @@ export class SessionRuntimes {
       }
       const why = closing === undefined ? errorText(error) : `${errorText(error)}; ${errorText(closing)}`;
       this.#tell(sessionId, running, { lifecycle_state: "error", last_error: why });
-      this.#logger.warn({ session_id: sessionId, error: why }, "hosted_session_runtime_failed");
+      this.#logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "hosted_session_runtime_failed");
       if (isFinal(error)) {
         break;
       }
@@ -469,7 +470,10 @@ export class SessionRuntimes {
         await step();
       } catch (error) {
         first ??= { error };
-        this.#logger.warn({ session_id: sessionId, error: errorText(error) }, "hosted_session_recording_close_failed");
+        this.#logger.warn(
+          { session_id: sessionId, error: diagnosticCode(error) },
+          "hosted_session_recording_close_failed",
+        );
       }
     }
     if (running.abort.signal.aborted) {

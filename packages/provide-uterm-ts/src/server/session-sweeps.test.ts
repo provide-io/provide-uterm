@@ -112,7 +112,7 @@ describe("a session that was stopped", () => {
     vi.spyOn(app.sessions, "remove").mockRejectedValueOnce(error);
     await removeStopped(app);
     expect(server.registry.statuses().map(({ session_id }) => session_id)).toEqual(["s1"]);
-    expect(log.events("session_retention_sweep_error")).toEqual([{ session_id: "s1", age_s: 5, error }]);
+    expect(log.events("session_retention_sweep_error")).toEqual([{ session_id: "s1", age_s: 5, error: "Error" }]);
   });
 });
 

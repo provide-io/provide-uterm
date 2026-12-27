@@ -200,7 +200,7 @@ describe("a caller with a token", () => {
       ["auth.success", "access", {}],
       ["auth.success", "browser", {}],
       ["auth.success", "cookie", {}],
-      ["auth.failure", "", { error: "Not enough segments" }],
+      ["auth.failure", "", {}],
     ]);
   });
 });
@@ -224,12 +224,9 @@ describe("a caller whose issuer publishes its keys", () => {
     expect((await from({ Authorization: `Bearer ${token("olga")}` })).subject_id).toBe("anonymous");
     expect(wire.arrived).toHaveLength(1);
     const [, ...failures] = audited().map(({ detail }) => detail);
-    expect(failures).toEqual([
-      { error: 'Unable to find a signing key that matches: "k2"' },
-      { error: 'Unable to find a signing key that matches: ""' },
-      { error: 'Unable to find a signing key that matches: "None"' },
-    ]);
-    expect(log.events("jwt_auth_failed")).toEqual(failures);
+    expect(failures).toEqual([{}, {}, {}]);
+    expect(JSON.stringify(log.lines)).not.toContain("k2");
+    expect(log.events("jwt_auth_failed")).toEqual(Array(3).fill({ error: "Error" }));
   });
 
   it("may be Cloudflare Access's, by its team domain alone", async () => {

@@ -5,7 +5,7 @@
 
 /** Who a caller is, by asking an external service. */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearEgressCache } from "../egress/index.ts";
 import { buildWebhookSignature, verifyWebhookSignature } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
@@ -49,6 +49,8 @@ const OUTBOUND = { resolve: async () => ["10.0.0.1"], dial: wire.dialler(true), 
 /** What asks the service, and what it wrote down. */
 function asking(more: Partial<WebhookIdentityOptions> = {}) {
   const log = recording();
+  const audit = new AuditLog(log.logger);
+  const recorded = vi.spyOn(audit, "record");
   const identity = new WebhookIdentity({
     ...OUTBOUND,
     url: "https://idp.example/who?key=hunter2",
@@ -59,12 +61,12 @@ function asking(more: Partial<WebhookIdentityOptions> = {}) {
     forwardCookies: new Set(["token"]),
     requireSignedResponse: true,
     requireResponseNonce: false,
-    audit: new AuditLog(log.logger),
+    audit,
     logger: log.logger,
     ...more,
   });
   const from = (headers: Record<string, string> = {}) => identity.principal({ headers: new Headers(headers) });
-  const failures = () => log.events("audit_event").map(({ action, detail }) => [action, detail]);
+  const failures = () => recorded.mock.calls.map(([{ action, detail }]) => [action, detail]);
   return { from, failures, log };
 }
 
@@ -271,7 +273,10 @@ describe("what an answer makes of a caller", () => {
     const { from, failures, log } = asking();
     expect((await from()).subject_id).toBe("anonymous");
     expect(failures()).toEqual(refusedFor(error));
-    expect(log.events("webhook_auth_failed")).toEqual([{ url: "https://idp.example/who?***", error }]);
+    expect(log.events("audit_event")[0]?.detail).toEqual({ url: "https://idp.example/who?***" });
+    expect(log.events("webhook_auth_failed")).toEqual([
+      { url: "https://idp.example/who?***", error: expect.stringMatching(/^(SyntaxError|Error)$/) },
+    ]);
   });
 
   it("makes nobody of him when it is no text", async () => {

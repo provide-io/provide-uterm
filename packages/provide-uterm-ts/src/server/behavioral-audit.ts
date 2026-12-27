@@ -11,6 +11,7 @@
  * disconnected.
  */
 
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { every } from "./background.ts";
 import { inputContext } from "./browser-input.ts";
 import type { AppServices, ServerFeature } from "./feature.ts";
@@ -61,8 +62,8 @@ async function denialOf(
     }
     return decision.action === "deny" ? { reason: (answer.reason ?? null) as string | null } : undefined;
   } catch (error) {
-    const { message, isForged } = error as NoAnswerError;
-    hub.logger.warn({ worker_id, error: message }, "behavioral_audit_webhook_failed");
+    const { isForged } = error as NoAnswerError;
+    hub.logger.warn({ worker_id, error: diagnosticCode(error) }, "behavioral_audit_webhook_failed");
     // Failing open is for a service that could not answer. An answer it did
     // not sign is somebody else's.
     return settings.behavioral_fail_open && !isForged ? undefined : { reason: null };
@@ -88,7 +89,7 @@ async function auditAll(
       return;
     }
     if (denial !== undefined) {
-      hub.logger.warn({ worker_id: workerId, reason: denial.reason || "anomaly detected" }, "behavioral_audit_denied");
+      hub.logger.warn({ worker_id: workerId }, "behavioral_audit_denied");
       peer.close(1008, denial.reason || "Behavioral anomaly");
     }
   }

@@ -6,7 +6,7 @@
 /** Recordings that a service of the operator's keeps, and this server does not. */
 
 import { parseJson } from "../control-channel/index.ts";
-import { displayUrl, failureText, type OutboundWay, sendChecked } from "../egress/index.ts";
+import { displayUrl, type OutboundWay, sendChecked } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
 import {
   type GetEntriesOptions,
@@ -15,6 +15,7 @@ import {
   type RecordingMeta,
   type RecordingStore,
 } from "../recording/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
 
@@ -137,10 +138,10 @@ export class WebhookRecordingStore implements RecordingStore {
         });
         if (status < 200 || status >= 300) {
           // Not what it says about it, which may quote the recording.
-          throw new Error(`HTTP ${status}`);
+          throw new RecordingStatusError(status);
         }
       } catch (error) {
-        const said = { ...what, url: displayUrl(url), error: failureText(error, url) };
+        const said = { ...what, url: displayUrl(url), error: recordingError(error) };
         logger.warn(said, "recording_webhook_write_failed");
         onMetric(LOST_METRIC, 1);
       }
@@ -158,16 +159,29 @@ export class WebhookRecordingStore implements RecordingStore {
     try {
       return answered(await sendChecked({ ...this.#way, url: asked, method: "GET" }));
     } catch (error) {
-      const said = { session_id: sessionId, url: displayUrl(url), error: failureText(error, asked) };
+      const said = { session_id: sessionId, url: displayUrl(url), error: recordingError(error) };
       logger.warn(said, "recording_webhook_read_failed");
       return {};
     }
   }
 }
 
+/** Only an HTTP status from the response can appear in the error label. */
+class RecordingStatusError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super();
+    this.status = status;
+  }
+}
+
+function recordingError(error: unknown): string {
+  return error instanceof RecordingStatusError ? `HTTP ${error.status}` : diagnosticCode(error);
+}
+
 function answered({ status, body }: OutboundAnswer): Record<string, unknown> {
   if (status !== 200) {
-    throw new Error(`HTTP ${status}`);
+    throw new RecordingStatusError(status);
   }
   const answer = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(body));
   return isObject(answer) ? answer : {};

@@ -12,6 +12,7 @@
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, sep } from "node:path";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import { fileResponse } from "./file-response.ts";
 import type { FrontendBuild } from "./page-html.ts";
@@ -48,7 +49,7 @@ export function readBuild(directory: string | undefined, logger: Logger): Fronte
     try {
       return path === undefined ? undefined : JSON.parse(readFileSync(path, "utf8"));
     } catch (error) {
-      logger.warn({ path, error: (error as Error).message }, "frontend_manifest_unreadable");
+      logger.warn({ path, error: diagnosticCode(error) }, "frontend_manifest_unreadable");
       return undefined;
     }
   };

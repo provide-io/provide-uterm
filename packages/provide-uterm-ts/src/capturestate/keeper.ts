@@ -6,6 +6,7 @@
 /** Keeps the screen of one captured session as it changes. */
 
 import { SettledScreens } from "../server/settled-screens.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { CaptureStateStore } from "./store.ts";
 
@@ -109,7 +110,7 @@ export class ScreenKeeper {
     } catch (error) {
       this.#screens.failed();
       // Its kind alone: what it says can quote what was on the screen.
-      this.#logger.warn({ session_id: this.#sessionId, error: (error as Error).name }, "capture_state_screen_failed");
+      this.#logger.warn({ session_id: this.#sessionId, error: diagnosticCode(error) }, "capture_state_screen_failed");
       return;
     }
     const ansi = String(shown.screen);

@@ -94,7 +94,7 @@ describe("the registry", () => {
     });
     stop = await app.start();
     await vi.waitUntil(() => log.events("background_service_failed").length > 0, { interval: 1 });
-    expect(log.events("background_service_failed")).toEqual([{ error, name: "node_registry" }]);
+    expect(log.events("background_service_failed")).toEqual([{ error: "Error", name: "node_registry" }]);
   });
 
   it("is not missed when it is not there, but for a line in the log", async () => {

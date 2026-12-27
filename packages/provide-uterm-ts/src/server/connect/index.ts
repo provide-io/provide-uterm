@@ -14,6 +14,7 @@ import {
   WebSocketSessionConnector,
 } from "../../connectors/index.ts";
 import { type Send, UshellConnector } from "../../shell/index.ts";
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import type { Logger } from "../../telemetry/index.ts";
 import { loadCodec } from "../picture-codecs.ts";
 import { CaptureConnector } from "./capture.ts";
@@ -44,7 +45,7 @@ export function hostedConnectors(logger: Logger): ReadonlyMap<string, SessionCon
           onInsecureHostCheck: (sessionId, host) =>
             logger.warn({ session_id: sessionId, host }, "ssh_connector_no_known_hosts"),
           onLost: (sessionId, error) =>
-            logger.warn({ session_id: sessionId, error: (error as Error).message }, "ssh_connector_receive_failed"),
+            logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "ssh_connector_receive_failed"),
         }),
     ],
     [

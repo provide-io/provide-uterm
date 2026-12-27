@@ -26,6 +26,7 @@ import {
   type ServerPrincipal,
   unverifiedKeyId,
 } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { AuditLog } from "./audit-log.ts";
 import { cookiesOf } from "./cookies.ts";
@@ -139,7 +140,7 @@ export class LocalIdentity implements IdentityProvider {
       return principal;
     } catch (error) {
       const said = (error as Error).message;
-      logger.warn({ error: said }, "jwt_auth_failed");
+      logger.warn({ error: diagnosticCode(error) }, "jwt_auth_failed");
       audit.record({ action: "auth.failure", detail: { error: said } });
       return anonymousPrincipal();
     }

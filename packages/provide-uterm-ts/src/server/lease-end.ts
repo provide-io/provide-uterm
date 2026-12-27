@@ -13,6 +13,7 @@
 import { identityOf } from "../auth/tenancy.ts";
 import type { HijackSession } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { type AppServices, perApp, type RouteCall } from "./feature.ts";
 import { visitsOf } from "./open-doors.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -101,7 +102,9 @@ export async function endWithTheRight(
     const lease = hub.liveLease(workerId, hijackId);
     const over = lease === undefined ? Promise.resolve(false) : endLease(hub, workerId, lease);
     over
-      .catch((error: unknown) => hub.logger.error({ error, worker_id: workerId }, "lease_end_failed"))
+      .catch((error: unknown) =>
+        hub.logger.error({ error: diagnosticCode(error), worker_id: workerId }, "lease_end_failed"),
+      )
       .finally(() => visits.close(visit));
   });
   const leases = leasesOf(app).set(hijackId, visit);
