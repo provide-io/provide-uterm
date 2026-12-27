@@ -11,10 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/coder/websocket"
 
@@ -222,7 +223,7 @@ func (v *visit) stay(ctx context.Context, keys *keyboard, session string) (int, 
 		if attempts > maxReconnects {
 			return 0, ErrNoAnswer
 		}
-		slog.Info("gateway_reconnect", "code", int(end.code), "attempt", attempts)
+		ptel.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_reconnect", "code", int(end.code), "attempt", attempts)
 		if err := v.terminal.say("\r\n" + lost); err != nil {
 			return 0, errLeft
 		}

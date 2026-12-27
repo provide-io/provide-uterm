@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	ptel "github.com/provide-io/provide-telemetry/go"
+
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 )
 
@@ -249,10 +251,10 @@ func (st *WorkerTermState) clearDashboardOwner() {
 	st.setDashboardOwner(nil, nil)
 }
 
-// loggerOrDefault returns l, or slog.Default() when l is nil.
+// loggerOrDefault returns l, or the SDK logger when l is nil.
 func loggerOrDefault(l *slog.Logger) *slog.Logger {
 	if l == nil {
-		return slog.Default()
+		return ptel.GetLogger(context.Background(), "provide.uterm.hub")
 	}
 	return l
 }

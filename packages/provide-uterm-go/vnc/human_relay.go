@@ -8,8 +8,9 @@ package vnc
 import (
 	"context"
 	"io"
-	"log/slog"
 	"time"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/coder/websocket"
 
@@ -137,7 +138,7 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 	case <-late: // It hangs in a write: nothing more gets through.
 	}
 	if err != nil && err != io.EOF {
-		slog.Error("human relay error", "error", err)
+		ptel.GetLogger(ctx, "provide.uterm.vnc").Error("human_relay_error")
 	}
 }
 

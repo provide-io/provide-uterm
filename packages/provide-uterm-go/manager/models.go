@@ -7,7 +7,6 @@ package manager
 
 import (
 	"encoding/json"
-	"log/slog"
 	"maps"
 	"math"
 )
@@ -140,7 +139,7 @@ func (s *SwarmStatus) toMap() map[string]any {
 	}
 	b, err := json.Marshal((*alias)(&cp))
 	if err != nil {
-		slog.Default().Warn("swarm_status_encode_failed", "error", err.Error(), "agents", len(cp.Agents))
+		getLogger("provide.uterm.manager").Warn("swarm_status_encode_failed", "agents", len(cp.Agents))
 		cp.Agents = []*AgentStatus{}
 		b, _ = json.Marshal((*alias)(&cp))
 	}

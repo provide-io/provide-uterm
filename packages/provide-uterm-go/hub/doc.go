@@ -27,7 +27,7 @@
 //     sleep against the real wall clock.
 //   - Where the Python services log via provide.telemetry get_logger, the Go
 //     services accept an injectable *slog.Logger (nil selects
-//     slog.Default()).
+//     the SDK logger).
 //
 // Deviations from the Python original are documented at each site; the
 // notable ones are: OpenTelemetry tracing spans are dropped (no OTel

@@ -12,11 +12,14 @@
 package sessionlogger
 
 import (
+	"context"
 	"encoding/base64"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/redaction"
@@ -48,7 +51,7 @@ type Options struct {
 	FlushInterval time.Duration
 	// BatchSize triggers a flush when the buffer reaches it; zero selects 100.
 	BatchSize int
-	// Logger receives quota/flush warnings; nil selects slog.Default().
+	// Logger receives quota/flush warnings; nil selects the SDK logger.
 	Logger *slog.Logger
 	// Instance names the session instance this logger records for. Every
 	// Start passes it to the store, which continues the recording on file only
@@ -97,7 +100,7 @@ func New(store recording.Store, opts Options) *SessionLogger {
 		opts.BatchSize = 100
 	}
 	if opts.Logger == nil {
-		opts.Logger = slog.Default()
+		opts.Logger = ptel.GetLogger(context.Background(), "provide.uterm.sessionlogger")
 	}
 	return &SessionLogger{
 		store:              store,
@@ -376,7 +379,7 @@ func (l *SessionLogger) periodicFlush(stop <-chan struct{}, done chan<- struct{}
 				sessionID := l.sessionID
 				l.mu.Unlock()
 				l.logger.Warn("session_logger_periodic_flush_failed",
-					"session_id", sessionID, "error", err.Error())
+					"session_id", sessionID)
 			}
 		}
 	}

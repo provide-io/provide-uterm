@@ -15,13 +15,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/coder/websocket"
 
@@ -101,7 +102,7 @@ func HTTPClient(caFile string) (*http.Client, error) {
 func Ask(ctx context.Context, client *http.Client, method, address, authorization string, body any) (int, any, error) {
 	status, answer, err := ask(ctx, client, method, address, authorization, body)
 	if err != nil {
-		slog.Warn("gateway_no_answer", "error", egress.ErrorText(err))
+		ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_no_answer")
 		return 0, nil, ErrNoAnswer
 	}
 	return status, answer, nil
@@ -220,7 +221,7 @@ func (s *Server) Person(ctx context.Context, visitor Visitor) (*Person, error) {
 }
 
 func noAnswer(event string, status int) error {
-	slog.Warn(event, "status", status)
+	ptel.GetLogger(context.Background(), "provide.uterm.sshgateway").Warn(event, "status", status)
 	if status == http.StatusNotFound {
 		return ErrNoSSHLogin
 	}
@@ -271,6 +272,6 @@ func (s *Server) openTerminal(ctx context.Context, visitor Visitor, sessionID st
 			return nil, errNotOpened
 		}
 	}
-	slog.Warn("gateway_no_terminal", "error", egress.ErrorText(err))
+	ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_no_terminal")
 	return nil, ErrNoAnswer
 }
