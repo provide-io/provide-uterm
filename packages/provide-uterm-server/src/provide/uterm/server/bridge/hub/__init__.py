@@ -51,32 +51,33 @@ re-export shim for ``_REST_CLIENT_CACHE_MAX``,
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import TYPE_CHECKING, Any, Protocol, overload, runtime_checkable
 
-from provide.uterm.server.bridge.hub.core import (
-    BrowserRoleResolutionError,
-    BrowserRoleResolver,
-    HijackStateCallback,
-    ResumeCallback,
-    TermHub,
-)
 from provide.uterm.server.bridge.hub.event_bus import EventBus
-from provide.uterm.server.bridge.hub.ext import (
-    NoOpPolicyGate,
-    PolicyContext,
-    PolicyDecision,
-    PolicyGate,
-)
-from provide.uterm.server.bridge.hub.resume import (
-    ControlPlaneResumeStore,
-    InMemoryResumeStore,
-    ResumeSession,
-    ResumeTokenStore,
-)
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
 
+    from provide.uterm.server.bridge.hub.core import (
+        BrowserRoleResolutionError,
+        BrowserRoleResolver,
+        HijackStateCallback,
+        ResumeCallback,
+        TermHub,
+    )
+    from provide.uterm.server.bridge.hub.ext import (
+        NoOpPolicyGate,
+        PolicyContext,
+        PolicyDecision,
+        PolicyGate,
+    )
+    from provide.uterm.server.bridge.hub.resume import (
+        ControlPlaneResumeStore,
+        InMemoryResumeStore,
+        ResumeSession,
+        ResumeTokenStore,
+    )
     from provide.uterm.server.bridge.models import WorkerTermState
 
 
@@ -226,3 +227,34 @@ __all__ = [
     "TermHub",
     "TermHubProtocol",
 ]
+
+# Importing the event bus alone does not require a hosted terminal, its policy
+# client or a resume store. Resolve those public types when requested.
+_EXPORTS = {
+    "BrowserRoleResolutionError": "core",
+    "BrowserRoleResolver": "core",
+    "HijackStateCallback": "core",
+    "ResumeCallback": "core",
+    "TermHub": "core",
+    "NoOpPolicyGate": "ext",
+    "PolicyContext": "ext",
+    "PolicyDecision": "ext",
+    "PolicyGate": "ext",
+    "ControlPlaneResumeStore": "resume",
+    "InMemoryResumeStore": "resume",
+    "ResumeSession": "resume",
+    "ResumeTokenStore": "resume",
+}
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()).union(_EXPORTS))
+
+
+def __getattr__(name: str) -> object:
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f"{__name__}.{module}"), name)
+    globals()[name] = value
+    return value
