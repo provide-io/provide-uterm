@@ -195,7 +195,8 @@ def _app(*, sessions: list[dict[str, Any]] | None = None, observers: bool = Fals
             "worker_bearer_token": WORKER_TOKEN,
             "allow_adhoc_browser_observers": observers,
         },
-        "sessions": [one | {"connector_type": "shell", "auto_start": False} for one in described],
+        # Exercise presence visibility for configured sessions just as the replay clients do.
+        "sessions": [one | {"connector_type": "shell", "auto_start": False, "presence": True} for one in described],
         "profiles": {"directory": str(home / "profiles")},
         "recording": {"directory": str(home / "recordings")},
         "session_persistence": {"previous_keep_days": 7, "state_dir": str(home / "capture")},
