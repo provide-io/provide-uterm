@@ -166,11 +166,16 @@ describe("a setting that must not be ignored", () => {
 describe("a setting without effect", () => {
   it.each(named("warned"))("is warned about: %s", (name) => {
     const told = warningsOf(documentSetting(name));
-    const session = name.startsWith("sessions.") ? { session_id: "one" } : {};
-    expect(told).toStrictEqual([
-      [{ setting: name, reason: SETTING_SUPPORT[name]?.reason, ...session }, "setting_without_effect"],
-    ]);
+    expect(told).toStrictEqual([[{ setting: name, reason: SETTING_SUPPORT[name]?.reason }, "setting_without_effect"]]);
     expect(JSON.stringify(told)).not.toContain("telltale");
+  });
+
+  it("reports a server warning once without including session details", () => {
+    const sessions = [{ session_id: "one", presence: true }, { session_id: "two" }];
+    const setting = "tunnel.token_transport";
+    expect(warningsOf({ sessions, tunnel: { token_transport: "both" } })).toStrictEqual([
+      [{ setting, reason: SETTING_SUPPORT[setting]?.reason }, "setting_without_effect"],
+    ]);
   });
 
   it("does not warn about a session opting into presence", () => {

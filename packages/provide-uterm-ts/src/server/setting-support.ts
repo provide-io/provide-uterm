@@ -20,14 +20,6 @@ import { SETTING_SUPPORT, type SettingSupport } from "./setting-support-table.ts
 
 type Settings = Readonly<Record<string, unknown>>;
 
-/** A setting that differs from its default. */
-interface ChangedSetting {
-  name: string;
-  value: unknown;
-  /** The session it was set on, for a setting of one. */
-  sessionId?: string;
-}
-
 /** Whether a top-level value is a table of settings. None of them can be null. */
 const isSection = (value: unknown): value is Settings => typeof value === "object" && !Array.isArray(value);
 
@@ -35,24 +27,19 @@ const isSection = (value: unknown): value is Settings => typeof value === "objec
 const isDefault = (value: unknown, fallback: unknown): boolean => JSON.stringify(value) === JSON.stringify(fallback);
 
 /** The settings of one table that differ from `defaults`, named under `prefix`. */
-function changedIn(table: Settings, defaults: Settings, prefix = ""): ChangedSetting[] {
+function changedIn(table: Settings, defaults: Settings, prefix = ""): string[] {
   return Object.entries(table)
     .filter(([key, value]) => !isDefault(value, defaults[key]))
-    .map(([key, value]) => ({ name: `${prefix}${key}`, value }));
+    .map(([key]) => `${prefix}${key}`);
 }
 
 /** Every setting of `config` that differs from its default. */
-function changedSettings(config: Settings): ChangedSetting[] {
+function changedSettings(config: Settings): string[] {
   // What a session is unless it says otherwise, as the defaults' own session has it.
   const [plainSession] = SERVER_CONFIG_DEFAULTS.sessions as readonly [Settings];
   return Object.entries(config).flatMap(([key, value]) => {
     if (key === "sessions") {
-      return (value as Settings[]).flatMap((session) =>
-        changedIn(session, plainSession, "sessions.").map((setting) => ({
-          ...setting,
-          sessionId: session.session_id as string,
-        })),
-      );
+      return (value as Settings[]).flatMap((session) => changedIn(session, plainSession, "sessions."));
     }
     return isSection(value)
       ? changedIn(value, SERVER_CONFIG_DEFAULTS[key] as Settings, `${key}.`)
@@ -70,12 +57,12 @@ function changedSettings(config: Settings): ChangedSetting[] {
 export function refuseUnservedSettings(config: Settings, logger: Logger): string | undefined {
   const refusals: string[] = [];
   const warnings: Record<string, string>[] = [];
-  for (const { name, sessionId } of changedSettings(config)) {
+  for (const name of changedSettings(config)) {
     const { handling, reason } = SETTING_SUPPORT[name] as SettingSupport;
     if (handling === "refused") {
       refusals.push(`${name}: the TypeScript server does not implement this setting: ${reason}`);
     } else if (handling === "warned") {
-      warnings.push({ setting: name, reason, ...(sessionId === undefined ? {} : { session_id: sessionId }) });
+      warnings.push({ setting: name, reason });
     }
   }
   if (refusals.length > 0) {
