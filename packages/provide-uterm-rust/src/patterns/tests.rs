@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use serde_json::Value;
 
 use super::parse::{Mistake, Pattern};
-use super::part::Part;
+use super::part::{Item, Part, Width};
 use super::{compile, count, is_at_the_end_of, Flags, PatternError, MAX_SEARCHED_CHARS};
 
 fn corpus() -> Value {
@@ -267,6 +267,11 @@ const READINGS: &[(&str, &str)] = &[
     (r"\U0001F600", ""),
     (r"\N", "missing { at position 2"),
     (r"\Na", "missing { at position 2"),
+    (r"x(a\1)", "cannot refer to an open group at position 3"),
+    (r"\181", "invalid group reference 18 at position 1"),
+    (r"\377", ""),
+    (r"\U0010ffff", ""),
+    (r"prefix\U00110000", r"bad escape \U00110000 at position 6"),
     (r"\N{}", "missing character name at position 3"),
     (r"\N{", "missing character name at position 3"),
     (r"\N{x", "missing }, unterminated name at position 3"),
@@ -392,6 +397,66 @@ fn a_refusal_says_why() {
 }
 
 #[test]
+fn escaped_controls_and_character_limits_match_their_literal_values() {
+    let pattern = compile(r"\A\a[\b]\t\n\v\f\r\\\377\U0010ffff\Z", 64, Flags::NONE)
+        .expect("control and numeric escapes");
+    assert!(pattern.is_match("\x07\x08\t\n\x0b\x0c\r\\\u{ff}\u{10ffff}"));
+}
+
+#[test]
+fn repeating_an_enabled_flag_keeps_it_enabled() {
+    let pattern = compile("(?i:a)b", 16, Flags::IGNORE_CASE).expect("nested case folding");
+    assert!(pattern.is_match("AB"));
+    assert_eq!(of_a_guard() | Flags::IGNORE_CASE, of_a_guard());
+}
+
+#[test]
+fn groups_inheriting_case_folding_need_no_second_flag() {
+    let pattern = Pattern::read("(?i:^)", Flags::IGNORE_CASE).expect("a scoped anchor");
+    let spelling = super::spell::spell(&pattern.parts, pattern.flags).expect("an anchor");
+    assert_eq!(spelling, r"(?i:(?:\A))");
+}
+
+#[test]
+fn group_widths_include_each_branch_and_the_reference_to_it() {
+    let pattern = Pattern::read(r"(ab|cde)(\1{3,4}z)", Flags::NONE).expect("two groups");
+    assert_eq!(
+        pattern.groups,
+        [
+            None,
+            Some(Width {
+                low: 2.0,
+                high: 3.0
+            }),
+            Some(Width {
+                low: 7.0,
+                high: 13.0
+            }),
+        ]
+    );
+}
+
+#[test]
+fn a_failure_can_be_factored_out_but_a_nested_expression_cannot() {
+    assert!(Part::Failure.is_same(&Part::Failure));
+    let atomic = Part::Atomic(vec![Part::Any]);
+    assert!(!atomic.is_same(&atomic));
+}
+
+#[test]
+fn overlapping_single_character_alternatives_form_one_ordered_set() {
+    let pattern = Pattern::read("x[ab]|xa|x[bc]", Flags::NONE).expect("a common prefix");
+    let items = "abc"
+        .chars()
+        .map(|c| Item::Range(c.into(), c.into()))
+        .collect();
+    assert_eq!(
+        pattern.parts,
+        [Part::Literal('x'.into()), Part::In { not: false, items }]
+    );
+}
+
+#[test]
 fn singleton_sets_reduce_to_a_literal_even_with_duplicates() {
     let pattern = Pattern::read("[xx][^y-y][z]", Flags::NONE).expect("three singleton sets");
     assert!(matches!(
@@ -451,7 +516,10 @@ fn a_prompt_is_at_the_end_of_the_screen() {
     }
 }
 
-const MATCHES: [(&str, &str, &str, bool); 78] = [
+const MATCHES: &[(&str, &str, &str, bool)] = &[
+    (r"a$\Z", "", "a\n", false),
+    (r"a$\Z", "", "a", true),
+    (r"é\Bé", "", "éé", true),
     ("a{foo}", "", "a{foo}", true),
     ("a{,2}b", "", "aab", true),
     ("^a{,2}b", "", "aaab", false),
@@ -536,7 +604,7 @@ const MATCHES: [(&str, &str, &str, bool); 78] = [
 /// `CPython` 3.13 said what is found.
 #[test]
 fn patterns_find_what_python_finds() {
-    for (pattern, flags, text, found) in MATCHES {
+    for &(pattern, flags, text, found) in MATCHES {
         let flags = if flags == "im" {
             of_a_guard()
         } else {

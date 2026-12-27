@@ -300,34 +300,6 @@ reason = "LETTERS is bit 1 and OTHERS is bit 3. Their union and exclusive union 
 
 [[equivalent]]
 file = "src/patterns/parse.rs"
-function = "Parser::advance"
-code = "self.index += 1;"
-original = "+="
-replacement = "*="
-hangs = true
-reason = "Multiplying the initial index of zero by one leaves it at zero. The parser reads the first literal forever."
-
-[[equivalent]]
-file = "src/patterns/parse.rs"
-function = "Parser::advance"
-code = "self.index += 1;"
-original = "+="
-replacement = "-="
-occurrence = 2
-hangs = true
-reason = "At a backslash the first advance adds one and the second subtracts one. The parser reads the same escaped literal forever."
-
-[[equivalent]]
-file = "src/patterns/parse.rs"
-function = "Parser::position"
-code = "self.index - self.next.map_or(0, Token::length)"
-original = "<body>"
-replacement = "0"
-hangs = true
-reason = "On a literal brace at index zero the fallback in repeat resets the cursor to zero, reading the same brace forever."
-
-[[equivalent]]
-file = "src/patterns/parse.rs"
 function = "Parser::position"
 code = "self.index - self.next.map_or(0, Token::length)"
 original = "<body>"
@@ -343,3 +315,11 @@ original = "!"
 replacement = ""
 hangs = true
 reason = "At the end of the pattern takes returns false. Without negation the alternatives loop keeps reading empty sequences at the same position."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "control"
+code = "'\\\\' => 92,"
+original = "'\\\\' => 92,"
+replacement = ""
+reason = "For an escaped backslash both item and escape fall back to character, which maps that punctuation to its own code point, 92."
