@@ -11,6 +11,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -489,11 +491,23 @@ func TestCaptureConnectorInputFrameEmptyPayloadWithdrawsPath(t *testing.T) {
 	c := startedPamCaptureConn(t)
 	c.mu.Lock()
 	c.stdinSocketPath = "/run/old.stdin.sock"
+	writer, reader := net.Pipe()
+	t.Cleanup(func() { _ = reader.Close() })
+	if err := reader.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	c.stdinWriter = writer
 	c.mu.Unlock()
 	c.capture.enqueue(CaptureFrame{Channel: ChannelInput, Data: []byte{}, PeerPid: 1234})
 	c.PollMessages()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.stdinWriter != nil {
+		t.Fatal("withdrawal kept the previous writer")
+	}
+	if _, err := reader.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("withdrawn writer still open: %v", err)
+	}
 	if c.stdinSocketPath != "" {
 		t.Fatalf("stdinSocketPath = %q, want empty (withdrawn)", c.stdinSocketPath)
 	}
@@ -612,5 +626,34 @@ func TestCaptureSharedInputVectors(t *testing.T) {
 				t.Fatalf("ParseInputPath = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestCaptureProcessTree(t *testing.T) {
+	if _, ok := loginPidFromSessionID("pam-user-capture-999999999999999999999-10"); ok {
+		t.Fatal("accepted overflowing pid")
+	}
+	saved := readProcessStat
+	t.Cleanup(func() { readProcessStat = saved })
+	for _, tc := range []struct {
+		stat  string
+		found bool
+	}{
+		{"41 (a name with ) parens) S 25", true},
+		{"41 (incomplete", false}, {"41 (missing) S", false}, {"41 (invalid) S ?", false},
+		{"41 (init) S 1", false}, {"41 (cycle) S 41", false},
+	} {
+		readProcessStat = func(path string) ([]byte, error) {
+			if path == "/proc/25/stat" {
+				return []byte("25 (parent) S 10"), nil
+			}
+			if path != "/proc/41/stat" {
+				t.Fatalf("unexpected process %q", path)
+			}
+			return []byte(tc.stat), nil
+		}
+		if got := isDescendantOf(41, 10); got != tc.found {
+			t.Errorf("stat %q: got %t, want %t", tc.stat, got, tc.found)
+		}
 	}
 }

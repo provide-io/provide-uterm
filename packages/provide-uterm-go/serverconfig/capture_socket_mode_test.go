@@ -160,3 +160,40 @@ func TestPamConfigMatchesReferenceCorpus(t *testing.T) {
 		t.Fatal("the corpus recorded no capture_socket_mode cases")
 	}
 }
+
+func TestCaptureOwnerConfiguration(t *testing.T) {
+	url := "https://example.org/hook"
+	secret := t.Name()
+	cfg := DefaultServerConfig().Pam
+	cfg.CaptureOwnerHookTimeoutS = 0
+	if err := validatePam(&cfg); err != nil || cfg.CaptureOwnerHookTimeoutS != 1 {
+		t.Fatalf("default timeout %v: %v", cfg.CaptureOwnerHookTimeoutS, err)
+	}
+	for _, tc := range []struct {
+		owner      string
+		timeout    float64
+		url        *string
+		configured bool
+		problem    string
+	}{
+		{"bad", 1, nil, false, "pam.capture_owner"},
+		{"none", 0.09, nil, false, "pam.capture_owner_hook_timeout_s"},
+		{"none", 5.01, nil, false, "pam.capture_owner_hook_timeout_s"},
+		{"hook", 1, nil, false, "pam.capture_owner_hook_url"},
+		{"hook", 1, &url, false, "pam.capture_owner_hook_secret"},
+		{"hook", 0.1, &url, true, ""},
+		{"hook", 5, &url, true, ""},
+	} {
+		c := cfg
+		c.CaptureOwner = tc.owner
+		c.CaptureOwnerHookTimeoutS = tc.timeout
+		c.CaptureOwnerHookURL = tc.url
+		if tc.configured {
+			c.CaptureOwnerHookSecret = &secret
+		}
+		err := validatePam(&c)
+		if (err == nil) != (tc.problem == "") || (err != nil && !strings.Contains(err.Error(), tc.problem)) {
+			t.Errorf("owner %q timeout %g: got %v, want %q", tc.owner, tc.timeout, err, tc.problem)
+		}
+	}
+}

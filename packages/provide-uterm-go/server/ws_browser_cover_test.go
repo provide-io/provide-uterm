@@ -136,3 +136,19 @@ func TestBrowserWSClosesOnMalformedControlFrame(t *testing.T) {
 		t.Fatalf("close status = %v, want %v", got, websocket.StatusUnsupportedData)
 	}
 }
+
+func TestBrowserCleanupReleasesDashboardOwner(t *testing.T) {
+	ts := newTestServer(t, nil)
+	browser := &browserConn{}
+	state := hub.NewWorkerTermState()
+	state.WorkerWS = &reservationWorker{}
+	state.Browsers[browser] = "admin"
+	state.HijackOwner = browser
+	expires := 1e12
+	state.HijackOwnerExpiresAt = &expires
+	ts.hub.Registry.Put("disconnect", state)
+	ts.srv.browserCleanup(context.Background(), "disconnect", browser, true)
+	if state.HijackOwner != nil || len(state.Browsers) != 0 {
+		t.Fatal("disconnect retained the dashboard owner")
+	}
+}

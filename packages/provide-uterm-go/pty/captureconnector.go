@@ -60,6 +60,9 @@ func expectedStdinSocketPath(captureSocket string) string {
 	return captureSocket + ".stdin.sock"
 }
 
+// readProcessStat lets tests provide a process tree on hosts without /proc.
+var readProcessStat = os.ReadFile
+
 // isDescendantOf reports whether pid is ancestor or a descendant of it, walking
 // /proc/<pid>/stat parent links (field 4 is ppid), at most 64 steps. Returns
 // false when /proc is unavailable (e.g. macOS). Port of
@@ -70,7 +73,7 @@ var isDescendantOf = func(pid, ancestor int) bool {
 	}
 	current := pid
 	for i := 0; i < 64; i++ {
-		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", current))
+		data, err := readProcessStat(fmt.Sprintf("/proc/%d/stat", current))
 		if err != nil {
 			return false
 		}
