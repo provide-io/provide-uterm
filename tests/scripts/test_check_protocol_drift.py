@@ -309,3 +309,17 @@ def test_contract_pages_are_linked_and_count_as_protocol_docs(monkeypatch) -> No
             lambda ref, page=page: ["spec/behavior.json", f"docs/{page}"],
         )
         assert check_protocol_drift.check_docs_followed("origin/main") == []
+
+
+def test_comparisons_cover_every_hosted_runtime() -> None:
+    docs = _ROOT / "docs"
+    comparison = (docs / "protocol-matrix.md").read_text(encoding="utf-8")
+    recording = (docs / "operations/recording-store-parity.md").read_text(encoding="utf-8")
+    languages = {"Rust", "Python", "Go", "C#", "TypeScript"}
+    for page, title in ((comparison, "Feature"), (recording, "Operation")):
+        header = next((line for line in page.splitlines() if line.startswith(f"| {title} |")), "")
+        assert {cell.strip() for cell in header.split("|")[2:-1]} == languages
+    routes = recording.split("## Recording routes", 1)[1].split("##", 1)[0]
+    for language in languages:
+        assert f"| {language} |" in routes
+    assert "](operations/recording-store-parity.md)" in comparison

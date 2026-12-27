@@ -6,15 +6,22 @@ All five languages ship a server and a client library. You can mix client and
 server languages. Choose a runtime first, then check the platform constraints
 and integrations below.
 
-## Choose a hosted server
+## Compare hosted servers
 
-| Runtime and SDK | MCP tools | Separate Worker | Check before choosing |
-|---|---|---|---|
-| [Rust crate](../packages/provide-uterm-rust/README.md) | 28 · library and CLI | No | JWT algorithm support, IPv6 proxy destinations |
-| [Python package](../packages/provide-uterm/README.md) | 28 · CLI | Python | FastAPI embedding, Python connector plugins |
-| [Go module](../packages/provide-uterm-go/README.md) | 28 · CLI | No | Image formats, MCP error handling |
-| [C# library](../packages/provide-uterm-csharp/README.md) | 6 · WebSocket | No | Recording, governance and idle timeout settings |
-| [TypeScript package](../packages/provide-uterm-ts/README.md) | 28 · SDK transport | TypeScript | Unix socket peer identity and process account |
+| Feature | Rust | Python | Go | C# | TypeScript |
+|---|---|---|---|---|---|
+| Install | [Crate](../packages/provide-uterm-rust/README.md) | [Package](../packages/provide-uterm/README.md) | [Module](../packages/provide-uterm-go/README.md) | [Library](../packages/provide-uterm-csharp/README.md) | [Node package](../packages/provide-uterm-ts/README.md) |
+| Hosted session types | 7 | 7 | 7 | 7 | 7 |
+| [MCP tools](protocol/sessions.md#mcp-tools) | 28 | 28 | 28 | 6 lease tools | 28 |
+| Browser advertises MCP | Yes | Yes | Yes | No | Yes |
+| [Recording webhook](operations/recording-store-parity.md) | Yes | Yes | Yes | No | Yes |
+| [Access JWT verification](security-language-parity.md#identity-and-access) | Yes | App JWT only | Yes | Yes | Yes |
+| [WebP input](#image-formats-in-ushell) | Yes | Yes | No | Yes | Yes |
+| BMP and TIFF input | Yes¹ | Yes | No | No | Yes |
+| Separate edge Worker | No | Yes | No | No | Yes |
+
+¹ Rust excludes YCbCr and Lab TIFFs. See [deployment differences](#differences-that-affect-deployment)
+for platform limits, authentication and settings.
 
 **Deploying at the edge?** The Python and TypeScript Workers run on Durable
 Objects. They have a [different feature set](cloudflare-divergence-matrix.md#matrix)
@@ -61,7 +68,7 @@ Unix socket peer UID and refuses `pam.require_peer_uids`. See the
 ### Image formats in ushell
 
 Every server reads PNG, APNG, GIF and JPEG. C# adds WebP. Rust, Python and
-TypeScript also read WebP, BMP and TIFF. Rust excludes YCbCr and Lab TIFFs.
+TypeScript also read WebP, BMP and TIFF.
 The [TypeScript package](../packages/provide-uterm-ts/README.md) lists its
 decoder restrictions. Python supports additional formats through Pillow.
 
