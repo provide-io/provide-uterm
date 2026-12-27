@@ -23,6 +23,7 @@
 import { describe, expect, it } from "vitest";
 import { buildConnector } from "../connectors/index.ts";
 import type { Logger } from "../telemetry/index.ts";
+import { loadSpec } from "../testing/golden.ts";
 import { sdkLogs } from "../testing/sdk-logs.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 
@@ -150,6 +151,15 @@ describe("the hooks a hosted server exposes", () => {
 });
 
 describe("a session that trusts whatever answers", () => {
+  it("gives a host logger guidance without connection details", () => {
+    const { logger, records } = recording();
+    hosted({ logger });
+    buildConnector("one", "One", "ssh", { host: "host.example", insecure_no_host_check: true });
+    const contract = loadSpec<Record<string, { guidance: string }>>("connector_diagnostics.json");
+    const msg = "ssh_connector_no_known_hosts";
+    expect(records.filter((r) => r.msg === msg)).toEqual([{ fields: contract[msg], msg }]);
+  });
+
   it("is said to the server's own log when nobody brings one", () => {
     const records = sdkLogs();
     bootstrapServer({});

@@ -103,10 +103,8 @@ class SshSessionConnector(SessionConnector):
                     "or set insecure_no_host_check=true to disable host key verification"
                 )
             logger.warning(
-                "ssh_connector_no_known_hosts session_id=%s host=%s — "
-                "host key verification is disabled; set known_hosts in connector_config to enable it",
-                session_id,
-                self._host,
+                "ssh_connector_no_known_hosts",
+                guidance="Host key verification is disabled. Configure known_hosts to enable it.",
             )
         self._input_mode = str(config.get("input_mode", "open"))
         self._hub_overlay: bool = bool(config.get("hub_overlay", True))
@@ -177,12 +175,7 @@ class SshSessionConnector(SessionConnector):
             conn.close()
             with contextlib.suppress(Exception):
                 await conn.wait_closed()
-            logger.warning(
-                "ssh_connector_peer_blocked session_id=%s host=%s peer_ip=%s — aborting (DNS-rebind guard)",
-                self._session_id,
-                self._host,
-                peer_ip,
-            )
+            logger.warning("ssh_connector_peer_blocked")
             raise
 
     async def start(self) -> None:
@@ -250,8 +243,8 @@ class SshSessionConnector(SessionConnector):
             data = await asyncio.wait_for(stdout.read(4096), timeout=0.1)
         except TimeoutError:
             return []
-        except Exception as exc:
-            logger.warning("ssh_connector receive failed: %s", exc)
+        except Exception:
+            logger.warning("ssh_connector_receive_failed")
             data = b""
         if not data:
             self._connected = False
@@ -270,8 +263,8 @@ class SshSessionConnector(SessionConnector):
             try:
                 stdin.write(data.encode(self._encoding, errors="replace"))
                 await stdin.drain()
-            except Exception as exc:
-                logger.warning("ssh_connector send failed: %s", exc)
+            except Exception:
+                logger.warning("ssh_connector_send_failed")
                 said = await self.last_output()
                 self._connected = False
                 return [*said, self._snapshot()]

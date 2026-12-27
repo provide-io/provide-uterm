@@ -138,12 +138,7 @@ class WebSocketSessionConnector(SessionConnector):
         except Exception:
             with contextlib.suppress(Exception):
                 await ws.close()
-            logger.warning(
-                "websocket_connector_peer_blocked session_id=%s url=%s peer_ip=%s — aborting (DNS-rebind guard)",
-                self._session_id,
-                self._shown_url,
-                peer_ip,
-            )
+            logger.warning("websocket_connector_peer_blocked")
             raise
 
     async def stop(self) -> None:
@@ -187,8 +182,8 @@ class WebSocketSessionConnector(SessionConnector):
         if self.is_connected() and self._ws is not None:
             try:
                 await self._ws.send(data)
-            except Exception as exc:
-                logger.warning("websocket_connector send failed: %s", exc)
+            except Exception:
+                logger.warning("websocket_connector_send_failed")
                 said = await self.last_output()
                 self._connected = False
                 return [*said, self._snapshot()]

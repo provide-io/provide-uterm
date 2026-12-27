@@ -103,12 +103,7 @@ class TelnetSessionConnector(SessionConnector):
         except Exception:
             with contextlib.suppress(Exception):
                 await self._transport.disconnect()
-            logger.warning(
-                "telnet_connector_peer_blocked session_id=%s host=%s peer_ip=%s — aborting (DNS-rebind guard)",
-                self._session_id,
-                self._host,
-                peer_ip,
-            )
+            logger.warning("telnet_connector_peer_blocked")
             raise
 
     async def start(self) -> None:
@@ -134,8 +129,8 @@ class TelnetSessionConnector(SessionConnector):
             return []
         try:
             data = await self._transport.receive(4096, 100)
-        except ConnectionError as exc:
-            logger.warning("telnet_connector receive failed: %s", exc)
+        except ConnectionError:
+            logger.warning("telnet_connector_receive_failed")
             with contextlib.suppress(Exception):
                 await self._transport.disconnect()
             self._connected = False
@@ -152,8 +147,8 @@ class TelnetSessionConnector(SessionConnector):
         if self.is_connected():
             try:
                 await self._transport.send(data.encode("cp437", errors="replace"))
-            except ConnectionError as exc:
-                logger.warning("telnet_connector send failed: %s", exc)
+            except ConnectionError:
+                logger.warning("telnet_connector_send_failed")
                 said = await self.last_output()
                 self._connected = False
                 return [*said, self._snapshot()]

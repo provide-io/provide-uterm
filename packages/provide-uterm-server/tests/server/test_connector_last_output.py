@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 import struct
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -184,3 +186,25 @@ async def test_what_is_typed_into_an_ended_session_goes_nowhere(
     await connector.poll_messages()
     assert not connector.is_connected()
     assert [message["type"] for message in await connector.handle_input("x")] == ["snapshot"]
+
+
+async def test_ssh_host_check_warning_contains_only_operator_guidance() -> None:
+    contract = Path(__file__).resolve().parents[4] / "spec/connector_diagnostics.json"
+    event = "ssh_connector_no_known_hosts"
+    with patch("provide.uterm.server.connectors.ssh.logger") as logger:
+        await _fake_ssh([])
+    logger.warning.assert_called_once_with(event, **json.loads(contract.read_text(encoding="utf-8"))[event])
+
+
+@pytest.mark.parametrize("fake", FAKES)
+async def test_connector_failures_keep_transport_details_private(
+    fake: Callable[[list[Any]], Awaitable[SessionConnector]], caplog: pytest.LogCaptureFixture
+) -> None:
+    connector = await fake([GONE])
+    caplog.clear()
+    await connector.handle_input("x")
+    kind = type(connector).__name__.removesuffix("SessionConnector").lower()
+    assert f"{kind}_connector_send_failed" in caplog.text
+    if kind != "websocket":
+        assert f"{kind}_connector_receive_failed" in caplog.text
+    assert str(GONE) not in caplog.text

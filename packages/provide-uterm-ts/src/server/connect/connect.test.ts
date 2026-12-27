@@ -403,7 +403,7 @@ describe("ssh", () => {
       });
     });
     const connector = made("ssh", { host: HERE, port, insecure_no_host_check: true });
-    expect(warn).toHaveBeenCalledWith({ session_id: "one", host: HERE }, "ssh_connector_no_known_hosts");
+    expect(warn).toHaveBeenCalledWith({ guidance: expect.any(String) }, "ssh_connector_no_known_hosts");
     await connector.start();
     await printed(connector, "ansi 80x25");
     expect(await connector.pollMessages()).toEqual([]);
