@@ -9,8 +9,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
-
 if TYPE_CHECKING:
     from collections.abc import Generator
 
@@ -29,6 +27,9 @@ class TooManyWatchersError(RuntimeError):
 @contextmanager
 def refusals_answered() -> Generator[None]:
     """Answer a caller over HTTP with the status that fits, for neither is a fault of the server's code."""
+    # The event bus raises these exceptions without an HTTP framework.
+    from fastapi import HTTPException
+
     try:
         yield
     except OutputPolicyUnavailableError:

@@ -24,6 +24,7 @@ assert hub.EventBus is EventBus
 assert set(hub.__all__) <= set(dir(hub))
 for module in ("core", "ext", "resume"):
     assert f"{hub.__name__}.{module}" not in sys.modules, module
+assert "fastapi" not in sys.modules
 from provide.uterm.server.bridge.hub import TermHub
 assert TermHub is hub.TermHub
 """
