@@ -6,7 +6,9 @@
 /** What the server does on its own, for as long as something serves it. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getLogger } from "../telemetry/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { every } from "./background.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import type { AppServices } from "./feature.ts";
@@ -44,6 +46,28 @@ describe("a background service", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the SDK logger name separate from the failing task", async () => {
+    const logs = sdkLogs();
+    const host = { hub: { logger: getLogger("uterm.background") } } as unknown as AppServices;
+    const stop = every(
+      "scheduled",
+      10,
+      async () => {
+        throw new Error("private-message");
+      },
+      { atOnce: true },
+    )(host);
+    await stop();
+    expect(logs).toMatchObject([
+      {
+        name: "uterm.background",
+        background_task: "scheduled",
+        message: "background_service_failed",
+        error: "Error",
+      },
+    ]);
+  });
+
   it("begins at once if it is to", async () => {
     const run = vi.fn(async () => {});
     const stop = every("eager", 10, run, { atOnce: true })(app);
@@ -69,7 +93,10 @@ describe("a background service", () => {
     const stop = every("faulty", 1, run)(app);
     await vi.advanceTimersByTimeAsync(2000);
     expect(run).toHaveBeenCalledTimes(2);
-    expect(error).toHaveBeenCalledExactlyOnceWith({ error: "Error", name: "faulty" }, "background_service_failed");
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      { error: "Error", background_task: "faulty" },
+      "background_service_failed",
+    );
     await stop();
   });
 });
