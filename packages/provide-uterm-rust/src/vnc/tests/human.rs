@@ -72,14 +72,33 @@ impl Relay {
     }
 }
 
-/// A viewer whose computer sleeps holds no console.
+// Wait for the relay to forward the bytes before advancing virtual time.
+// Accepting the upstream call alone leaves the proxy setup racing the timers.
 #[tokio::test]
-async fn a_viewer_that_does_not_answer_is_gone() {
+async fn a_viewer_stalled_during_the_handshake_hits_the_rfb_deadline() {
     let mut relay = relay("vm", "lease", None).await;
-    let _call = relay.calls.recv().await.unwrap();
+    let mut call = relay.calls.recv().await.unwrap();
+    let version = &HANDSHAKE[..12];
+    relay.send(version).await;
+    assert_eq!(hear(&mut call, 1).await, version);
     tokio::time::pause();
     let error = relay.done.await.unwrap().unwrap_err();
     assert_eq!(error.to_string(), "rfb client input: timed out");
+}
+
+/// Between messages only WebSocket keepalive can end the idle connection.
+#[tokio::test]
+async fn a_viewer_that_does_not_answer_is_gone() {
+    let mut relay = relay("vm", "lease", None).await;
+    let mut call = relay.calls.recv().await.unwrap();
+    relay.send(HANDSHAKE).await;
+    assert_eq!(hear(&mut call, 3).await, HANDSHAKE);
+    tokio::time::pause();
+    let error = relay.done.await.unwrap().unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "rfb client input: IO error: keepalive ping timeout"
+    );
 }
 
 async fn hear(call: &mut Call, messages: usize) -> Vec<u8> {
