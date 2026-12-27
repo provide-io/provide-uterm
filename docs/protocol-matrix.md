@@ -12,7 +12,7 @@ and integrations below.
 |---|---|---|---|---|---|
 | Install | [Crate](../packages/provide-uterm-rust/README.md) | [Package](../packages/provide-uterm/README.md) | [Module](../packages/provide-uterm-go/README.md) | [Library](../packages/provide-uterm-csharp/README.md) | [Node package](../packages/provide-uterm-ts/README.md) |
 | Hosted session types | 7 | 7 | 7 | 7 | 7 |
-| [MCP tools](protocol/sessions.md#mcp-tools) | 28 | 28 | 28 | 6 lease tools | 28 |
+| [MCP tools](protocol/sessions.md#mcp-tools) | 28 | 28 | 28 | 6 (lease only) | 28 |
 | Browser advertises MCP | Yes | Yes | Yes | No | Yes |
 | [Recording webhook](operations/recording-store-parity.md) | Yes | Yes | Yes | No | Yes |
 | [Access JWT verification](security-language-parity.md#identity-and-access) | Yes | App JWT only | Yes | Yes | Yes |

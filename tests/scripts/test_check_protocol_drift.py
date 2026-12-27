@@ -323,3 +323,15 @@ def test_comparisons_cover_every_hosted_runtime() -> None:
     for language in languages:
         assert f"| {language} |" in routes
     assert "](operations/recording-store-parity.md)" in comparison
+
+
+def test_mcp_comparison_counts_the_csharp_websocket_tools() -> None:
+    source = _ROOT / "packages/provide-uterm-csharp/src/Provide.Uterm/Server/UtermServer.Mcp.cs"
+    listing = source.read_text(encoding="utf-8").split("public object ListTools()", 1)[1].split("[JsonRpcMethod", 1)[0]
+    names = re.findall(r'^\s*name = "([^"]+)",', listing, re.MULTILINE)
+    assert names and len(names) == len(set(names))
+    assert all(name.startswith("hijack_") for name in names)
+    lines = (_ROOT / "docs/protocol-matrix.md").read_text(encoding="utf-8").splitlines()
+    header = next(line for line in lines if line.startswith("| Feature |")).split("|")
+    counts = next(line for line in lines if line.startswith("| [MCP tools]")).split("|")
+    assert counts[header.index(" C# ")].strip() == f"{len(names)} (lease only)"
