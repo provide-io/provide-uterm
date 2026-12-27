@@ -145,12 +145,19 @@ public interface ISessionRegistry
     SessionStatus? RestartSession(string sessionId);
     SessionStatus? ClearSession(string sessionId);
     SessionStatus? SetMode(string sessionId, string inputMode);
+    /// <summary>Partial update of definition + status display fields.</summary>
+    SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags);
+}
+
+/// <summary>Optional support for changing all mutable session fields as a unit.</summary>
+public interface IAtomicSessionRegistry : ISessionRegistry
+{
     /// <summary>Apply a validated change to the same session that was authorized, under the registry lock.</summary>
     SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change);
 }
 
 /// <summary>In-memory session registry seeded from config sessions.</summary>
-public sealed class InMemorySessionRegistry : ISessionRegistry
+public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, SessionDefinition> _defs = new(StringComparer.Ordinal);
@@ -276,6 +283,18 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.InputMode = inputMode;
             return CloneStatus(st);
         }
+    }
+
+    public SessionStatus? PatchSession(
+        string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags)
+    {
+        if (!TryGetDefinition(sessionId, out var expected)) return null;
+        return PatchSession(expected, def =>
+        {
+            if (displayName is not null) def.DisplayName = displayName;
+            if (visibility is not null) def.Visibility = visibility;
+            if (tags is not null) def.Tags = tags.ToList();
+        });
     }
 
     public SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change)

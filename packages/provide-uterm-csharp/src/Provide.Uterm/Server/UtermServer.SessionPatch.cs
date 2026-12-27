@@ -51,10 +51,25 @@ public sealed partial class UtermServer
             && _deps.Registry.TryGetStatus(sessionId, out var capture) && capture.Connected)
             return DetailError(422, "live pty_capture connector_config updates are not supported");
 
+        if (_deps.Registry is not IAtomicSessionRegistry registry)
+        {
+            // Legacy providers can only commit metadata. Do not partially
+            // apply it when the same request includes an unsupported change.
+            if (body.Keys.Any(key => key is "input_mode" or "connector_config" or "owner" or "auto_start" or "recording_enabled"))
+                return DetailError(422, "this session registry supports only display_name, visibility and tags updates");
+
+            var metadata = new SessionDefinition();
+            changes.ForEach(change => change(metadata));
+            return StatusOrNotFound(sessionId, _deps.Registry.PatchSession(sessionId,
+                body.ContainsKey("display_name") ? metadata.DisplayName : null,
+                body.ContainsKey("visibility") ? metadata.Visibility : null,
+                body.ContainsKey("tags") ? metadata.Tags : null));
+        }
+
         var mode = body.TryGetValue("input_mode", out var value) ? value.GetString() : null;
         if (mode == InputModes.Open)
             await _deps.Hub.Conn.ForceReleaseHijackAsync(sessionId, ctx.RequestAborted).ConfigureAwait(false);
-        var status = _deps.Registry.PatchSession(session, def => changes.ForEach(change => change(def)));
+        var status = registry.PatchSession(session, def => changes.ForEach(change => change(def)));
         if (status is not null && mode is not null)
         {
             _deps.Hub.Router.SetInputMode(sessionId, mode);
