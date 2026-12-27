@@ -315,3 +315,11 @@ original = "!"
 replacement = ""
 hangs = true
 reason = "At the end of the pattern takes returns false. Without negation the alternatives loop keeps reading empty sequences at the same position."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "control"
+code = "'\\\\' => 92,"
+original = "'\\\\' => 92,"
+replacement = ""
+reason = "For an escaped backslash both item and escape fall back to character, which maps that punctuation to its own code point, 92."
