@@ -96,3 +96,15 @@ def _activate_hypothesis_profiles(repo_root: Path) -> None:
 
 
 _activate_hypothesis_profiles(_HERE.parents[2])
+
+
+@pytest.fixture
+def webhook_registration_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Registration checks DNS separately from the delivery resolver passed to WebhookManager."""
+    from provide.uterm.server import webhooks
+
+    def resolve(hostname: str) -> tuple[str, ...]:
+        assert hostname == "example.com"
+        return ("93.184.216.34",)
+
+    monkeypatch.setattr(webhooks, "_resolve_hostname_sync", resolve)
