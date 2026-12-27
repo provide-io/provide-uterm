@@ -73,9 +73,6 @@ _SHARE_PREFIX = "share:"
 # is never truncated: half a key fingerprints as a different key.
 _PUBLICKEY_LINE = re.compile(r"^publickey ([A-Za-z0-9@.-]{1,64}) ([A-Za-z0-9+/]{1,4096}={0,2})$")
 
-# The freshness window for a hook response's timestamp. Same as the IdP webhook.
-_HOOK_MAX_AGE_S = 300.0
-
 
 @dataclass(frozen=True)
 class SshKey:
@@ -130,7 +127,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         if embedded_type is None or embedded_type != key_type:
             continue
         digest = hashlib.sha256(blob).digest()
-        fingerprint = "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
+        fingerprint = "SHA256:" + base64.b64encode(digest).decode().removesuffix("=")
         keys.append(SshKey(key_type=key_type, fingerprint=fingerprint))
     return keys
 
@@ -148,10 +145,8 @@ def _extract_key_type(blob: bytes) -> str | None:
     length = struct.unpack(">I", blob[:4])[0]
     if length > len(blob) - 4 or length > 256:
         return None
-    try:
-        return blob[4 : 4 + length].decode("ascii")
-    except UnicodeDecodeError:
-        return None
+    name = blob[4 : 4 + length]
+    return name.decode() if name.isascii() else None
 
 
 def validate_owner(owner: str | None) -> str | None:
@@ -270,7 +265,7 @@ async def call_capture_owner_hook(
             "adopted": adopted,
         },
         separators=(",", ":"),
-    ).encode("utf-8")
+    ).encode()
     signature = build_webhook_signature(secret, body, timestamp)
     headers = {
         "Content-Type": "application/json",
@@ -295,18 +290,13 @@ async def call_capture_owner_hook(
     # normalises response header names to lowercase, so the lookup must be
     # case-insensitive (the web service sets "X-Uterm-Signature", but the
     # client sees "x-uterm-signature").
-    resp_sig = response_headers.get("x-uterm-signature") or (
-        response_headers.get("X-Uterm-Signature") if response_headers else None
-    )
-    resp_ts = response_headers.get("x-uterm-timestamp") or (
-        response_headers.get("X-Uterm-Timestamp") if response_headers else None
-    )
+    resp_sig = response_headers.get("x-uterm-signature") or response_headers.get("X-Uterm-Signature")
+    resp_ts = response_headers.get("x-uterm-timestamp") or response_headers.get("X-Uterm-Timestamp")
     if not verify_webhook_signature(
         secret,
         response_body,
         resp_sig,
         resp_ts,
-        max_age_s=_HOOK_MAX_AGE_S,
         now=clock(),
     ):
         raise HookError("signature_invalid")
