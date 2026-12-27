@@ -24,6 +24,7 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { TimeseriesSource } from "./timeseries.ts";
 
@@ -81,7 +82,7 @@ export class SampleFile implements TimeseriesSource {
         this.#putAside();
       }
     } catch (error) {
-      this.#logger.error({ error }, "failed_to_write_timeseries_sample");
+      this.#logger.error({ error: diagnosticCode(error) }, "failed_to_write_timeseries_sample");
     }
   }
 

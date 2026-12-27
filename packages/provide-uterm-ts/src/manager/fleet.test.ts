@@ -217,7 +217,7 @@ describe("the fleet on disk", () => {
     truncateSync(state_file, 64 * 1024 * 1024 + 1);
     const { fleet, events } = setUp({}, {}, { state_file });
     fleet.restore();
-    expect(events("state_load_failed")).toMatchObject([{ error: new Error("the state file is too large") }]);
+    expect(events("state_load_failed")).toMatchObject([{ error: "Error" }]);
   });
 
   it("goes without what cannot be read of it", () => {

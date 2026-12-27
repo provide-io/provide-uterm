@@ -9,6 +9,7 @@
  * Port of `provide.uterm.manager.core.AgentManager`.
  */
 
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { ManagerConfig } from "./config.ts";
 import { Fleet } from "./fleet.ts";
@@ -105,7 +106,7 @@ export class AgentManager {
       try {
         await work();
       } catch (error) {
-        this.fleet.logger.error({ error, name }, "manager_background_failed");
+        this.fleet.logger.error({ error: diagnosticCode(error), name }, "manager_background_failed");
       }
       if (!isOver) {
         next(pauseMs);

@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, request, type ServerResponse } from
 import { type AddressInfo, connect } from "node:net";
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync, zstdCompressSync } from "node:zlib";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { tunnelServer } from "../testing/tunnel-server.ts";
 import { CHANNEL_DATA, CHANNEL_HTTP, CHANNEL_TCP } from "../tunnel/index.ts";
 import { actionOf, type InspectLimits, InspectProxy } from "./inspect-proxy.ts";
@@ -213,11 +214,15 @@ describe("a proxy that is looked into", () => {
     expect([refused.status, refused.body.toString()]).toEqual([413, "Request body refused"]);
     expect(events("http_res")).toEqual([]);
 
+    const logs = sdkLogs();
     // One that leaves in the middle of what it says.
     const socket = connect(port, "127.0.0.1");
     socket.write("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nab");
     await new Promise((resolve) => setTimeout(resolve, 50));
     socket.destroy();
+    await vi.waitFor(() =>
+      expect(logs.find(({ message }) => message === "inspect_request_failed")?.error).toBe("ECONNRESET"),
+    );
     expect((await ask("/broken")).status).toBe(502);
   });
 

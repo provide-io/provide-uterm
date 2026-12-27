@@ -150,9 +150,7 @@ describe("a session that exists", () => {
     chmodSync(home, 0o755);
     const kept = store();
     await kept.begin(session(ANN));
-    expect(log.events("capture_state_write_failed")).toEqual([
-      { session_id: ANN, error: `${home}: mode 0755, not 0700` },
-    ]);
+    expect(log.events("capture_state_write_failed")).toEqual([{ session_id: ANN, error: "Error" }]);
     rmSync(home, { recursive: true });
     writeFileSync(join(home, "..", "file"), "");
     const nowhere = store({ directory: join(home, "..", "file", "state") });
@@ -189,7 +187,7 @@ describe("a restart", () => {
     expect(others).toEqual([]);
     expect(names("live")).toEqual(["README", "bad.json", `${ANN}.json`]);
     expect(log.events("capture_state_file_ignored")).toEqual([
-      { path: join(home, "live", "bad.json"), error: "not an object" },
+      { path: join(home, "live", "bad.json"), error: "Error" },
     ]);
     expect(log.events("capture_state_keys_ignored")).toEqual([]);
 
@@ -223,14 +221,14 @@ describe("a restart", () => {
     expect(await store().loadLive()).toEqual([]);
     chmodSync(path, 0o700);
     expect(log.events("capture_state_dir_ignored")).toEqual([
-      { path, error: "mode 0755, not 0700" },
-      { path, error: "mode 0000, not 0700" },
+      { path, error: "Error" },
+      { path, error: "Error" },
     ]);
     vi.mocked(readdirSync).mockImplementationOnce(() => {
       throw Object.assign(new Error("no"), { code: "EIO" });
     });
     expect(await store().loadLive()).toEqual([]);
-    expect(log.events("capture_state_dir_ignored").at(-1)).toEqual({ path, error: "cannot list: EIO" });
+    expect(log.events("capture_state_dir_ignored").at(-1)).toEqual({ path, error: "EIO" });
   });
 });
 

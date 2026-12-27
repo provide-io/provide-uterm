@@ -307,7 +307,7 @@ describe("what the client writes down", () => {
     const answer = await client.health();
     const error = "Request cannot be constructed from a URL that includes credentials: ";
     expect(answer).toStrictEqual({ ok: false, body: { error: `${error}http://***@h.example/api/health?***` } });
-    expect(said).toStrictEqual([`${error}http://***@h.example/api/health?***`]);
+    expect(said).toStrictEqual(["TypeError"]);
   });
 
   it("reports a transport failure with no status at all", async () => {

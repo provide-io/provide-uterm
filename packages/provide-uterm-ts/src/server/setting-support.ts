@@ -75,7 +75,7 @@ export function refuseUnservedSettings(config: Settings, logger: Logger): string
     if (handling === "refused") {
       refusals.push(`${name}: the TypeScript server does not implement this setting: ${reason}`);
     } else if (handling === "warned") {
-      warnings.push({ name, reason, ...(sessionId === undefined ? {} : { session_id: sessionId }) });
+      warnings.push({ setting: name, reason, ...(sessionId === undefined ? {} : { session_id: sessionId }) });
     }
   }
   if (refusals.length > 0) {

@@ -25,6 +25,7 @@ import { brotliDecompress, gunzip, inflate, inflateRaw, zstdDecompress } from "n
 import { parseJson } from "../control-channel/index.ts";
 import { LOOPBACK } from "../defaults/index.ts";
 import { pyRoundTo } from "../pycompat/rounding.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { CHANNEL_DATA, CHANNEL_HTTP, encodeControl, encodeFrame } from "../tunnel/index.ts";
 import type { TunnelSocket } from "./client.ts";
@@ -182,7 +183,7 @@ export class InspectProxy {
     server.on("request", (request: IncomingMessage, response: ServerResponse) => {
       this.#handle(request, response).catch((error: Error) => {
         // The client left, or its body is not to be had.
-        getLogger("provide.uterm.cli").debug({ error: error.message }, "inspect_request_failed");
+        getLogger("provide.uterm.cli").debug({ error: diagnosticCode(error) }, "inspect_request_failed");
         response.destroy();
       });
     });

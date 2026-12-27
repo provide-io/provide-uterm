@@ -15,6 +15,7 @@
  */
 
 import { pyLen } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { type Logger, noopLogger } from "../telemetry/index.ts";
 import { type Connection, WorkerTermState } from "./models.ts";
 import type { WorkerRegistry } from "./registry.ts";
@@ -188,7 +189,7 @@ export class StateStore {
     try {
       this.#onMetric(name, Math.trunc(value));
     } catch (error) {
-      this.#logger.warn({ metric: name, error }, "metric_callback_failed");
+      this.#logger.warn({ metric: name, error: diagnosticCode(error) }, "metric_callback_failed");
     }
   }
 
@@ -243,7 +244,7 @@ export class StateStore {
     // reason).
     if (isAwaitable(result)) {
       result.catch((error: unknown) => {
-        this.#logger.warn({ workerId, error }, "on_hijack_changed callback raised");
+        this.#logger.warn({ workerId, error: diagnosticCode(error) }, "on_hijack_changed callback raised");
       });
     }
   }

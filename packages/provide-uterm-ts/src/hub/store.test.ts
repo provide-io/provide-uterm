@@ -302,7 +302,7 @@ describe("StateStore metric fan-out", () => {
     // name and the original error must both reach the logger, tagged with
     // the reference's own event name.
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith({ metric: "raises", error: thrown }, "metric_callback_failed");
+    expect(warn).toHaveBeenCalledWith({ metric: "raises", error: "Error" }, "metric_callback_failed");
   });
 });
 
@@ -364,7 +364,7 @@ describe("StateStore hijack-changed fan-out", () => {
     // The exact payload too: the worker id and the original error must both
     // reach the logger.
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith({ workerId: "w4", error: thrown }, "on_hijack_changed callback raised");
+    expect(warn).toHaveBeenCalledWith({ workerId: "w4", error: "Error" }, "on_hijack_changed callback raised");
   });
 
   it("lets a synchronously throwing callback propagate", () => {

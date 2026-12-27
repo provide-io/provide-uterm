@@ -22,9 +22,9 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionDefinition } from "../server/session-status.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import {
-  errnoName,
   isPrivateDirectory,
   makePrivateDirectory,
   readPrivateFile,
@@ -39,7 +39,6 @@ import {
   loginOf,
   pamUserOf,
   parseRecord,
-  RecordError,
   type RecordKind,
 } from "./record.ts";
 
@@ -234,7 +233,7 @@ export class CaptureStateStore {
       await writePrivateFile(directory, `${sessionId}.json`, content);
       return true;
     } catch (error) {
-      const why = error instanceof RecordError ? error.message : errnoName(error);
+      const why = diagnosticCode(error);
       this.#logger.warn({ session_id: sessionId, error: why }, "capture_state_write_failed");
       return false;
     }
@@ -272,7 +271,7 @@ export class CaptureStateStore {
     try {
       rmSync(join(directory, name), { force: true });
     } catch (error) {
-      this.#logger.warn({ path: join(directory, name), error: errnoName(error) }, "capture_state_remove_failed");
+      this.#logger.warn({ path: join(directory, name), error: diagnosticCode(error) }, "capture_state_remove_failed");
     }
   }
 
@@ -281,7 +280,7 @@ export class CaptureStateStore {
     try {
       return isPrivateDirectory(directory) ? readdirSync(directory).sort() : [];
     } catch (error) {
-      const why = error instanceof RecordError ? error.message : `cannot list: ${errnoName(error)}`;
+      const why = diagnosticCode(error);
       this.#logger.warn({ path: directory, error: why }, "capture_state_dir_ignored");
       return [];
     }
@@ -297,7 +296,7 @@ export class CaptureStateStore {
       }
       return record;
     } catch (error) {
-      this.#logger.warn({ path, error: (error as Error).message }, "capture_state_file_ignored");
+      this.#logger.warn({ path, error: diagnosticCode(error) }, "capture_state_file_ignored");
       return undefined;
     }
   }

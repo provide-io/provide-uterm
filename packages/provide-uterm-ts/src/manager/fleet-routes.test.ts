@@ -89,7 +89,8 @@ describe("starting an agent", () => {
       status: 400,
       data: { error: "config_path is outside the spawn config dir" },
     });
-    expect(JSON.stringify(events("config_path_rejected"))).toContain(directory);
+    expect(events("config_path_rejected")).toContainEqual({ error: "Error" });
+    expect(JSON.stringify(events("config_path_rejected"))).not.toContain(directory);
     expect(await ask("POST", `/swarm/spawn?config_path=${config}&agent_id=..%2Fa`)).toEqual({
       status: 400,
       data: { error: SPAWN_FAILED_MESSAGE },
