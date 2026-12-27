@@ -42,9 +42,17 @@ describe("a page", () => {
     },
   );
 
+  it("ignores a non-object manifest entry even if it has a file property", () => {
+    const entry = Object.assign(() => {}, { file: "bogus.js" });
+    const vanilla = { "src/terminal.ts": entry };
+    expect(terminalPage("Lab", "/assets", "/ws", DEFAULTS, { vanilla })).toBeUndefined();
+  });
+
   it("says as whom somebody is here who followed a share link", () => {
     const page = { kind: "session", title: "Lab", sessionId: "s-1", shareRole: "viewer", sshKeys: true } as const;
-    expect(renderPage(page, DEFAULTS, { vite: undefined, vanilla: undefined })).toContain('"share_role": "viewer"}');
+    const rendered = renderPage(page, DEFAULTS, { vite: undefined, vanilla: undefined });
+    expect(rendered).toContain('"share_role": "viewer"}');
+    expect(rendered).not.toContain('"ssh_keys"');
   });
 });
 

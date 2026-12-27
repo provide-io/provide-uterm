@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadGolden, must } from "../testing/golden.ts";
 import { NOW, serve } from "../testing/served.ts";
-import { type FakeSocket, joinBrowser, known, settled } from "../testing/socket-harness.ts";
+import { type FakeSocket, joinBrowser, joinWorker, known, settled } from "../testing/socket-harness.ts";
 import type { BootstrapOptions } from "./bootstrap.ts";
 import type { BrowserSession } from "./ws/browser-messages.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
@@ -316,6 +316,15 @@ it("resets idle time for owner input, but not a ping or a typing stop", async ()
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("accepts a fresh worker before the first browser has a turn", async () => {
+  const { hub, join } = build();
+  const worker = await joinWorker(hub);
+  sockets.push(worker);
+  const browser = await join();
+  expect(browser.of("hello")[0]?.worker_online).toBe(true);
+  expect(browser.of("presence_sync")[0]?.users).toMatchObject([{ user_id: "/alice", is_owner: false }]);
 });
 
 it("clears ownership and queued input on a worker reset", async () => {
