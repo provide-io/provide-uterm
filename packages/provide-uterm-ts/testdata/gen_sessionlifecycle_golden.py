@@ -47,6 +47,7 @@ from unittest.mock import patch
 
 from provide.uterm.cloudflare.do.session_runtime import io as session_io
 from provide.uterm.cloudflare.do.session_runtime import lifecycle
+from provide.uterm.cloudflare.turns import Turns
 
 OUT = Path(__file__).resolve().parent / "sessionlifecycle_golden.json"
 
@@ -88,6 +89,7 @@ class RecordingRuntime:
         self.worker_id = WORKER_ID
         self.worker_ws = None
         self.env = object()
+        self.turns = Turns(self)
         self.input_mode = case.get("input_mode", "open")
         self.meta = {"presence": case.get("presence", False)}
         self.lifecycle_state = "starting"

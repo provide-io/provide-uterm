@@ -41,6 +41,7 @@ from typing import Any
 from unittest.mock import patch
 
 from provide.uterm.cloudflare.do.session_runtime import io as session_io
+from provide.uterm.cloudflare.turns import Turns
 
 OUT = Path(__file__).resolve().parent / "sessionio_golden.json"
 
@@ -73,6 +74,7 @@ class RecordingRuntime:
         case = case or {}
         self.sent: list[dict[str, Any]] = []
         self.dropped: list[str] = []
+        self.turns = Turns(self)
         self.input_mode = case.get("input_mode", "open")
         self.hijack = _Hijack(case.get("hijack_id"), case.get("lease_expires_at"))
         self.browser_hijack_owner = dict(case.get("owners", {}))
