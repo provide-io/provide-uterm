@@ -30,7 +30,8 @@ describe("a read that cannot be answered now", () => {
   it.each(unanswerable.filter(isServed))(
     "$state: $method $path",
     async ({ state, method, path, body, status, detail }) => {
-      const { logger, events } = recording();
+      const { logger, events, lines } = recording();
+      const privateDetail = "private output policy failure";
       let fails = false;
       const server = serve(
         [{ session_id: "s1", input_mode: "hijack" }],
@@ -39,7 +40,7 @@ describe("a read that cannot be answered now", () => {
           logger,
           outputPolicy: async () => {
             if (fails) {
-              throw new Error("no answer");
+              throw new Error(privateDetail);
             }
             return [];
           },
@@ -56,7 +57,8 @@ describe("a read that cannot be answered now", () => {
       fails = state === "policy fails";
       const answer = await ask(server, method, path.replace("{lease}", lease.hijack_id), body ?? undefined);
       expect([answer.status, answer.body.detail ?? null]).toEqual([status, detail]);
-      expect(events("output_policy_failed")).toEqual(fails ? [{ worker_id: "s1", error: "Error: no answer" }] : []);
+      expect(events("output_policy_failed")).toEqual(fails ? [{ worker_id: "s1", error: "Error" }] : []);
+      expect(JSON.stringify([answer.body, lines])).not.toContain(privateDetail);
     },
   );
 });
