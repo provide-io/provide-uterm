@@ -12,7 +12,7 @@
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { anonymousPrincipal } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
@@ -60,9 +60,10 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => engine.listen(0, "127.0.0.1", resolve));
   engineUrl = `http://127.0.0.1:${(engine.address() as AddressInfo).port}/policy`;
 });
-afterAll(() => {
+afterAll(async () => {
+  const closed = new Promise<void>((resolve) => engine.close(() => resolve()));
   engine.closeAllConnections();
-  engine.close();
+  await closed;
 });
 
 /** A server, a lease on its one session, and everything typed into it. */
@@ -74,6 +75,10 @@ async function held(options: { governance?: Record<string, unknown>; inputPolicy
     document: { sessions: [SESSION], governance, rest_send_rate_limit_per_sec: 1000 },
     now: () => now,
     inputPolicy,
+  });
+  onTestFinished(async () => {
+    await server.runtimes.stopAll();
+    expect(server.registry.status("one")?.lifecycle_state).toBe("stopped");
   });
   await server.runtimes.startAutoStart();
   const received: string[] = [];
@@ -142,7 +147,6 @@ describe("typing through a lease", () => {
       }
       expect(server.typed()).toBe(step.typed);
     }
-    await server.runtimes.stopAll();
   });
 
   it("tells the policy who types", async () => {
