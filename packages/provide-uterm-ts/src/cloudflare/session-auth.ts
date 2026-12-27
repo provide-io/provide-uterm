@@ -14,8 +14,10 @@
  * is a parameter, which is what makes each of them assertable on its own.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { BrowserRole } from "./attachment.ts";
 import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
@@ -271,7 +273,7 @@ export async function visitorOf(
       throw error;
     }
     // The link was good before they signed in, and is no worse now.
-    console.warn(`sign-in beside a link not verified worker_id=${context.workerId}: ${(error as Error).message}`);
+    getLogger("provide.uterm.cloudflare").warn({ error: diagnosticCode(error) }, "worker_link_verification_failed");
     return undefined;
   });
   const principal = await signedIn;

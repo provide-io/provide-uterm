@@ -10,6 +10,8 @@
  * Whoever gets here has been let in; what they may see is decided here.
  */
 
+import { getLogger } from "@provide-io/telemetry";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { bodyProblem, parsed, readBody, readText } from "./body.ts";
 import { createSession, type GlobalHandler, type GlobalRequest, mayConnectBy, noRegistry } from "./global-access.ts";
@@ -106,7 +108,7 @@ async function removeSession({ request, env, principal }: GlobalRequest, id: str
     const { ok, status } = await deleteSession(new Request(url, { method: "DELETE", headers }), env, id, principal);
     return ok || status === 404;
   } catch (error) {
-    console.warn(`session not deleted session_id=${id}: ${(error as Error).message}`);
+    getLogger("provide.uterm.cloudflare").warn({ error: diagnosticCode(error) }, "worker_session_delete_failed");
     return false;
   }
 }

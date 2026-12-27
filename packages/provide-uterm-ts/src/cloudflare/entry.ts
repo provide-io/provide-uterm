@@ -11,8 +11,16 @@
  * it is to serve.
  */
 
+import { setupTelemetry } from "@provide-io/telemetry";
 import { handleRequest } from "./worker.ts";
 
 export { SessionRuntime } from "./session-runtime.ts";
+
+setupTelemetry({
+  serviceName: "provide-uterm-cloudflare",
+  logFormat: "json",
+  logLevel: "warn",
+  captureToWindow: false,
+});
 
 export default { fetch: handleRequest };

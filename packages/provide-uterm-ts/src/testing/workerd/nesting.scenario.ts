@@ -82,9 +82,17 @@ describe.each(LEVELS)("JSON of %i levels", (depth) => {
     const browser = await app.connect(`/ws/browser/${id}/term`, admin);
     const before = await runtimeOf(browser);
     agent.say(encodeFrame(CHANNEL_CONTROL, Buffer.from(nested(depth, '"type":"open",'))));
-    agent.say(encodeFrame(CHANNEL_HTTP, Buffer.from(nested(depth, '"type":"http_req","id":"deep",'))));
+    agent.say(encodeFrame(CHANNEL_HTTP, Buffer.from(nested(depth, '"type":"http_req","id":"private-frame",'))));
     agent.say(encodeFrame(CHANNEL_HTTP, Buffer.from(nested(3, '"type":"http_req","id":"flat",'))));
     expect(await browser.next("http_req")).toMatchObject({ id: "flat" });
+    await expect.poll(() => app.log.includes("worker_tunnel_frame_invalid")).toBe(true);
+    const warnings = app.log.split("\n").filter((line) => line.includes("worker_tunnel_frame_invalid"));
+    for (const line of warnings) {
+      expect(line).toContain("provide.uterm.cloudflare");
+      expect(line).not.toContain("private-frame");
+      expect(line).not.toContain(id);
+      expect(line).not.toContain(token);
+    }
     agent.say(encodeFrame(CHANNEL_DATA, Buffer.from("$ ")));
     expect(await browser.next("term")).toMatchObject({ data: "$ " });
     expect(await runtimeOf(browser)).toBe(before);

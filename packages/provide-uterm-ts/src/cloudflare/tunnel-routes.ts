@@ -17,6 +17,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { getLogger } from "@provide-io/telemetry";
 import { pyInt } from "../pycompat/index.ts";
 import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
@@ -165,7 +166,7 @@ async function announce({ env, request }: GlobalRequest, entry: Record<string, u
     () => undefined,
   );
   if (told?.status !== 200) {
-    console.warn(`session not told of its other tokens, old ones may work for a minute tunnel=${id}`);
+    getLogger("provide.uterm.cloudflare").warn({}, "worker_token_refresh_failed");
   }
 }
 

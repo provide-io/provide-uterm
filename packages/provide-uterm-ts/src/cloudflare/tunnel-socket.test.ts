@@ -414,7 +414,8 @@ describe("the agent of a tunnel", () => {
     const before = app.ctx.rows("session_events");
     await send(app, agent, frame);
     expect(app.ctx.rows("session_events")).toBe(before);
-    expect(warnings()).toEqual([`tunnel frame that cannot be read worker_id=s1: ${problem}`]);
+    expect(warnings()).toEqual([expect.stringContaining("worker_tunnel_frame_invalid")]);
+    expect(warnings().join("")).not.toContain(problem);
     await send(app, agent, shows("on"));
     expect(browser.take()).toEqual([{ type: "term", data: "on" }]);
   });
@@ -425,7 +426,7 @@ describe("the agent of a tunnel", () => {
     expect(browser.take()).toHaveLength(1);
     await send(app, agent, shows("a".repeat(4095)));
     expect(browser.take()).toEqual([]);
-    expect(warnings()).toEqual(["tunnel frame of 4097 bytes is too large worker_id=s1"]);
+    expect(warnings()).toEqual([expect.stringContaining("worker_tunnel_frame_oversized")]);
   });
 
   it("speaks in bytes, and no other worker does", async () => {
@@ -440,7 +441,8 @@ describe("the agent of a tunnel", () => {
   it("has an error logged without what it says", async () => {
     const { app, agent } = await running();
     await send(app, agent, encodeControl({ type: "error", message: "hunter2" }));
-    expect(warnings()).toEqual(["the agent of a tunnel reports an error worker_id=s1"]);
+    expect(warnings()).toEqual([expect.stringContaining("worker_tunnel_agent_failed")]);
+    expect(warnings().join("")).not.toMatch(/hunter2|worker_id/);
   });
 
   it("does not have its faults hidden that are not the agent's", async () => {

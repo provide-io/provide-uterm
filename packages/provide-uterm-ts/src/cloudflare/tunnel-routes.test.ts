@@ -247,9 +247,8 @@ describe("a tunnel's tokens", () => {
       const id = await made(edge);
       expect((await change(edge, how, id))[0]).toBe(200);
       expect(edge.kv.session(id)).toMatchObject({ credentials_at: NOW_S });
-      expect(warn.mock.calls).toEqual([
-        [`session not told of its other tokens, old ones may work for a minute tunnel=${id}`],
-      ]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("worker_token_refresh_failed"));
+      expect(warn.mock.calls.join("")).not.toContain(id);
     });
 
     it("is for the owner and an admin", async () => {

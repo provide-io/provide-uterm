@@ -233,7 +233,8 @@ describe("a login on a host", () => {
     }
     delete edge.env.SESSION_RUNTIME;
     expect((await edge.ask("/api/pam-events", asked)).status).toBe(503);
-    expect(warn.mock.calls).toEqual([["session not told of its login session_id=pam-alice-7: gone"]]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("worker_login_notification_failed"));
+    expect(warn.mock.calls.join("")).not.toMatch(/alice|gone/);
   });
 
   it("stays of its tenant when an admin of all reports it again", async () => {
