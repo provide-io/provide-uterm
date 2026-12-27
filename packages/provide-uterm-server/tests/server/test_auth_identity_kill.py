@@ -217,6 +217,7 @@ def test_a_token_that_names_no_known_role_gets_the_default(claim: Any) -> None:
 
 
 def test_a_token_is_audited_as_what_it_turned_out_to_be(recorded: list[Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The warning identifies the error class. Only the audit event carries the reason."""
     provider = LocalIdentityProvider(_jwt_auth())
     reason = ValueError("no good")
 
@@ -230,7 +231,7 @@ def test_a_token_is_audited_as_what_it_turned_out_to_be(recorded: list[Any], mon
     assert provider.resolve_principal_sync(_bearer("bad")) == _ANONYMOUS  # type: ignore[arg-type]
     assert recorded == [
         call.audit("auth.success", principal="ann", tenant_id="acme"),
-        call.warning("jwt_auth_failed error=%s", reason),
+        call.warning("jwt_auth_failed error=%s", "ValueError"),
         call.audit("auth.failure", detail={"error": "no good"}),
     ]
 
