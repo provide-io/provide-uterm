@@ -74,12 +74,17 @@ decoder restrictions. Python supports additional formats through Pillow.
 
 ## How to verify interoperability
 
-The [live harness](../conformance/live/README.md) runs ten scenarios for each
-of 25 client/server pairs, then ten hosting scenarios per server. That gives
-**250 client/server cells and 50 hosting cells**. A hosting scenario can
-exercise the same connector twice, for example SSH with different encodings.
+A complete [live run](../conformance/live/README.md) covers **300 cells**.
 
-The [shared fixtures](../packages/provide-uterm-ts/testdata) check individual
-messages and behaviors. Browser tests check the UI against each backend.
-Use [the testing guide](TESTING.md) to reproduce results. The live matrix
-does not cover Workers, every configuration option or package installation.
+| Check | Calculation | What a pass means |
+|---|---|---|
+| 250 client/server cells | 5 clients × 5 servers × 10 [scenarios](../conformance/live/scenarios/) | The pair met the scenario expectations and matched the Python pair after normalization. |
+| 50 hosting cells | 5 servers × 10 [hosting cases](../conformance/live/hosting.json) | Each server exercised seven connector types, including extra cases for SSH encoding, a revoked SSH key and a late Telnet peer. |
+
+For one server language, look for **50 client/server results and 10 hosting
+results**. A client language participates in 50 client/server results. Hosting
+uses the harness as the browser, so those results count once per server.
+
+The [testing guide](TESTING.md) separates live interoperability from fixture,
+browser, Worker and packaging checks. A clean run establishes the behavior
+covered by those scenarios. It cannot establish support for every setting.

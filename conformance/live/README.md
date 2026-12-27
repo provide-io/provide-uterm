@@ -3,20 +3,32 @@ SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reser
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# The live interop matrix (Layer B)
+# Test client and server interoperability
 
-Every client against every server, over a real socket, in every language this
-repository ships.
+[Testing guide](../../docs/TESTING.md) / [Compare servers](../../docs/protocol-matrix.md) / [Driver protocol](PROTOCOL.md)
 
-This is **not** the offline differential corpora. Those are Layer A: they live
-beside each port and prove that each language *decides* the same things. They
-prove nothing about wiring. A port can pass ten thousand corpus tests without
-ever having started a server and had a client talk to it.
+The full matrix covers **300 cells** over local sockets. To verify a complete
+run, check the total and look for zero failures, errors, unsupported cases
+and missing runs. A filtered run can pass with a much smaller total.
+
+- **250 client/server cells** cover all 25 language pairs. Each pair runs
+  [ten scenarios](scenarios/) for health, authorization, errors, session state,
+  step references, lease acquisition and refusal, rate limits, opening a held
+  session and fan-out admission.
+- **50 hosting cells** cover ten [connector cases](hosting.json) per server.
+  The harness plays the browser. These cases exercise actual terminal I/O.
 
 ## Running it
 
+From the repository root, activate the project Python environment and install
+the workspace dependencies. The other drivers need Go, the .NET SDK, Node
+and a compiled Rust binary. The [registry](harness/registry.py) lists the paths.
+
 ```bash
-# what can run, and what cannot
+# Build the Rust driver at the path the harness expects
+make -C packages/provide-uterm-rust build-live-driver
+
+# Check available drivers
 PYTHONPATH=conformance/live python conformance/live/harness --list-drivers
 
 # the whole matrix
@@ -33,26 +45,20 @@ on a server. Whoever cannot build a language leaves it out by name, with
 
 ## A session of every connector type
 
-The scenarios compare what servers answer to requests. A server can answer them
-all and still have nothing behind a session. So the run ends with one more cell
-per server and connector type, `hosting_shell` to `hosting_pty_capture`, in
-which a session is used:
+The hosting cases exercise the server behind each session. For a normal
+connection the harness checks the following sequence.
 
-1. create it by REST, with a small other side of the harness's own behind it: a
-   telnet, SSH or WebSocket server on a free port, a program, a capture shim;
-2. open a browser socket, and see what the other side says;
-3. wait longer than a connector waits for one read, while the other side says
-   nothing, and see the session stay; then type, and see the answer;
-4. type an accented letter, a wide one and an emoji. The other side says which
-   bytes it heard, and prints the three, once whole and once cut in the middle
-   of each;
-5. open a second browser, which does not ask for the screen, and see the same
-   answer and the same letters there; then find them in the recording, with what
-   was typed;
-6. have the other side end, see its last words, and see what becomes of the
-   session: it stays over, and does not begin its program anew by itself;
-7. start it again, and see the other side come back in the browser that stayed;
-8. delete it, and see the browser told.
+1. Create a session over REST with a local peer on a free port, a program
+   or a capture shim.
+2. Open a browser socket and check the greeting.
+3. Wait through a read timeout, then type and verify the response.
+4. Send an accented character, a wide character and an emoji. Check the bytes
+   at the peer and the display when characters arrive whole or split.
+5. Join with a second browser. Compare the initial screen and recording
+   with the first browser's output.
+6. End the peer and verify the final output and session state.
+7. Restart the session while keeping the first browser connected.
+8. Delete the session and verify that the browser receives the notification.
 
 Hosted SSH uses `connector_config.encoding` for both input and output.
 The default is `"utf-8"`. With `"cp437"`, SSH uses code page 437 like Telnet
@@ -91,7 +97,7 @@ Other languages' drivers live with their package, because they are built by
 that package's toolchain: `packages/provide-uterm-go/cmd/uterm-live-driver`,
 `packages/provide-uterm-ts/bin/uterm-conformance.mjs`, the C# live driver
 project, and `packages/provide-uterm-rust/src/livedriver`, whose binary has to be
-built first: `make -C packages/provide-uterm-rust build-binaries`.
+built first: `make -C packages/provide-uterm-rust build-live-driver`.
 
 ## The two things a cell is held to
 
@@ -119,5 +125,5 @@ validates the capabilities returned by the client as well. A missing capability
 produces an explicit `unsupported` cell rather than a silent skip. A driver that
 is not built is printed too, with the reason.
 
-Five green cells and twenty-five green cells produce the same summary line in
-every report ever written. So the count, and every gap, is always printed.
+Report the commit, filters and full result counts together. A successful
+single-server run covers only the selected server.
