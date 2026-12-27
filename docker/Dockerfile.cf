@@ -124,59 +124,13 @@ RUN mkdir -p /opt/wrangler \
     && ln -sf /opt/wrangler/node_modules/.bin/wrangler /usr/local/bin/wrangler \
     && wrangler --version
 
-# node:26-slim's bundled npm (11.19.0 as of this writing) vendors its own copies
-# of several packages that Trivy's HIGH/CRITICAL gate flags. npm is a build-time
-# tool here — the worker runtime never invokes it — but Trivy scans it anyway,
-# and an npm `overrides` entry cannot reach npm's *bundled* tree, so each one has
-# to be replaced in place. All four replacements are semver-compatible patches:
-#   undici           6.26.0 -> 6.28.1   CVE-2026-12151 HIGH     unbounded memory
-#                                       CVE-2026-15157 MEDIUM   (needs >= 6.28.0;
-#                                       CVE-2026-16728 MEDIUM   node:26-slim's npm
-#                                       CVE-2026-16729 MEDIUM   11.19.1 already ships
-#                                       6.28.0, so the old 6.27.0 pin had become a
-#                                       DOWNGRADE that re-introduced all three.
-#                                       Pinned to current 6.x latest; the swap must
-#                                       never go below what the base bundles.)
-#   brace-expansion  5.0.9  -> 5.0.12   CVE-2026-13149 HIGH     exponential-time
-#                                       CVE-2026-14257 HIGH     (needs >= 5.0.8)
-#                                       CVE-2026-69152 HIGH     unbounded arrays
-#                                       (needs >= 5.0.9; this one landed after
-#                                       the 5.0.8 pin, with no commit of ours in
-#                                       between — Trivy's database updates daily,
-#                                       so a pinned image goes red on its own)
-#                                       CVE-2026-102276 HIGH    (needs >= 5.0.10)
-#                                       CVE-2026-102278 HIGH    (needs >= 5.0.11;
-#                                       both landed after the 5.0.9 pin. Pinned
-#                                       to current 5.x latest, as ip-address
-#                                       below is. Its one dependency,
-#                                       balanced-match ^4.0.2, is already in
-#                                       npm's bundled tree.)
-#   ip-address       10.2.0 -> 10.5.0   CVE-2026-69192 HIGH     inconsistent
-#                                       parsing -> SSRF (needs >= 10.3.1; pinned
-#                                       to the current latest rather than the
-#                                       advisory floor, for the same
-#                                       daily-database reason as the 5.0.8 ->
-#                                       5.0.9 churn above). ip-address 10.x has
-#                                       no dependencies of its own, so the
-#                                       in-place swap pulls in no new tree.
-#   tar              7.5.16 -> 7.5.22   CVE-2026-59873 CRITICAL gzip-bomb DoS
-#                                       CVE-2026-59874 HIGH     malformed header
-#                                       CVE-2026-73566 HIGH     long-path DoS
-#                                       (needs >= 7.5.21; the 7.5.19 pin went
-#                                       red on its own three weeks later, the
-#                                       third time this block has been bumped
-#                                       with no commit of ours in between.
-#                                       Pinned to current latest, as ip-address
-#                                       above is, for the same reason.)
-# Every tarball is fetched BEFORE anything is replaced: `npm pack` itself runs on
-# npm's bundled tar, so swapping tar mid-loop would pull the implementation out
-# from under the remaining downloads. The trailing `npm --version` is a smoke
-# check — replacing npm's own dependencies could break npm, and nothing later in
-# this build invokes it, so without this the damage would ship undetected.
+# pywrangler invokes npx. Keep npm's bundled dependencies current separately
+# from Wrangler, whose overrides cannot change npm itself. Fetch all packages
+# before replacing any, then exercise tar with a local package and check npx.
 RUN set -e \
     && NM=/usr/local/lib/node_modules/npm/node_modules \
     && t="$(mktemp -d)" && cd "$t" \
-    && npm pack undici@6.28.1 brace-expansion@5.0.12 ip-address@10.5.0 tar@7.5.22 >/dev/null \
+    && npm pack undici@6.28.1 brace-expansion@5.0.12 ip-address@10.5.0 tar@7.5.24 >/dev/null \
     && for pkg in undici brace-expansion ip-address tar; do \
          mkdir -p "unpack-$pkg" \
          && tar xzf "$pkg"-*.tgz -C "unpack-$pkg" \
@@ -187,7 +141,10 @@ RUN set -e \
     && for pkg in undici brace-expansion ip-address tar; do \
          node -e "console.log('npm-bundled $pkg ->', require('$NM/$pkg/package.json').version)"; \
        done \
-    && npm --version
+    && t="$(mktemp -d)" && cd "$t" \
+    && npm pack /opt/wrangler/node_modules/wrangler --ignore-scripts \
+    && cd / && rm -rf "$t" \
+    && npx --offline wrangler --version
 
 WORKDIR /app
 

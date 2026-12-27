@@ -322,7 +322,7 @@ async def _http_post(
     Returns ``(status_code, response_headers, response_body)``. httpx2's
     exception tree is not rooted at stdlib ``OSError``/``TimeoutError``; this
     function re-raises the two kinds the hook cares about back to stdlib so
-    :func:`call_capture_owner_hook`'s except clauses stay free of httpx imports.
+    :func:`call_capture_owner_hook`'s except clauses stay free of httpx2 imports.
     """
 
     import httpx2
