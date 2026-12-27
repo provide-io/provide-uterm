@@ -118,11 +118,12 @@ zeroize = "1"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std", "preserve_order"] }
 indexmap = "2"
 url = "2"
+tempfile = "3"
 
 # libc: O_NOFOLLOW for the recording sink (fileio). The rest serve pty: nix for
 # the user database, pty-process for the controlling-terminal hook (its
 # `pre_exec` is unsafe, which this crate forbids), rustix for signals,
-# termios and the per-thread privilege drop, tempfile for the capture directory.
+# termios and the per-thread privilege drop.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 # PTY spawn without `unsafe` here: nix and rustix offer no safe way to give a
@@ -131,13 +132,11 @@ portable-pty = "0.9"
 rustix = { version = "1", features = ["fs", "process", "pty", "stdio", "system", "termios", "thread"] }
 nix = { version = "0.31", default-features = false, features = ["user"] }
 pty-process = { version = "0.5", features = ["async"] }
-tempfile = "3"
 
 [dev-dependencies]
 log = { version = "0.4", features = ["std"] }
 proptest = "1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
-tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 tonic = { version = "0.14", default-features = false, features = ["router", "server"] }

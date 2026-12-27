@@ -6,6 +6,7 @@
 import { chmodSync, existsSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadSpec } from "../testing/golden.ts";
 import { placedIn, scratch } from "../testing/manager.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { settled } from "../testing/socket-harness.ts";
@@ -150,6 +151,19 @@ describe("the samples of the fleet", () => {
 });
 
 describe("the fleet on disk", () => {
+  it("writes a private file without touching neighboring temporary files", () => {
+    const row = loadSpec<{ name: string; neighbors: string[]; content: string; mode: string }>("manager_state.json");
+    const directory = scratch();
+    const state_file = join(directory, row.name);
+    const { fleet } = setUp({}, {}, { state_file });
+    const neighbors = row.neighbors.map((name) => join(directory, name));
+    for (const name of neighbors) writeFileSync(name, row.content);
+    fleet.save();
+    fleet.save();
+    expect(statSync(state_file).mode & 0o777).toBe(Number.parseInt(row.mode, 8));
+    for (const name of neighbors) expect(readFileSync(name, "utf8")).toBe(row.content);
+  });
+
   it("is as it was, but that nobody is at work", () => {
     const directory = scratch();
     const state_file = join(directory, "state", "fleet.json");

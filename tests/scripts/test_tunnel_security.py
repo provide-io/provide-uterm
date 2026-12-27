@@ -164,3 +164,12 @@ def test_manager_diagnostic_marker_must_be_in_the_path(cases: Path) -> None:
     path.write_text(json.dumps(fixture))
     with pytest.raises(ValueError, match="manager_diagnostics"):
         gate.validate(cases)
+
+
+def test_manager_state_keeps_both_neighbors_and_private_mode(cases: Path) -> None:
+    path = cases / "spec/manager_state.json"
+    fixture = json.loads(path.read_text())
+    for key, value in (("mode", "0644"), ("neighbors", ["state.tmp"])):
+        path.write_text(json.dumps({**fixture, key: value}))
+        with pytest.raises(ValueError, match="manager_state"):
+            gate.validate(cases)

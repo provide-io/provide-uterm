@@ -10,15 +10,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::config::{Environment, ManagerConfig, SAVE_INTERVAL_S, TIMESERIES_INTERVAL_S};
 use super::gate::{AgentSpawnPolicyGate, NoOpSpawnPolicyGate};
 use super::handle::ProcessHandle;
-use super::models::{object, truncate, AgentStatus, Object, SwarmStatus};
-use super::process::{default_spawn_command, SpawnCommand, Supervisor, WorkerRegistryEntry};
+use super::models::{AgentStatus, Object, SwarmStatus, object, truncate};
+use super::process::{SpawnCommand, Supervisor, WorkerRegistryEntry, default_spawn_command};
 use super::timeseries::{TimeseriesManager, TimeseriesPlugin};
 use super::{lock, log, now_unix};
 
@@ -397,18 +397,8 @@ impl AgentManager {
             return;
         };
         let state = self.snapshot_state();
-        let mut temporary = path.clone().into_os_string();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        let written =
-            write_private(&temporary, &state).and_then(|()| fs::rename(&temporary, &path));
-        if let Err(error) = written {
-            log::error(
-                "state_save_failed",
-                json!({"error": error.to_string(), "state_file": self.config.state_file}),
-            );
-            // Absent when it could not be created in the first place.
-            let _ = fs::remove_file(&temporary);
+        if write_private(&path, &state).is_err() {
+            log::error("state_save_failed", json!({}));
         }
     }
 
@@ -521,12 +511,14 @@ impl AgentManager {
 /// Writes `state` to `path`, readable by the owner only: it holds config
 /// paths and whatever workers reported.
 fn write_private(path: &std::path::Path, state: &Value) -> io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path)?;
-    file.write_all(&serde_json::to_vec_pretty(state)?)
+    let directory = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    file.write_all(&serde_json::to_vec_pretty(state)?)?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn read_state(path: &std::path::Path) -> io::Result<Object> {

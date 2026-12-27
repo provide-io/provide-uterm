@@ -119,6 +119,34 @@ fn loaded(state: &str) -> Fixture {
 }
 
 #[test]
+fn saves_use_their_own_private_temporary_file() {
+    let data = fs::read_to_string("../../spec/manager_state.json").unwrap();
+    let row: Value = serde_json::from_str(&data).unwrap();
+    let fixture = Fixture::new();
+    let path = fixture.dir.path().join(row["name"].as_str().unwrap());
+    let content = row["content"].as_str().unwrap();
+    let neighbors: Vec<_> = row["neighbors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| fixture.dir.path().join(name.as_str().unwrap()))
+        .collect();
+    for neighbor in &neighbors {
+        fs::write(neighbor, content).unwrap();
+    }
+    fixture.save_state();
+    fixture.save_state();
+    let mode = u32::from_str_radix(row["mode"].as_str().unwrap(), 8).unwrap();
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        mode
+    );
+    for neighbor in neighbors {
+        assert_eq!(fs::read_to_string(neighbor).unwrap(), content);
+    }
+}
+
+#[test]
 fn state_survives_a_restart() {
     let fixture = Fixture::new();
     fixture.set_desired_raw(3);
@@ -222,8 +250,10 @@ fn a_failed_save_leaves_no_temporary_file() {
     let occupied = Fixture::new();
     let path = occupied.dir.path().join("state.json");
     fs::create_dir_all(path.join("occupied")).unwrap();
+    let entries = || fs::read_dir(occupied.dir.path()).unwrap().count();
+    let before = entries();
     occupied.save_state();
-    assert!(!occupied.dir.path().join("state.json.tmp").exists());
+    assert_eq!(entries(), before);
     assert!(path.is_dir());
 
     let disabled = Fixture::with(|config, _| config.state_file.clear());

@@ -13,11 +13,14 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
 )
 
 // AgentManager is the generic coordinator for an agent swarm, mirroring
@@ -296,21 +299,29 @@ func (m *AgentManager) writeState(state map[string]any) {
 	}
 	m.writing.Lock()
 	defer m.writing.Unlock()
-	tmp := m.StateFile + ".tmp"
 	data, err := json.MarshalIndent(state, "", "  ")
+	if err == nil {
+		err = replaceState(m.StateFile, data)
+	}
 	if err != nil {
-		m.logger.Error("state_save_failed", "error", err.Error(), "state_file", m.StateFile)
-		return
+		m.logger.Error("state_save_failed")
 	}
-	if err := os.WriteFile(tmp, data, 0o644); err != nil { //nolint:gosec // operator-owned state file
-		m.logger.Error("state_save_failed", "error", err.Error(), "state_file", m.StateFile)
-		_ = os.Remove(tmp)
-		return
+}
+
+func replaceState(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".state-*")
+	if err != nil {
+		return err
 	}
-	if err := os.Rename(tmp, m.StateFile); err != nil {
-		m.logger.Error("state_save_failed", "error", err.Error(), "state_file", m.StateFile)
-		_ = os.Remove(tmp)
+	_, err = file.Write(data)
+	err = errors.Join(err, file.Close())
+	if err == nil {
+		err = os.Rename(file.Name(), path)
 	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+	}
+	return err
 }
 
 // snapshotState builds the persisted state dict.
@@ -354,17 +365,18 @@ func (m *AgentManager) LoadState() {
 	if m.StateFile == "" {
 		return
 	}
-	if _, err := os.Stat(m.StateFile); err != nil {
+	if info, err := os.Lstat(m.StateFile); err != nil || !info.Mode().IsRegular() {
 		return
 	}
+	fileio.KeepToOwner(m.StateFile)
 	data, err := os.ReadFile(m.StateFile) //nolint:gosec // operator-owned state file
 	if err != nil {
-		m.logger.Error("state_load_failed", "error", err.Error())
+		m.logger.Error("state_load_failed")
 		return
 	}
 	var state map[string]any
 	if err := json.Unmarshal(data, &state); err != nil {
-		m.logger.Error("state_load_failed", "error", err.Error())
+		m.logger.Error("state_load_failed")
 		return
 	}
 	m.mu.Lock()
@@ -385,7 +397,7 @@ func (m *AgentManager) LoadState() {
 			}
 		}
 	}
-	m.logger.Info("agents_loaded_from_state", "count", len(m.Agents), "desired_agents", m.DesiredAgents, "swarm_paused", m.SwarmPaused, "state_file", m.StateFile)
+	m.logger.Info("agents_loaded_from_state", "count", len(m.Agents), "desired_agents", m.DesiredAgents, "swarm_paused", m.SwarmPaused)
 }
 
 // StartBackground launches the monitor, timeseries, and save loops, mirroring
