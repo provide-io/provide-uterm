@@ -11,7 +11,7 @@ require (
 	github.com/mark3labs/mcp-go v1.8.0
 	github.com/muesli/termenv v0.16.0
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/provide-io/provide-telemetry/go v0.11.0
+	github.com/provide-io/provide-telemetry/go v0.12.0
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0
