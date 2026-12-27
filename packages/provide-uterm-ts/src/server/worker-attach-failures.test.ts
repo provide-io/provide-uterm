@@ -719,14 +719,22 @@ describe("an attachment that has gone away", () => {
     const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
     const socket = hub.registry.get("w1")?.workerWs;
     const outbound = vi.spyOn(recording, "logOutbound");
+    const read = vi.fn(() => "stale");
     connector.getSnapshot = async () => {
       socket?.close?.(1000, "ended");
-      return { type: "snapshot", screen: "stale", ts: 2 };
+      return {
+        type: "snapshot",
+        get screen() {
+          return read();
+        },
+        ts: 2,
+      };
     };
     await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
     await new Promise((resolve) => setImmediate(resolve));
     await attachment.detach();
     await recording.stop();
+    expect(read).not.toHaveBeenCalled();
     expect(outbound).not.toHaveBeenCalled();
   });
 

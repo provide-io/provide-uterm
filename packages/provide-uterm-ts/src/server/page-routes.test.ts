@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "v
 import { type HeaderAuthSettings, principalFromHeaders, type ServerPrincipal } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { getLogger } from "../telemetry/index.ts";
+import { serveGateways, testGateway } from "../testing/gateway.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ADMIN, bearer, serve, VIEWER } from "../testing/served.ts";
@@ -77,6 +78,14 @@ describe("the pages", () => {
       expect([answer.status, answer.headers.get("content-type")], page).toEqual([200, "text/html; charset=utf-8"]);
       expect(await answer.text()).toContain("<script type='module' src='/_terminal/assets/main-1.js'></script>");
     }
+  });
+
+  it("only registers the SSH keys page when a gateway is configured", async () => {
+    const disabled = build();
+    expect((await get(disabled, "/app/ssh-keys", ADMIN)).status).toBe(404);
+    const server = serveGateways([testGateway()]);
+    const pages = server.app.routes.filter(({ method, template }) => method === "GET" && template === "/app/ssh-keys");
+    expect(pages).toHaveLength(1);
   });
 
   it("know what they show", async () => {
