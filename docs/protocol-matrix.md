@@ -11,6 +11,41 @@ human VNC relay) are documented in
 [`docs/security-language-parity.md`](./security-language-parity.md) — that doc is
 the scope/de-scope source of truth for multi-language security parity.
 
+## Hosted server and SDK comparison
+
+This table describes implemented features. For test results, use a run of
+[the live matrix](../conformance/live) at the commit being evaluated. Its
+250 client/server cells cover ten scenarios for each of 25 language pairs.
+The other 50 cells exercise [ten hosting scenarios](../conformance/live/hosting.json)
+on each server, including encoding, late join and revoked host keys.
+
+| Feature | Rust | Python | Go | C# | TypeScript |
+|---|---|---|---|---|---|
+| Hosted server | served | served (FastAPI) | served | served | served (Node) |
+| Client library | crate | Python package | Go module | .NET library | npm package |
+| Shell, ushell, Telnet, SSH, WebSocket, PTY and PTY capture | Y | Y | Y | Y | Y |
+| Browser and worker sockets, resume, control leases | Y | Y | Y | Y | Y |
+| Presence, idle turns and queued input | Y | Y | Y | Y | Y |
+| Tunnels, share, watch and inspection | Y | Y | Y | Y | Y |
+| Recording, replay and snapshots | Y | Y | Y | Y | Y |
+| SSH gateway login and SSH terminal encoding | Y | Y | Y | Y | Y |
+| Roles, keys, identity and authorization webhooks | Y | Y | Y | Y | Y |
+| Fan-out, approvals, GUI and VNC relay | Y | Y | Y | Y | Y |
+| Manager and fleet orchestration | Y | Y | Y | Y | Y |
+| provide-telemetry request context | Y | Y | Y | Y | Y |
+| [MCP tools](#mcp-tools) | Y | Y | Y | N | Y (SDK transport) |
+| FastAPI embedding | N/A | Y | N/A | N/A | N/A |
+| Separate Worker implementation | N | Y | N | N | Y |
+
+The Workers have [their own scope](./cloudflare-divergence-matrix.md).
+The live cells cover hosted servers only. Check platform requirements before
+choosing a server. For example, [Rust](../packages/provide-uterm-rust/README.md)
+limits JWT algorithms, [Go](../packages/provide-uterm-go/README.md) supports
+fewer image formats, [C#](../packages/provide-uterm-csharp/README.md) refuses
+some recording, governance and idle timeout settings, and
+[Node](../packages/provide-uterm-ts/README.md#settings) cannot verify Unix
+socket peer UIDs.
+
 ## TypeScript runtime status
 
 `uterm-ts server` of `packages/provide-uterm-ts` serves this matrix from Node,

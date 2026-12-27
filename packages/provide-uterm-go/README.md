@@ -114,9 +114,15 @@ setting in it what this server does:
 
 - **applied**: it acts on the setting. That is almost all of them;
 - **warned**: ignoring it is harmless, and the server logs
-  `setting_without_effect` with its name: `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
-  `auto_transfer_idle_s` and `keystroke_queue` of a session, and the
-  `description` and `is_static` of a graphical target.
+  `setting_without_effect` for `tunnel.token_transport`, `governance.external_connectors`,
+  `graphical_targets.description` and `graphical_targets.is_static`.
+
+Set `presence` to `true` for a shared roster and advisory turns. With someone
+waiting, an idle turn passes after `auto_transfer_idle_s` seconds (default 30,
+zero disables automatic transfer). A turn leaves input permissions and hijack
+leases unchanged. Each waiting tab sees its own queued keys. The default
+`keystroke_queue` is `display`. In `replay` mode the browser asks before
+sending those keys unless `keystroke_replay_confirm` is explicitly disabled.
 
 A name that the schema does not define and a value of the wrong type stop the
 server too. A setting that is new in the schema fails a test until the table
