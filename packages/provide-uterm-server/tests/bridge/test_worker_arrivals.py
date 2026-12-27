@@ -11,6 +11,8 @@ upgrade may still be on its way, and that connection is registered after it.
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -109,7 +111,10 @@ async def test_an_older_connection_displaces_no_newer_one(
     assert await hub.is_active_worker("w1", newer)  # type: ignore[arg-type]
     assert older.closed == [(4409, "another connection of this worker took over")]
     assert newer.closed == []
-    assert ("worker_replaced_before_registration worker_id=%s", "w1") in said
+    contract = Path(__file__).resolve().parents[4] / "spec/tunnel_diagnostics.json"
+    event = "worker_replaced_before_registration"
+    assert json.loads(contract.read_text(encoding="utf-8"))[event] == {}
+    assert [args for args in said if args[0].startswith(event)] == [(event,)]
     newer.gone.set()
     await asyncio.wait_for(second, _TIMEOUT_S)
 

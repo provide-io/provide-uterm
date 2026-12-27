@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workerArrival } from "../../hub/index.ts";
 import type { Logger } from "../../telemetry/index.ts";
-import { loadGolden, must } from "../../testing/golden.ts";
+import { loadGolden, loadSpec, must } from "../../testing/golden.ts";
 import { FakeSocket, joinBrowser, joinWorker, settled, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import type { AppServices, RouteCall } from "../feature.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
@@ -110,7 +110,9 @@ describe("letting a worker in", () => {
     const late = new FakeSocket().serve((connection) => serveWorker(hub, "w1", connection, older));
     await settled();
     expect(late.closed).toEqual({ code: 4409, reason: "another connection of this worker took over" });
-    expect(info).toHaveBeenCalledWith({ worker_id: "w1" }, "worker_replaced_before_registration");
+    const event = "worker_replaced_before_registration";
+    const diagnostics = loadSpec<Record<string, Record<string, never>>>("tunnel_diagnostics.json");
+    expect(info).toHaveBeenCalledWith(diagnostics[event], event);
     expect(hub.registry.get("w1")?.workerWs).toBe(newer);
     await newer.leave();
   });

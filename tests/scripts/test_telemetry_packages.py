@@ -82,6 +82,8 @@ def test_tunnel_diagnostics_only_use_public_event_fields() -> None:
     """Only fixed categories belong in application logs. Audit records have their own policy."""
     source = PACKAGES / "provide-uterm-server/src/provide/uterm/server/app/factory_tunnel_auth.py"
     contract = json.loads((ROOT / "spec/tunnel_diagnostics.json").read_text(encoding="utf-8"))
+    worker_fields = contract.pop("worker_replaced_before_registration")
+    assert worker_fields == {}
     assert len(contract) == 3 and all(fields == {} for fields in contract.values())
     expected = {**contract, "tunnel_worker_token_validated": {}, "tunnel_worker_token_validation_failed": {}}
     seen = set()

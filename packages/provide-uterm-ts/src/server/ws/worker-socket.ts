@@ -49,7 +49,7 @@ export async function attachWorker(
     leaseEnded = hub.joinWorker(workerId, socket, arrival);
   } catch (error) {
     if (error instanceof WorkerReplacedError) {
-      hub.logger.info({ worker_id: workerId }, "worker_replaced_before_registration");
+      hub.logger.info({}, "worker_replaced_before_registration");
       closeReplaced(socket);
       return;
     }

@@ -101,7 +101,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
         try:
             prev_was_hijacked = await hub.register_worker(worker_id, websocket, is_tunnel_worker=True, arrival=arrival)
         except WorkerReplacedError:
-            logger.info("worker_replaced_before_registration worker_id=%s", worker_id)
+            logger.info("worker_replaced_before_registration")
             await close_replaced(websocket)
             return
         registry = getattr(getattr(app, "state", object()), "uterm_registry", None)
