@@ -59,10 +59,15 @@ fn golden_pattern_safety() {
 }
 
 /// What `CPython` 3.13 says is wrong with a pattern, or that it takes long.
-const READINGS: [(&str, &str); 166] = [
+const READINGS: &[(&str, &str)] = &[
     ("a|b)", "unbalanced parenthesis at position 3"),
     ("(?(3)a)", "invalid group reference 3 at position 3"),
     ("(?(3)a|b)(x)(y)(z)", ""),
+    ("a|(?<=b+)c", "look-behind requires fixed-width pattern"),
+    (
+        "(a)?(?(1)b|(?<=c+)d)",
+        "look-behind requires fixed-width pattern",
+    ),
     ("(?<=a+)b", "look-behind requires fixed-width pattern"),
     ("(?<=a|b)c", ""),
     ("(?<=ab|c)d", "look-behind requires fixed-width pattern"),
@@ -210,6 +215,16 @@ const READINGS: [(&str, &str); 166] = [
     ),
     ("(?i1)", "missing -, : or ) at position 3"),
     ("(?ié)", "unknown flag at position 3"),
+    (r"(?\:x)", r"unknown extension ?\: at position 1"),
+    (
+        "(?>(?i)b)",
+        "global flags not at the start of the expression at position 3",
+    ),
+    (
+        "(?x: # a)",
+        "missing ), unterminated subpattern at position 0",
+    ),
+    ("(?x)(?-x: # a)", ""),
     ("(?ix)a # b", ""),
     ("(?x)a b # c", ""),
     ("(?x:a b)c d", ""),
@@ -323,7 +338,7 @@ const READINGS: [(&str, &str); 166] = [
 
 #[test]
 fn patterns_are_read_as_python_does() {
-    for (pattern, wrong) in READINGS {
+    for &(pattern, wrong) in READINGS {
         let said = match Pattern::read(pattern, Flags::NONE) {
             Err(Mistake::Syntax(why)) => why,
             Err(Mistake::TwoKinds) => "two kinds".to_owned(),
@@ -365,6 +380,24 @@ fn a_refusal_says_why() {
     ] {
         let refused = refused(elsewhere, Flags::NONE);
         assert_eq!(refused.to_string(), "not a valid regex", "{elsewhere}");
+    }
+}
+
+#[test]
+fn both_conditional_branches_use_one_level_of_nesting() {
+    for (before, after) in [("()(?(1)", "|b)"), ("()(?(1)b|", ")")] {
+        let branch = |depth| {
+            format!(
+                "{before}{}a{}{after}",
+                "(?:".repeat(depth),
+                ")".repeat(depth)
+            )
+        };
+        assert!(Pattern::read(&branch(249), Flags::NONE).is_ok());
+        assert!(matches!(
+            Pattern::read(&branch(250), Flags::NONE),
+            Err(Mistake::Syntax(why)) if why == "nested too deeply"
+        ));
     }
 }
 
