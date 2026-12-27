@@ -77,9 +77,11 @@ export async function fetchRecordingEntries(
   sessionId: string,
   filter: string,
   limit: number,
+  offset?: number,
 ): Promise<RecordingEntryView[]> {
   const params = new URLSearchParams();
   params.set("limit", String(limit));
+  if (offset != null) params.set("offset", String(offset));
   if (filter) params.set("event", filter);
   // The query is the SPA's own; only the path comes from the contract.
   const { method, path } = routeCall("sessions.recording_entries", { session_id: sessionId });

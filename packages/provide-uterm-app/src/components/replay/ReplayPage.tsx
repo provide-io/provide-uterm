@@ -22,7 +22,7 @@ export function ReplayPage({ bootstrap }: ReplayPageProps) {
   const sessionId = bootstrap.session_id;
   if (!sessionId) throw new Error("replay bootstrap missing session_id");
 
-  const { entries, index, loading, error, load } = useReplayStore();
+  const { entries, index, origin, loading, error, load } = useReplayStore();
   const entry = entries[index] ?? null;
 
   useEffect(() => {
@@ -62,11 +62,11 @@ export function ReplayPage({ bootstrap }: ReplayPageProps) {
           {loading ? (
             <div className={styles.loadingText}>Loading recording…</div>
           ) : (
-            <ScreenPreview entry={entry} index={index} />
+            <ScreenPreview entry={entry} origin={origin} index={index} />
           )}
         </div>
         <div className={styles.detailPane}>
-          <EventDetail entry={entry} />
+          <EventDetail entry={entry} origin={origin} />
         </div>
       </div>
     </PageShell>

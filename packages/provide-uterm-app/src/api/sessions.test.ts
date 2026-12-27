@@ -160,6 +160,15 @@ describe("fetchRecordingEntries", () => {
     const url = mocks.apiJson.mock.calls[0]?.[0] as string;
     expect(url).toContain("limit=200");
     expect(url).not.toContain("event=");
+    expect(url).not.toContain("offset=");
+  });
+
+  it("requests the first recording entry with an explicit zero offset", async () => {
+    const mocks = await importMocks();
+    mocks.apiJson.mockResolvedValue([]);
+    const { fetchRecordingEntries } = await import("./sessions");
+    await fetchRecordingEntries("s1", "", 1, 0);
+    expect(mocks.apiJson.mock.calls[0]?.[0]).toMatch(/entries\?limit=1&offset=0$/);
   });
 
   it("normalizes raw entries", async () => {

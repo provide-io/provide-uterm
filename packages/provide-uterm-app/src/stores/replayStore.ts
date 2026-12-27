@@ -11,6 +11,7 @@ type PlaybackSpeed = 0.5 | 1 | 2 | 4;
 
 interface ReplayState {
   entries: RecordingEntryView[];
+  origin: number | null;
   index: number;
   filter: string;
   limit: number;
@@ -31,6 +32,7 @@ interface ReplayState {
   setSpeed: (speed: PlaybackSpeed) => void;
 }
 
+let loadVersion = 0;
 let playbackTimer: ReturnType<typeof setTimeout> | null = null;
 
 function stopPlayback() {
@@ -77,6 +79,7 @@ function scheduleNext(get: () => ReplayState, set: (s: Partial<ReplayState>) => 
 
 export const useReplayStore = create<ReplayState>((set, get) => ({
   entries: [],
+  origin: null,
   index: 0,
   filter: "",
   limit: 200,
@@ -86,17 +89,27 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
   speed: 1,
 
   load: async (sessionId) => {
+    const version = ++loadVersion;
     const { filter, limit } = get();
     stopPlayback();
-    set({ loading: true, error: null, playing: false });
+    set({ loading: true, error: null, playing: false, entries: [], index: 0, origin: null });
     try {
-      const entries = await fetchRecordingEntries(sessionId, filter, limit);
+      // Without an offset the API returns only the tail. Fetch the unfiltered
+      // first entry separately so filtering or limiting never resets the clock.
+      const [entries, start] = await Promise.all([
+        fetchRecordingEntries(sessionId, filter, limit),
+        // A missing origin should not prevent inspection of the returned events.
+        fetchRecordingEntries(sessionId, "", 1, 0).catch(() => []),
+      ]);
+      if (version !== loadVersion) return;
       set({
         entries,
+        origin: start[0]?.ts ?? null,
         index: entries.length > 0 ? entries.length - 1 : 0,
         loading: false,
       });
     } catch (err) {
+      if (version !== loadVersion) return;
       set({ error: String(err), loading: false });
     }
   },
