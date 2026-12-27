@@ -65,6 +65,7 @@ class TestEveryKind:
             # tests and helpers to the targets a static reading said they reach.
             "packages/provide-uterm/conftest.py",
             "packages/provide-uterm/tests/bridge/testdata/behavior_vectors.json",
+            "packages/provide-uterm-ts/testdata/detector_golden.json",
             "packages/provide-uterm-server/tests/conftest_part1.py",
             "packages/provide-uterm-server/tests/bridge/control_channel_helpers.py",
             "packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/__init__.py",

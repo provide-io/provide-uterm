@@ -81,6 +81,7 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
         excluded=(
             "packages/provide-uterm-ts/testdata/bulkdelete_golden.json",
             "packages/provide-uterm-ts/testdata/configloader_golden.json",
+            "packages/provide-uterm-ts/testdata/detector_golden.json",
             "packages/provide-uterm-ts/testdata/gatewaylogin_golden.json",
             "packages/provide-uterm-ts/testdata/gatewaypass_golden.json",
             "packages/provide-uterm-ts/testdata/gen_jsonnesting_golden.py",
