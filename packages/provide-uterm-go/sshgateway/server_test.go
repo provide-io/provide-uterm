@@ -7,10 +7,10 @@ package sshgateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +18,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gatewaypass"
 )
@@ -152,9 +154,14 @@ func TestAnAnswerMayBeLongButIsNeverCompressed(t *testing.T) {
 
 func TestAServerThatIsNotThereGivesNoAnswer(t *testing.T) {
 	keys, log := newKeys(t), &bytes.Buffer{}
-	before := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(log, nil)))
-	defer slog.SetDefault(before)
+	if _, err := ptel.SetupTelemetry(ptel.WithLogOutput(log)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := ptel.ShutdownTelemetry(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	gone := httptest.NewServer(http.NotFoundHandler())
 	server := newServer(t, gone.URL, keys)
 	gone.Close()

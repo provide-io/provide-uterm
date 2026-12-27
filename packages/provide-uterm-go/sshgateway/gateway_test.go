@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -25,6 +24,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"golang.org/x/crypto/ssh"
 
@@ -490,14 +491,19 @@ func TestWhoTypesFasterThanTheServerTakesItIsSlowedDown(t *testing.T) {
 
 func TestALogHasNoWholeFingerprint(t *testing.T) {
 	log := &shell{}
-	before := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(log, nil)))
-	defer slog.SetDefault(before)
+	if _, err := ptel.SetupTelemetry(ptel.WithLogOutput(log)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := ptel.ShutdownTelemetry(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	f, key := newFront(t, nil), newKey(t)
 	f.in(t, "", key)
 	whole := ssh.FingerprintSHA256(key.PublicKey())
-	log.shows(t, whole[:len("SHA256:")+32]+"...")
-	if strings.Contains(log.text(), whole) {
+	log.shows(t, "gateway_logged_in")
+	if strings.Contains(log.text(), whole) || strings.Contains(log.text(), "SHA256:") || strings.Contains(log.text(), "127.0.0.1") {
 		t.Error(log.text())
 	}
 }

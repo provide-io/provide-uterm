@@ -187,7 +187,7 @@ func (c *UshellConnector) run(ctx context.Context, data string, show func(text s
 
 	logger := ptel.GetLogger(ctx, "provide.uterm.shell")
 	for _, line := range completed {
-		logger.Debug("dispatch", "line", line)
+		logger.Debug("dispatch")
 		if line == string(ctrlC) {
 			c.mu.Lock()
 			c.stopAnimation()

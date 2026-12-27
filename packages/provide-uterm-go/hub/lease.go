@@ -66,7 +66,7 @@ type HijackLeaseManager struct {
 // NewHijackLeaseManager builds a manager. lock is the composing hub's shared
 // mutex (reused as-is to keep lock ordering identical); a fresh mutex is fine
 // for standalone use. dashboardLeaseS is clamped into [1, 600]. clock/logger
-// nil select the real clock / slog.Default().
+// nil select the real clock / SDK logger.
 func NewHijackLeaseManager(
 	registry *WorkerRegistry,
 	lock *sync.Mutex,
