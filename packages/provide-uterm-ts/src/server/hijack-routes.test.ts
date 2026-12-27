@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { encodeJwt } from "../serverauth/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { startRouteSessions } from "../testing/route-sessions.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest, parseHijackPath } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -98,7 +99,7 @@ const BASE = "http://127.0.0.1:0";
 /** A server with its configured session started and attached to the hub. */
 async function running(now = 1_700_000_000) {
   const bootstrapped = bootstrapServer({ authMode: "dev_token", now: () => now });
-  await bootstrapped.runtimes.startAutoStart();
+  await startRouteSessions(bootstrapped);
   return bootstrapped;
 }
 

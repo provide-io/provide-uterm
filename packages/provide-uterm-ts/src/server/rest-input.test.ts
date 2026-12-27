@@ -12,10 +12,11 @@
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { anonymousPrincipal } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { startRouteSessions } from "../testing/route-sessions.ts";
 import { FakeSocket } from "../testing/socket-harness.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import type { InputDecision, InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
@@ -76,11 +77,7 @@ async function held(options: { governance?: Record<string, unknown>; inputPolicy
     now: () => now,
     inputPolicy,
   });
-  onTestFinished(async () => {
-    await server.runtimes.stopAll();
-    expect(server.registry.status("one")?.lifecycle_state).toBe("stopped");
-  });
-  await server.runtimes.startAutoStart();
+  await startRouteSessions(server);
   const received: string[] = [];
   const state = server.hub.registry.get("one");
   if (state === undefined) {

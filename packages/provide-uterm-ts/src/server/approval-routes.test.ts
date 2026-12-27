@@ -16,6 +16,7 @@ import { InMemoryApprovalStore } from "../hub/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
+import { startRouteSessions } from "../testing/route-sessions.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 
 const { decisions } = loadGolden<{
@@ -51,7 +52,7 @@ async function holding(submitter = "alice", requestId = "r0", tenants: Tenants =
     now: () => now,
     inputPolicy: { interceptInput: async () => ({ action: "hold", timeoutS: 60, requestId }) },
   });
-  await server.runtimes.startAutoStart();
+  await startRouteSessions(server);
   const typed: string[] = [];
   const state = must(server.hub.registry.get("one"), "the session");
   state.workerWs = {

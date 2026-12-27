@@ -33,6 +33,7 @@
 
 import { describe, expect, it } from "vitest";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { startRouteSessions } from "../testing/route-sessions.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest, WORKER_MODE_ACTIVE_HIJACK_ERROR, WORKER_MODE_NO_WORKER_ERROR } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -46,7 +47,7 @@ const SESSION = "provide-shell";
 /** A server with its configured session started and attached to the hub. */
 async function running() {
   const bootstrapped = bootstrapServer({ authMode: "dev_token", now: () => 1_700_000_000 });
-  await bootstrapped.runtimes.startAutoStart();
+  await startRouteSessions(bootstrapped);
   return bootstrapped;
 }
 
