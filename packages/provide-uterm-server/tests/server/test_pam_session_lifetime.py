@@ -60,8 +60,8 @@ def env(tmp_path: Path) -> Any:
         recording=rec,
         recording_store=LocalFileRecordingStore(rec.directory),
     )
-    # Under /tmp, not tmp_path: a socket path has about 100 bytes on macOS.
-    with tempfile.TemporaryDirectory(dir="/tmp") as sockets:
+    # Keep the path short for macOS and honor TMPDIR.
+    with tempfile.TemporaryDirectory() as sockets:
         yield _Env(hub, registry, f"{sockets}/c.sock", Path(sockets))
 
 

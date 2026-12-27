@@ -87,8 +87,8 @@ async def test_the_server_takes_every_bridge_down_with_it() -> None:
     logins = OpenLogins()
     bridges = [MagicMock(stop=AsyncMock(side_effect=OSError("gone"))), MagicMock(stop=AsyncMock())]
     logins.bridges.update(zip("ab", bridges, strict=True))
-    # Under /tmp, not tmp_path: a socket path has about 100 bytes on macOS.
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+    # Keep the path short for macOS and honor TMPDIR.
+    with tempfile.TemporaryDirectory() as directory:
         notify = Path(directory, "n.sock")
         config = ServerConfig(pam=PamConfig(notify_socket=str(notify)))
         running = asyncio.create_task(run_pam_integration(config, MagicMock(), logins=logins))

@@ -433,15 +433,8 @@ def test_parse_event_non_numeric_pid_defaults_to_zero() -> None:
 
 @pytest.fixture
 def short_sock_dir():
-    """A SHORT temp dir for binding AF_UNIX sockets.
-
-    macOS limits ``sun_path`` to ~104 bytes and the worktree path can be long
-    enough that pytest's ``tmp_path`` (rooted under the worktree) overflows it
-    with ``OSError: AF_UNIX path too long``. Bind sockets under a short
-    ``/tmp``-rooted dir instead (mirrors the established
-    ``tempfile.TemporaryDirectory()`` pattern used elsewhere in this file).
-    """
-    with tempfile.TemporaryDirectory(dir="/tmp") as td:
+    """Use TMPDIR directly to fit the macOS socket path limit."""
+    with tempfile.TemporaryDirectory() as td:
         yield Path(td)
 
 
