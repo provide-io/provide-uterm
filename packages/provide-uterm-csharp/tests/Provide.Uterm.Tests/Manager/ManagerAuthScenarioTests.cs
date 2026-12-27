@@ -15,6 +15,36 @@ namespace Provide.Uterm.Tests.Manager;
 
 public sealed class ManagerAuthScenarioTests
 {
+    [Fact]
+    public async Task State_saves_are_private_and_preserve_neighboring_files()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory.FullName, "spec", "manager_state.json")))
+            directory = directory.Parent ?? throw new FileNotFoundException("Missing manager state fixture");
+        using var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(directory.FullName, "spec", "manager_state.json")));
+        var row = fixture.RootElement;
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, row.GetProperty("name").GetString()!);
+            var content = row.GetProperty("content").GetString()!;
+            var neighbors = row.GetProperty("neighbors").EnumerateArray()
+                .Select(item => Path.Combine(root.FullName, item.GetString()!)).ToArray();
+            foreach (var name in neighbors) await File.WriteAllTextAsync(name, content);
+            for (var i = 0; i < 2; i++)
+            {
+                var config = new ManagerConfig { Port = 0, StateFile = path, TimeseriesDir = root.FullName };
+                await using var server = new ManagerServer(new AgentManager(config)) { Getenv = _ => null };
+                await server.StartAsync();
+            }
+            Assert.Equal(Convert.ToInt32(row.GetProperty("mode").GetString(), 8), (int)File.GetUnixFileMode(path));
+            foreach (var name in neighbors) Assert.Equal(content, await File.ReadAllTextAsync(name));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     private const string FileName = "manager_golden.json";
     public static IEnumerable<object[]> Scenarios() => Rows(FileName, "scenarios", 20)
         .Select((row, index) => new object[] { index, Text(row, "name")! });

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import WebSocket  # noqa: TC002
 from provide.telemetry import get_logger
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.file_io import keep_to_owner
 
 from provide.uterm.manager.auth import refuse_unauthenticated_bind
 from provide.uterm.manager.constants import (
@@ -370,16 +372,21 @@ class AgentManager:
     def _write_state(self, state: dict[str, Any]) -> None:
         """Write state dict to disk atomically (safe from a thread)."""
         state_path = Path(self.state_file)
-        tmp = state_path.with_suffix(".tmp")
+        tmp: Path | None = None
         # Who asked for the one before may be gone, and it still being written.
         with self._writing:
             try:
-                tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=state_path.parent, delete=False
+                ) as stream:
+                    tmp = Path(stream.name)
+                    json.dump(state, stream, indent=2)
                 tmp.replace(state_path)
-            except (OSError, ValueError) as exc:
-                logger.exception("state_save_failed", error=str(exc), state_file=self.state_file)
-                with contextlib.suppress(OSError):
-                    tmp.unlink(missing_ok=True)
+            except (OSError, TypeError, ValueError) as exc:
+                logger.error("state_save_failed", error_type=type(exc).__name__)
+                if tmp is not None:
+                    with contextlib.suppress(OSError):
+                        tmp.unlink(missing_ok=True)
 
     def _restore_agent(self, agent_id: str, agent_data: dict[str, Any]) -> None:
         """Restore one agent from saved state if not already present."""
@@ -393,10 +400,12 @@ class AgentManager:
 
     def _load_state(self) -> None:
         """Load swarm state from file if it exists."""
-        if not self.state_file or not Path(self.state_file).exists():
+        path = Path(self.state_file)
+        if not self.state_file or path.is_symlink() or not path.is_file():
             return
         try:
-            with Path(self.state_file).open() as f:
+            keep_to_owner(path)
+            with path.open(encoding="utf-8") as f:
                 state = json.load(f)
                 if "desired_agents" in state:
                     self.desired_agents = min(max(int(state["desired_agents"] or 0), 0), self.max_agents)
@@ -408,16 +417,15 @@ class AgentManager:
                     try:
                         self._restore_agent(agent_id, agent_data)
                     except Exception as agent_err:
-                        logger.warning("agent_state_load_skipped", agent_id=agent_id, error=str(agent_err))
+                        logger.warning("agent_state_load_skipped", error_type=type(agent_err).__name__)
                 logger.info(
                     "agents_loaded_from_state",
                     count=len(self.agents),
                     desired_agents=self.desired_agents,
                     swarm_paused=self.swarm_paused,
-                    state_file=self.state_file,
                 )
         except Exception as e:
-            logger.exception("state_load_failed", error=str(e))
+            logger.error("state_load_failed", error_type=type(e).__name__)
 
     # --- Server lifecycle ---
 

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
     "spec/telemetry_trace.json",
     "spec/manager_diagnostics.json",
+    "spec/manager_state.json",
     "spec/gateway_redirects.json",
     "spec/inspect_actions.json",
     "spec/tunnel_registration.json",
@@ -58,7 +59,7 @@ def validate_trace(rows: list[dict]) -> None:
 
 def validate(root: Path) -> None:
     """Check the intent of the boundary examples independently of native parsers."""
-    trace, manager, redirect, inspect, registration, watch = (
+    trace, manager, state, redirect, inspect, registration, watch = (
         json.loads((root / path).read_text(encoding="utf-8")) for path in FIXTURES
     )
     validate_trace(trace)
@@ -70,6 +71,14 @@ def validate(root: Path) -> None:
         and manager.get("policy_event") == "spawn_policy_webhook_failed"
     ):
         raise ValueError("manager_diagnostics needs a marked path and both manager events")
+    if not isinstance(state, dict) or not (
+        state.get("name") == "state.json"
+        and state.get("neighbors") == ["state.tmp", "state.json.tmp"]
+        and state.get("mode") == "0600"
+        and isinstance(state.get("content"), str)
+        and state["content"]
+    ):
+        raise ValueError("manager_state needs both temporary names and owner-only permissions")
     allowed, refused = set(redirect["accepted"]), set(redirect["rejected"])
     if (
         redirect["max_bytes"] != 8192
@@ -130,6 +139,7 @@ class Suite(NamedTuple):
 
 
 RUST_CASES = (
+    "saves_use_their_own_private_temporary_file",
     "a_refusal_event_keeps_the_requested_path_private",
     "only_one_valid_traceparent_is_bound_without_caller_fields",
     "a_delivery_belongs_to_the_trace_it_was_asked_for_in",
@@ -144,6 +154,7 @@ RUST_CASES = (
     "every_command_takes_what_it_takes_in_the_reference",
 )
 GO_CASES = (
+    "TestStateFilePrivacy",
     "TestPolicyDiagnosticFields",
     "TestForeignPageDiagnostics",
     "TestRequestTraceCorpus",
@@ -156,6 +167,7 @@ GO_CASES = (
     "TestWatchReadLimit",
 )
 CSHARP_CASES = (
+    "State_saves_are_private_and_preserve_neighboring_files",
     "Manager_faults_log_the_exception_type_without_a_path_or_exception_message",
     "A_single_valid_traceparent_flows_only_within_its_request",
     "Http_logs_use_only_the_route_template_or_a_fixed_fallback",
@@ -212,6 +224,10 @@ SUITES = {
             "packages/provide-uterm-server/tests/server/test_request_telemetry.py",
             "tests/scripts/test_telemetry_packages.py",
             "tests/scripts/test_telemetry_privacy.py",
+            (
+                "packages/provide-uterm-platform/tests/manager/manager/test_core.py"
+                "::TestStatePersistence::test_saves_use_their_own_private_temporary_file"
+            ),
             "packages/provide-uterm-server/tests/gateway/test_redirect.py",
             "packages/provide-uterm-server/tests/tunnel/test_registration_bounds.py",
             "packages/provide-uterm-server/tests/tunnel/test_run_inspect_integration_part2.py",
@@ -219,6 +235,7 @@ SUITES = {
         ),
         r" PASSED\b",
         (
+            "test_saves_use_their_own_private_temporary_file",
             "test_trace_headers",
             "test_sdk_policy_and_stderr",
             "test_access_log_uses_only_route_templates",
@@ -265,6 +282,7 @@ SUITES = {
             "--reporter=verbose",
             "src/telemetry/get-logger.test.ts",
             "src/manager/spawn-policy.test.ts",
+            "src/manager/fleet.test.ts",
             "src/server/request-trace.test.ts",
             "src/gateway/upstream.test.ts",
             "src/tunnelclient/register.test.ts",
@@ -274,6 +292,7 @@ SUITES = {
         ),
         r"^\s*✓ ",
         (
+            "writes a private file without touching neighboring temporary files",
             "checks all shared traceparent cases",
             "keeps the policy destination out of diagnostics",
             "uses the host's logger and its consent and sampling decisions",

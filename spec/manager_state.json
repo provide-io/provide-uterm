@@ -1,0 +1,6 @@
+{
+  "name": "state.json",
+  "neighbors": ["state.tmp", "state.json.tmp"],
+  "content": "unrelated temporary file",
+  "mode": "0600"
+}
