@@ -163,18 +163,18 @@ export class Tunnels {
       return undefined;
     }
     const { logger } = this.#app.hub;
-    const about = { session_id: sessionId, source_ip: clientAddress ?? UNKNOWN_CLIENT };
+    const sourceIp = clientAddress ?? UNKNOWN_CLIENT;
     if (this.#app.clock() > tunnel.expiresAt) {
-      logger.info(about, "tunnel_token_expired");
+      logger.info({}, "tunnel_token_expired");
       return undefined;
     }
-    if (tunnel.issuedIp !== null && tunnel.issuedIp !== about.source_ip) {
-      logger.info(about, "tunnel_token_ip_mismatch");
+    if (tunnel.issuedIp !== null && tunnel.issuedIp !== sourceIp) {
+      logger.info({}, "tunnel_token_ip_mismatch");
       return undefined;
     }
     const holder = (["control", "share", "worker"] as const).find((one) => verifyToken(token, tunnel.hashes[one]));
     if (holder === undefined) {
-      logger.info(about, "tunnel_token_validation_failed");
+      logger.info({}, "tunnel_token_validation_failed");
     }
     return holder;
   }
@@ -197,7 +197,7 @@ export class Tunnels {
     for (const [sessionId, { expiresAt }] of this.#tunnels) {
       if (now > expiresAt && !this.hasAgent(sessionId)) {
         this.#tunnels.delete(sessionId);
-        this.#app.hub.logger.info({ session_id: sessionId, swept: true }, "tunnel_token_expired");
+        this.#app.hub.logger.info({ swept: true }, "tunnel_token_expired");
       }
     }
   }

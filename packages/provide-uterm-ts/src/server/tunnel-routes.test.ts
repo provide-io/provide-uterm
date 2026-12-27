@@ -7,7 +7,7 @@
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { coerceServerConfig } from "../serverconfig/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, loadSpec } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
 import { as, built, CAROL, follow, roleOf, sharing } from "../testing/sharing.ts";
@@ -16,6 +16,8 @@ import { upgradeCaller } from "./request-auth.ts";
 import { matchesShape } from "./route-binding.ts";
 import { type Known, linkHolder, sharedSession, withLink } from "./share-link.ts";
 import { tunnelsOf } from "./tunnels.ts";
+
+const diagnostics = loadSpec<Record<string, Record<string, never>>>("tunnel_diagnostics.json");
 
 type Link = "share" | "control";
 
@@ -413,13 +415,13 @@ describe("the tokens of a tunnel", () => {
     expect(await looks({ cookie: "uterm_tunnel_s1=" })).toBe(401);
     expect(events("tunnel_token_validation_failed")).toEqual([]);
     expect(await looks({ cookie: "uterm_tunnel_s1=guess" })).toBe(401);
-    expect(events("tunnel_token_validation_failed")).toEqual([{ session_id: "s1", source_ip: "unknown" }]);
+    expect(events("tunnel_token_validation_failed")).toEqual([diagnostics.tunnel_token_validation_failed]);
     expect(await looks({ cookie: links.share.cookie.replace("s1", "s2") })).toBe(401);
     now = NOW + 3600;
     expect(await looks(links.share)).toBe(200);
     now += 0.5;
     expect(await looks(links.share)).toBe(401);
-    expect(events("tunnel_token_expired")).toEqual([{ session_id: "s1", source_ip: "unknown" }]);
+    expect(events("tunnel_token_expired")).toEqual([diagnostics.tunnel_token_expired]);
   });
 
   it("are swept with the invites nobody used", async () => {
@@ -448,7 +450,7 @@ describe("the tokens of a tunnel", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await stop();
     expect(ends()).toEqual([undefined]);
-    expect(events("tunnel_token_expired")).toEqual([{ session_id: "s1", swept: true }]);
+    expect(events("tunnel_token_expired")).toEqual([{ swept: true }]);
     expect(tunnels.typeOf("s1")).toBeUndefined();
   });
 
@@ -489,7 +491,9 @@ describe("the tokens of a tunnel", () => {
         (await server.app.handle(new Request(`http://127.0.0.1/api/sessions/${id}`, { headers: held }), address))
           .status;
       expect([await from("192.0.2.1"), await from("192.0.2.2"), await from()]).toEqual([200, elsewhere, elsewhere]);
-      expect(events("tunnel_token_ip_mismatch")).toHaveLength(binding ? 2 : 0);
+      expect(events("tunnel_token_ip_mismatch")).toEqual(
+        binding ? [diagnostics.tunnel_token_ip_mismatch, diagnostics.tunnel_token_ip_mismatch] : [],
+      );
     }
   });
 });

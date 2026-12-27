@@ -92,25 +92,24 @@ def resolve_tunnel_share_principal(
     # Check expiry.
     expires_at = token_state.get("expires_at")
     if isinstance(expires_at, (int, float)) and time.time() > float(expires_at):
-        logger.info("tunnel_token_expired session_id=%s", session_id)
+        logger.info("tunnel_token_expired")
         return None
     # Check IP binding.
     if config.tunnel.ip_binding:
         issued_ip = token_state.get("issued_ip")
         client_ip = str((connection.scope.get("client") or ("unknown", 0))[0])
         if issued_ip and issued_ip != client_ip:
-            logger.info("tunnel_token_ip_mismatch session_id=%s issued=%s actual=%s", session_id, issued_ip, client_ip)
+            logger.info("tunnel_token_ip_mismatch")
             return None
     # Match token type. The stored values are BLAKE2b digests, so we
     # compare the hash of the caller-supplied token against the stored
     # hash in constant time — see ``tunnel/token_hash.py``.
     from provide.uterm.tunnel.token_hash import verify_token
 
-    source_ip = str((connection.scope.get("client") or ("unknown", 0))[0])
     if verify_token(str(provided), str(token_state.get("control_token_hash", ""))):
         connection.state.uterm_share_token = str(provided)
         connection.state.uterm_share_role = "operator"
-        logger.info("tunnel_token_validated session_id=%s token_type=control source_ip=%s", session_id, source_ip)
+        logger.info("tunnel_token_validated", access_kind="control")
         return Principal(
             subject_id=f"share:{session_id}:operator",
             roles=frozenset({"admin"}),
@@ -121,14 +120,14 @@ def resolve_tunnel_share_principal(
     if verify_token(str(provided), str(token_state.get("share_token_hash", ""))):
         connection.state.uterm_share_token = str(provided)
         connection.state.uterm_share_role = "viewer"
-        logger.info("tunnel_token_validated session_id=%s token_type=share source_ip=%s", session_id, source_ip)
+        logger.info("tunnel_token_validated", access_kind="share")
         return Principal(
             subject_id=f"share:{session_id}:viewer",
             roles=frozenset({"viewer"}),
             scopes=frozenset({"session.read"}),
             tunnel_share=True,
         )
-    logger.info("tunnel_token_validation_failed session_id=%s source_ip=%s", session_id, source_ip)
+    logger.info("tunnel_token_validation_failed")
     return None
 
 
@@ -168,7 +167,7 @@ def resolve_tunnel_ws_worker_principal(
     # Check expiry.
     expires_at = token_state.get("expires_at")
     if isinstance(expires_at, (int, float)) and time.time() > float(expires_at):
-        logger.info("tunnel_token_expired session_id=%s", worker_id)
+        logger.info("tunnel_token_expired")
         return None
 
     # Check IP binding.
@@ -178,17 +177,16 @@ def resolve_tunnel_ws_worker_principal(
         if (
             issued_ip and issued_ip != client_ip
         ):  # pragma: no branch — matching-IP happy-path is covered by tunnel auth tests
-            logger.info("tunnel_token_ip_mismatch session_id=%s issued=%s actual=%s", worker_id, issued_ip, client_ip)
+            logger.info("tunnel_token_ip_mismatch")
             return None
 
     # Match token type (stored as BLAKE2b digest).
     from provide.uterm.tunnel.token_hash import verify_token
 
-    source_ip = str((connection.scope.get("client") or ("unknown", 0))[0])
     if verify_token(str(provided), str(token_state.get("worker_token_hash", ""))):
         connection.state.uterm_worker_token = str(provided)
-        logger.info("tunnel_worker_token_validated session_id=%s source_ip=%s", worker_id, source_ip)
+        logger.info("tunnel_worker_token_validated")
         return Principal(subject_id="worker", roles=frozenset({"admin"}), scopes=frozenset({"*"}))
 
-    logger.info("tunnel_worker_token_validation_failed session_id=%s source_ip=%s", worker_id, source_ip)
+    logger.info("tunnel_worker_token_validation_failed")
     return None

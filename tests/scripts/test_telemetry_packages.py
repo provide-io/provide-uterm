@@ -76,3 +76,26 @@ def test_go_and_dotnet_declare_the_same_sdk() -> None:
     assert any(row.startswith(f"{module} h1:") for row in (go / "go.sum").read_text().splitlines())
     props = (PACKAGES / "provide-uterm-csharp/Directory.Build.props").read_text()
     assert f'<PackageReference Include="Provide.Telemetry" Version="{VERSION}"' in props
+
+
+def test_tunnel_diagnostics_only_use_public_event_fields() -> None:
+    """Only fixed categories belong in application logs. Audit records have their own policy."""
+    source = PACKAGES / "provide-uterm-server/src/provide/uterm/server/app/factory_tunnel_auth.py"
+    contract = json.loads((ROOT / "spec/tunnel_diagnostics.json").read_text(encoding="utf-8"))
+    assert len(contract) == 3 and all(fields == {} for fields in contract.values())
+    expected = {**contract, "tunnel_worker_token_validated": {}, "tunnel_worker_token_validation_failed": {}}
+    seen = set()
+    for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if not isinstance(node.func.value, ast.Name) or node.func.value.id != "logger":
+            continue
+        assert len(node.args) == 1 and isinstance(node.args[0], ast.Constant)
+        event = node.args[0].value
+        fields = {item.arg: ast.literal_eval(item.value) for item in node.keywords}
+        if event == "tunnel_token_validated":
+            assert fields in ({"access_kind": "share"}, {"access_kind": "control"})
+        else:
+            assert fields == expected[event]
+        seen.add(event)
+    assert seen == {*expected, "tunnel_token_validated"}
