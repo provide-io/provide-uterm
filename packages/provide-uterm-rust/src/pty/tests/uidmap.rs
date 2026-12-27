@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `UidMap` over the system's real users; the golden corpus covers a fixed
-//! database.
+//! `UidMap` over real system users and a fixed database for mapping rules.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -10,20 +9,27 @@ use std::sync::Arc;
 
 use super::*;
 
-/// The user running the tests, let through even when that is root.
-fn me() -> UserRecord {
-    SystemUsers
-        .by_uid(rustix::process::getuid().as_raw())
-        .unwrap()
-        .unwrap()
-}
-
-fn map(table: &[(&str, &str)]) -> UidMap {
-    let table = table
-        .iter()
-        .map(|(key, spec)| ((*key).into(), (*spec).into()))
-        .collect();
-    UidMap::new(table, me().uid == 0)
+/// A test runner may have a numeric uid without an entry in the user database.
+#[test]
+fn the_running_user_resolves_with_or_without_a_system_record() {
+    let id = rustix::process::getuid().as_raw();
+    let listed = SystemUsers.by_uid(id).unwrap();
+    let users = UidMap::new(BTreeMap::new(), id == 0);
+    let resolved = users.resolve("", &uid(id)).unwrap();
+    assert_eq!(resolved.uid, id);
+    assert!(!resolved.shell.is_empty());
+    if let Some(user) = listed {
+        assert_eq!(resolved, user);
+        assert_eq!(
+            users.resolve(&user.name, &ResolveOpts::default()).unwrap(),
+            user
+        );
+    } else {
+        assert_eq!(resolved.name, id.to_string());
+        assert_eq!(resolved.gid, id);
+        assert_eq!(resolved.home, "/");
+        assert_eq!(resolved.shell, "/bin/sh");
+    }
 }
 
 fn run_as(spec: &str) -> ResolveOpts {
@@ -41,8 +47,11 @@ fn uid(uid: u32) -> ResolveOpts {
 }
 
 #[test]
-fn every_way_of_naming_oneself() {
-    let me = me();
+fn every_way_of_naming_a_listed_user() {
+    let users = Arc::new(super::security::Passwd(object(serde_json::json!({
+        "tester": {"uid": 1234, "gid": 5678}
+    }))));
+    let me = users.by_name("tester").unwrap().unwrap();
     assert!(!me.shell.is_empty());
     let none = ResolveOpts::default();
     let id = me.uid.to_string();
@@ -63,13 +72,18 @@ fn every_way_of_naming_oneself() {
         // The table would refuse; the uid is asked for by name.
         (vec![("app", "root")], "app", uid(me.uid)),
     ] {
-        assert_eq!(map(&table).resolve(username, &opts).unwrap(), me);
+        let table = table
+            .into_iter()
+            .map(|(key, spec)| (key.into(), spec.into()))
+            .collect();
+        let map = UidMap::with_database(table, false, users.clone());
+        assert_eq!(map.resolve(username, &opts).unwrap(), me);
     }
 }
 
 #[test]
 fn failures() {
-    let map = map(&[]);
+    let map = UidMap::new(BTreeMap::new(), false);
     let resolve = |name: &str, opts: &ResolveOpts| map.resolve(name, opts);
     let none = ResolveOpts::default();
     assert_err(resolve("__no_such_user_xyzzy__", &none), "no such OS user");
