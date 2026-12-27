@@ -508,7 +508,7 @@ async def test_delayed_expiry_of_pruned_revision_cannot_delete_reused_pending_pa
 
 
 @pytest.mark.asyncio
-async def test_fanout_approval_rejection_cleanup(controller, hub, gate):
+async def test_fanout_approval_rejection_cleanup(controller, hub, gate, monkeypatch):
     """Checklist 2.4: Active Rejection Resolution."""
     group_id = await controller.create_group(
         FanOutGroup(group_id="g-reject", name="GR", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
@@ -523,6 +523,8 @@ async def test_fanout_approval_rejection_cleanup(controller, hub, gate):
     request = hub.approval_store.get(req_id)
     assert request is not None
 
+    events = MagicMock()
+    monkeypatch.setattr("provide.uterm.server.bridge.hub.core_orchestration.logger", events)
     # Resolve as DENY
     await hub.resolve_approval(
         worker_id=request.worker_id,
@@ -532,6 +534,7 @@ async def test_fanout_approval_rejection_cleanup(controller, hub, gate):
         approval_request=request,
     )
 
+    events.info.assert_called_once_with("fanout_approval_rejected")
     # Verify controller state is pruned and no command executed
     assert req_id not in controller._pending_approvals
     # Note: Hub resolve_approval for deny doesn't call back to controller for execution

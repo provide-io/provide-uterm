@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from fastapi import HTTPException
@@ -125,7 +125,9 @@ def _sess(session_id: str, *, owner: str, visibility: str) -> SessionDefinition:
 
 
 class TestCreateGroupAndSend:
-    def test_create_group_and_send(self) -> None:
+    def test_create_group_and_send(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        events = MagicMock()
+        monkeypatch.setattr("provide.uterm.server.bridge.fanout._routes.logger", events)
         app = _make_app(allow_unknown_members=True)
         client = TestClient(app)
 
@@ -164,6 +166,12 @@ class TestCreateGroupAndSend:
         # Delete group
         resp = client.delete(f"/api/fanout/groups/{group_id}")
         assert resp.status_code == 204
+
+        assert events.info.call_args_list == [
+            call("fanout_group_created"),
+            call("fanout_send"),
+            call("fanout_group_deleted"),
+        ]
 
         # Confirm deletion
         resp = client.get("/api/fanout/groups")
@@ -254,7 +262,10 @@ class TestCreateGroupErrorBodies:
 
 
 class TestGrantAccess:
-    def test_grant_access(self) -> None:
+    def test_grant_access(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        events, audit = MagicMock(), MagicMock()
+        monkeypatch.setattr("provide.uterm.server.bridge.fanout._routes.logger", events)
+        monkeypatch.setattr("provide.uterm.server.bridge.fanout._routes.audit_event", audit)
         app = _make_app(allow_unknown_members=True)
         client = TestClient(app)
 
@@ -272,6 +283,9 @@ class TestGrantAccess:
             json={"grantee": "other-user"},
         )
         assert resp.status_code == 204
+        assert audit.call_args.args == ("fanout.grant_access",)
+        assert audit.call_args.kwargs["detail"] == {"group_id": group_id, "grantee": "other-user"}
+        assert events.info.call_args_list == [call("fanout_group_created"), call("fanout_grant")]
 
 
 class TestCreateGroupReadAuthz:

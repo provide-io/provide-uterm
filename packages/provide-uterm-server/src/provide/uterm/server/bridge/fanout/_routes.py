@@ -134,7 +134,7 @@ def record_send(group_id: str, data: str, result: FanOutResult, *, principal: Pr
         tenant_id=principal.tenant_id,
         detail={"group_id": group_id, "send_id": result.send_id, "command": command},
     )
-    logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal.subject_id)
+    logger.info("fanout_send")
 
 
 def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
@@ -221,7 +221,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             tenant_id=principal.tenant_id,
             detail={"group_id": group_id, "name": name},
         )
-        logger.info("fanout_group_created group_id=%s principal=%s", group_id, principal.subject_id)
+        logger.info("fanout_group_created")
         return {"group_id": group_id, "name": name, "session_count": len(worker_ids)}
 
     @router.get("/api/fanout/groups")
@@ -249,7 +249,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             tenant_id=principal.tenant_id,
             detail={"group_id": group_id},
         )
-        logger.info("fanout_group_deleted group_id=%s principal=%s", group_id, principal.subject_id)
+        logger.info("fanout_group_deleted")
         return JSONResponse(status_code=204, content=None)
 
     @router.post("/api/fanout/groups/{group_id}/send")
@@ -304,5 +304,5 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             tenant_id=principal.tenant_id,
             detail={"group_id": group_id, "grantee": grantee},
         )
-        logger.info("fanout_grant group_id=%s grantee=%s principal=%s", group_id, grantee, principal.subject_id)
+        logger.info("fanout_grant")
         return JSONResponse(status_code=204, content=None)

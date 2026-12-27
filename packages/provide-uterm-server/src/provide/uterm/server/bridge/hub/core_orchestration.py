@@ -105,7 +105,7 @@ async def _resolve_fanout(hub: TermHub, req: Any, decision: PolicyDecision) -> t
     """Release a held fan-out, or forget it; also returns the sessions that failed."""
     fo_ctrl = getattr(hub, "fan_out_controller", None)
     if decision.action != "allow":
-        logger.info("fanout_approval_rejected request_id=%s group_id=%s", req.id, req.group_id)
+        logger.info("fanout_approval_rejected")
         if fo_ctrl:
             await asyncio.to_thread(fo_ctrl._on_approval_expired, req)
         return True, None, []
