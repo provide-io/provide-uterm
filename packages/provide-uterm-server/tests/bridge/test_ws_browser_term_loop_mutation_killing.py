@@ -333,11 +333,7 @@ def _patch_common(monkeypatch: pytest.MonkeyPatch, logger: _FakeLogger) -> None:
 
 
 async def test_idle_timeout_logs_exact_message_and_stops_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 1-4: every rewrite of the
-    ``logger.info("ws_browser_idle_timeout worker_id=%s", worker_id)`` call
-    (``worker_id`` dropped/replaced with ``None``, and the format string's
-    content/case mangled) makes the recorded call compare unequal to the
-    exact expected 2-arg call."""
+    """An idle browser is logged once before it is pruned."""
     logger_fake = _FakeLogger()
     _patch_common(monkeypatch, logger_fake)
     monkeypatch.setenv("UTERM_TEST_MODE", "1")
@@ -346,7 +342,7 @@ async def test_idle_timeout_logs_exact_message_and_stops_the_loop(monkeypatch: p
 
     await _run(hub, ws)
 
-    assert logger_fake.infos == [(("ws_browser_idle_timeout worker_id=%s", WID), {})]
+    assert logger_fake.infos == [(("ws_browser_idle_timeout",), {})]
     assert hub.calls_named("prune_if_idle") == [((WID,), {})]
 
 
@@ -372,7 +368,7 @@ async def test_oversized_boundary_is_strictly_greater_than(monkeypatch: pytest.M
 
     await _run(hub, ws)
 
-    assert not any(args and args[0] == "ws_browser_oversized worker_id=%s size=%d" for args, _ in logger_fake.warnings)
+    assert not any(args and args[0] == "ws_browser_oversized size=%d" for args, _ in logger_fake.warnings)
     assert len(dispatch.calls) == 1
 
 
@@ -391,7 +387,7 @@ async def test_oversized_message_logs_exact_warning_and_is_dropped(monkeypatch: 
 
     await _run(hub, ws)
 
-    assert logger_fake.warnings == [(("ws_browser_oversized worker_id=%s size=%d", WID, 5), {})]
+    assert logger_fake.warnings == [(("ws_browser_oversized size=%d", 5), {})]
     assert dispatch.calls == []
 
 
@@ -402,13 +398,7 @@ async def test_oversized_message_logs_exact_warning_and_is_dropped(monkeypatch: 
 
 
 async def test_bad_stream_logs_closes_and_debug_logs_with_exact_args(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 9-16 (every arg/format-string rewrite of the
-    ``ws_browser_bad_stream`` warning), 18-23 (every arg rewrite of
-    ``websocket.close(code=1003, reason=str(exc))``), and 24-29 (every
-    arg/format-string rewrite of the ``ws_browser_closed_protocol_error``
-    debug log) — each assertion below pins one call's exact args, and a
-    dropped argument changes the tuple's length/equality just as much as a
-    substituted one."""
+    """Only the closing browser receives the reason."""
     logger_fake = _FakeLogger()
     _patch_common(monkeypatch, logger_fake)
     monkeypatch.setenv("UTERM_TEST_MODE", "1")
@@ -420,14 +410,10 @@ async def test_bad_stream_logs_closes_and_debug_logs_with_exact_args(monkeypatch
     assert len(logger_fake.warnings) == 1
     args, kwargs = logger_fake.warnings[0]
     assert kwargs == {}
-    assert args[0] == "ws_browser_bad_stream worker_id=%s: %s"
-    assert args[1] == WID
-    bad_stream_exc = args[2]
-    assert isinstance(bad_stream_exc, ControlFrameProtocolError)
-    assert str(bad_stream_exc) == "boom123"
+    assert args == ("ws_browser_bad_stream",)
 
     assert ws.closed == [(1003, "boom123")]
-    assert logger_fake.debugs == [(("ws_browser_closed_protocol_error worker_id=%s", WID), {})]
+    assert logger_fake.debugs == [(("ws_browser_closed_protocol_error",), {})]
 
 
 async def test_bad_stream_close_failure_is_suppressed_not_propagated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -452,7 +438,7 @@ async def test_bad_stream_close_failure_is_suppressed_not_propagated(monkeypatch
     await _run(hub, ws)
 
     assert len(logger_fake.warnings) == 1
-    assert logger_fake.warnings[0][0][0] == "ws_browser_bad_stream worker_id=%s: %s"
+    assert logger_fake.warnings[0][0][0] == "ws_browser_bad_stream"
     assert logger_fake.debugs == []
 
 
@@ -490,9 +476,7 @@ async def test_dispatch_browser_event_receives_exact_can_hijack_and_owned_hijack
 
 
 async def test_unexpected_dispatch_exception_logs_exact_outer_warning(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 33-40: every arg/format-string rewrite of
-    ``logger.warning("term_browser_ws_error worker_id=%s error=%s",
-    worker_id, exc)`` in the outer ``except Exception`` handler."""
+    """Report the failed browser connection without recording its exception."""
     logger_fake = _FakeLogger()
     _patch_common(monkeypatch, logger_fake)
     monkeypatch.setenv("UTERM_TEST_MODE", "1")
@@ -503,7 +487,7 @@ async def test_unexpected_dispatch_exception_logs_exact_outer_warning(monkeypatc
 
     await _run(hub, ws)
 
-    assert logger_fake.warnings == [(("term_browser_ws_error worker_id=%s error=%s", WID, boom), {})]
+    assert logger_fake.warnings == [(("term_browser_ws_error",), {})]
 
 
 # ---------------------------------------------------------------------------

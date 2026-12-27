@@ -407,7 +407,7 @@ async def test_admin_test_mode_connect_sends_exact_hello_then_idle_timeout(monke
     assert periodic_cleanup_calls == [(hub, WORKER_ID, websockets_impl._BROWSER_HIJACK_CLEANUP_INTERVAL_S)]
 
     assert wait_for_timeouts == [hub.ws_idle_timeout_s]
-    assert fake_logger.info_calls == [(("ws_browser_idle_timeout worker_id=%s", WORKER_ID), {})]
+    assert fake_logger.info_calls == [(("ws_browser_idle_timeout",), {})]
 
 
 # ---------------------------------------------------------------------------

@@ -419,7 +419,7 @@ async def test_connect_bookkeeping_spans_logs_and_hijack_notify(
     assert tracer_calls[0] == websockets_impl.__name__
     assert span_name_calls[0] == "uterm.ws.worker.connect"
     assert span_attr_calls[0] == (sentinel_span, {"worker_id": WORKER_ID, "operation": "ws.worker.connect"})
-    assert fake_logger.infos == [("term_worker_connected worker_id=%s", WORKER_ID)]
+    assert fake_logger.infos == [("term_worker_connected",)]
     assert hub.notify_hijack_changed_calls == [(WORKER_ID, False, None)]
     assert hub.broadcast_hijack_state_calls == [WORKER_ID]
     assert cleanup_calls == [(hub, WORKER_ID, websockets_impl._WORKER_HIJACK_CLEANUP_INTERVAL_S)]
@@ -447,8 +447,8 @@ async def test_idle_timeout_fires_from_the_configured_timeout_value(fake_logger:
     # The connect-time "term_worker_connected" info log always fires first;
     # the idle-timeout log is the one under test here.
     assert fake_logger.infos == [
-        ("term_worker_connected worker_id=%s", WORKER_ID),
-        ("ws_worker_idle_timeout worker_id=%s", WORKER_ID),
+        ("term_worker_connected",),
+        ("ws_worker_idle_timeout",),
     ]
     assert hub.is_active_worker_calls == []
 
@@ -481,7 +481,7 @@ async def test_oversized_message_is_dropped_with_the_correct_log(fake_logger: _F
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [("ws_worker_oversized worker_id=%s size=%d", WORKER_ID, 10)]
+    assert fake_logger.warnings == [("ws_worker_oversized size=%d", 10)]
     assert hub.append_event_calls == []
 
 
@@ -501,7 +501,7 @@ async def test_inactive_worker_closes_and_logs_then_stops(fake_logger: _FakeLogg
     await _run(hub, ws)
 
     assert ws.closes == [(4409, "another connection of this worker took over")]
-    assert fake_logger.debugs == [("ws_worker_closed_inactive worker_id=%s", WORKER_ID)]
+    assert fake_logger.debugs == [("ws_worker_closed_inactive",)]
 
 
 async def test_inactive_worker_close_failure_is_suppressed(fake_logger: _FakeLogger) -> None:
@@ -512,7 +512,7 @@ async def test_inactive_worker_close_failure_is_suppressed(fake_logger: _FakeLog
     await _run(hub, ws)
 
     assert fake_logger.warnings == []
-    assert fake_logger.debugs == [("ws_worker_closed_inactive worker_id=%s", WORKER_ID)]
+    assert fake_logger.debugs == [("ws_worker_closed_inactive",)]
 
 
 # ---------------------------------------------------------------------------
@@ -521,36 +521,20 @@ async def test_inactive_worker_close_failure_is_suppressed(fake_logger: _FakeLog
 
 _DLE = "\x10"
 _STX = "\x02"
-# A structurally-invalid control header (8 non-hex digits where the length
-# field must be); padded well past 256 chars so the real code's
-# `raw[:256]` preview and a hypothetical `raw[:257]` slice are distinguishable.
-_BAD_STREAM_RAW = f"{_DLE}{_STX}GGGGGGGG:" + ("A" * 300)
+_BAD_STREAM_RAW = f"{_DLE}{_STX}GGGGGGGG:é"
 
 
-async def test_bad_control_stream_logs_closes_and_previews_correctly(fake_logger: _FakeLogger) -> None:
-    """Kills mutmut_128 (``preview`` forced to ``None``), mutmut_129
-    (``raw[:256]`` widened to ``raw[:257]``), mutmut_130-141 (every argument
-    and the format string, including arity drops and literal-text
-    mutations, of the ``ws_worker_bad_stream`` warning log), mutmut_143-148
-    (every argument, including arity drops, of the
-    ``websocket.close(code=1003, reason=str(exc))`` call) and mutmut_149-154
-    (every argument, including arity drops and literal-text mutations, of
-    the ``ws_worker_closed_protocol_error`` debug log)."""
+async def test_bad_control_stream_reports_length_and_closes(fake_logger: _FakeLogger) -> None:
+    """Give the operator a size and the peer a close reason without logging the payload."""
     hub = _FakeHub(worker_token=None, is_active=True)
     ws = _WorkerWebSocket(headers={}, recv=[_RecvItem(text=_BAD_STREAM_RAW)])
 
     await _run(hub, ws)
 
     assert len(fake_logger.warnings) == 1
-    fmt, worker_id, exc, raw_len, preview = fake_logger.warnings[0]
-    assert fmt == "ws_worker_bad_stream worker_id=%s: %s raw_len=%d preview=%r"
-    assert worker_id == WORKER_ID
-    assert str(exc) == "invalid control header"
-    assert raw_len == len(_BAD_STREAM_RAW)
-    assert preview == _BAD_STREAM_RAW[:256]
-
+    assert fake_logger.warnings == [("ws_worker_bad_stream raw_len=%d", len(_BAD_STREAM_RAW.encode("utf-8")))]
     assert ws.closes == [(1003, "invalid control header")]
-    assert fake_logger.debugs == [("ws_worker_closed_protocol_error worker_id=%s", WORKER_ID)]
+    assert fake_logger.debugs == [("ws_worker_closed_protocol_error",)]
 
 
 async def test_bad_control_stream_close_failure_is_suppressed(fake_logger: _FakeLogger) -> None:

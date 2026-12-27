@@ -254,7 +254,7 @@ class TestRegisterWorker:
 
         assert result is False
         mtr.start_as_current_span.assert_called_once_with("uterm.worker.register", attributes={"worker_id": "w-span"})
-        mlog.info.assert_called_once_with(EVENT_SESSION_REGISTERED, worker_id="w-span", session_type="worker")
+        mlog.info.assert_called_once_with(EVENT_SESSION_REGISTERED, session_type="worker")
         mlog.warning.assert_not_called()
 
     async def test_cap_rejection_does_not_log_registered_event(self) -> None:

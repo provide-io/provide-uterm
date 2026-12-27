@@ -743,9 +743,7 @@ class TestRegisterBrowserObservability:
         mtr.start_as_current_span.assert_called_once_with(
             "uterm.browser.register", attributes={"worker_id": "w1", "role": "operator"}
         )
-        mlog.info.assert_called_once_with(
-            EVENT_SESSION_REGISTERED, worker_id="w1", session_type="browser", role="operator"
-        )
+        mlog.info.assert_called_once_with(EVENT_SESSION_REGISTERED, session_type="browser", role="operator")
 
     async def test_no_log_on_quota_rejection(self) -> None:
         """A 1008 rejection short-circuits before the registered log line."""

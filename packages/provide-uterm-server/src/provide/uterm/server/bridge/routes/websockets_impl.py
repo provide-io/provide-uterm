@@ -112,7 +112,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
     try:
         prev_was_hijacked = await hub.register_worker(worker_id, websocket, arrival=arrival)
     except WorkerReplacedError:
-        logger.info("worker_replaced_before_registration worker_id=%s", worker_id)
+        logger.info("worker_replaced_before_registration")
         await close_replaced(websocket)
         return
     cleanup_task: asyncio.Task[None] | None = None
@@ -120,7 +120,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
         await hub.touch_activity(worker_id)
         with get_tracer(__name__).start_as_current_span("uterm.ws.worker.connect") as _w_span:
             _set_ws_span_attrs(_w_span, worker_id=worker_id, operation="ws.worker.connect")
-        logger.info("term_worker_connected worker_id=%s", worker_id)
+        logger.info("term_worker_connected")
         if prev_was_hijacked:
             hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
             await hub.broadcast_hijack_state(worker_id)
@@ -133,29 +133,23 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout=hub.ws_idle_timeout_s)
             except TimeoutError:
-                logger.info("ws_worker_idle_timeout worker_id=%s", worker_id)
+                logger.info("ws_worker_idle_timeout")
                 break
-            if len(raw.encode("utf-8")) > hub.max_ws_message_bytes:
-                logger.warning("ws_worker_oversized worker_id=%s size=%d", worker_id, len(raw))
+            size = len(raw.encode("utf-8"))
+            if size > hub.max_ws_message_bytes:
+                logger.warning("ws_worker_oversized size=%d", size)
                 continue
             if not await hub.is_active_worker(worker_id, websocket):
                 await close_inactive(hub, worker_id, websocket)
-                logger.debug("ws_worker_closed_inactive worker_id=%s", worker_id)
+                logger.debug("ws_worker_closed_inactive")
                 break
             try:
                 events = decoder.feed(raw)
             except ControlFrameProtocolError as exc:
-                preview = raw[:256]
-                logger.warning(
-                    "ws_worker_bad_stream worker_id=%s: %s raw_len=%d preview=%r",
-                    worker_id,
-                    exc,
-                    len(raw),
-                    preview,
-                )
+                logger.warning("ws_worker_bad_stream raw_len=%d", size)
                 with suppress(Exception):
                     await websocket.close(code=1003, reason=str(exc))
-                    logger.debug("ws_worker_closed_protocol_error worker_id=%s", worker_id)
+                    logger.debug("ws_worker_closed_protocol_error")
                 break
             for event in events:
                 if isinstance(event, DataChunk):
@@ -173,7 +167,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                 mtype = msg.get("type")
                 # Not ``in {...}``: a type may be a list, which has no hash.
                 if mtype not in ("worker_hello", "snapshot", "analysis", "status"):
-                    logger.debug("ws_worker_ignored worker_id=%s type=%r", worker_id, mtype)
+                    logger.debug("ws_worker_ignored")
                     continue
                 if mtype == "worker_hello":
                     # ``worker_hello`` carries no validated frame builder —
@@ -216,21 +210,21 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                 # subclasses of the caught types, so they still propagate.
                 try:
                     built_frame = _build_worker_frame(mtype, msg)
-                except (ValidationError, ValueError, KeyError, TypeError) as exc:
+                except (ValidationError, ValueError, KeyError, TypeError):
                     # A malformed worker control frame failed type validation
                     # in a builder above. Isolate it per the configured
                     # policy so one bad frame cannot DoS the session +
                     # viewers.
                     hub.metric("ws_worker_frame_invalid_total")
                     if hub.worker_frame_on_invalid == "reject":
-                        logger.warning("ws_worker_frame_invalid_reject worker_id=%s error=%s", worker_id, exc)
+                        logger.warning("ws_worker_frame_invalid_reject")
                         with suppress(Exception):
                             await websocket.send_text(
                                 encode_control_frame({"type": "error", "reason": "invalid_frame"})
                             )
                             await websocket.close(code=1003, reason="invalid_frame")
                         return
-                    logger.debug("ws_worker_frame_invalid_drop worker_id=%s error=%s", worker_id, exc)
+                    logger.debug("ws_worker_frame_invalid_drop")
                     continue
 
                 # Builder succeeded → dispatch the I/O OUTSIDE the guard so a
@@ -239,8 +233,8 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
     except WebSocketDisconnect:
         # Normal worker disconnect; the finally block below performs cleanup.
         pass
-    except Exception as exc:  # pragma: no cover
-        logger.warning("term_worker_ws_error worker_id=%s error=%s", worker_id, exc)
+    except Exception:  # pragma: no cover
+        logger.warning("term_worker_ws_error")
     finally:
         await see_through(hub, _worker_left(hub, websocket, worker_id, cleanup_task))
 
@@ -259,7 +253,7 @@ async def _worker_left(
     if should_broadcast:
         hub.metric("ws_disconnect_total")
         hub.metric("ws_disconnect_worker_total")
-        logger.info("term_worker_disconnected worker_id=%s", worker_id)
+        logger.info("term_worker_disconnected")
         _broadcast_task = asyncio.create_task(
             hub.broadcast(
                 worker_id,
@@ -270,7 +264,7 @@ async def _worker_left(
         _broadcast_task.add_done_callback(hub._background_tasks.discard)
         _broadcast_task.add_done_callback(
             lambda t: (
-                logger.warning("worker_disconnected_broadcast_failed worker_id=%s error=%s", worker_id, t.exception())
+                logger.warning("worker_disconnected_broadcast_failed")
                 if not t.cancelled() and t.exception() is not None
                 else None
             )
@@ -282,7 +276,7 @@ async def _worker_left(
             _hijack_state_task.add_done_callback(hub._background_tasks.discard)
             _hijack_state_task.add_done_callback(
                 lambda t: (
-                    logger.warning("broadcast_hijack_state_failed worker_id=%s error=%s", worker_id, t.exception())
+                    logger.warning("broadcast_hijack_state_failed")
                     if not t.cancelled() and t.exception() is not None
                     else None
                 )
@@ -403,18 +397,19 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout=hub.ws_idle_timeout_s)
             except TimeoutError:
-                logger.info("ws_browser_idle_timeout worker_id=%s", worker_id)
+                logger.info("ws_browser_idle_timeout")
                 break
-            if len(raw.encode("utf-8")) > hub.max_ws_message_bytes:
-                logger.warning("ws_browser_oversized worker_id=%s size=%d", worker_id, len(raw))
+            size = len(raw.encode("utf-8"))
+            if size > hub.max_ws_message_bytes:
+                logger.warning("ws_browser_oversized size=%d", size)
                 continue
             try:
                 events = decoder.feed(raw)
             except ControlFrameProtocolError as exc:
-                logger.warning("ws_browser_bad_stream worker_id=%s: %s", worker_id, exc)
+                logger.warning("ws_browser_bad_stream")
                 with suppress(Exception):
                     await websocket.close(code=1003, reason=str(exc))
-                    logger.debug("ws_browser_closed_protocol_error worker_id=%s", worker_id)
+                    logger.debug("ws_browser_closed_protocol_error")
                 break
             for event in events:
                 # Per-frame rate-limit + resume/presence/fanout/generic
@@ -436,8 +431,8 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
     except WebSocketDisconnect:
         # Normal browser disconnect; the finally block below performs cleanup.
         pass
-    except Exception as exc:  # pragma: no cover
-        logger.warning("term_browser_ws_error worker_id=%s error=%s", worker_id, exc)
+    except Exception:  # pragma: no cover
+        logger.warning("term_browser_ws_error")
     finally:
         await see_through(hub, _browser_left(hub, websocket, worker_id, owned_hijack, cleanup_task))
 
