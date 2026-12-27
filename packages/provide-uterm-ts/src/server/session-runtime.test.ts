@@ -177,7 +177,9 @@ describe("bringing one session up", () => {
 
     await runtimes.start("one");
 
-    expect(seen).toEqual([["one", "One", "telnet", { host: "h" }]]);
+    expect(seen).toEqual([
+      ["one", "One", "telnet", { host: "h", input_mode: "open", block_private_connector_targets: false }],
+    ]);
   });
 
   it("hands the connector a copy of the configuration, not the definition's own", async () => {

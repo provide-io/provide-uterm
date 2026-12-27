@@ -81,6 +81,7 @@ export type ConnectorBuilder = (
 
 /** What a runtime is wired with. The real thing unless a test says otherwise. */
 export interface SessionRuntimeOptions {
+  blockPrivate?: boolean;
   /** How a connector is built. The connector registry by default. */
   build?: ConnectorBuilder | undefined;
   /** The clock, in seconds — the unit every instant on this wire is in. */
@@ -115,6 +116,7 @@ function errorText(error: unknown): string {
 export class SessionRuntimes {
   readonly #registry: SessionRegistry;
   readonly #hub: SessionHub;
+  readonly #blockPrivate: boolean;
   readonly #build: ConnectorBuilder;
   readonly #now: () => number;
   /** Only sessions that are all the way up: one still starting is not in here. */
@@ -138,6 +140,7 @@ export class SessionRuntimes {
   constructor(registry: SessionRegistry, hub: SessionHub, options: SessionRuntimeOptions = {}) {
     this.#registry = registry;
     this.#hub = hub;
+    this.#blockPrivate = options.blockPrivate ?? false;
     this.#build = options.build ?? buildConnector;
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#recordingStore = options.recordingStore ?? new NullRecordingStore();
@@ -179,6 +182,21 @@ export class SessionRuntimes {
     return recording;
   }
 
+  #effectiveConfig(definition: SessionDefinition) {
+    const config: Record<string, unknown> = { ...definition.connector_config, input_mode: definition.input_mode };
+    if (["ssh", "telnet", "websocket"].includes(definition.connector_type)) {
+      config.block_private_connector_targets = this.#blockPrivate;
+    }
+    return config;
+  }
+
+  /** True if the replacement needs no restart, including when stopped. */
+  reconfigure(definition: SessionDefinition): boolean {
+    const connector = this.#connectors.get(definition.session_id);
+    if (!connector) return !this.#starting.has(definition.session_id);
+    return connector.reconfigure?.(this.#effectiveConfig(definition)) ?? false;
+  }
+
   /** The live connector for a session, or nothing when it is not up. */
   connector(sessionId: string): SessionConnector | undefined {
     return this.#connectors.get(sessionId);
@@ -187,13 +205,13 @@ export class SessionRuntimes {
   /**
    * Tell a running connector its input mode changed.
    *
-   * A session that is not up is not an error: the definition and the hub have
-   * already recorded the new mode, and the connector will be built in it when
+   * A stopped session takes its mode from the stored definition when
    * the session next starts. The reference reaches its connector through the
    * runtime for the same reason — the mode is a property of the session, and
    * the connector is only one of the places holding a copy.
    */
   async setMode(sessionId: string, mode: InputMode): Promise<void> {
+    await this.#starting.get(sessionId)?.promise;
     await this.#connectors.get(sessionId)?.setMode(mode);
   }
 
@@ -251,8 +269,9 @@ export class SessionRuntimes {
         definition.connector_type,
         // Copied: a connector that normalised its settings in place would
         // otherwise rewrite the definition every request is answered from.
-        { ...definition.connector_config },
+        this.#effectiveConfig(definition),
       );
+      this.#registry.setState(sessionId, { config_pending_restart: false });
       await built.start();
       connector = built;
       // A shutdown that arrived while the connector was starting: what was
