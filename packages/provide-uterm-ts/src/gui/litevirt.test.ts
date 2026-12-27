@@ -155,18 +155,43 @@ describe("a call for a console", () => {
 
   it("is over when what comes is no HTTP/2 any more", async () => {
     const { port, calls } = await litevirtHost();
+    const closed: Promise<void>[] = [];
+    const unexpected: Error[] = [];
+    let breaking = false;
     const between = createServer((near) => {
       const far = createConnection(port, "127.0.0.1");
+      // Either peer may hang up while the other is still writing a final frame.
+      for (const [socket, peer] of [
+        [near, far],
+        [far, near],
+      ] as const) {
+        socket.on("error", (error: NodeJS.ErrnoException) => {
+          if (!breaking || (error.code !== "ECONNRESET" && error.code !== "EPIPE")) unexpected.push(error);
+          peer.destroy();
+        });
+        closed.push(
+          new Promise((resolve) =>
+            socket.once("close", () => {
+              peer.destroy();
+              resolve();
+            }),
+          ),
+        );
+      }
       near.pipe(far).pipe(near);
-      near.on("error", () => far.destroy());
       broken = () => near.write(Buffer.alloc(4096, 0xff));
     });
     let broken = () => {};
     between.listen(0, "127.0.0.1");
     await once(between, "listening");
-    onTestFinished(() => void between.close());
+    onTestFinished(async () => {
+      between.close();
+      await Promise.all(closed);
+      expect(unexpected).toEqual([]);
+    });
     const { over } = await dialled(`127.0.0.1:${(between.address() as AddressInfo).port}`);
     expect(calls).toHaveLength(1);
+    breaking = true;
     broken();
     expect(await over).toBe("Protocol error");
   });
