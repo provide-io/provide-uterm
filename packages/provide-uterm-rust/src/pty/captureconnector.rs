@@ -355,7 +355,7 @@ impl CaptureConnector {
         if path.is_empty() {
             return Some(String::new());
         }
-        let refuse = |reason: &str| {
+        let refuse = |reason: &'static str| {
             warn(&format!("capture_input_refused reason={reason}"));
             None
         };

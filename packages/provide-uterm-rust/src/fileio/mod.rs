@@ -117,9 +117,7 @@ pub(crate) fn make_private(path: &Path) -> io::Result<()> {
 pub(crate) fn keep_to_owner(path: &Path) {
     match make_private(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            let path = path.display();
-            let warning = format!("others_may_use_private_file path={path} error={error}");
-            provide_telemetry::get_logger(Some(LOGGER)).warn(&warning);
+            provide_telemetry::get_logger(Some(LOGGER)).warn("others_may_use_private_file");
         }
         _ => {}
     }

@@ -143,7 +143,7 @@ impl TermHub {
         match decision.action {
             PolicyAction::Allow => Ok(None),
             PolicyAction::Deny => {
-                Self::log().debug(&format!("input_blocked_by_policy worker_id={worker_id}"));
+                Self::log().debug("input_blocked_by_policy");
                 Ok(Some(RestInputOutcome::Blocked(part.to_owned())))
             }
             PolicyAction::Hold => {

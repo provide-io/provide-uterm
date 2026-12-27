@@ -194,9 +194,8 @@ impl Connector for TransportConnector {
         match session.send(data).await {
             // What the other end said last is still being read. The session is
             // over once that ends.
-            Err(TransportError::Closed(closed)) => {
-                let warning = format!("{}_connector send failed: {closed}", self.label.kind);
-                get_logger(Some(LOGGER)).warn(&warning);
+            Err(TransportError::Closed(_)) => {
+                get_logger(Some(LOGGER)).warn("connector_send_failed");
                 Ok(())
             }
             Err(TransportError::NotConnected) => Ok(()),

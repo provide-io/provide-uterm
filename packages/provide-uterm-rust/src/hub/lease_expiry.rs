@@ -68,9 +68,7 @@ impl TermHub {
         ] {
             if lapsed {
                 self.append_event(worker_id, event, Event::new());
-                Self::log().info(&format!(
-                    "terminal.hijack.expired worker_id={worker_id} hijack_type={kind}"
-                ));
+                Self::log().info(&format!("terminal.hijack.expired hijack_type={kind}"));
                 self.emit_telemetry("hijack.expired", worker_id, None, None, hijack_type(kind))
                     .await;
             }

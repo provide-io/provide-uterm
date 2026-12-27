@@ -40,7 +40,7 @@ pub(super) async fn open(
     let connecting = connect(target, block_private, resolver);
     let opened = tokio::time::timeout(ATTACH_TIMEOUT, connecting).await;
     opened.unwrap_or_else(|_| {
-        log_info(&format!("gui_attach_timed_out target={}", target.target_id));
+        log_info("gui_attach_timed_out");
         Err(ApiError::error(StatusCode::BAD_GATEWAY, HANDSHAKE_FAILED))
     })
 }
@@ -64,24 +64,20 @@ async fn connect(
     }
 }
 
-fn refused(target: &Definition, reason: &dyn std::fmt::Display) -> ApiError {
-    log_info(&format!(
-        "gui_attach_egress_blocked target={} reason={reason}",
-        target.target_id
-    ));
+fn refused() -> ApiError {
+    log_info("gui_attach_egress_blocked");
     ApiError::error(StatusCode::FORBIDDEN, EGRESS_REFUSED)
 }
 
 /// The addresses of `host`, every one of them allowed. They are what is dialled.
 async fn approved(
-    target: &Definition,
     host: &str,
     block_private: bool,
     resolver: &dyn Resolver,
 ) -> Result<Vec<IpAddr>, ApiError> {
     connector_addresses(host, block_private, resolver)
         .await
-        .map_err(|error| refused(target, &error))
+        .map_err(|_| refused())
 }
 
 async fn dial_any(
@@ -106,8 +102,8 @@ async fn locate_rfb(
     resolver: &dyn Resolver,
 ) -> Result<(Vec<IpAddr>, u16), ApiError> {
     let endpoint = parse_rfb_endpoint(target.endpoint.as_deref());
-    let (host, port) = endpoint.map_err(|error| refused(target, &error))?;
-    let addresses = approved(target, &host, block_private, resolver).await?;
+    let (host, port) = endpoint.map_err(|_| refused())?;
+    let addresses = approved(&host, block_private, resolver).await?;
     Ok((addresses, port))
 }
 
@@ -122,15 +118,11 @@ async fn rfb(
         password: secret.map(|secret| VncPassword::new(secret.as_bytes())),
         ..RfbOptions::default()
     };
-    match dial_any(&addresses, port, &options).await {
-        Ok(client) => Ok(Arc::new(client)),
-        Err(error) => {
-            log_info(&format!(
-                "gui_attach_rfb_failed target={} error={error}",
-                target.target_id
-            ));
-            Err(ApiError::error(StatusCode::BAD_GATEWAY, RFB_FAILED))
-        }
+    if let Ok(client) = dial_any(&addresses, port, &options).await {
+        Ok(Arc::new(client))
+    } else {
+        log_info("gui_attach_rfb_failed");
+        Err(ApiError::error(StatusCode::BAD_GATEWAY, RFB_FAILED))
     }
 }
 
@@ -140,8 +132,8 @@ async fn litevirt(
     resolver: &dyn Resolver,
 ) -> Result<Arc<dyn GraphicalSession>, ApiError> {
     let endpoint = parse_litevirt_endpoint(target.endpoint.as_deref());
-    let (host, port) = endpoint.map_err(|error| refused(target, &error))?;
-    let addresses = approved(target, &host, block_private, resolver).await?;
+    let (host, port) = endpoint.map_err(|_| refused())?;
+    let addresses = approved(&host, block_private, resolver).await?;
     let insecure = target.config.get("insecure_no_tls") == Some(&Value::Bool(true));
     let security = if insecure {
         LitevirtSecurity::InsecureLoopback
@@ -153,26 +145,23 @@ async fn litevirt(
         let channel = dial_litevirt(&host, &addresses, port, &security).await?;
         LitevirtAiClient::connect(channel, vm_name.unwrap_or_default()).await
     };
-    let failed = |status, public: &'static str, error: &VncError| {
-        log_info(&format!(
-            "gui_attach_litevirt_failed target={} error={error}",
-            target.target_id
-        ));
+    let failed = |status, public: &'static str| {
+        log_info("gui_attach_litevirt_failed");
         ApiError::error(status, public)
     };
     let client = connect
         .await
-        .map_err(|error| failed(StatusCode::INTERNAL_SERVER_ERROR, LITEVIRT_FAILED, &error))?;
+        .map_err(|_| failed(StatusCode::INTERNAL_SERVER_ERROR, LITEVIRT_FAILED))?;
     let client = Arc::new(client);
     let mut unready = Unready(Some(Arc::clone(&client)));
     let running = Arc::clone(&client);
     // Ends when the console does or the session is closed.
     tokio::spawn(async move {
-        let error = running.run_handshake_and_loop().await;
-        log_info(&format!("gui_litevirt_ended reason={error}"));
+        let _error = running.run_handshake_and_loop().await;
+        log_info("gui_litevirt_ended");
     });
-    if let Err(error) = client.wait_ready(ATTACH_TIMEOUT).await {
-        return Err(failed(StatusCode::BAD_GATEWAY, HANDSHAKE_FAILED, &error));
+    if client.wait_ready(ATTACH_TIMEOUT).await.is_err() {
+        return Err(failed(StatusCode::BAD_GATEWAY, HANDSHAKE_FAILED));
     }
     unready.0 = None;
     Ok(client)

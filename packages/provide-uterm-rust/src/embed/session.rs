@@ -169,8 +169,11 @@ impl Inner {
     async fn discard(&self, upstream: Option<Arc<dyn UpstreamPipe>>) {
         let Some(upstream) = upstream else { return };
         let timeout = self.shared.limits.upstream_timeout;
-        if let Err(error) = within(timeout, "disconnect", upstream.disconnect()).await {
-            get_logger(Some(LOGGER)).debug(&format!("embed_{error}"));
+        if within(timeout, "disconnect", upstream.disconnect())
+            .await
+            .is_err()
+        {
+            get_logger(Some(LOGGER)).debug("embed_failed");
         }
     }
 }
@@ -200,8 +203,8 @@ async fn read_upstream(session: Weak<Inner>, upstream: Arc<dyn UpstreamPipe>, ge
         };
         let unit = Unit::new(ByteDirection::UpstreamToApp, &data);
         let work = pipeline.process(&inner.shared, unit);
-        if let Err(error) = inner.intercepting(work).await {
-            get_logger(Some(LOGGER)).warn(&format!("embed_unit_dropped: {error}"));
+        if inner.intercepting(work).await.is_err() {
+            get_logger(Some(LOGGER)).warn("embed_unit_dropped");
         }
     }
 }

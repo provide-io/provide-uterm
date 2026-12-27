@@ -51,11 +51,8 @@ impl Browser {
         };
         match self.restore(frame, &store).await {
             Ok((token, lease)) => self.welcome_back(&token, lease).await,
-            Err(refusal) => {
-                log_warn(&format!(
-                    "resume_failed worker_id={} reason={refusal}",
-                    self.worker_id
-                ));
+            Err(_refusal) => {
+                log_warn("resume_failed");
                 Ok(())
             }
         }
@@ -72,10 +69,7 @@ impl Browser {
         let hub = &self.state.hub;
         // The old connection's clean-up notes whether it held the lease.
         if !hub.wait_resume_token_ready(token, Some(self.conn())).await {
-            log_warn(&format!(
-                "ws_browser_resume_detach_wait_timeout worker_id={}",
-                self.worker_id
-            ));
+            log_warn("ws_browser_resume_detach_wait_timeout");
         }
         let session = store.get(token).await?.ok_or(Refusal::Invalid)?;
         if session.holder != self.conn().socket().holder() {
@@ -135,8 +129,8 @@ impl Browser {
         }
         // Retires the token of this connection's own `hello`.
         let bound = hub.replace_browser_resume_token(self.conn(), &new_token);
-        if let Err(error) = bound.await {
-            log_warn(&format!("resume_token_not_revoked error={error}"));
+        if bound.await.is_err() {
+            log_warn("resume_token_not_revoked");
         }
         Ok((new_token, lease))
     }
@@ -172,9 +166,7 @@ impl Browser {
         match hub.release_ws_hijack(worker_id, self.conn()).await {
             Ok(release) if release.released => hub.broadcast_hijack_state(worker_id).await,
             Ok(_) => {}
-            Err(error) => log_warn(&format!(
-                "resume_rollback_failed worker_id={worker_id} error={error}"
-            )),
+            Err(_) => log_warn("resume_rollback_failed"),
         }
     }
 
@@ -224,7 +216,7 @@ impl Browser {
             );
         }
         log_info(&format!(
-            "ws_browser_resumed worker_id={worker_id} role={} hijack={}",
+            "ws_browser_resumed role={} hijack={}",
             self.role.as_str(),
             lease == Lease::Reclaimed
         ));

@@ -91,8 +91,8 @@ impl WebhookAuthorizationProvider {
     /// Asks a question, and says in the log and to [`heard`] when there was no
     /// answer.
     async fn answer(&self, question: &Value) -> Map<String, Value> {
-        self.ask(question).await.unwrap_or_else(|error| {
-            super::warn(&format!("webhook_authz_failed error={error}"));
+        self.ask(question).await.unwrap_or_else(|_| {
+            super::warn("webhook_authz_failed");
             unanswered();
             Map::new()
         })

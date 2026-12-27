@@ -76,9 +76,7 @@ impl TermHub {
             }
             self.clock().sleep(SNAPSHOT_POLL_S).await;
         }
-        Self::log().warn(&format!(
-            "snapshot_wait_timeout worker_id={worker_id} timeout_ms={timeout_ms}"
-        ));
+        Self::log().warn(&format!("snapshot_wait_timeout timeout_ms={timeout_ms}"));
         self.metric("snapshot_wait_timeout", 1);
         None
     }

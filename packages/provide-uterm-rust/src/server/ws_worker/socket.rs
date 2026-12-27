@@ -54,10 +54,8 @@ pub(super) async fn term(
 /// Tells browsers something. An undecidable output policy costs them the
 /// frame; the worker is not to blame.
 async fn broadcast(hub: &TermHub, worker_id: &str, message: &Event) {
-    if let Err(error) = hub.broadcast(worker_id, message).await {
-        log_warn(&format!(
-            "worker_frame_not_broadcast worker_id={worker_id} error={error}"
-        ));
+    if hub.broadcast(worker_id, message).await.is_err() {
+        log_warn("worker_frame_not_broadcast");
     }
 }
 
@@ -99,7 +97,7 @@ async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
         Ok(Some(was_hijacked)) => {
             hub.metric("ws_disconnect_total", 1);
             hub.metric("ws_disconnect_worker_total", 1);
-            log_info(&format!("term_worker_disconnected worker_id={worker_id}"));
+            log_info("term_worker_disconnected");
             let gone = make_worker_disconnected_frame(worker_id, Some(hub.clock().wall()));
             if was_hijacked {
                 hub.notify_hijack_changed(worker_id, false, None);
@@ -111,9 +109,7 @@ async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
         }
         // Another connection serves the worker now.
         Ok(None) => {}
-        Err(error) => log_warn(&format!(
-            "worker_deregister_failed worker_id={worker_id} error={error}"
-        )),
+        Err(_) => log_warn("worker_deregister_failed"),
     }
     hub.prune_if_idle(worker_id);
 }
@@ -131,9 +127,7 @@ async fn serve(
     let was_hijacked = match registered.await {
         Ok(was_hijacked) => was_hijacked,
         Err(error) => {
-            log_warn(&format!(
-                "worker_register_failed worker_id={worker_id} error={error}"
-            ));
+            log_warn("worker_register_failed");
             let Ending { code, reason } = Ending::refused(&error);
             reader.close(code, &reason).await;
             return;
@@ -174,7 +168,7 @@ impl Connection<'_> {
     async fn announce(&self, was_hijacked: bool) {
         let (hub, worker_id) = (&self.state.hub, self.worker_id);
         hub.touch_activity(worker_id);
-        log_info(&format!("term_worker_connected worker_id={worker_id}"));
+        log_info("term_worker_connected");
         if was_hijacked {
             hub.notify_hijack_changed(worker_id, false, None);
             hub.broadcast_hijack_state(worker_id).await;
@@ -200,10 +194,7 @@ impl Connection<'_> {
             let chunks = match frames.read(&received.into_channel_text()) {
                 Ok(chunks) => chunks,
                 Err(error) => {
-                    log_warn(&format!(
-                        "ws_worker_bad_stream worker_id={} error={error}",
-                        self.worker_id
-                    ));
+                    log_warn("ws_worker_bad_stream");
                     return Some(Ending::new(1003, error.to_string()));
                 }
             };
@@ -249,12 +240,9 @@ impl Connection<'_> {
                 None
             }
             Ok(None) => None,
-            Err(error) => {
+            Err(_) => {
                 hub.metric("ws_worker_frame_invalid_total", 1);
-                log_warn(&format!(
-                    "ws_worker_frame_invalid worker_id={} error={error}",
-                    self.worker_id
-                ));
+                log_warn("ws_worker_frame_invalid");
                 if hub.worker_frame_on_invalid() == WorkerFrameOnInvalid::Drop {
                     return None;
                 }
@@ -271,10 +259,8 @@ impl Connection<'_> {
             WorkerFrame::Snapshot(snapshot, request) => {
                 let sent =
                     hub.receive_snapshot(worker_id, self.conn, &snapshot, request.as_deref());
-                if let Err(error) = sent.await {
-                    log_warn(&format!(
-                        "snapshot_not_broadcast worker_id={worker_id} error={error}"
-                    ));
+                if sent.await.is_err() {
+                    log_warn("snapshot_not_broadcast");
                 }
             }
             WorkerFrame::Analysis(analysis) => broadcast(hub, worker_id, &analysis).await,
@@ -294,10 +280,7 @@ impl Connection<'_> {
                 client_min,
                 client_max,
             }) => {
-                log_warn(&format!(
-                    "worker_hello_protocol_mismatch worker_id={worker_id} \
-                     client=[{client_min},{client_max}]"
-                ));
+                log_warn("worker_hello_protocol_mismatch");
                 self.tell(&json!({
                     "type": "error",
                     "reason": "protocol_mismatch",
@@ -315,15 +298,13 @@ impl Connection<'_> {
             .as_str()
             .and_then(|mode| parse_input_mode(mode).ok());
         let Some(mode) = mode else {
-            log_warn(&format!("worker_hello_invalid_mode worker_id={worker_id}"));
+            log_warn("worker_hello_invalid_mode");
             return None;
         };
         match hub.set_worker_hello(worker_id, mode, Some(selected)).await {
             Ok(true) => hub.broadcast_hijack_state(worker_id).await,
             Ok(false) => {}
-            Err(error) => log_warn(&format!(
-                "worker_hello_failed worker_id={worker_id} error={error}"
-            )),
+            Err(_) => log_warn("worker_hello_failed"),
         }
         None
     }

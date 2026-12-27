@@ -287,10 +287,7 @@ impl LocalIdentityProvider {
             return None;
         };
         let refuse = |reason: &str| {
-            warn(&format!(
-                "api_key_auth_failed key_id={} reason={reason}",
-                key.key_id
-            ));
+            warn("api_key_auth_failed");
             let detail = json!({"method": "api_key", "key_id": key.key_id, "reason": reason});
             self.record("auth.failure", None, detail);
         };
@@ -354,9 +351,7 @@ impl LocalIdentityProvider {
             return self.principal_from_headers(request);
         }
         let peer = peer.map(|ip| ip.to_string()).unwrap_or_default();
-        warn(&format!(
-            "header_auth_rejected_untrusted_source source={peer}"
-        ));
+        warn("header_auth_rejected_untrusted_source");
         self.record(
             "auth.failure",
             None,
@@ -380,7 +375,7 @@ impl LocalIdentityProvider {
             }
             Err(error) => {
                 let error = error.to_string();
-                warn(&format!("jwt_auth_failed error={error}"));
+                warn("jwt_auth_failed");
                 self.record("auth.failure", None, json!({"error": error}));
                 anonymous()
             }

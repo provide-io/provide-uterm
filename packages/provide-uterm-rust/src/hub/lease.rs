@@ -122,9 +122,7 @@ impl TermHub {
             Some(Some(session.lease_expires_at))
         })??;
         if extended.is_none() {
-            Self::log().warn(&format!(
-                "hijack_heartbeat_denied_owner_mismatch worker_id={worker_id}"
-            ));
+            Self::log().warn("hijack_heartbeat_denied_owner_mismatch");
             self.metric("hijack_heartbeat_denied_owner_mismatch", 1);
         }
         extended

@@ -170,7 +170,7 @@ async fn an_answer_is_signed_as_in_the_reference() {
     assert!(allowed > 0);
 }
 
-/// Where a refusal is logged, the URL is shown without what is secret in it.
+/// A refusal is identified by its event, without the URL or error text.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_metadata_service_is_not_asked() {
@@ -181,7 +181,7 @@ async fn a_metadata_service_is_not_asked() {
     let said = capture::take();
     assert!(said.contains("spawn_policy_webhook_failed"), "{said}");
     assert!(
-        said.contains("blocked metadata address") && !said.contains("hunter2"),
+        !said.contains("http") && !said.contains("hunter2") && !said.contains("169.254"),
         "{said}"
     );
 }

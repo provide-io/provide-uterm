@@ -77,18 +77,12 @@ impl Audit<'_> {
         let Some(chain) = state.audit.clone() else {
             return;
         };
-        let action = self.action;
         // It waits for the disk. Once begun it ends, also when the client who
         // caused it hangs up.
         let appended = tokio::task::spawn_blocking(move || chain.append(&event)).await;
-        let failure = match appended {
-            Ok(Ok(())) => return,
-            Ok(Err(error)) => error.to_string(),
-            Err(error) => error.to_string(),
-        };
-        log().warn(&format!(
-            "audit_chain_append_failed action={action} error={failure}"
-        ));
+        if !matches!(appended, Ok(Ok(()))) {
+            log().warn("audit_chain_append_failed");
+        }
     }
 }
 
@@ -155,16 +149,14 @@ pub(super) async fn checkpoint(state: &AppState) {
 
 async fn run(
     state: &AppState,
-    failed: &str,
+    failed: &'static str,
     step: impl FnOnce(&AuditChain) -> Result<(), AuditChainError> + Send + 'static,
 ) {
     let Some(chain) = state.audit.clone() else {
         return;
     };
-    let failure = match tokio::task::spawn_blocking(move || step(&chain)).await {
-        Ok(Ok(())) => return,
-        Ok(Err(error)) => error.to_string(),
-        Err(error) => error.to_string(),
-    };
-    log().error(&format!("{failed} error={failure}"));
+    let result = tokio::task::spawn_blocking(move || step(&chain)).await;
+    if !matches!(result, Ok(Ok(()))) {
+        log().error(failed);
+    }
 }

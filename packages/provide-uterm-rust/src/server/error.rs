@@ -157,21 +157,18 @@ impl ApiError {
         Self::with_body(StatusCode::UNPROCESSABLE_ENTITY, json!({"detail": items}))
     }
 
-    /// 500 whose cause is logged and never sent: `operation` names it in the
-    /// log, `public` is all the client reads.
+    /// A 500 logs only the operation name. The client sees `public`.
     #[must_use]
-    pub fn internal(operation: &str, cause: &dyn std::fmt::Display, public: &'static str) -> Self {
-        super::log_error(&format!(
-            "server_operation_failed operation={operation} error={cause}"
-        ));
+    pub fn internal(operation: &str, _cause: &dyn std::fmt::Display, public: &'static str) -> Self {
+        super::log_error(&format!("server_operation_failed operation={operation}"));
         Self::detail(StatusCode::INTERNAL_SERVER_ERROR, public)
     }
 
     /// 503 for a screen that cannot be shown, because nobody can say what must
-    /// be hidden in it. The cause is logged.
+    /// be hidden in it. The cause stays private.
     #[must_use]
-    pub fn policy_unavailable(cause: &PolicyGateError) -> Self {
-        super::log_error(&format!("output_policy_failed error={cause}"));
+    pub fn policy_unavailable(_cause: &PolicyGateError) -> Self {
+        super::log_error("output_policy_failed");
         Self::detail(StatusCode::SERVICE_UNAVAILABLE, "output policy unavailable")
     }
 

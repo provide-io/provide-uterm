@@ -295,12 +295,9 @@ impl<R: ClientReader, W: ClientWriter> SessionIo for Session<R, W> {
             ws = dial(url, &self.upstream, &self.limits) => ws,
             () = self.input.wait_gone() => return End::ClientGone,
         };
-        let ws = match ws {
-            Ok(ws) => ws,
-            Err(error) => {
-                get_logger(Some(LOGGER)).debug(&format!("gateway_upstream unavailable: {error}"));
-                return End::Closed(None);
-            }
+        let Ok(ws) = ws else {
+            get_logger(Some(LOGGER)).debug("gateway_upstream_unavailable");
+            return End::Closed(None);
         };
         let mut opening = self.opening_frames();
         if !self.early.is_empty() {
@@ -432,12 +429,9 @@ impl<W: ClientWriter> Downstream<'_, W> {
 
     async fn text(&mut self, message: &str) -> Result<(), End> {
         self.activity.touch();
-        let events = match self.decoder.feed(message) {
-            Ok(events) => events,
-            Err(error) => {
-                get_logger(Some(LOGGER)).debug(&format!("gateway_upstream skipped: {error}"));
-                return Ok(());
-            }
+        let Ok(events) = self.decoder.feed(message) else {
+            get_logger(Some(LOGGER)).debug("gateway_upstream_skipped");
+            return Ok(());
         };
         for event in events {
             match event {

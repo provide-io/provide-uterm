@@ -200,7 +200,7 @@ async fn bind(
     if !open && !address.ip().to_canonical().is_loopback() {
         return Err(refused());
     }
-    get_logger(Some(LOGGER)).info(&format!("{protocol} gateway listening on {address}"));
+    get_logger(Some(LOGGER)).info("gateway_listening");
     Ok(listener)
 }
 
@@ -231,7 +231,7 @@ where
             Ok((stream, peer)) => {
                 failures = 0;
                 let Some(slot) = admit(peer.ip()) else {
-                    log.warn(&format!("gateway_connection refused, too many: {peer}"));
+                    log.warn("gateway_connection_limit_reached");
                     continue;
                 };
                 // Keystrokes must not wait for more. Fails on a dead socket only.
@@ -243,7 +243,7 @@ where
                 if failures >= MAX_ACCEPT_FAILURES {
                     return Err(GatewayError::Accept(error));
                 }
-                log.warn(&format!("gateway_accept failed: {error}"));
+                log.warn("gateway_accept_failed");
                 tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
             }
         }

@@ -429,8 +429,8 @@ impl PtyConnector {
             state.connected = false;
         }
         if let Some(Capture { socket, dir }) = capture {
-            if let Err(err) = socket.stop().await {
-                warn(&format!("pty capture socket clean-up failed: {err}"));
+            if let Err(_err) = socket.stop().await {
+                warn("pty_capture_socket_cleanup_failed");
             }
             drop(dir);
         }
@@ -467,11 +467,7 @@ impl PtyConnector {
     /// Types `data` into the terminal, as [`Self::handle_input`] does.
     pub(crate) fn type_in(&self, data: &[u8]) {
         if self.is_connected() && !self.shared.input.push(data) {
-            warn(&format!(
-                "pty_input_dropped session_id={} bytes={}",
-                self.session_id,
-                data.len()
-            ));
+            warn("pty_input_dropped");
         }
     }
 

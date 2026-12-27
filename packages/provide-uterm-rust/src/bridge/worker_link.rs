@@ -310,7 +310,7 @@ impl TermBridge {
         let running = self.running.lock().await.take();
         if let Some(Running { stop, task }) = running {
             stop.send_replace(Stop::Now);
-            self.joined(task.await);
+            self.joined(&task.await);
         }
     }
 
@@ -330,16 +330,13 @@ impl TermBridge {
                 stop.send_replace(Stop::Now);
                 task.await
             };
-            self.joined(ended);
+            self.joined(&ended);
         }
     }
 
-    fn joined(&self, ended: Result<(), JoinError>) {
-        if let Err(error) = ended {
-            self.inner.warn(
-                "term_bridge_task_failed",
-                [("error", error.to_string().into())],
-            );
+    fn joined(&self, ended: &Result<(), JoinError>) {
+        if ended.is_err() {
+            self.inner.warn("term_bridge_task_failed", []);
         }
     }
 
@@ -384,34 +381,31 @@ fn parse_manager_url(manager_url: &str, worker_id: &str) -> Result<Uri, BridgeEr
 }
 
 impl Inner {
-    fn fields<const N: usize>(&self, extra: [(&str, Value); N]) -> BTreeMap<String, Value> {
-        frame(extra)
-            .into_iter()
-            .chain([("worker_id".to_owned(), self.worker_id.as_str().into())])
-            .collect()
+    fn fields<const N: usize>(extra: [(&str, Value); N]) -> BTreeMap<String, Value> {
+        frame(extra).into_iter().collect()
     }
 
-    pub(super) fn debug<const N: usize>(&self, message: &str, extra: [(&str, Value); N]) {
-        self.logger.debug_fields(message, &self.fields(extra));
+    pub(super) fn debug<const N: usize>(&self, message: &'static str, extra: [(&str, Value); N]) {
+        self.logger.debug_fields(message, &Self::fields(extra));
     }
 
-    pub(super) fn info<const N: usize>(&self, message: &str, extra: [(&str, Value); N]) {
-        self.logger.info_fields(message, &self.fields(extra));
+    pub(super) fn info<const N: usize>(&self, message: &'static str, extra: [(&str, Value); N]) {
+        self.logger.info_fields(message, &Self::fields(extra));
     }
 
-    pub(super) fn warn<const N: usize>(&self, message: &str, extra: [(&str, Value); N]) {
-        self.logger.warn_fields(message, &self.fields(extra));
+    pub(super) fn warn<const N: usize>(&self, message: &'static str, extra: [(&str, Value); N]) {
+        self.logger.warn_fields(message, &Self::fields(extra));
     }
 
-    pub(super) fn error<const N: usize>(&self, message: &str, extra: [(&str, Value); N]) {
-        self.logger.error_fields(message, &self.fields(extra));
+    pub(super) fn error<const N: usize>(&self, message: &'static str, extra: [(&str, Value); N]) {
+        self.logger.error_fields(message, &Self::fields(extra));
     }
 
     /// Logs a failure of the worker's own code, which never ends the
     /// connection.
-    fn tolerate(&self, action: &str, result: Result<(), BoxError>) {
-        if let Err(error) = result {
-            self.debug(action, [("error", error.to_string().into())]);
+    fn tolerate(&self, action: &'static str, result: &Result<(), BoxError>) {
+        if result.is_err() {
+            self.debug(action, []);
         }
     }
 
@@ -545,14 +539,14 @@ impl Inner {
 
     pub(super) async fn send_keys(&self, data: &str) {
         if let Some(session) = self.worker.session() {
-            self.tolerate("send_keys_failed", session.send(data).await);
+            self.tolerate("send_keys_failed", &session.send(data).await);
         }
     }
 
     /// Pauses or resumes the worker and reports it, even if the worker fails.
     pub(super) async fn set_hijacked(&self, enabled: bool) {
         let result = self.worker.set_hijacked(enabled).await;
-        self.tolerate("set_hijacked_failed", result);
+        self.tolerate("set_hijacked_failed", &result);
         self.offer(Outbound::Control(frame([
             ("type", "status".into()),
             ("hijacked", enabled.into()),
@@ -568,7 +562,7 @@ impl Inner {
         };
         if let Some(session) = self.worker.session() {
             let result = session.set_size(size("cols", 80), size("rows", 25)).await;
-            self.tolerate("set_size_failed", result);
+            self.tolerate("set_size_failed", &result);
         }
     }
 
@@ -587,7 +581,7 @@ impl Inner {
                 "resume" => self.set_hijacked(false).await,
                 "step" => {
                     let result = self.worker.request_step().await;
-                    self.tolerate("request_step_failed", result);
+                    self.tolerate("request_step_failed", &result);
                 }
                 _ => {}
             },
@@ -608,13 +602,8 @@ impl Inner {
                 let Some(handler) = handler else {
                     return;
                 };
-                let message_type = Value::from(message_type);
-                if let Err(error) = handler(message).await {
-                    let error = error.to_string().into();
-                    self.warn(
-                        "term_bridge_custom_handler_error",
-                        [("mtype", message_type), ("error", error)],
-                    );
+                if handler(message).await.is_err() {
+                    self.warn("term_bridge_custom_handler_error", []);
                 }
             }
         }

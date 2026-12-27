@@ -160,19 +160,13 @@ impl Inner {
                 Failure::Cancelled => false,
                 Failure::ForGood(error) => {
                     let error = presentable(&error);
-                    let id = &entry.id;
-                    warn(&format!(
-                        "hosted_session_runtime_permanent_failure session_id={id} error={error}"
-                    ));
+                    warn("hosted_session_runtime_permanent_failure");
                     state.last_error = Some(error);
                     false
                 }
                 Failure::ForNow(error) => {
                     let error = presentable(&error);
-                    let id = &entry.id;
-                    warn(&format!(
-                        "hosted_session_runtime_failed session_id={id} error={error}"
-                    ));
+                    warn("hosted_session_runtime_failed");
                     state.last_error = Some(error);
                     true
                 }

@@ -570,7 +570,7 @@ impl ConnectionTransport for SshTransport {
             if let Some(previous) = previous {
                 previous.quit.send_replace(true);
             }
-            get_logger(Some(LOGGER)).debug(&format!("ssh_transport connected to {target}"));
+            get_logger(Some(LOGGER)).debug("ssh_transport_connected");
             Ok(())
         })
     }

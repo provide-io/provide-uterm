@@ -82,25 +82,19 @@ impl TermHub {
             .run(resolver.resolve_role(ws, worker_id))
             .await
         else {
-            Self::log().warn(&format!(
-                "resolve_browser_role_timeout worker_id={worker_id}"
-            ));
+            Self::log().warn("resolve_browser_role_timeout");
             self.metric("browser_role_resolution_timeout", 1);
             return Err(failed());
         };
         match answer {
             Ok(None) => Ok(Role::Viewer),
-            Ok(Some(name)) => Ok(Role::from_str(&name).unwrap_or_else(|error| {
-                Self::log().warn(&format!(
-                    "resolve_browser_role_invalid worker_id={worker_id} error={error}"
-                ));
+            Ok(Some(name)) => Ok(Role::from_str(&name).unwrap_or_else(|_| {
+                Self::log().warn("resolve_browser_role_invalid");
                 Role::Viewer
             })),
             Err(RoleResolveError::Rejected(rejection)) => Err(rejection.into()),
-            Err(RoleResolveError::Failed(error)) => {
-                Self::log().warn(&format!(
-                    "resolve_browser_role_failed worker_id={worker_id} error={error}"
-                ));
+            Err(RoleResolveError::Failed(_error)) => {
+                Self::log().warn("resolve_browser_role_failed");
                 Err(failed())
             }
         }

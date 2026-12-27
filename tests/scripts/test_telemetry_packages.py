@@ -36,8 +36,8 @@ def test_python_distributions_declare_telemetry(manifest: Path) -> None:
 
 
 def test_application_logs_use_the_sdk() -> None:
-    # The two framework loggers only install filters for third-party diagnostics.
-    framework_filters = {"server/_http.py", "server/ws_denial.py"}
+    # The framework loggers only install filters for third-party diagnostics.
+    framework_filters = {"server/_http.py", "server/ws_denial.py", "uterm/_http_logging.py"}
     bypasses = []
     for source in sorted(PACKAGES.glob("*/src/provide/uterm/**/*.py")):
         code = source.read_text()

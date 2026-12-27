@@ -90,14 +90,14 @@ async fn serve(
     let worker = WorkerConn::new(TunnelSocket(sender));
     match hub.register_arrived(id, &worker, true, arrival).await {
         Ok(was_hijacked) => {
-            log_info(&format!("tunnel_worker_connected worker_id={id}"));
+            log_info("tunnel_worker_connected");
             if was_hijacked {
                 hub.notify_hijack_changed(id, false, None);
                 hub.broadcast_hijack_state(id).await;
             }
         }
         Err(error) => {
-            log_warn(&format!("tunnel_refused worker_id={id} error={error}"));
+            log_warn("tunnel_refused");
             let (code, reason) = match &error {
                 HubError::Rejected(refusal) if refusal.code == WORKER_REPLACED_CLOSE_CODE => {
                     (refusal.code, refusal.reason.as_str())
@@ -117,8 +117,8 @@ async fn serve(
         Err(error) => Err(error),
     };
     let replaced = hub.is_replaced(id, &worker);
-    if let Err(error) = ended {
-        log_warn(&format!("tunnel_ws_error worker_id={id} error={error}"));
+    if ended.is_err() {
+        log_warn("tunnel_ws_error");
     }
     see_through(hub, retire(state.clone(), id.to_owned(), worker)).await;
     let (code, reason) = if replaced {
@@ -130,12 +130,11 @@ async fn serve(
 }
 
 async fn broadcast(state: &AppState, id: &str, frame: &(dyn Frame + Sync)) -> Result<(), HubError> {
-    match frame.to_payload() {
-        Ok(payload) => state.hub.broadcast(id, &payload).await,
-        Err(error) => {
-            log_warn(&format!("tunnel_frame_failed worker_id={id} error={error}"));
-            Ok(())
-        }
+    if let Ok(payload) = frame.to_payload() {
+        state.hub.broadcast(id, &payload).await
+    } else {
+        log_warn("tunnel_frame_failed");
+        Ok(())
     }
 }
 
@@ -146,10 +145,13 @@ async fn broadcast(state: &AppState, id: &str, frame: &(dyn Frame + Sync)) -> Re
 async fn report(state: &AppState, id: &str) {
     loop {
         let connected = state.hub.has_worker_socket(id);
-        if let Err(error) = state.registry.set_tunnel_connected(id, connected).await {
-            log_warn(&format!(
-                "tunnel_status_failed worker_id={id} error={error}"
-            ));
+        if state
+            .registry
+            .set_tunnel_connected(id, connected)
+            .await
+            .is_err()
+        {
+            log_warn("tunnel_status_failed");
             return;
         }
         if state.hub.has_worker_socket(id) == connected {
@@ -179,8 +181,8 @@ async fn relay(
         let message = tokio::select! {
             message = reader.next() => message,
             _ = sweep.tick() => {
-                if let Err(error) = state.hub.cleanup_expired_hijack(id).await {
-                    log_warn(&format!("tunnel_lease_sweep_failed worker_id={id} error={error}"));
+                if state.hub.cleanup_expired_hijack(id).await.is_err() {
+                    log_warn("tunnel_lease_sweep_failed");
                 }
                 continue;
             }
@@ -189,7 +191,7 @@ async fn relay(
             None => break Ok(()),
             Some(WsMessage::Binary(data)) => data,
             Some(WsMessage::Text(_)) => {
-                log_warn(&format!("tunnel_text_message worker_id={id}"));
+                log_warn("tunnel_text_message");
                 continue;
             }
         };
@@ -268,7 +270,7 @@ async fn handle(
     let sharing = |channel| (terminal && channel == CHANNEL_DATA).then_some(worker);
     match message {
         TunnelMessage::Open { hijack } => {
-            log_info(&format!("tunnel_open worker_id={id}"));
+            log_info("tunnel_open");
             if let Some(hijack) = hijack {
                 let mode = if hijack {
                     InputMode::Hijack
@@ -296,11 +298,11 @@ async fn handle(
             show(state, id, output.text(channel, &data), sharing(channel)).await?;
         }
         TunnelMessage::End(channel) => {
-            log_info(&format!("tunnel_eof worker_id={id} channel={channel}"));
+            log_info(&format!("tunnel_eof channel={channel}"));
             show(state, id, output.end_of(channel), sharing(channel)).await?;
         }
-        TunnelMessage::Note(kind) => log_info(&format!("{kind} worker_id={id}")),
-        TunnelMessage::Unusable(reason) => log_warn(&format!("{reason} worker_id={id}")),
+        TunnelMessage::Note(kind) => log_info(kind),
+        TunnelMessage::Unusable(reason) => log_warn(reason),
     }
     Ok(())
 }
@@ -326,12 +328,10 @@ async fn retire(state: AppState, id: String, worker: WorkerConn) {
         }
         Err(error) => Err(error),
     };
-    if let Err(error) = result {
-        log_warn(&format!(
-            "tunnel_retire_failed worker_id={id} error={error}"
-        ));
+    if result.is_err() {
+        log_warn("tunnel_retire_failed");
     }
-    log_info(&format!("tunnel_worker_disconnected worker_id={id}"));
+    log_info("tunnel_worker_disconnected");
     // Otherwise a tunnel that is gone would count against `max_workers`.
     hub.prune_if_idle(id);
 }

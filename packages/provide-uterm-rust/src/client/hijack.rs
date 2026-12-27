@@ -11,7 +11,6 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION,
 use reqwest::{Method, Url};
 use serde_json::{json, Map, Value};
 
-use super::sanitize::sanitize;
 use super::secrets::Secrets;
 use super::{
     is_safe_segment, timeout_in_range, warn, ApiError, ClientError, HttpRequest, HttpTransport,
@@ -296,17 +295,11 @@ impl HijackClient {
                 }
                 Ok(response)
             });
-        let route = path.split('?').next().unwrap_or_default();
-        let context = [
-            ("method", method.as_str().into()),
-            ("path", Value::from(route)),
-        ];
-        let response = outcome.inspect_err(|error| {
-            let error = ("error", error.to_string().into());
+        let response = outcome.inspect_err(|_| {
             warn(
                 LOGGER,
                 "HijackClient request failed",
-                context.iter().cloned().chain([error]),
+                [("method", method.as_str().into())],
             );
         })?;
         let decoded = if (300..400).contains(&response.status) {
@@ -319,16 +312,15 @@ impl HijackClient {
         if (200..300).contains(&response.status) {
             return Ok(decoded);
         }
-        // A refusal is logged and printed, and may echo the credential.
+        // Only the caller sees the response body, which may echo the credential.
         let decoded = self.secrets.mask(decoded);
-        let details = [
-            ("status", response.status.into()),
-            ("body", sanitize(&decoded)),
-        ];
         warn(
             LOGGER,
             "HijackClient request failed",
-            context.into_iter().chain(details),
+            [
+                ("method", method.as_str().into()),
+                ("status", response.status.into()),
+            ],
         );
         Err(ApiError::new(response.status, decoded).into())
     }

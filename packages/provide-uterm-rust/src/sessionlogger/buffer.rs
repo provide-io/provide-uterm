@@ -153,13 +153,6 @@ impl Buffer {
         Ok(())
     }
 
-    pub(super) fn note_failed_flush(&self, error: &SessionLogError) {
-        let session_id = lock(&self.state).session_id.clone().unwrap_or_default();
-        warn(&format!(
-            "session_logger_periodic_flush_failed session_id={session_id} error={error}"
-        ));
-    }
-
     /// Records under `session_id` without a `log_start`, whose size varies.
     #[cfg(test)]
     pub(super) fn adopt(&self, session_id: &str) {

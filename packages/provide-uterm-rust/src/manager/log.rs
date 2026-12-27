@@ -31,7 +31,11 @@ pub(super) fn error(event: &str, fields: Value) {
 
 fn emit(level: Level, event: &str, fields: Value) {
     let fields: BTreeMap<String, Value> = match fields {
-        Value::Object(map) => map.into_iter().collect(),
+        // Agent IDs, paths and errors are local to the manager. Send only counters and flags.
+        Value::Object(map) => map
+            .into_iter()
+            .filter(|(_, value)| value.is_number() || value.is_boolean())
+            .collect(),
         _ => BTreeMap::new(),
     };
     #[cfg(test)]

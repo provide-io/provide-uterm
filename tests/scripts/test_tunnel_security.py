@@ -93,6 +93,7 @@ def test_one_skipped_registration_among_passes_is_detected() -> None:
         "test_sdk_policy_and_stderr": 3,
         "test_access_log_uses_only_route_templates": 3,
         "test_telemetry_release": 3,
+        "test_diagnostic_keeps_the_event_private_fields_stay_local": 4,
         "test_python_distributions_declare_telemetry": 7,
     }
     rest = [
@@ -136,6 +137,8 @@ def test_manifest_checks_are_required() -> None:
         "test_python_distributions_declare_telemetry",
         "test_all_javascript_distributions_resolve_the_same_sdk",
         "test_go_and_dotnet_declare_the_same_sdk",
+        "test_diagnostic_keeps_the_event_private_fields_stay_local",
+        "test_http_filter_is_scoped_to_the_call",
     } <= set(gate.SUITES["python"].required)
 
 

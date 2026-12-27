@@ -124,10 +124,10 @@ async fn a_failed_spawn_is_logged_and_not_explained() {
     assert_eq!(fixture.post(&target, "").await, refused(SPAWN_FAILED));
     let log = capture::take();
     assert!(
-        log.contains("swarm_spawn_failed") && log.contains("agent_007"),
+        log.contains("swarm_spawn_failed") && !log.contains("agent_007"),
         "{log}"
     );
-    assert!(log.contains("Failed to spawn agent"), "{log}");
+    assert!(!log.contains(missing) && !log.contains(&config), "{log}");
 
     // It passed the sandbox but is not there.
     let gone = fixture.dir.path().join("gone.yaml");
@@ -135,12 +135,12 @@ async fn a_failed_spawn_is_logged_and_not_explained() {
         .post(&spawn_target(gone.to_str().unwrap()), "")
         .await;
     assert_eq!(answer, refused(SPAWN_FAILED));
-    assert!(capture::take().contains("Config not found"));
+    assert!(capture::take().contains("swarm_spawn_failed"));
 
     // An id that would write outside the log directory.
     let target = format!("{}&agent_id=..%2F..%2Fescape", spawn_target(&config));
     assert_eq!(fixture.post(&target, "").await, refused(SPAWN_FAILED));
-    assert!(capture::take().contains("Invalid agent id"));
+    assert!(capture::take().contains("swarm_spawn_failed"));
 
     let full = Fixture::with(|config, _| config.max_agents = 0);
     let config = full.config("agent.yaml");
@@ -148,7 +148,7 @@ async fn a_failed_spawn_is_logged_and_not_explained() {
         full.post(&spawn_target(&config), "").await,
         refused(SPAWN_FAILED)
     );
-    assert!(capture::take().contains("Max agents (0) reached"));
+    assert!(capture::take().contains("swarm_spawn_failed"));
 }
 
 #[tokio::test]

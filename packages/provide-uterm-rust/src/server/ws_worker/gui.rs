@@ -159,9 +159,7 @@ async fn attach(
         () = end.ended() => return Err(no_session()),
     };
     put(&state, &worker_id, &session, &end)?;
-    log_info(&format!(
-        "gui_attach_ok worker_id={worker_id} target_id={target_id}"
-    ));
+    log_info("gui_attach_ok");
     Ok(json_response(
         StatusCode::OK,
         &json!({"ok": true, "target_id": target_id}),
@@ -183,8 +181,8 @@ fn put(
         .attach_console(worker_id, Arc::clone(session), end);
     match attached {
         Ok(previous) => {
-            if let Some(Err(error)) = previous.map(|previous| previous.close()) {
-                log_warn(&format!("gui_previous_close_failed error={error}"));
+            if let Some(Err(_)) = previous.map(|previous| previous.close()) {
+                log_warn("gui_previous_close_failed");
             }
             Ok(())
         }

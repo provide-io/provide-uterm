@@ -442,8 +442,8 @@ impl GatewayLogins {
             if stopped {
                 return;
             }
-            if let Err(error) = self.recheck(state, None).await {
-                crate::server::log_error(&format!("gateway_recheck_failed error={error}"));
+            if self.recheck(state, None).await.is_err() {
+                crate::server::log_error("gateway_recheck_failed");
             }
         }
     }
@@ -451,8 +451,8 @@ impl GatewayLogins {
     /// Lets the SSH keys of whoever just signed in follow them. Their request
     /// goes on whatever happens; the next one tries again.
     pub(in crate::server) async fn follow_sign_in(&self, principal: &Principal) {
-        if let Err(error) = self.keys.signed_in(principal).await {
-            crate::server::log_error(&format!("ssh_keys_sign_in_failed error={error}"));
+        if self.keys.signed_in(principal).await.is_err() {
+            crate::server::log_error("ssh_keys_sign_in_failed");
         }
     }
 }

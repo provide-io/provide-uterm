@@ -73,8 +73,8 @@ impl Relay {
 
     /// Reports an event, if it can.
     pub(super) async fn forward(&self, event: &Value) {
-        if let Err(error) = self.tell("/api/pam-events", event).await {
-            log_warn(&format!("pam_relay_forward_failed error={error}"));
+        if self.tell("/api/pam-events", event).await.is_err() {
+            log_warn("pam_relay_forward_failed");
         }
     }
 
@@ -189,13 +189,10 @@ impl Bridge {
         drop(shown);
         // The one known may be of long ago.
         far.ask().await;
-        log_info(&format!("pam_tunnel_started session_id={id}"));
+        log_info("pam_tunnel_started");
         Ok(Self(tokio::spawn(async move {
-            if let Err(error) = receive_input(&tap, &far.client, writable).await {
-                log_warn(&format!(
-                    "pam_tunnel_ended session_id={} error={error}",
-                    tap.session_id
-                ));
+            if receive_input(&tap, &far.client, writable).await.is_err() {
+                log_warn("pam_tunnel_ended");
             }
             far.client.close().await;
         })))
@@ -220,10 +217,8 @@ impl Drop for Tap {
         };
         runtime.spawn(async move {
             let cleaned = state.hub.cleanup_browser_disconnect(&id, &conn, false);
-            if let Err(error) = cleaned.await {
-                log_warn(&format!(
-                    "pam_tunnel_cleanup_failed session_id={id} error={error}"
-                ));
+            if cleaned.await.is_err() {
+                log_warn("pam_tunnel_cleanup_failed");
             }
             state.hub.prune_if_idle(&id);
         });

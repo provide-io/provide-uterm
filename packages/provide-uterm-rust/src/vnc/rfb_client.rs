@@ -109,8 +109,7 @@ impl RfbClient {
                 err = pump_input(&writer, &mut queue) => err,
             };
             if !matches!(err, VncError::Closed) {
-                provide_telemetry::get_logger(Some(module_path!()))
-                    .info(&format!("rfb_read_loop_ended error={err}"));
+                provide_telemetry::get_logger(Some(module_path!())).info("rfb_read_loop_ended");
             }
             shared.close();
             drop((wire, writer));

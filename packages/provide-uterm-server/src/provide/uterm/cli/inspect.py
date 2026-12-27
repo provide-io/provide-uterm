@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
+from provide.uterm._http_logging import private_http_request
 
 if TYPE_CHECKING:
     import argparse
@@ -339,7 +340,7 @@ async def _run_inspect(
         # Forward to target
         t0 = time.monotonic()
         try:
-            async with _http.async_client() as client:
+            async with private_http_request(), _http.async_client() as client:
                 upstream = await client.request(method, target_url, headers=fwd_headers, content=fwd_body)
                 resp_body = upstream.content
                 duration_ms = (time.monotonic() - t0) * 1000

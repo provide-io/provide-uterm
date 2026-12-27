@@ -17,7 +17,7 @@ use sha2::Sha256;
 
 use super::{info, random_token};
 use crate::hub::{new_real_clock, SharedClock};
-use crate::pycompat::{dumps_map, str_repr, strip, DumpsOptions};
+use crate::pycompat::{dumps_map, strip, DumpsOptions};
 use crate::serverconfig::{AuthConfig, Secret};
 
 /// Names the file the token is written to, instead of
@@ -171,10 +171,15 @@ pub fn setup_dev_idp(
     auth.jwt_issuer = issuer;
     auth.jwt_audience = audience;
     auth.worker_bearer_token = Some(worker_token);
+    let source = if options.token_path.is_some() {
+        "token_path"
+    } else if std::env::var_os(DEV_TOKEN_PATH_ENV).is_some_and(|value| !value.is_empty()) {
+        DEV_TOKEN_PATH_ENV
+    } else {
+        "~/.cache/uterm/dev_token"
+    };
     info(&format!(
-        "dev_idp_token_issued path={} subject={} ttl_s={}",
-        path.display(),
-        str_repr(&options.subject),
+        "dev_idp_token_issued source={source} ttl_s={}",
         options.ttl_s
     ));
     Ok(token)

@@ -201,7 +201,7 @@ impl ReconnectingTransport {
                 });
             }
             retries += 1;
-            get_logger(Some(LOGGER)).debug(&format!("reconnect attempt {retries}: {failure}"));
+            get_logger(Some(LOGGER)).debug(&format!("reconnect_failed attempt={retries}"));
             (self.sleep)(self.policy.delay(retries)).await;
         }
     }

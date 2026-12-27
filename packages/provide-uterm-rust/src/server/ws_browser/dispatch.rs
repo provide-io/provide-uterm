@@ -49,10 +49,7 @@ impl Browser {
         if !limits.control.allow() {
             let hub = &self.state.hub;
             hub.metric("ws_browser_control_rate_limited_total", 1);
-            log_warn(&format!(
-                "ws_browser_control_rate_limited worker_id={}",
-                self.worker_id
-            ));
+            log_warn("ws_browser_control_rate_limited");
             return self.tell("rate_limited").await;
         }
         match kind {
@@ -92,21 +89,15 @@ impl Browser {
         let hub = &self.state.hub;
         if !limits.input.allow() {
             hub.metric("ws_browser_rate_limited_total", 1);
-            log_warn(&format!(
-                "ws_browser_rate_limited worker_id={}",
-                self.worker_id
-            ));
+            log_warn("ws_browser_rate_limited");
             return self.tell("rate_limited").await;
         }
         hub.touch_activity(&self.worker_id);
         hub.turn_activity(&self.worker_id, self.conn());
         // Who may type is the hub's to say, and it tells the browser itself.
         let submitted = hub.submit_browser_input(&self.worker_id, self.conn(), data);
-        if let Err(error) = submitted.await {
-            log_warn(&format!(
-                "browser_input_dropped worker_id={} error={error}",
-                self.worker_id
-            ));
+        if submitted.await.is_err() {
+            log_warn("browser_input_dropped");
         }
         Ok(())
     }
@@ -141,10 +132,8 @@ impl Browser {
             return;
         };
         let sent = hub.send_browser_owned_input(worker_id, self.conn(), Some(generation), frame);
-        if let Err(error) = sent.await {
-            log_warn(&format!(
-                "http_control_not_forwarded worker_id={worker_id} error={error}"
-            ));
+        if sent.await.is_err() {
+            log_warn("http_control_not_forwarded");
         }
     }
 }

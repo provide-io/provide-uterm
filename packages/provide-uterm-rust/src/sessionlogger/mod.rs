@@ -528,8 +528,8 @@ async fn periodic_flush(buffer: Arc<Buffer>, every: Duration) {
     loop {
         ticks.tick().await;
         let flushing = Arc::clone(&buffer);
-        if let Err(error) = blocking(move || flushing.flush()).await {
-            buffer.note_failed_flush(&error);
+        if blocking(move || flushing.flush()).await.is_err() {
+            warn("session_logger_periodic_flush_failed");
         }
     }
 }

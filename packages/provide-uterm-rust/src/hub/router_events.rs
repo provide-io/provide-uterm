@@ -106,7 +106,7 @@ impl TermHub {
                 })
         };
         let Some((committed, event)) = stored else {
-            Self::log().warn(&format!("snapshot_commit_dropped worker_id={worker_id}"));
+            Self::log().warn("snapshot_commit_dropped");
             self.metric("snapshot_commit_dropped", 1);
             return None;
         };

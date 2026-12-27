@@ -34,7 +34,6 @@ use super::pump::{ClientReader, ClientWriter};
 use super::server_client::{GatewayServerError, Refusal, ServerClient, Visitor};
 use super::visit::{visit, Pace, Terminal};
 use super::{bind, serve, GatewayError, GatewayKeys, LOGGER};
-use crate::audit::legible_fingerprints;
 use crate::colors::ColorMode;
 use crate::defaults::SERVER_HOST;
 use crate::hub::RealClock;
@@ -234,7 +233,7 @@ enum News {
 
 impl Shared {
     async fn handle(self: Arc<Self>, stream: TcpStream, mut caller: Caller) {
-        let log = |message: String| get_logger(Some(LOGGER)).debug(&message);
+        let log = |message: &str| get_logger(Some(LOGGER)).debug(message);
         let (news, mut told) = mpsc::channel(self.rules.max_shells);
         let handler = Handler {
             shared: Arc::clone(&self),
@@ -249,8 +248,8 @@ impl Shared {
         let start = server::start_stream(Arc::clone(&self.config), stream, handler);
         let (handle, connection) = match tokio::time::timeout_at(deadline, start).await {
             Ok(Ok(started)) => started,
-            Ok(Err(error)) => return log(format!("ssh_connection failed: {error}")),
-            Err(_) => return log("ssh_connection timed out".to_owned()),
+            Ok(Err(_)) => return log("ssh_connection_failed"),
+            Err(_) => return log("ssh_connection timed out"),
         };
         tokio::pin!(connection);
         let mut waits = true;
@@ -258,8 +257,8 @@ impl Shared {
         loop {
             tokio::select! {
                 ended = &mut connection => {
-                    if let Err(error) = ended {
-                        log(format!("ssh_connection failed: {error}"));
+                    if ended.is_err() {
+                        log("ssh_connection_failed");
                     }
                     break;
                 }
@@ -280,7 +279,7 @@ impl Shared {
                 },
                 Some(_) = shells.join_next() => {}
                 () = tokio::time::sleep_until(deadline), if waits => {
-                    return log("ssh_connection without a login".to_owned());
+                    return log("ssh_connection without a login");
                 }
             }
         }
@@ -451,12 +450,9 @@ impl Handler {
 
     async fn ask(&mut self, key: &PublicKey, visitor: &Visitor) -> bool {
         let log = get_logger(Some(LOGGER));
-        let shown = legible_fingerprints(&visitor.fingerprint);
         let line = key.to_openssh().unwrap_or_default();
-        if let Err(error) = parse_public_key(line.trim_end()) {
-            log.info(&format!(
-                "gateway_key_not_taken fingerprint={shown}: {error}"
-            ));
+        if parse_public_key(line.trim_end()).is_err() {
+            log.info("gateway_key_not_taken");
             return false;
         }
         let known = match self.shared.server.is_known(visitor).await {
@@ -468,7 +464,7 @@ impl Handler {
             }
         };
         if !known {
-            log.info(&format!("gateway_key_not_known fingerprint={shown}"));
+            log.info("gateway_key_not_known");
         }
         known
     }
@@ -527,11 +523,7 @@ impl server::Handler for Handler {
         let Some(visitor) = self.check(key.public_key, key.algorithm).await else {
             return Ok(Auth::reject());
         };
-        get_logger(Some(LOGGER)).info(&format!(
-            "gateway_logged_in fingerprint={} address={}",
-            legible_fingerprints(&visitor.fingerprint),
-            visitor.address,
-        ));
+        get_logger(Some(LOGGER)).info("gateway_logged_in");
         self.guest = Some(Guest {
             visitor,
             wanted: user.to_owned(),

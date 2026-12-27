@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 import httpcore2
 import httpx2
 
+from provide.uterm._http_logging import private_http_request
 from provide.uterm.json_nesting import loads
 from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.egress import assert_webhook_target_allowed
@@ -275,6 +276,7 @@ async def send_checked(
         if route is None:
             route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
         async with (
+            private_http_request(),
             nullcontext(client) if client is not None else async_client(timeout=timeout, route=route) as used,
             used.stream(method, url, headers=headers, follow_redirects=False, extensions=via(route), **kwargs) as resp,
         ):

@@ -251,7 +251,7 @@ impl IdentityProvider for WebhookIdentityProvider {
             Err(error) => error.to_string(),
         };
         let url = display_url(&self.options.url);
-        warn(&format!("webhook_auth_failed url={url} error={error}"));
+        warn("webhook_auth_failed");
         if let Some(audit) = &self.audit {
             let detail = json!({"url": url, "error": error});
             audit(AuditEvent {

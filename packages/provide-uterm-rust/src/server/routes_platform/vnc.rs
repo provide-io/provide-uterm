@@ -58,9 +58,7 @@ pub(super) async fn connect(
         let viewer = match authorize(&state, &principal, &worker_id, &hijack_id).await {
             Ok(viewer) => viewer,
             Err(reason) => {
-                log_info(&format!(
-                    "gui_vnc_denied worker_id={worker_id} reason={reason}"
-                ));
+                log_info("gui_vnc_denied");
                 reader.close(POLICY, reason).await;
                 return;
             }
@@ -76,21 +74,17 @@ pub(super) async fn connect(
             // Nobody is left to show it to.
             () = state.stopping() => Err(DialError::Refused("the server is stopping")),
         };
-        let console = match dialled {
-            Ok(console) => console,
-            Err(error) => {
-                // The client is not told why: it could probe the network.
-                log_warn(&format!(
-                    "gui_vnc_upstream_unavailable worker_id={worker_id} error={error}"
-                ));
-                reader.close(TRY_AGAIN, "upstream unavailable").await;
-                return;
-            }
+        let Ok(console) = dialled else {
+            // The client is not told why: it could probe the network.
+            log_warn("gui_vnc_upstream_unavailable");
+            reader.close(TRY_AGAIN, "upstream unavailable").await;
+            return;
         };
-        if let Err(error) = relay(&state, &viewer, &end, console, &sender, &mut reader).await {
-            log_warn(&format!(
-                "gui_vnc_relay_error worker_id={worker_id} error={error}"
-            ));
+        if relay(&state, &viewer, &end, console, &sender, &mut reader)
+            .await
+            .is_err()
+        {
+            log_warn("gui_vnc_relay_error");
         }
         let reason = if end.has_ended() {
             SESSION_ENDED

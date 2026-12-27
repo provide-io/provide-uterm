@@ -427,11 +427,8 @@ impl CaptureStateStore {
             Ok::<_, WriteError>(())
         };
         let written = write();
-        if let Err(error) = &written {
-            warn(&format!(
-                "capture_state_write_failed session_id={} error={error}",
-                record.session_id()
-            ));
+        if written.is_err() {
+            warn("capture_state_write_failed");
         }
         written.is_ok()
     }
@@ -440,11 +437,8 @@ impl CaptureStateStore {
         let path = self.path(kind, session_id);
         let content = self.disk.read_file(&path);
         let record = content.and_then(|content| CaptureRecord::parse(&content, session_id, kind));
-        if let Err(error) = &record {
-            warn(&format!(
-                "capture_state_file_ignored path={} error={error}",
-                path.display()
-            ));
+        if record.is_err() {
+            warn("capture_state_file_ignored");
         }
         record
     }
@@ -471,11 +465,8 @@ impl CaptureStateStore {
     /// its state starts without it.
     fn load(&self, kind: RecordKind) -> Vec<CaptureRecord> {
         let directory = self.directory.join(kind.as_str());
-        let names = self.list(kind).unwrap_or_else(|error| {
-            let path = directory.display();
-            warn(&format!(
-                "capture_state_dir_ignored path={path} error={error}"
-            ));
+        let names = self.list(kind).unwrap_or_else(|_| {
+            warn("capture_state_dir_ignored");
             Vec::new()
         });
         let mut records = Vec::new();
@@ -493,10 +484,7 @@ impl CaptureStateStore {
             };
             if !record.ignored_keys.is_empty() {
                 // Expected after a downgrade.
-                let keys = record.ignored_keys.join(",").escape_default().to_string();
-                info(&format!(
-                    "capture_state_keys_ignored session_id={session_id} keys={keys}"
-                ));
+                info("capture_state_keys_ignored");
             }
             records.push(record);
         }

@@ -89,7 +89,7 @@ impl BehavioralAuditGate for WebhookBehavioralAuditGate {
             answer.as_ref().and_then(decision).ok_or(NO_DECISION)
         });
         Ok(decided.unwrap_or_else(|error| {
-            super::warn(&format!("behavioral_audit_webhook_failed error={error}"));
+            super::warn("behavioral_audit_webhook_failed");
             // Failing open is for a service that could not answer. An answer it
             // did not sign is somebody else's.
             let is_forged = matches!(error, WebhookError::Unsigned);

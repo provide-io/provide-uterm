@@ -56,9 +56,7 @@ pub(super) async fn term(
     let role = match state.role_of_browser(&worker_id, &caller).await {
         Ok(role) => role,
         Err(error) => {
-            log_warn(&format!(
-                "browser_refused worker_id={worker_id} error={error}"
-            ));
+            log_warn("browser_refused");
             return refused(&error).into_response();
         }
     };
@@ -137,9 +135,7 @@ async fn serve(opened: Opened, sender: WsSender, mut reader: WsReader) {
     let registration = match registering.await {
         Ok(registration) => registration,
         Err(error) => {
-            log_warn(&format!(
-                "browser_register_failed worker_id={worker_id} error={error}"
-            ));
+            log_warn("browser_register_failed");
             let Ending { code, reason } = Ending::refused(&error);
             reader.close(code, &reason).await;
             return;
@@ -218,12 +214,11 @@ impl Browser {
     }
 
     pub(super) async fn send_frame(&self, frame: &(dyn Frame + Sync)) -> Result<(), Gone> {
-        match encode_typed(frame) {
-            Ok(payload) => self.send(&payload).await,
-            Err(error) => {
-                log_warn(&format!("browser_frame_not_encoded error={error}"));
-                Ok(())
-            }
+        if let Ok(payload) = encode_typed(frame) {
+            self.send(&payload).await
+        } else {
+            log_warn("browser_frame_not_encoded");
+            Ok(())
         }
     }
 
@@ -265,11 +260,7 @@ impl Browser {
     async fn greet(&mut self, registration: BrowserRegistration) -> Result<(), Gone> {
         let hub = self.state.hub.clone();
         hub.touch_activity(&self.worker_id);
-        log_info(&format!(
-            "ws_browser_connected worker_id={} role={}",
-            self.worker_id,
-            self.role.as_str()
-        ));
+        log_info(&format!("ws_browser_connected role={}", self.role.as_str()));
         let token = registration.resume_token.as_deref();
         let mut hello = self.hello(registration.state, token);
         let protocol = json!({
@@ -317,22 +308,16 @@ impl Browser {
     /// Reads until the connection is over; `None` when it already is.
     async fn read(&mut self, reader: &mut WsReader, peer: &Activity) -> Option<Ending> {
         let mut frames = FrameReader::new(self.state.hub.max_ws_message_bytes());
-        let mut limits = match super::dispatch::Limits::new(&self.state.hub) {
-            Ok(limits) => limits,
-            Err(error) => {
-                log_warn(&format!("browser_limits_invalid error={error}"));
-                return Some(Ending::new(1011, "registration failed"));
-            }
+        let Ok(mut limits) = super::dispatch::Limits::new(&self.state.hub) else {
+            log_warn("browser_limits_invalid");
+            return Some(Ending::new(1011, "registration failed"));
         };
         while let Some(received) = reader.next().await {
             peer.touch();
             let chunks = match frames.read(&received.into_channel_text()) {
                 Ok(chunks) => chunks,
                 Err(error) => {
-                    log_warn(&format!(
-                        "ws_browser_bad_stream worker_id={} error={error}",
-                        self.worker_id
-                    ));
+                    log_warn("ws_browser_bad_stream");
                     return Some(Ending::new(1003, error.to_string()));
                 }
             };
@@ -381,24 +366,22 @@ impl Leaving {
     async fn leave(self) {
         let (hub, worker_id) = (&self.state.hub, self.worker_id.as_str());
         let left = hub.cleanup_browser_disconnect(worker_id, &self.conn, self.owned);
-        let was_owner = match left.await {
-            Ok(left) => left.was_owner,
-            Err(error) => {
-                log_warn(&format!(
-                    "browser_cleanup_failed worker_id={worker_id} error={error}"
-                ));
-                false
-            }
+        let was_owner = if let Ok(left) = left.await {
+            left.was_owner
+        } else {
+            log_warn("browser_cleanup_failed");
+            false
         };
         if was_owner {
             let owner = "dashboard_ws_disconnect";
             super::hijack::note(&self.state, worker_id, "hijack_released", owner);
         }
         let deckmux = &self.state.deckmux;
-        if let Err(error) = deckmux.on_browser_disconnect(worker_id, &*self.anonymous) {
-            log_warn(&format!(
-                "presence_failed worker_id={worker_id} error={error}"
-            ));
+        if deckmux
+            .on_browser_disconnect(worker_id, &*self.anonymous)
+            .is_err()
+        {
+            log_warn("presence_failed");
         }
         if was_owner {
             hub.broadcast_hijack_state(worker_id).await;

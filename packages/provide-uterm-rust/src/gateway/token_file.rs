@@ -107,7 +107,7 @@ impl TokenFile {
             Err(error) => {
                 if error.kind() != io::ErrorKind::NotFound {
                     get_logger(Some(LOGGER))
-                        .warn(&format!("gateway_token_file cannot {what}: {error}"));
+                        .warn(&format!("gateway_token_file_failed operation={what}"));
                 }
                 None
             }

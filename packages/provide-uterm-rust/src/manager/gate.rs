@@ -16,7 +16,7 @@ use super::config::POLICY_WEBHOOK_TIMEOUT_S;
 use super::models::{object, Object};
 use super::{log, BoxFuture};
 use crate::hub::{new_real_clock, SharedClock};
-use crate::pycompat::{display_url, dumps_map, loads_strict, DumpsOptions};
+use crate::pycompat::{dumps_map, loads_strict, DumpsOptions};
 use crate::serverauth::{Egress, HttpClient, WebhookError};
 use crate::serverconfig::Secret;
 
@@ -156,9 +156,8 @@ impl AgentSpawnPolicyGate for WebhookSpawnPolicyGate {
         };
         let body = dumps_map(&payload, &DumpsOptions::CANONICAL);
         Box::pin(async move {
-            self.ask(body).await.unwrap_or_else(|error| {
-                let fields = json!({"url": display_url(&self.url), "error": error.to_string()});
-                log::warn("spawn_policy_webhook_failed", fields);
+            self.ask(body).await.unwrap_or_else(|_| {
+                log::warn("spawn_policy_webhook_failed", json!({}));
                 false
             })
         })
