@@ -29,7 +29,7 @@ export function every(
     const next = () => {
       running ??= run(app, ending.signal)
         .catch((error: unknown) =>
-          app.hub.logger.error({ error: diagnosticCode(error), name }, "background_service_failed"),
+          app.hub.logger.error({ error: diagnosticCode(error), background_task: name }, "background_service_failed"),
         )
         .finally(() => {
           running = undefined;

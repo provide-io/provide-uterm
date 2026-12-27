@@ -143,7 +143,9 @@ describe("the control plane of a server", () => {
     const said = vi.spyOn(app.hub.logger, "error").mockReturnValue(undefined);
     reap.mockRejectedValueOnce(error);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(said.mock.calls).toEqual([[{ error: "Error", name: "control_plane_reap" }, "background_service_failed"]]);
+    expect(said.mock.calls).toEqual([
+      [{ error: "Error", background_task: "control_plane_reap" }, "background_service_failed"],
+    ]);
     await stop();
   });
 });

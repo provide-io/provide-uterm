@@ -106,7 +106,7 @@ export class AgentManager {
       try {
         await work();
       } catch (error) {
-        this.fleet.logger.error({ error: diagnosticCode(error), name }, "manager_background_failed");
+        this.fleet.logger.error({ error: diagnosticCode(error), background_task: name }, "manager_background_failed");
       }
       if (!isOver) {
         next(pauseMs);

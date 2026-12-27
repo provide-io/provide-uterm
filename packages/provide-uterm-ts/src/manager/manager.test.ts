@@ -74,7 +74,7 @@ describe("a manager", () => {
     await vi.waitFor(() => expect(isIn).toBe(true), { interval: 5 });
     await stop();
     expect([rounds, isIn]).toEqual([2, false]);
-    expect(events("manager_background_failed")).toMatchObject([{ name: "monitor" }]);
+    expect(events("manager_background_failed")).toMatchObject([{ background_task: "monitor" }]);
     expect(fleet.samples.getInfo().samples).toBe(1);
   });
 

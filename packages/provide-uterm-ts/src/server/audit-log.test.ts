@@ -227,7 +227,10 @@ describe("a server with a chain", () => {
     const kept = vi.spyOn(MemoryControlPlane.prototype, "setAuditHead").mockRejectedValueOnce(new Error("full"));
     await vi.advanceTimersByTimeAsync(5000);
     kept.mockRestore();
-    expect(said).toHaveBeenCalledWith({ error: "Error", name: "audit_head_checkpoint" }, "background_service_failed");
+    expect(said).toHaveBeenCalledWith(
+      { error: "Error", background_task: "audit_head_checkpoint" },
+      "background_service_failed",
+    );
     await stop();
   });
 
