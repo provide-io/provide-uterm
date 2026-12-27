@@ -18,6 +18,7 @@ import {
   validateAuditConfig,
   validateAuthConfig,
   validateControlPlaneConfig,
+  validatePamConfig,
   validateRecordingConfig,
   validateSection,
   validateSessionPersistenceConfig,
@@ -82,7 +83,7 @@ describe("requireSecureUrl", () => {
   it.each(golden.urls)("$name", (record) => {
     // These channels carry HMAC secrets, auth headers and the keys used to
     // validate admin tokens. Cleartext to a routable host is not a warning.
-    expect(refused(() => requireSecureUrl(record.url ?? undefined, "auth.webhook_idp_url"))).toBe(record.error);
+    expect(refused(() => requireSecureUrl(record.url, "auth.webhook_idp_url"))).toBe(record.error);
   });
 
   it("always allows https", () => {
@@ -523,5 +524,34 @@ describe("derivePublicBaseUrl", () => {
 
   it("treats an empty one as absent", () => {
     expect(derivePublicBaseUrl("0.0.0.0", 8080, "")).toBe(golden.bind.derived_public_base_url);
+  });
+});
+
+describe("PAM capture owner hook", () => {
+  const hook = { capture_owner: "hook", capture_owner_hook_url: "https://example.org/owner" };
+
+  it.each([undefined, null])("requires both hook settings when a value is %s", (missing) => {
+    expect(() => validatePamConfig({ ...hook, capture_owner_hook_url: missing })).toThrow(
+      "pam.capture_owner_hook_url is required when pam.capture_owner is hook",
+    );
+    expect(() => validatePamConfig({ ...hook, capture_owner_hook_secret: missing })).toThrow(
+      "pam.capture_owner_hook_secret is required when pam.capture_owner is hook",
+    );
+  });
+
+  it.each([0.1, 5])("accepts a configured hook at the %s second boundary", (timeout) => {
+    expect(
+      validateSection("PamConfig", {
+        ...hook,
+        capture_owner_hook_secret: "test", // pragma: allowlist secret
+        capture_owner_hook_timeout_s: timeout,
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([0.09, 5.01])("rejects a timeout outside the inclusive range at %s seconds", (timeout) => {
+    expect(() => validatePamConfig({ capture_owner_hook_timeout_s: timeout })).toThrow(
+      `pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${timeout}`,
+    );
   });
 });
