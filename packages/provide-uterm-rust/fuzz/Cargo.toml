@@ -26,6 +26,7 @@ libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 russh = { version = "0.67", default-features = false, features = ["aws-lc-rs"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tempfile = "3.27"
 tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tower = { version = "0.5", features = ["util"] }
