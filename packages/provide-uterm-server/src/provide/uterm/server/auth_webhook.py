@@ -269,11 +269,7 @@ class WebhookIdentityProvider(IdentityProvider):
             return _principal_in(data)
         except Exception as exc:
             shown, error = display_url(self.url), _http.error_text(exc)
-            logger.warning(
-                "webhook_auth_failed url=%s error=%s",
-                shown,
-                error,
-            )
+            logger.warning("webhook_auth_failed")
             # Surface the outage/attack signal in the structured audit
             # trail. Deliberately exclude the signing secret and raw request
             # headers from the detail so they never reach the audit log.

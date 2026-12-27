@@ -120,10 +120,9 @@ async def _deliver_webhook(
             timeout=_WEBHOOK_TIMEOUT_S,
         )
     except TimeoutError:
-        logger.warning("webhook_delivery_timeout url=%s after=%ss", _shown_url(url), _WEBHOOK_TIMEOUT_S)
-    except Exception as exc:
-        # Only its kind: what fetch says may quote the URL.
-        logger.warning("webhook_delivery_error url=%s error=%s", _shown_url(url), type(exc).__name__)
+        logger.warning("webhook_delivery_timeout after=%ss", _WEBHOOK_TIMEOUT_S)
+    except Exception:
+        logger.warning("webhook_delivery_error")
 
 
 async def fire_webhooks(
@@ -155,13 +154,13 @@ async def fire_webhooks(
             try:
                 if compile_bounded(pat, _MAX_PATTERN_CHARS).search(screen[:MAX_SEARCHED_CHARS]) is None:
                     continue
-            except ValueError as exc:
-                logger.warning("webhook_pattern_not_used webhook=%s reason=%s", wh["webhook_id"], type(exc).__name__)
+            except ValueError:
+                logger.warning("webhook_pattern_not_used")
                 continue
         # What was registered before may have been let through by less.
         problem = _url_problem(wh["url"])
         if problem is not None:
-            logger.warning("webhook_not_allowed url=%s reason=%s", _shown_url(wh["url"]), problem)
+            logger.warning("webhook_not_allowed")
             continue
 
         payload = {

@@ -617,11 +617,7 @@ class TestRegistryCrud:
             mgr._delivery_loop.assert_called_once_with(cfg, bus.subscribe.return_value, view)
             with pytest.raises(RuntimeError):
                 await mgr._tasks[cfg.webhook_id]
-        log.error.assert_called_once()
-        args = log.error.call_args.args
-        assert args[0] == "webhook_delivery_loop_failed webhook_id=%s error=%s"
-        assert args[1] == cfg.webhook_id
-        assert isinstance(args[2], RuntimeError)
+        log.error.assert_called_once_with("webhook_delivery_loop_failed")
 
     async def test_register_done_callback_silent_on_success(self) -> None:
         """A task that completes cleanly (event_bus=None) must NOT log — kills the
@@ -810,7 +806,7 @@ class TestDeliveryLoop:
             await asyncio.wait_for(mgr._delivery_loop(cfg, sub, view), timeout=5.0)
         assert [call.args for call in deliver.await_args_list] == [(cfg, {"shown": 3}), (cfg, {"shown": 4})]
         assert [call.args for call in view.show.await_args_list] == [({"n": n},) for n in (1, 2, 3, 4)]
-        log.warning.assert_called_once_with("webhook_output_policy_failed webhook_id=%s error=%s", "wh1", down)
+        log.warning.assert_called_once_with("webhook_output_policy_failed")
 
 
 # ===========================================================================
@@ -890,13 +886,7 @@ class TestRefuseLoopbackWhileTunnelShared:
         cfg = _cfg(webhook_id="wh-x", session_id="sess-y")
         with self._patches(share_active=True) as (_share_mock, log):
             mgr._refuse_loopback_while_tunnel_shared(cfg, self._LOOPBACK)
-        log.warning.assert_called_once_with(
-            "webhook_delivery_blocked webhook_id=%s url=%s session_id=%s "
-            "reason=loopback_destination_while_tunnel_shared",
-            cfg.webhook_id,
-            cfg.url,
-            cfg.session_id,
-        )
+        log.warning.assert_called_once_with("webhook_delivery_blocked reason=loopback_destination_while_tunnel_shared")
 
     def test_no_metric_sink_does_not_raise(self) -> None:
         mgr = _make_manager(tunnel_tokens={})
@@ -979,9 +969,7 @@ class TestDeliver:
         assert denv.post.await_count == 0
         assert mgr._blocked_counts["wh1"] == 1
         metric.assert_any_call("webhook_delivery_blocked_total", 1)
-        denv.log.warning.assert_called_once_with(
-            "webhook_delivery_blocked webhook_id=%s url=%s reason=unsafe_destination count=%d", "wh1", _URL, 1
-        )
+        denv.log.warning.assert_called_once_with("webhook_delivery_blocked reason=unsafe_destination count=%d", 1)
 
     async def test_guard_pass_resets_block_count(self, denv: _DeliverEnv) -> None:
         mgr = _make_manager()
@@ -1011,9 +999,7 @@ class TestDeliver:
         metric.assert_any_call("webhook_auto_unregistered_total", 1)
         unreg.assert_awaited_once_with("wh1")
         log.error.assert_called_once_with(
-            "webhook_auto_unregistered webhook_id=%s url=%s reason=ssrf_guard_threshold count=%d",
-            "wh1",
-            _URL,
+            "webhook_auto_unregistered reason=ssrf_guard_threshold count=%d",
             _MAX_BLOCKED_DELIVERIES,
         )
         # original discards the completed unregister task via add_done_callback(discard);
@@ -1049,13 +1035,11 @@ class TestDeliver:
         # is killed — across attempts 0..3 the -1 variant yields -1,0,1,2 which would
         # spuriously satisfy a loose "any call has attempt=1".
         assert denv.log.warning.call_args_list[0].args == (
-            "webhook_delivery_failed webhook_id=%s url=%s status=%d attempt=%d",
-            "wh1",
-            _URL,
+            "webhook_delivery_failed status=%d attempt=%d",
             500,
             1,
         )
-        denv.log.error.assert_called_once_with("webhook_delivery_giving_up webhook_id=%s url=%s", "wh1", _URL)
+        denv.log.error.assert_called_once_with("webhook_delivery_giving_up")
 
     async def test_exception_path_retries_and_logs_error(self, denv: _DeliverEnv) -> None:
         denv.post.side_effect = RuntimeError("connect refused")
@@ -1065,13 +1049,8 @@ class TestDeliver:
         assert denv.post.await_count == 4
         assert denv.sleep.await_count == 3
         metric.assert_any_call("webhook_delivery_giving_up_total", 1)
-        # first error log: exact format + what the exception says + 1-based attempt
         first = denv.log.warning.call_args_list[0]
-        assert first.args[0] == "webhook_delivery_error webhook_id=%s url=%s error=%s attempt=%d"
-        assert first.args[1] == "wh1"
-        assert first.args[2] == _URL
-        assert first.args[3] == "connect refused"
-        assert first.args[4] == 1
+        assert first.args == ("webhook_delivery_error attempt=%d", 1)
 
 
 # ---------------------------------------------------------------------------

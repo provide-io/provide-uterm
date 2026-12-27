@@ -838,7 +838,7 @@ class TestCleanupBrowserDisconnect:
         ):
             await hub.cleanup_browser_disconnect("w1", ws, False)
         mtr.start_as_current_span.assert_called_once_with("uterm.browser.deregister", attributes={"worker_id": "w1"})
-        mlog.info.assert_called_once_with(EVENT_SESSION_DISCONNECTED, worker_id="w1", session_type="browser")
+        mlog.info.assert_called_once_with(EVENT_SESSION_DISCONNECTED, session_type="browser")
 
     async def test_log_uses_worker_id_argument(self) -> None:
         """The disconnect log carries the SPECIFIC worker_id, not a constant.
@@ -854,4 +854,4 @@ class TestCleanupBrowserDisconnect:
             patch("provide.uterm.server.bridge.hub.connection.tracer"),
         ):
             await hub.cleanup_browser_disconnect("w-distinct", ws, False)
-        assert mlog.info.call_args == call(EVENT_SESSION_DISCONNECTED, worker_id="w-distinct", session_type="browser")
+        assert mlog.info.call_args == call(EVENT_SESSION_DISCONNECTED, session_type="browser")

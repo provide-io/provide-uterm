@@ -364,9 +364,7 @@ class TestSnapshotPushLifecycle:
         assert task is not None and task.done() and task.exception() is None, (
             "the push task must absorb the failure rather than surface an unretrieved exception"
         )
-        warnings = [str(c) for c in mock_logger.warning.call_args_list]
-        assert any("snapshot_push_failed" in c for c in warnings), warnings
-        assert any("emulator exploded" in c for c in warnings), warnings
+        mock_logger.warning.assert_called_once_with("term_bridge_snapshot_push_failed")
 
         # And the next change still publishes — the bridge is not wedged.
         session._watches[0]({"screen": "sector 2"}, b"y")

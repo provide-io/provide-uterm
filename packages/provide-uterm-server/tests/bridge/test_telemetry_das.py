@@ -28,9 +28,7 @@ async def test_session_registration_telemetry() -> None:
         await hub.register_browser("w1", ws, "operator")
 
         # Verify logger.info was called with DAS event
-        mock_logger.info.assert_any_call(
-            EVENT_SESSION_REGISTERED, worker_id="w1", session_type="browser", role="operator"
-        )
+        mock_logger.info.assert_any_call(EVENT_SESSION_REGISTERED, session_type="browser", role="operator")
 
 
 @pytest.mark.asyncio

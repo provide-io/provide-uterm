@@ -53,7 +53,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
-from provide.uterm.server.connector_secrets import display_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -97,8 +96,8 @@ async def _forward_to_relay(
             json=event_json,
             headers={"Authorization": f"Bearer {relay_token}"},
         )
-    except Exception as exc:
-        logger.warning("pam_relay_forward_failed url=%s error=%s", display_url(url), _http.error_text(exc))
+    except Exception:
+        logger.warning("pam_relay_forward_failed")
 
 
 async def _create_relay_tunnel(
@@ -129,8 +128,8 @@ async def _create_relay_tunnel(
             raise ValueError(f"HTTP {resp.status_code}")
         data = resp.json()
         return str(data["worker_token"]), str(data["ws_endpoint"])
-    except Exception as exc:
-        logger.warning("create_relay_tunnel_failed url=%s error=%s", display_url(url), _http.error_text(exc))
+    except Exception:
+        logger.warning("create_relay_tunnel_failed")
         return None
 
 

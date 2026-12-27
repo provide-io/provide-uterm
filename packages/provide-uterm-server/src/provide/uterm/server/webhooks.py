@@ -216,7 +216,7 @@ class WebhookConfig:
 
     @property
     def shown_url(self) -> str:
-        """The URL as logs and listings may show it: without the credentials in it."""
+        """The URL for listings, with credentials removed."""
         return display_url(self.url)
 
 
@@ -339,11 +339,7 @@ class WebhookManager:
             task.add_done_callback(lambda _task: leave())
         task.add_done_callback(
             lambda t: (
-                logger.error(
-                    "webhook_delivery_loop_failed webhook_id=%s error=%s",
-                    cfg.webhook_id,
-                    t.exception(),
-                )
+                logger.error("webhook_delivery_loop_failed")
                 if not t.cancelled() and t.exception() is not None
                 else None
             )
@@ -415,9 +411,9 @@ class WebhookManager:
             if view is not None:
                 try:
                     item = await view.show(item)
-                except Exception as exc:
+                except Exception:
                     # What must be hidden is not known, so nothing is sent.
-                    logger.warning("webhook_output_policy_failed webhook_id=%s error=%s", cfg.webhook_id, exc)
+                    logger.warning("webhook_output_policy_failed")
                     continue
                 if item is None:
                     continue
@@ -465,13 +461,7 @@ class WebhookManager:
         if all(_address_allowed(address) for address in addresses):
             return False
         self._on_metric and self._on_metric("webhook_delivery_blocked_tunnel_total", 1)
-        logger.warning(
-            "webhook_delivery_blocked webhook_id=%s url=%s session_id=%s "
-            "reason=loopback_destination_while_tunnel_shared",
-            cfg.webhook_id,
-            cfg.shown_url,
-            cfg.session_id,
-        )
+        logger.warning("webhook_delivery_blocked reason=loopback_destination_while_tunnel_shared")
         return True
 
     async def _delivery_route(self, url: str) -> EgressRoute | None:
@@ -504,20 +494,10 @@ class WebhookManager:
             self._blocked_counts[cfg.webhook_id] = self._blocked_counts.get(cfg.webhook_id, 0) + 1
             count = self._blocked_counts[cfg.webhook_id]
             self._on_metric and self._on_metric("webhook_delivery_blocked_total", 1)
-            logger.warning(
-                "webhook_delivery_blocked webhook_id=%s url=%s reason=unsafe_destination count=%d",
-                cfg.webhook_id,
-                cfg.shown_url,
-                count,
-            )
+            logger.warning("webhook_delivery_blocked reason=unsafe_destination count=%d", count)
             if count >= _MAX_BLOCKED_DELIVERIES:
                 self._on_metric and self._on_metric("webhook_auto_unregistered_total", 1)
-                logger.error(
-                    "webhook_auto_unregistered webhook_id=%s url=%s reason=ssrf_guard_threshold count=%d",
-                    cfg.webhook_id,
-                    cfg.shown_url,
-                    count,
-                )
+                logger.error("webhook_auto_unregistered reason=ssrf_guard_threshold count=%d", count)
                 # Schedule unregister in the background so we don't try to
                 # await our own delivery task (which is what calls us).
                 unreg_task = asyncio.create_task(self.unregister(cfg.webhook_id))
@@ -561,29 +541,13 @@ class WebhookManager:
                 if resp.ok:
                     return
                 self._on_metric and self._on_metric("webhook_delivery_failed_total", 1)
-                logger.warning(
-                    "webhook_delivery_failed webhook_id=%s url=%s status=%d attempt=%d",
-                    cfg.webhook_id,
-                    cfg.shown_url,
-                    resp.status_code,
-                    attempt + 1,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "webhook_delivery_error webhook_id=%s url=%s error=%s attempt=%d",
-                    cfg.webhook_id,
-                    cfg.shown_url,
-                    _http.error_text(exc),
-                    attempt + 1,
-                )
+                logger.warning("webhook_delivery_failed status=%d attempt=%d", resp.status_code, attempt + 1)
+            except Exception:
+                logger.warning("webhook_delivery_error attempt=%d", attempt + 1)
             if delay is not None:
                 await asyncio.sleep(delay)
         self._on_metric and self._on_metric("webhook_delivery_giving_up_total", 1)
-        logger.error(
-            "webhook_delivery_giving_up webhook_id=%s url=%s",
-            cfg.webhook_id,
-            cfg.shown_url,
-        )
+        logger.error("webhook_delivery_giving_up")
 
 
 def _tunnel_share_active(

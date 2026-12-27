@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -197,6 +198,7 @@ class TestWsBrowserRateLimitedCounters:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("webhook_registration_dns")
 class TestWebhookManagerOnMetric:
     def test_on_metric_defaults_to_none(self) -> None:
         """WebhookManager can be constructed without on_metric — existing tests pass."""

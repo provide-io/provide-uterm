@@ -167,8 +167,8 @@ async def test_the_shell_of_a_login_is_seen_and_typed_in_on_the_relay(
 
 async def test_a_captured_login_is_only_seen(tmp_path: Path) -> None:
     logins = OpenLogins()
-    # Under /tmp, not tmp_path: a socket path has about 100 bytes on macOS.
-    with tempfile.TemporaryDirectory(dir="/tmp") as sockets:
+    # Keep the path short for macOS and honor TMPDIR.
+    with tempfile.TemporaryDirectory() as sockets:
         path = str(Path(sockets).resolve() / "c.sock")
         async with asyncio.timeout(30), _relay() as relay, _here(tmp_path) as registry:
             config = PamConfig(

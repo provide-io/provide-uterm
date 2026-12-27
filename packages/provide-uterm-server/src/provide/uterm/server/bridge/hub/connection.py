@@ -276,7 +276,7 @@ class ConnectionManager:
                 task = asyncio.create_task(close_replaced(replaced))
                 hub._background_tasks.add(task)
                 task.add_done_callback(hub._background_tasks.discard)
-            logger.info(EVENT_SESSION_REGISTERED, worker_id=worker_id, session_type="worker")
+            logger.info(EVENT_SESSION_REGISTERED, session_type="worker")
             return lease_ended
 
     async def is_active_worker(self, worker_id: str, ws: WebSocket) -> bool:
@@ -506,7 +506,7 @@ class ConnectionManager:
                     cast("dict[str, Any]", _snapshot),  # ty: ignore[redundant-cast]
                     ws,
                 )
-            logger.info(EVENT_SESSION_REGISTERED, worker_id=worker_id, session_type="browser", role=role)
+            logger.info(EVENT_SESSION_REGISTERED, session_type="browser", role=role)
             return initial_state
 
     async def activate_browser_broadcasts(self, worker_id: str, ws: WebSocket) -> None:
@@ -664,7 +664,7 @@ class ConnectionManager:
                 task = asyncio.create_task(on_empty(worker_id))
                 hub._background_tasks.add(task)
                 task.add_done_callback(hub._background_tasks.discard)
-            logger.info(EVENT_SESSION_DISCONNECTED, worker_id=worker_id, session_type="browser")
+            logger.info(EVENT_SESSION_DISCONNECTED, session_type="browser")
             return {
                 "was_owner": was_owner,
                 "rest_still_active": rest_still_active,

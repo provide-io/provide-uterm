@@ -81,13 +81,13 @@ _CALL_TIMEOUT_S = 2.0
 
 WID = "ws-worker-term-1"
 
-_FMT_IGNORED = "ws_worker_ignored worker_id=%s type=%r"
-_FMT_REJECT = "ws_worker_frame_invalid_reject worker_id=%s error=%s"
-_FMT_DROP = "ws_worker_frame_invalid_drop worker_id=%s error=%s"
-_FMT_OUTER = "term_worker_ws_error worker_id=%s error=%s"
-_FMT_DISCONNECTED_INFO = "term_worker_disconnected worker_id=%s"
-_FMT_BROADCAST_FAILED = "worker_disconnected_broadcast_failed worker_id=%s error=%s"
-_FMT_HIJACK_FAILED = "broadcast_hijack_state_failed worker_id=%s error=%s"
+_FMT_IGNORED = "ws_worker_ignored"
+_FMT_REJECT = "ws_worker_frame_invalid_reject"
+_FMT_DROP = "ws_worker_frame_invalid_drop"
+_FMT_OUTER = "term_worker_ws_error"
+_FMT_DISCONNECTED_INFO = "term_worker_disconnected"
+_FMT_BROADCAST_FAILED = "worker_disconnected_broadcast_failed"
+_FMT_HIJACK_FAILED = "broadcast_hijack_state_failed"
 
 
 async def _run(hub: Any, ws: Any, worker_id: str = WID) -> None:
@@ -391,7 +391,7 @@ async def test_ignored_control_type_logs_exact_debug_and_continues_to_next_event
 
     await _run(hub, ws)
 
-    assert fake_logger.debugs == [(_FMT_IGNORED, WID, "bogus")]
+    assert fake_logger.debugs == [(_FMT_IGNORED,)]
     assert hub.append_calls == [(WID, "term", {"data": "after-ignored"})]
 
 
@@ -463,7 +463,7 @@ async def test_frame_invalid_reject_logs_sends_closes_and_ends(
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [(_FMT_REJECT, WID, exc)]
+    assert fake_logger.warnings == [(_FMT_REJECT,)]
     assert ws.sent == [encode_control_frame({"type": "error", "reason": "invalid_frame"})]
     assert ws.closes == [(1003, "invalid_frame")]
     assert hub.append_calls == []
@@ -489,7 +489,7 @@ async def test_frame_invalid_reject_swallows_a_failed_send_via_suppress(
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [(_FMT_REJECT, WID, build_exc)]
+    assert fake_logger.warnings == [(_FMT_REJECT,)]
     assert ws.closes == []
 
 
@@ -522,7 +522,7 @@ async def test_frame_invalid_drop_logs_exact_debug_and_the_loop_continues(
 
     await _run(hub, ws)
 
-    assert fake_logger.debugs == [(_FMT_DROP, WID, exc)]
+    assert fake_logger.debugs == [(_FMT_DROP,)]
     assert hub.append_calls == [(WID, "term", {"data": "after-drop-chunk"})]
 
 
@@ -568,7 +568,7 @@ async def test_dispatch_failure_propagates_and_is_logged_by_the_outer_handler(
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [(_FMT_OUTER, WID, dispatch_exc)]
+    assert fake_logger.warnings == [(_FMT_OUTER,)]
 
 
 # ---------------------------------------------------------------------------
@@ -647,7 +647,7 @@ async def test_should_broadcast_emits_exact_metrics_and_disconnect_log(
 
     assert hub.metric_calls == [("ws_disconnect_total", 1), ("ws_disconnect_worker_total", 1)]
     disconnect_infos = [c for c in fake_logger.infos if c[0] == _FMT_DISCONNECTED_INFO]
-    assert disconnect_infos == [(_FMT_DISCONNECTED_INFO, WID)]
+    assert disconnect_infos == [(_FMT_DISCONNECTED_INFO,)]
 
 
 # ---------------------------------------------------------------------------
@@ -684,8 +684,8 @@ async def test_disconnect_and_hijack_background_tasks_warn_only_on_real_failure(
     assert hub._background_tasks == set()
     assert hub.hijack_notify_calls == [(WID, {"enabled": False, "owner": None})]
     assert fake_logger.warnings == [
-        (_FMT_BROADCAST_FAILED, WID, broadcast_exc),
-        (_FMT_HIJACK_FAILED, WID, hijack_exc),
+        (_FMT_BROADCAST_FAILED,),
+        (_FMT_HIJACK_FAILED,),
     ]
 
 

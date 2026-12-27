@@ -121,14 +121,15 @@ class TestAWebhookThatFails:
             is None
         )
         assert audited == [{"url": display_url(url), "error": error}]
-        assert f"webhook_auth_failed url={display_url(url)} error={error}" in caplog.text
+        assert "webhook_auth_failed" in caplog.text
+        assert "url=" not in caplog.text and "/hook" not in caplog.text
         assert PASSWORD not in caplog.text
 
     async def test_the_relay(self, url: str, error: str, caplog: pytest.LogCaptureFixture) -> None:
         relay = url.partition("?")[0]
         assert await pam_integration._create_relay_tunnel(relay, "token", "s1", "name") is None
-        shown = display_url(f"{relay}/api/tunnels")
-        assert f"create_relay_tunnel_failed url={shown} error={error}" in caplog.text
+        assert "create_relay_tunnel_failed" in caplog.text
+        assert "url=" not in caplog.text and "/api/tunnels" not in caplog.text
         await pam_integration._forward_to_relay({}, relay, "token")
         assert ("pam_relay_forward_failed" in caplog.text) == (error == "InvalidURL")
         assert PASSWORD not in caplog.text
@@ -141,7 +142,7 @@ class TestAWebhookThatFails:
         sink = WebhookTelemetrySink(url, "s" * 32)
         await sink.emit(TelemetryEvent(event_type="t", worker_id="w", timestamp=1.0))
         await sink.drain()
-        assert ("telemetry_sink_error url=***: InvalidURL" in caplog.text) == (error == "InvalidURL")
+        assert ("telemetry_sink_error" in caplog.text) == (error == "InvalidURL")
         assert PASSWORD not in caplog.text
 
     async def test_a_session_webhook(
@@ -150,9 +151,10 @@ class TestAWebhookThatFails:
         monkeypatch.setattr(webhooks, "_RETRY_DELAYS", ())
         manager = WebhookManager()
         await manager._deliver(WebhookConfig("w1", "s1", url, None, None, None), {"type": "snapshot"})
-        said = "status=404" if error == "HTTP 404" else f"error={error}"
-        assert f"webhook_id=w1 url={display_url(url)} {said} attempt=1" in caplog.text
-        assert f"webhook_delivery_giving_up webhook_id=w1 url={display_url(url)}" in caplog.text
+        assert "webhook_delivery_giving_up" in caplog.text
+        assert ("status=404" in caplog.text) == (error == "HTTP 404")
+        assert "attempt=1" in caplog.text
+        assert "webhook_id=" not in caplog.text and "url=" not in caplog.text
         assert PASSWORD not in caplog.text
 
 
@@ -162,6 +164,7 @@ async def test_a_session_webhook_that_is_blocked(caplog: pytest.LogCaptureFixtur
     for _ in range(webhooks._MAX_BLOCKED_DELIVERIES):
         await manager._deliver(WebhookConfig("w1", "s1", metadata, None, None, None), {"type": "snapshot"})
     assert "webhook_auto_unregistered" in caplog.text
+    assert "webhook_id=" not in caplog.text and "url=" not in caplog.text
     assert PASSWORD not in caplog.text
 
 
@@ -235,9 +238,9 @@ async def test_the_worker_link_does_not_quote_its_url(
 
     monkeypatch.setattr("asyncio.sleep", once)
     await link._run()
-    assert "term_bridge_connecting worker_id=w1 url=ws://***@h.example/ws/worker/w1/term" in caplog.text
-    shown = "ws://h.example/ws/worker/w1/term"
-    assert f"term_bridge_disconnected worker_id=w1 error={shown} isn't a valid" in caplog.text
+    assert "term_bridge_connecting" in caplog.text
+    assert "term_bridge_disconnected" in caplog.text
+    assert "h.example" not in caplog.text and "worker_id=" not in caplog.text
     assert PASSWORD not in caplog.text
 
 
@@ -328,7 +331,10 @@ async def test_no_websocket_that_is_opened_quotes_its_url(
     except Exception as refused:
         said = _everything_said_by(refused)
     printed = capsys.readouterr()
-    assert "isn't a valid URI" in said + caplog.text
+    if opened is _worker_link:
+        assert "term_bridge_permanent_error reason=invalid_uri" in caplog.text
+    else:
+        assert "isn't a valid URI" in said + caplog.text
     assert PASSWORD not in said + caplog.text + printed.out + printed.err
 
 

@@ -18,6 +18,8 @@ import pytest
 from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
 
+pytestmark = pytest.mark.usefixtures("webhook_registration_dns")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

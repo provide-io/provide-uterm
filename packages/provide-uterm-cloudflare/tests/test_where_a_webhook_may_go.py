@@ -84,6 +84,20 @@ async def _register(edge: Edge, **fields: Any) -> tuple[int, Any]:
     return await edge.ask("/api/sessions/s1/webhooks", method="POST", body=body, headers=signed_in())
 
 
+@pytest.mark.parametrize(
+    ("error", "event"), [(TimeoutError, "webhook_delivery_timeout"), (OSError, "webhook_delivery_error")]
+)
+async def test_delivery_failure_keeps_destinations_private(
+    error: type[Exception], event: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail(url: str, **_kwargs: Any) -> None:
+        raise error(url)
+
+    await _webhooks._deliver_webhook(OUTSIDE[0], {}, None, _fetch=fail)
+    assert event in caplog.text
+    assert "hooks.example.test" not in caplog.text
+
+
 @pytest.mark.parametrize("url", OUTSIDE)
 async def test_it_leads_outside(url: str, posts: list[str]) -> None:
     edge = Edge()
@@ -107,6 +121,7 @@ async def test_one_that_was_registered_before_gets_nothing(
     await _webhooks.fire_webhooks(edge.runtime, {"type": "term"})
     assert posts == [OUTSIDE[0]]
     assert "webhook_not_allowed" in caplog.text
+    assert "url=" not in caplog.text
 
 
 @pytest.mark.parametrize(
