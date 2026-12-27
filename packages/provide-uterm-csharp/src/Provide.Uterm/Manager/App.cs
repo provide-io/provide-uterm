@@ -186,6 +186,7 @@ public sealed partial class ManagerServer : IAsyncDisposable
             k.Listen(address, cfg.Port);
         });
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(TerminalDefaults.ShutdownLimitS));
+        builder.Services.Configure<WebSocketOptions>(TerminalDefaults.ConfigureWebSockets);
         var app = builder.Build();
         _app = app;
         app.UseWebSockets();
