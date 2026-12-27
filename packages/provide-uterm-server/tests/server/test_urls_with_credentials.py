@@ -186,6 +186,7 @@ def test_a_session_webhook_is_listed_without_its_credentials(caplog: pytest.LogC
         listed = client.get("/api/sessions/s1/webhooks", headers=admin).json()["webhooks"]
         (kept,) = app.state.uterm_webhooks.list_webhooks("s1")
     assert (created.json()["url"], [hook["url"] for hook in listed]) == (SHOWN, [SHOWN])
+    assert kept.shown_url == SHOWN
     assert kept.url == HOOK  # what is called is what was asked for
     assert PASSWORD not in caplog.text
 
