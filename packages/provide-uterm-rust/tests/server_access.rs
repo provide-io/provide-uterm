@@ -14,14 +14,17 @@ mod server_support;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use axum::body::Body;
+use axum::http::Request;
 use provide_uterm::hub::new_real_clock;
 use provide_uterm::manager::ManagerConfig;
 use provide_uterm::serverauth::ApiKeyStore;
 use provide_uterm::serverconfig::UtermServerConfig;
 use serde_json::json;
-use server_support::{config, golden, TestServer};
+use server_support::{config, golden, within, TestServer};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
+use tower::ServiceExt as _;
 
 /// Open to anyone.
 const PUBLIC: &[&str] = &[
@@ -174,10 +177,24 @@ async fn walk(config: UtermServerConfig) -> (Vec<String>, Vec<String>) {
     // Everybody who is somebody may read it, and nobody else.
     server.add_session("s", Some("alice"), "public");
 
+    // Exercise the same middleware without opening a TCP connection for every
+    // method on every path. Only the WebSocket upgrades need a live connection.
+    let handler = server.server.handler();
+    let http_status = async |method: &str, path: &str| {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", server.address.to_string())
+            .header("content-length", "0")
+            .body(Body::empty())
+            .unwrap();
+        let reply = within(handler.clone().oneshot(request)).await.unwrap();
+        reply.status().as_u16()
+    };
     let (mut public, mut guarded) = (Vec::new(), Vec::new());
     for route in server.server.paths() {
         let path = concrete(route);
-        let is_socket = server.get(&path, "").await.status == 404;
+        let is_socket = http_status("GET", &path).await == 404;
         if is_socket {
             let name = format!("WS {route}");
             match server.websocket(&path, "").await {
@@ -186,7 +203,7 @@ async fn walk(config: UtermServerConfig) -> (Vec<String>, Vec<String>) {
             }
         }
         for method in METHODS {
-            let status = server.send(method, &path, "", None).await.status;
+            let status = http_status(method, &path).await;
             let name = format!("{method} {route}");
             match status {
                 401 => guarded.push(name),
@@ -197,6 +214,7 @@ async fn walk(config: UtermServerConfig) -> (Vec<String>, Vec<String>) {
             }
         }
     }
+    server.stop().await;
     public.sort();
     guarded.sort();
     (public, guarded)
