@@ -136,7 +136,7 @@ internal static class StartupAuth
 
         var trusted = auth.TrustedProxyIps.Count == 0
             ? "all callers"
-            : "trusted proxy IPs " + string.Join(", ", auth.TrustedProxyIps.Order(StringComparer.Ordinal));
+            : "configured trusted proxies";
         Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn(
             $"auth_mode=header: trusting X-Principal/X-Role headers from {trusted}. "
             + "This mode MUST run behind a reverse proxy that sets these headers. "

@@ -36,7 +36,7 @@ Parity-label definitions — `served`, `unserved`, `unsupported`, `partial`,
 | `Vt` / `Emulator` | pyte-compatible screen/stream |
 | `Hub` / `Server` | Lease, presence, REST health/sessions, WS host |
 
-### HTTP telemetry
+### Telemetry
 
 The C# projects use the core `Provide.Telemetry` package. Server spans and
 request durations in seconds share the HTTP method, route template, status
@@ -45,6 +45,11 @@ use a fixed label. With context consent, the SDK accepts a single valid lowercas
 `traceparent` (version 00) for the request. Telemetry omits raw paths, query
 strings, baggage, trace state, request bodies and exception messages.
 The host controls sampling and consent. Local records go to standard error.
+
+The server sends known diagnostic categories and selected fields such as
+HTTP status, limit type and lease type to the SDK. It omits worker and
+session identifiers, addresses and file paths from these diagnostics.
+Audit records and application callbacks retain their own field contracts.
 
 ### WebSocket keepalive on .NET
 

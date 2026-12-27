@@ -76,7 +76,7 @@ public sealed partial class AgentManager
             TimeoutException or OperationCanceledException or System.Text.Json.JsonException or NotSupportedException or FormatException)
         {
             Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager").Warn("agent_spawn_failed",
-                new Dictionary<string, object?> { ["agent_id"] = id, ["reason"] = e.GetType().Name });
+                new Dictionary<string, object?> { ["reason"] = e.GetType().Name });
             return Reply.Error(400, SpawnFailed);
         }
     }

@@ -19,22 +19,22 @@ public sealed partial class UtermServer
     // caller named a target id, not a host, so the egress guard's reason (which
     // host, and whether it resolved to metadata or an internal range) and the
     // socket error (which address and port refused) describe the operator's
-    // network, not the request. Both are logged with the target id instead.
+    // network, not the request. Telemetry records only the failure category.
     internal const string AttachEgressRefused = "invalid endpoint: the target's host is not an allowed destination";
     internal const string AttachHandshakeFailed = "gui handshake failed: the console did not complete the handshake";
     internal const string AttachRfbFailed = "rfb connect failed: the console did not accept a session";
 
     // Any other attach fault (a target-store error, say) is the server's, and its
-    // message can name the store's address: fixed text out, exception to the log.
+    // message can name the store's address: log only the exception type.
     // The reference lets these reach the framework's generic 500.
     internal const string AttachFailed = "attach failed: internal error";
 
     private static readonly Provide.Telemetry.Logger GuiLog =
         Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server.gui");
 
-    private static IResult NotInTime(string targetId)
+    private static IResult NotInTime()
     {
-        GuiLog.Info("gui_attach_timed_out", new Dictionary<string, object?> { ["target"] = targetId });
+        GuiLog.Info("gui_attach_timed_out");
         return BridgeError(502, AttachHandshakeFailed);
     }
 
@@ -87,14 +87,13 @@ public sealed partial class UtermServer
                 }
                 catch (Exception) when (limit.IsCancellationRequested)
                 {
-                    return NotInTime(target.TargetId);
+                    return NotInTime();
                 }
                 catch (Exception ex) when (ex is not GraphicalTargetException)
                 {
                     GuiLog.Info("gui_attach_egress_blocked", new Dictionary<string, object?>
                     {
-                        ["target"] = target.TargetId,
-                        ["reason"] = ex.Message,
+                        ["error"] = ex.GetType().Name,
                     });
                     return BridgeError(403, AttachEgressRefused);
                 }
@@ -108,14 +107,13 @@ public sealed partial class UtermServer
                 }
                 catch (Exception) when (limit.IsCancellationRequested)
                 {
-                    return NotInTime(target.TargetId);
+                    return NotInTime();
                 }
                 catch (Exception ex)
                 {
                     GuiLog.Info("gui_attach_rfb_failed", new Dictionary<string, object?>
                     {
-                        ["target"] = target.TargetId,
-                        ["error"] = ex.Message,
+                        ["error"] = ex.GetType().Name,
                     });
                     return BridgeError(502, AttachRfbFailed);
                 }
@@ -145,9 +143,7 @@ public sealed partial class UtermServer
         {
             GuiLog.Error("gui_attach_failed", new Dictionary<string, object?>
             {
-                ["worker_id"] = workerId,
-                ["target"] = targetId,
-                ["error"] = ex.Message,
+                ["error"] = ex.GetType().Name,
             });
             return BridgeError(500, AttachFailed);
         }

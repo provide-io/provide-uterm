@@ -440,7 +440,7 @@ public static class ManagerProgram
         }
 
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager");
-        log.Info("uterm-manager listening", new Dictionary<string, object?> { ["url"] = server.BaseAddress?.ToString() });
+        log.Info("uterm-manager listening");
         // Interactive wait: production blocks on Ctrl-C; tests assign WaitForCancel.
         if (!args.Contains("--once")) await Task.Run(WaitForCancel).ConfigureAwait(false);
         return 0;

@@ -59,7 +59,7 @@ public sealed partial class UtermServer
         app.UseMiddleware<RequestBodyLimit>();
         app.UseMiddleware<WebOriginsMiddleware>(
             _deps.Config.Server.AllowedOrigins,
-            (string line) => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn(line));
+            (string _) => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn("websocket_origin_rejected"));
         UseFrameworkRefusalBodies(app);
         WatchOpenDoors(app);
         JudgePasses(app);

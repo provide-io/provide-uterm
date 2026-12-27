@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Provide.Telemetry;
 using Provide.Uterm.Manager;
 using Provide.Uterm.Server;
+using Provide.Uterm.ServerConfig;
+using FileIoHelpers = Provide.Uterm.FileIo.FileIo;
 using Provide.Uterm.Tests.Coverage100;
 
 namespace Provide.Uterm.Tests.Server;
@@ -29,6 +31,95 @@ public sealed class TelemetryPrivacyTests
         if (matched) context.SetEndpoint(new RouteEndpoint(_ => Task.CompletedTask,
             RoutePatternFactory.Parse(Template), 0, EndpointMetadataCollection.Empty, Canary));
         return context;
+    }
+
+    [Fact]
+    public async Task Startup_warnings_preserve_the_configuration_name_but_omit_session_and_address()
+    {
+        var record = await CaptureAsync(async () =>
+        {
+            var cfg = UtermServerConfig.Default();
+            cfg.Server.Host = "127.0.0.1";
+            cfg.Auth.Mode = "header";
+            cfg.Auth.HeaderModeAcknowledged = true;
+            cfg.Auth.TrustedProxyIps = ["192.0.2.101"];
+            cfg.Auth.WorkerBearerToken = "synthetic-worker";
+            cfg.Unserved = [new("sessions.created_at", new(SettingKind.Text, SettingHandling.Warned), Canary)];
+            var (server, _) = ServerFactory.CreateFromConfig(cfg);
+            await server.DisposeAsync();
+            var manager = new ManagerConfig { Host = Canary };
+            Assert.Null(ManagerAuth.TokenFor(manager, key => key == "UTERM_MANAGER_ALLOW_UNAUTHENTICATED" ? "1" : null));
+        });
+        Assert.Contains("sessions.created_at", record);
+        Assert.Contains("api_token_auth_disabled", record);
+        Assert.Contains("auth_mode=header", record);
+        Assert.DoesNotContain("192.0.2.101", record);
+        Assert.DoesNotContain(Canary, record);
+    }
+
+    [Fact]
+    public async Task Hub_diagnostics_keep_known_categories_and_drop_identifiers_and_untrusted_fields()
+    {
+        var cfg = UtermServerConfig.Default();
+        cfg.Server.Host = "127.0.0.1";
+        cfg.Server.Port = 0;
+        cfg.Auth.Mode = "jwt";
+        cfg.Auth.JwtPublicKeyPem = new string('a', 48);
+        cfg.Auth.WorkerBearerToken = "synthetic-worker";
+        var (server, _) = ServerFactory.CreateFromConfig(cfg);
+        await using (server)
+        {
+            var record = await CaptureAsync(() =>
+            {
+                var hub = server.HubForTests;
+                hub.Log("warning", $"tunnel_bad_http_frame worker_id={Canary} error={Canary}");
+                hub.Log("error", $"webhook_auth_failed url=https://example.invalid/{Canary}");
+                hub.Log("warning", Canary);
+                hub.EmitTelemetry("rate_limit.triggered", Canary, Canary, Canary,
+                    new() { ["client_id"] = Canary, ["limit_type"] = "rest_acquire", ["other"] = Canary });
+                hub.EmitTelemetry("auth.denied", Canary, metadata: new() { ["status"] = 403, ["reason"] = Canary });
+                hub.EmitTelemetry("hijack.expired", Canary, metadata: new() { ["hijack_type"] = "dashboard" });
+                hub.EmitTelemetry("session.registered", Canary, metadata: new() { ["session_type"] = "browser" });
+                hub.EmitTelemetry("session.disconnected", Canary);
+                hub.EmitTelemetry(Canary, Canary, metadata: new()
+                {
+                    ["status"] = Canary, ["limit_type"] = Canary, ["session_type"] = Canary, ["hijack_type"] = Canary,
+                });
+                return Task.CompletedTask;
+            });
+            foreach (var expected in new[] { "tunnel_bad_http_frame", "webhook_auth_failed", "rate_limit.triggered",
+                "rest_acquire", "403", "dashboard", "browser", "session.disconnected" })
+                Assert.Contains(expected, record);
+            Assert.DoesNotContain(Canary, record);
+        }
+    }
+
+    [Fact]
+    public async Task Private_file_warning_omits_path_and_exception_text()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var directory = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(directory.FullName, Canary);
+        var original = FileIoHelpers.ApplyUnixFileMode;
+        try
+        {
+            await File.WriteAllTextAsync(path, "");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.OtherRead);
+            FileIoHelpers.ApplyUnixFileMode = (_, _) => throw new UnauthorizedAccessException(Canary);
+            var record = await CaptureAsync(() =>
+            {
+                FileIoHelpers.KeepToOwner(path);
+                return Task.CompletedTask;
+            });
+            Assert.Contains("others_may_use_private_file", record);
+            Assert.Contains(nameof(UnauthorizedAccessException), record);
+            Assert.DoesNotContain(Canary, record);
+        }
+        finally
+        {
+            FileIoHelpers.ApplyUnixFileMode = original;
+            directory.Delete(true);
+        }
     }
 
     [Fact]

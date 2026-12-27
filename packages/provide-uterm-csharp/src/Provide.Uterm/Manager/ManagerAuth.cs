@@ -84,6 +84,6 @@ internal static class ManagerAuth
             "api_token_auth_disabled",
             new Dictionary<string, object?>
             {
-                ["hint"] = $"Set {TokenEnvVar} to enable", ["reason"] = reason, ["bind_host"] = config.Host,
+                ["hint"] = $"Set {TokenEnvVar} to enable", ["reason"] = reason,
             }));
 }
