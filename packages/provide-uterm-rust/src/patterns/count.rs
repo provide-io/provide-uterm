@@ -381,3 +381,264 @@ struct Repeat {
     /// It gives nothing back.
     one_way: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    // Reason: tests assert exact whole-number step counts and expect successful calculations.
+    #![allow(clippy::expect_used, clippy::float_cmp)]
+
+    use super::*;
+
+    fn counter(groups: &[Option<Width>]) -> Count<'_> {
+        Count {
+            groups,
+            unlimited: UNLIMITED,
+            max_steps: MAX_STEPS,
+            lines: true,
+            again: 0,
+        }
+    }
+
+    fn letter(c: char) -> Part {
+        Part::Literal(u32::from(c))
+    }
+
+    #[test]
+    fn a_boundary_costs_a_step_and_preserves_the_next_character() {
+        let next = After::THE_END.and_before(&letter('x'), Flags::NONE);
+        let edge = next.and_before(&Part::At(Place::WordEdge), Flags::NONE);
+        assert_eq!(edge.tried, 2.0);
+        assert_eq!(edge.first, next.first);
+        assert!(!edge.sure);
+
+        let reference = edge.and_before(&Part::Reference(1), Flags::NONE);
+        assert_eq!(reference.tried, 3.0);
+        assert_eq!(reference.first, Characters::EVERY);
+        assert!(!reference.sure);
+    }
+
+    #[test]
+    fn a_text_anchor_allows_a_single_long_search() {
+        let run = Part::Repeat {
+            least: 13_000,
+            most: 13_000,
+            possessive: false,
+            parts: vec![letter('x')],
+        };
+        assert_eq!(
+            check(std::slice::from_ref(&run), &[], Flags::NONE),
+            Err(Costly)
+        );
+        assert_eq!(
+            check(&[Part::At(Place::TextStart), run], &[], Flags::NONE),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_skippable_final_run_keeps_the_previous_character() {
+        let run = Part::Repeat {
+            least: 0,
+            most: 2,
+            possessive: false,
+            parts: vec![letter('x')],
+        };
+        let arrivals = Arrivals {
+            before: Characters::NEW_LINE,
+            ..Arrivals::ways(4.0, 2.0)
+        };
+        let (_, then) = counter(&[])
+            .sequence(&[run], Flags::NONE, arrivals, After::THE_END)
+            .expect("short run");
+        assert_eq!(then.count, 1.0);
+        assert_eq!(
+            then.before,
+            Characters::NEW_LINE | Characters::of(&letter('x'), Flags::NONE)
+        );
+    }
+
+    #[test]
+    fn lookahead_charges_each_arrival_without_consuming_input() {
+        let mut count = counter(&[]);
+        let look = Part::Look {
+            behind: false,
+            parts: vec![letter('x')],
+        };
+        let arrivals = Arrivals::ways(4.0, 2.0);
+        let (steps, then) = count
+            .part(&look, Flags::NONE, arrivals, After::THE_END)
+            .expect("short lookahead");
+        assert_eq!(steps, 12.0);
+        assert_eq!(then.count, arrivals.count);
+        assert_eq!(then.crowd, arrivals.crowd);
+        assert_eq!(count.again, 0);
+    }
+
+    #[test]
+    fn line_searches_can_cross_a_newline_once_outside_repetition() {
+        let newline = letter('\n');
+        let mut count = counter(&[]);
+        assert!(count
+            .part(
+                &newline,
+                Flags::NONE,
+                Arrivals::ways(1.0, 1.0),
+                After::THE_END
+            )
+            .is_ok());
+        assert!(count
+            .again_and_again(&[newline], Flags::NONE, After::THE_END)
+            .is_err());
+    }
+
+    #[test]
+    fn only_line_searches_limit_references_to_one_character() {
+        let groups = [
+            None,
+            Some(Width {
+                low: 1.0,
+                high: 1.0,
+            }),
+            Some(Width {
+                low: 2.0,
+                high: 2.0,
+            }),
+        ];
+        let mut count = counter(&groups);
+        let mut reference = |lines, number| {
+            count.lines = lines;
+            count
+                .part(
+                    &Part::Reference(number),
+                    Flags::NONE,
+                    Arrivals::ways(2.0, 1.0),
+                    After::THE_END,
+                )
+                .map(|(steps, _)| steps)
+        };
+        assert_eq!(reference(true, 0), Ok(0.0));
+        assert_eq!(reference(true, 1), Ok(2.0));
+        assert_eq!(reference(true, 2), Err(Costly));
+        assert_eq!(reference(false, 2), Ok(4.0));
+    }
+
+    #[test]
+    fn alternatives_charge_both_branches_and_the_following_step() {
+        let ways = [vec![letter('x')], vec![letter('y'), letter('z')]];
+        let (steps, then) = counter(&[])
+            .one_of(&ways, Flags::NONE, Arrivals::ways(1.0, 1.0), After::THE_END)
+            .expect("disjoint alternatives");
+        assert_eq!(steps, 4.0);
+        assert_eq!(then.count, 1.0);
+        assert_eq!(then.crowd, 1.0);
+    }
+
+    fn pair_cost(after: After, one_way: bool) -> (f64, Arrivals) {
+        let repeat = Repeat {
+            least: 2.0,
+            most: 5.0,
+            one_way,
+        };
+        counter(&[])
+            .repeat(
+                repeat,
+                &[letter('x'), letter('y')],
+                Flags::NONE,
+                Arrivals::ways(3.0, 2.0),
+                after,
+            )
+            .expect("a bounded pair")
+    }
+
+    #[test]
+    fn a_pair_can_give_back_repetitions_only_when_the_suffix_overlaps() {
+        // Each pair costs two characters and two steps to restart.
+        let (steps, then) = pair_cost(After::THE_END, false);
+        assert_eq!(steps, 44.0);
+        assert_eq!(then.count, 1.0);
+
+        let overlap = After::THE_END.and_before(&letter('x'), Flags::NONE);
+        let (steps, then) = pair_cost(overlap, false);
+        assert_eq!(steps, 60.0);
+        // Three arrivals can each stop after two, three, four or five pairs.
+        assert_eq!(then.count, 12.0);
+        assert_eq!(then.crowd, 12.0);
+
+        let distinct = After::THE_END.and_before(&letter('z'), Flags::NONE);
+        for (after, one_way) in [(distinct, false), (overlap, true)] {
+            let (steps, then) = pair_cost(after, one_way);
+            assert_eq!(steps, 75.0);
+            assert_eq!(then.count, 3.0);
+        }
+    }
+
+    #[test]
+    fn repeated_overlapping_choices_count_each_possible_stop() {
+        let repeat = Repeat {
+            least: 2.0,
+            most: 4.0,
+            one_way: false,
+        };
+        let choices = Part::Branch(vec![vec![letter('x')], vec![letter('x'), letter('y')]]);
+        let after = After::THE_END.and_before(&letter('z'), Flags::NONE);
+        let (steps, then) = counter(&[])
+            .repeat(
+                repeat,
+                &[choices],
+                Flags::NONE,
+                Arrivals::ways(3.0, 2.0),
+                after,
+            )
+            .expect("bounded alternatives");
+        // Four rounds of two choices or stopping, from three arrivals.
+        // The logarithmic estimate may round by a few units in the last place.
+        assert!((then.count - 243.0).abs() < 1e-9);
+        assert!((steps - 1944.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn optional_newline_is_distinct_from_repeated_line_crossings() {
+        let mut repeat = Repeat {
+            least: 0.0,
+            most: 1.0,
+            one_way: false,
+        };
+        let run = |repeat| {
+            counter(&[]).repeat_single(
+                repeat,
+                Characters::NEW_LINE,
+                Arrivals::ways(1.0, 1.0),
+                After::THE_END,
+            )
+        };
+        assert!(run(repeat).is_ok());
+        repeat.most = 2.0;
+        assert!(run(repeat).is_err());
+    }
+
+    #[test]
+    fn non_overlapping_runs_share_a_single_span_per_crowd() {
+        let repeat = Repeat {
+            least: 2.0,
+            most: 10.0,
+            one_way: false,
+        };
+        let arrivals = Arrivals {
+            before: Characters::NEW_LINE,
+            ..Arrivals::ways(5.0, 2.0)
+        };
+        let mut count = counter(&[]);
+        count.unlimited = 10.0;
+        let x = Characters::of(&letter('x'), Flags::NONE);
+        let overlap = After::THE_END.and_before(&letter('x'), Flags::NONE);
+        let (steps, then) = count
+            .repeat_single(repeat, x, arrivals, overlap)
+            .expect("bounded span");
+        assert_eq!(steps, 25.0);
+        assert_eq!(then.count, 25.0);
+        let (steps, _) = count
+            .repeat_single(repeat, x, arrivals, After::THE_END)
+            .expect("final span");
+        assert_eq!(steps, 20.0);
+    }
+}

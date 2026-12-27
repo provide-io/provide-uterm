@@ -12,7 +12,7 @@ use serde_json::json;
 use super::*;
 
 /// The corpus's users.
-struct Passwd(Map<String, Value>);
+pub(super) struct Passwd(pub(super) Map<String, Value>);
 
 impl Passwd {
     fn find(&self, found: impl Fn(&str, &Value) -> bool) -> Option<UserRecord> {

@@ -297,3 +297,49 @@ code = "self.kinds |= LETTERS | OTHERS;"
 original = "|"
 replacement = "^"
 reason = "LETTERS is bit 1 and OTHERS is bit 3. Their union and exclusive union both give the mask 10."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::advance"
+code = "self.index += 1;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "Multiplying the initial index of zero by one leaves it at zero. The parser reads the first literal forever."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::advance"
+code = "self.index += 1;"
+original = "+="
+replacement = "-="
+occurrence = 2
+hangs = true
+reason = "At a backslash the first advance adds one and the second subtracts one. The parser reads the same escaped literal forever."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::position"
+code = "self.index - self.next.map_or(0, Token::length)"
+original = "<body>"
+replacement = "0"
+hangs = true
+reason = "On a literal brace at index zero the fallback in repeat resets the cursor to zero, reading the same brace forever."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::position"
+code = "self.index - self.next.map_or(0, Token::length)"
+original = "<body>"
+replacement = "1"
+hangs = true
+reason = "On a literal brace at index one the fallback in repeat resets the cursor to one, reading the same brace forever."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::ways"
+code = "if !self.takes('|')? {"
+original = "!"
+replacement = ""
+hangs = true
+reason = "At the end of the pattern takes returns false. Without negation the alternatives loop keeps reading empty sequences at the same position."
