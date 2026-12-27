@@ -16,7 +16,6 @@ from pydantic import BaseModel, Field
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
 from provide.uterm.server._net import EgressRoute
-from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.tracing import inject_trace_context
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
@@ -352,8 +351,8 @@ class WebhookTelemetrySink(_GovernanceWebhook):
         while self._queue:
             try:
                 await self._send(*self._queue.popleft())
-            except Exception as exc:
-                _sink_logger.debug("telemetry_sink_error url=%s: %s", display_url(self.url), _http.error_text(exc))
+            except Exception:
+                _sink_logger.debug("telemetry_sink_error")
 
     async def drain(self) -> None:
         """Wait, for at most the webhook's timeout, until what was reported is delivered or lost."""

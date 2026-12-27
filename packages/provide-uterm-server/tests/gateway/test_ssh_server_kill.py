@@ -73,7 +73,7 @@ def test_one_connection_too_many_is_cut_off_and_said() -> None:
     connection, conn = _connection(doorway=doorway)
     with mock.patch.object(ssh_server, "logger") as logger:
         connection.connection_made(conn)
-    assert logger.mock_calls == [mock.call.warning("gateway_too_many_connections address=%s", ADDRESS)]
+    assert logger.mock_calls == [mock.call.warning("gateway_too_many_connections")]
     conn.abort.assert_called_once_with()
     # It was not let in, and so gives nothing back.
     connection.connection_lost(None)
@@ -105,14 +105,13 @@ async def test_a_key_opens_nothing_while_the_server_is_still_asked() -> None:
     assert await connection.validate_public_key("lobby", key) is True
 
 
-def test_a_login_is_written_down_with_where_it_is_from() -> None:
+def test_a_login_is_recorded_without_visitor_details() -> None:
     connection, conn = _connection()
     connection.connection_made(conn)
     connection._offered = "SHA256:" + "A" * 43
     with mock.patch.object(ssh_server, "logger") as logger:
         connection.auth_completed()
-    logged = "SHA256:" + "A" * 32 + "..."
-    assert logger.mock_calls == [mock.call.info("gateway_logged_in fingerprint=%s address=%s", logged, ADDRESS)]
+    assert logger.mock_calls == [mock.call.info("gateway_logged_in")]
 
 
 def test_a_shell_that_ends_makes_room_for_one() -> None:

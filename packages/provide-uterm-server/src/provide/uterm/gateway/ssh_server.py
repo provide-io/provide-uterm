@@ -21,7 +21,6 @@ from provide.telemetry import get_logger
 from provide.uterm.gateway._iac_negotiate import derive_colormode
 from provide.uterm.gateway.server_client import NoAnswerError, Visitor
 from provide.uterm.gateway.ssh_visit import visit, why_unanswered
-from provide.uterm.server.audit import legible_fingerprints
 from provide.uterm.server.ssh_key_text import SshKeyTextError, parse_public_key
 
 if TYPE_CHECKING:
@@ -155,7 +154,7 @@ class GatewayConnection(asyncssh.SSHServer):
         if self._doorway.come(address):
             self._address = address
         else:
-            logger.warning("gateway_too_many_connections address=%s", address)
+            logger.warning("gateway_too_many_connections")
             conn.abort()
 
     def connection_lost(self, exc: Exception | None) -> None:
@@ -205,8 +204,7 @@ class GatewayConnection(asyncssh.SSHServer):
     def auth_completed(self) -> None:
         self._fingerprint = self._offered
         self._doorway.logged_in(self._address)
-        logged = legible_fingerprints(self._fingerprint)
-        logger.info("gateway_logged_in fingerprint=%s address=%s", logged, self._address)
+        logger.info("gateway_logged_in")
 
     # --- the terminal ---
 

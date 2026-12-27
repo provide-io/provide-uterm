@@ -38,7 +38,6 @@ from provide.uterm.control_channel import (
 )
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.models import _safe_int
-from provide.uterm.server.connector_secrets import display_url
 
 logger = get_logger(__name__)
 # Optional: websockets.exceptions.InvalidURI — used to detect malformed URLs
@@ -215,7 +214,7 @@ class TermBridge:
                 try:
                     self._send_q.put_nowait({"type": "term", "data": chunk, "ts": time.time()})
                 except asyncio.QueueFull:
-                    logger.debug("term_bridge_drop worker_id=%s queue_full", self._worker_id)
+                    logger.debug("term_bridge_drop reason=queue_full")
                     break
             # Raw bytes stream on every chunk, but a SNAPSHOT — the only frame
             # carrying screen_hash, which is how a client detects that the screen
@@ -278,10 +277,10 @@ class TermBridge:
             await self._send_snapshot()
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception:
             # Publishing is best-effort: a failure here must not tear down the
             # bridge or surface as an unretrieved task exception.
-            logger.warning("term_bridge_snapshot_push_failed worker_id=%s: %s", self._worker_id, exc)
+            logger.warning("term_bridge_snapshot_push_failed")
         else:
             if not self._snapshot_push_stopped and self._screen_change_seq != seq_at_capture:
                 # Clear first: _schedule_snapshot_push refuses to arm while this
@@ -314,19 +313,11 @@ class TermBridge:
         Returns True if it is a permanent error (and sets ``_running`` to False).
         """
         if status in (401, 403, 404):
-            logger.error(
-                "term_bridge_permanent_error worker_id=%s status=%s — stopping reconnect",
-                self._worker_id,
-                status,
-            )
+            logger.error("term_bridge_permanent_error status=%d", status)
             self._running = False
             return True
         if _InvalidURI is not None and isinstance(exc, _InvalidURI):
-            logger.error(
-                "term_bridge_permanent_error worker_id=%s error=%s — malformed URL, stopping reconnect",
-                self._worker_id,
-                type(exc).__name__,
-            )
+            logger.error("term_bridge_permanent_error reason=invalid_uri")
             self._running = False
             return True
         return False
@@ -360,11 +351,11 @@ class TermBridge:
 
             from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
         except ImportError:  # pragma: no cover
-            logger.warning("term_bridge_no_websockets worker_id=%s", self._worker_id)
+            logger.warning("term_bridge_no_websockets")
             return
 
         url = _to_ws_url(self._manager_url, f"/ws/worker/{self._worker_id}/term")
-        logger.info("term_bridge_connecting worker_id=%s url=%s", self._worker_id, display_url(url))
+        logger.info("term_bridge_connecting")
 
         attempt = 0
         while self._running:
@@ -393,17 +384,12 @@ class TermBridge:
                     finally:
                         if getattr(ws, "close_code", None) == WORKER_REPLACED_CLOSE_CODE:
                             # Coming back would displace the other, and it this one, for ever.
-                            logger.warning("term_bridge_replaced worker_id=%s", self._worker_id)
+                            logger.warning("term_bridge_replaced")
                             self._running = False
             except asyncio.CancelledError:
                 return
             except Exception as exc:
-                logger.warning(
-                    "term_bridge_disconnected worker_id=%s error=%s attempt=%d",
-                    self._worker_id,
-                    exc,
-                    attempt,
-                )
+                logger.warning("term_bridge_disconnected attempt=%d", attempt)
                 # Permanent failures (auth rejected, wrong URL) will never resolve
                 # on their own — stop retrying immediately rather than backing off.
                 _status = getattr(exc, "status_code", None) or getattr(
@@ -427,20 +413,15 @@ class TermBridge:
             try:
                 try:
                     payload = _encode_bridge_frame(msg)
-                except Exception as exc:
+                except Exception:
                     # Serialization failure: skip the bad message rather than
                     # tearing down the connection and triggering reconnect churn.
-                    logger.warning("_send_loop serialization_error worker_id=%s: %s", self._worker_id, exc)
+                    logger.warning("term_bridge_serialization_error")
                     continue
                 try:
                     await ws.send(payload)
-                except Exception as exc:
-                    logger.warning(
-                        "_send_loop network_error worker_id=%s msg_type=%s: %s",
-                        self._worker_id,
-                        msg.get("type"),
-                        exc,
-                    )
+                except Exception:
+                    logger.warning("term_bridge_send_error")
                     raise  # propagate to _run to trigger reconnect
             finally:
                 # Always mark the item done — including on CancelledError — so
@@ -472,13 +453,8 @@ class TermBridge:
             if handler is not None:
                 try:
                     await handler(msg)
-                except Exception as exc:
-                    logger.warning(
-                        "term_bridge_custom_handler_error worker_id=%s mtype=%s: %s",
-                        self._worker_id,
-                        mtype,
-                        exc,
-                    )
+                except Exception:
+                    logger.warning("term_bridge_custom_handler_error")
 
     async def _recv_loop(self, ws: Any) -> None:
         decoder = ControlFrameDecoder(max_control_payload_bytes=self._max_ws_message_bytes)
@@ -486,13 +462,13 @@ class TermBridge:
             while self._running:
                 try:
                     raw = await ws.recv()
-                except Exception as exc:
-                    logger.debug("_recv_loop recv error worker_id=%s: %s", self._worker_id, exc)
+                except Exception:
+                    logger.debug("term_bridge_receive_error")
                     return
                 try:
                     events = decoder.feed(raw if isinstance(raw, str) else raw.decode("latin-1", errors="replace"))
-                except ControlFrameProtocolError as exc:
-                    logger.debug("_recv_loop bad stream worker_id=%s: %s", self._worker_id, exc)
+                except ControlFrameProtocolError:
+                    logger.debug("term_bridge_invalid_stream")
                     return
                 for event in events:
                     if isinstance(event, DataChunk):
@@ -542,16 +518,16 @@ class TermBridge:
             return
         try:
             await session.send(data)
-        except Exception as exc:
-            logger.debug("_send_keys failed: %s", exc)
+        except Exception:
+            logger.debug("term_bridge_send_keys_failed")
 
     async def _request_step(self) -> None:
         fn = getattr(self._worker, "request_step", None)
         if callable(fn):
             try:
                 await fn()
-            except Exception as exc:
-                logger.debug("_request_step failed: %s", exc)
+            except Exception:
+                logger.debug("term_bridge_request_step_failed")
 
     async def _set_size(self, cols: int, rows: int) -> None:
         session = getattr(self._worker, "session", None)
@@ -559,15 +535,15 @@ class TermBridge:
             return
         try:
             await session.set_size(cols, rows)
-        except Exception as exc:
-            logger.debug("_set_size failed: %s", exc)
+        except Exception:
+            logger.debug("term_bridge_set_size_failed")
 
     async def _set_hijacked(self, enabled: bool) -> None:
         fn = getattr(self._worker, "set_hijacked", None)
         if callable(fn):
             try:
                 await fn(enabled)
-            except Exception as exc:
-                logger.debug("_set_hijacked failed: %s", exc)
+            except Exception:
+                logger.debug("term_bridge_set_hijacked_failed")
         with contextlib.suppress(asyncio.QueueFull):
             self._send_q.put_nowait({"type": "status", "hijacked": enabled, "ts": time.time()})
