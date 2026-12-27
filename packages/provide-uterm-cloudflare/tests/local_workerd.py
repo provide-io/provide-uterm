@@ -41,18 +41,17 @@ FRAME_TIMEOUT_S = 10.0
 _POLL_S = 0.05
 _READY = re.compile(r"Ready on (http://[\d.]+:\d+)")
 
-#: Stands in for the telemetry package, which is not what is looked at here.
-_TELEMETRY = """
-import logging
-class _Span:
-    def __enter__(self): return self
-    def __exit__(self, *_args): return False
-    def set_attribute(self, *_args): pass
-class _Tracer:
-    def start_as_current_span(self, _name, **_options): return _Span()
-def get_tracer(_name): return _Tracer()
-def get_logger(name): return logging.getLogger(name)
-"""
+
+def stage_telemetry(modules: Path) -> None:
+    """Use the same installed packages as .ci/vendor_cf_worker.sh."""
+    import provide.telemetry
+    import structlog
+
+    skip = shutil.ignore_patterns("__pycache__", "*.pyc")
+    for package in (structlog, provide.telemetry):
+        source = Path(package.__file__).parent
+        destination = modules.joinpath(*package.__name__.split("."))
+        shutil.copytree(source, destination, ignore=skip, dirs_exist_ok=True)
 
 
 def _wrangler() -> Path:
@@ -81,8 +80,7 @@ def stage(folder: Path, frontend: Path | None = None) -> None:
     if frontend is not None:
         shutil.copytree(frontend, vendored / "uterm/server/frontend")
         shutil.copytree(frontend, folder / "src/provide/uterm/cloudflare/ui/static")
-    (vendored / "telemetry").mkdir()
-    (vendored / "telemetry/__init__.py").write_text(_TELEMETRY, encoding="utf-8")
+    stage_telemetry(vendored.parent)
     for package in (vendored, vendored / "uterm"):
         (package / "__init__.py").write_text("", encoding="utf-8")
 
