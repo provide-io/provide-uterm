@@ -46,3 +46,19 @@ def test_every_import_works_in_the_bundle(tmp_path: Path) -> None:
     command = [sys.executable, "-I", "-S", "-c", _IMPORT_EACH, str(tmp_path / "python_modules"), *sorted(modules)]
     ran = subprocess.run(command, capture_output=True, text=True, check=True, env={})
     assert ran.stdout == ""
+
+
+def test_bundle_runs_the_sdk_and_honors_opt_out(tmp_path: Path) -> None:
+    """A stub or a site-packages fallback cannot prove the bundle works."""
+    stage(tmp_path)
+    check = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from provide.telemetry import get_logger
+get_logger("worker").warning("worker_sdk_ready")
+"""
+    command = [sys.executable, "-I", "-S", "-c", check, str(tmp_path / "python_modules")]
+    for env in ({}, {"PROVIDE_CONSENT_LEVEL": "none"}, {"PROVIDE_SAMPLING_LOGS_RATE": "0"}):
+        ran = subprocess.run(command, capture_output=True, text=True, check=True, env=env)
+        assert ran.stdout == ""
+        assert ("worker_sdk_ready" in ran.stderr) is (not env)

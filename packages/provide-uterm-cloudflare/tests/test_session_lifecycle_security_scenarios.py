@@ -45,6 +45,7 @@ from cf_lifecycle_ws import (
     send_control,
     ws_url,
 )
+from local_workerd import stage_telemetry
 
 from provide.uterm.control_channel import encode_control_frame
 
@@ -156,20 +157,7 @@ def _prepare_worker_vendor_tree() -> None:
         '"""Minimal package initializer for the Cloudflare Python runtime."""\n',
         encoding="utf-8",
     )
-    telemetry = vendor_provide / "telemetry"
-    telemetry.mkdir(parents=True, exist_ok=True)
-    telemetry.joinpath("__init__.py").write_text(
-        "class _Span:\n"
-        "    def __enter__(self): return self\n"
-        "    def __exit__(self, *_args): return False\n"
-        "class _Tracer:\n"
-        "    def start_as_current_span(self, _name): return _Span()\n"
-        "def get_tracer(_name): return _Tracer()\n"
-        "def get_logger(_name):\n"
-        "    import logging\n"
-        "    return logging.getLogger(_name)\n",
-        encoding="utf-8",
-    )
+    stage_telemetry(vendor_provide.parent)
     (PACKAGE_ROOT / ".venv-workers").mkdir(exist_ok=True)
     workers_py_version = importlib.metadata.version("workers-py")
     (PACKAGE_ROOT / ".venv-workers/.synced").write_text(workers_py_version, encoding="utf-8")
