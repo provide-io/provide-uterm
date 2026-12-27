@@ -11,6 +11,8 @@ namespace Provide.Uterm.Defaults;
 /// </summary>
 public static class TerminalDefaults
 {
+    public const int OwnerOnlyCaptureSocketMode = 384; // 0o600
+    public const int OwnerAndGroupCaptureSocketMode = 432; // 0o660
     public const int PreviousKeepDays = 0;
     public const int PreviousScrollbackLines = 1000;
     public const int MaxPreviousKeepDays = 3650;
