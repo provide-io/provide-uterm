@@ -79,7 +79,7 @@ class ForeignPageGate:
         if refusal is None:
             await self._app(scope, receive, send)
             return
-        logger.warning("foreign_page_refused", reason=refusal, path=scope["path"])
+        logger.warning("foreign_page_refused", reason=refusal)
         if scope["type"] == "websocket":
             # Not accepted yet: the peer sees the 403 of a failed handshake.
             await send({"type": "websocket.close", "code": 4403, "reason": refusal})

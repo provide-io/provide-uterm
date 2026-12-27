@@ -95,7 +95,7 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 		handler = auth.Wrap(handler)
 	}
 	handler = bodylimit.Wrap(corsMiddleware(origins, handler))
-	handler = refuseForeignPages(origins, admitsAnybodyHere(cfg.AuthTokenEnvVar, getenv), handler)
+	handler = refuseForeignPages(origins, admitsAnybodyHere(cfg.AuthTokenEnvVar, getenv), handler, getLogger("provide.uterm.manager.foreign_pages"))
 
 	m.LoadState()
 	return s, handler, nil

@@ -94,7 +94,7 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 	body := canonicalJSON(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	if err != nil {
-		g.failed(err)
+		g.failed()
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -105,7 +105,7 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 	}
 	answer, err := g.client.Exchange(req)
 	if err != nil {
-		g.failed(err)
+		g.failed()
 		return false
 	}
 	if answer.Status != http.StatusOK || !g.verifies(answer) {
@@ -113,7 +113,7 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 	}
 	var decoded map[string]any
 	if err := boundedjson.Unmarshal(answer.Body, &decoded); err != nil {
-		g.failed(err)
+		g.failed()
 		return false
 	}
 	allow, _ := decoded["allow"].(bool)
@@ -128,6 +128,6 @@ func (g *WebhookAgentSpawnPolicyGate) verifies(answer egress.Answer) bool {
 		answer.Header.Get("X-Uterm-Signature"), answer.Header.Get("X-Uterm-Timestamp"), serverauth.DefaultMaxAgeS, &now)
 }
 
-func (g *WebhookAgentSpawnPolicyGate) failed(err error) {
-	g.logger.Warn("spawn_policy_webhook_failed", "url", egress.DisplayURL(g.url), "error", egress.ErrorText(err))
+func (g *WebhookAgentSpawnPolicyGate) failed() {
+	g.logger.Warn("spawn_policy_webhook_failed")
 }

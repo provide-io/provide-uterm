@@ -89,10 +89,7 @@ pub(super) async fn refuse_foreign_pages(
     let Some(refusal) = gate.refusal(request.headers()) else {
         return next.run(request).await;
     };
-    log::warn(
-        "foreign_page_refused",
-        json!({"reason": refusal, "path": request.uri().path()}),
-    );
+    log::warn("foreign_page_refused", json!({}));
     error_response(StatusCode::FORBIDDEN, refusal)
 }
 

@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearEgressCache } from "../egress/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, loadSpec } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { type SpawnWebhook, webhookPolicy } from "./spawn-policy.ts";
@@ -89,12 +89,27 @@ describe("the webhook that is asked before an agent is started", () => {
     expect((await ask({ secret: golden.spawn_policy_signed.secret })).allowed).toBe(allowed);
   });
 
+  it("keeps the policy destination out of diagnostics", async () => {
+    const { path, policy_event } = loadSpec<{ path: string; policy_event: string }>("manager_diagnostics.json");
+    const { logger, events } = recording();
+    const policy = webhookPolicy({
+      url: `https://policy.example${path}`,
+      logger,
+      timeoutS: 2,
+      secret: "",
+      now: () => 0,
+    });
+    expect(await policy({ ...QUESTION, raw_config: { since: new Date(0) } })).toBe(false);
+    expect(events(policy_event)).toEqual([{}]);
+    expect(wire.arrived).toEqual([]);
+  });
+
   it("says no when it cannot be asked, and does not say its secrets", async () => {
     const url = "https://ops:hunter2@169.254.169.254/in?key=hunter2"; // pragma: allowlist secret
     const { allowed, failures } = await ask({ url });
     expect(allowed).toBe(false);
     expect(failures).toHaveLength(1);
-    expect(JSON.stringify(failures)).toContain("metadata");
+    expect(failures).toEqual([{}]);
     expect(JSON.stringify(failures)).not.toContain("hunter2");
   });
 

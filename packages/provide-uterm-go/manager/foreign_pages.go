@@ -6,6 +6,7 @@
 package manager
 
 import (
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -38,15 +39,14 @@ func admitsAnybodyHere(tokenEnvVar string, getenv func(string) string) bool {
 // With onlyThisMachine a request has to be for a name of this machine: without a token,
 // being here is all that lets somebody in, and a site whose name is pointed at this
 // machine has its pages ask from it. Port of ForeignPageGate.
-func refuseForeignPages(allowedOrigins []string, onlyThisMachine bool, next http.Handler) http.Handler {
+func refuseForeignPages(allowedOrigins []string, onlyThisMachine bool, next http.Handler, logger *slog.Logger) http.Handler {
 	allowed := map[string]bool{}
 	for _, origin := range allowedOrigins {
 		allowed[normalizedOrigin(origin)] = true
 	}
-	logger := getLogger("provide.uterm.manager.foreign_pages")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if refusal := foreignPage(r, allowed, onlyThisMachine); refusal != "" {
-			logger.Warn("foreign_page_refused", "reason", refusal, "path", r.URL.Path)
+			logger.Warn("foreign_page_refused", "reason", refusal)
 			jsonError(w, http.StatusForbidden, refusal)
 			return
 		}

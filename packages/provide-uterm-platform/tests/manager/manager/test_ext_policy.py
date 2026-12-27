@@ -253,9 +253,7 @@ async def test_webhook_policy_gate_waits_no_longer_than_its_timeout(monkeypatch)
     gate = WebhookAgentSpawnPolicyGate(f"http://user:hunter2@{host}/spawn", timeout_s=0.2)
     assert await asyncio.wait_for(gate.intercept_spawn("a1", "c", {}), timeout=10) is False
     server.close()
-    warning.assert_called_once_with(
-        "spawn_policy_webhook_failed url=%s error=%s", f"http://***@{host}/spawn", "timed out"
-    )
+    warning.assert_called_once_with("spawn_policy_webhook_failed")
 
 
 def test_the_proxy_setting_is_checked_and_shown_without_its_credentials():

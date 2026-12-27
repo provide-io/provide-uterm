@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -22,7 +23,19 @@ from unittest.mock import patch
 
 async def main(case):
     marker = "private-fixture-value"
-    if case == "replay":
+    if case == "manager":
+        from unittest.mock import AsyncMock
+        from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
+        from provide.uterm.manager.foreign_pages import ForeignPageGate
+        marker, path = sys.argv[2:]
+        send = AsyncMock()
+        gate = ForeignPageGate(AsyncMock(), allowed_origins=[], only_this_machine=False)
+        await gate({"type": "http", "path": path, "headers": [(b"origin", b"null")]}, AsyncMock(), send)
+        assert send.await_args_list[0].args[0]["status"] == 403
+        policy = WebhookAgentSpawnPolicyGate("https://policy.invalid" + path)
+        with patch("provide.uterm.manager.ext._http.send_checked", side_effect=TimeoutError(marker)):
+            assert not await policy.intercept_spawn(marker, path, {})
+    elif case == "replay":
         from provide.uterm.replay.viewer import replay_log
         path = Path(marker)
         path.write_text("incomplete", encoding="utf-8")
@@ -50,6 +63,7 @@ asyncio.run(main(sys.argv[1]))
 @pytest.mark.parametrize(
     ("case", "event"),
     [
+        ("manager", "manager"),
         ("replay", "replay_log"),
         ("file", "others_may_use_private_file"),
         ("pam", "pam_notify_listener"),
@@ -57,8 +71,9 @@ asyncio.run(main(sys.argv[1]))
     ],
 )
 def test_diagnostic_keeps_the_event_private_fields_stay_local(tmp_path: Path, case: str, event: str) -> None:
+    fixture = json.loads((Path(__file__).resolve().parents[2] / "spec/manager_diagnostics.json").read_text())
     result = subprocess.run(
-        [sys.executable, "-c", _PROBE, case],
+        [sys.executable, "-c", _PROBE, case, fixture["marker"], fixture["path"]],
         env={
             "HOME": str(tmp_path),
             "XDG_CACHE_HOME": str(tmp_path),
@@ -76,7 +91,13 @@ def test_diagnostic_keeps_the_event_private_fields_stay_local(tmp_path: Path, ca
         check=True,
     )
     assert result.stdout == ""
-    assert event in result.stderr
+    if case == "manager":
+        assert fixture["policy_event"] in result.stderr
+        assert fixture["refusal_event"] in result.stderr
+        assert fixture["marker"] not in result.stderr
+        assert "policy.invalid" not in result.stderr
+    else:
+        assert event in result.stderr
     assert "private-fixture-value" not in result.stderr
 
 
