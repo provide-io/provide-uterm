@@ -55,6 +55,7 @@ CORE = (
     "controlchannel",
     "deckmux",
     "frames",
+    "patterns",
     "policy",
     "processgroup",
     "redaction",

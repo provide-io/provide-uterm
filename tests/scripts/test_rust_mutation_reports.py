@@ -4,6 +4,8 @@
 
 import json
 import runpy
+import tomllib
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -40,3 +42,16 @@ def test_score(tmp_path: Path, selected: list[str], reported: list[str], log: st
     if expected == 0:
         assert score(keys, set(selected)) == 0
         assert score(keys, set()) == 1
+
+
+def test_reviewed_files_remain_in_mutation_scope() -> None:
+    gate = runpy.run_path(str(GATE))
+    globs = tomllib.loads(gate["CONFIG"].read_text(encoding="utf-8"))["examine_globs"]
+    reviewed = {key[0] for key in gate["load_allowlist"]()}
+    assert not {path for path in reviewed if not any(fnmatchcase(path, glob) for glob in globs)}
+
+
+def test_patterns_run_in_core_slice() -> None:
+    gate = runpy.run_path(str(GATE))
+    assert gate["part_of"]("src/patterns/**") == "core"
+    assert gate["part_of"]("src/patterns/parse.rs") == "core"

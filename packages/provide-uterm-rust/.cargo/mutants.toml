@@ -20,6 +20,7 @@ examine_globs = [
     "src/hub/input_reservation.rs",
     "src/hub/lease*.rs",
     "src/hub/reservation.rs",
+    "src/patterns/**",
     "src/policy/**",
     "src/processgroup.rs",
     "src/redaction/**",
