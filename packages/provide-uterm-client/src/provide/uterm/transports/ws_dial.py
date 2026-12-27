@@ -59,6 +59,19 @@ def _readable(url: str) -> bool:
     return True
 
 
+def upgrade_refusal(error: Exception) -> str | None:
+    """Describe an upgrade refusal using only the numeric HTTP status."""
+    cause = error.__cause__ if isinstance(error, SecurityError) else error
+    if not isinstance(cause, InvalidStatus):
+        return None
+    status = cause.response.status_code
+    if type(status) is not int or not 100 <= status <= 599:
+        return None
+    if 300 <= status < 400:
+        return f"WebSocket upgrade redirect refused: HTTP {status}"
+    return f"HTTP {status}"
+
+
 def _refuse_redirect(exc: InvalidStatus) -> None:
     """Say which status it was, and not where it leads: that is the other side's to choose."""
     status = exc.response.status_code

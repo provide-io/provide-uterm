@@ -50,3 +50,33 @@ async def test_so_is_the_proxy_the_environment_names(monkeypatch: pytest.MonkeyP
             pytest.fail("there is no such proxy")
     assert str(refused.value) == "http://proxy.example:1/path isn't a valid proxy: path is meaningless"
     assert _PASSWORD not in _said_by(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (99, None),
+        (100, "HTTP 100"),
+        (299, "HTTP 299"),
+        (300, "WebSocket upgrade redirect refused: HTTP 300"),
+        (399, "WebSocket upgrade redirect refused: HTTP 399"),
+        (400, "HTTP 400"),
+        (599, "HTTP 599"),
+        (600, None),
+        ("private-status", None),
+    ],
+)
+def test_upgrade_diagnostics_are_built_only_from_valid_http_statuses(status: int | str, expected: str | None) -> None:
+    from unittest.mock import MagicMock
+
+    from websockets.exceptions import InvalidStatus, SecurityError
+
+    from provide.uterm.transports.ws_dial import upgrade_refusal
+
+    response = MagicMock(status_code=status, reason_phrase="private-reason")
+    refused = InvalidStatus(response)
+    wrapped = SecurityError("private-message")
+    wrapped.__cause__ = refused
+    assert upgrade_refusal(refused) == expected
+    assert upgrade_refusal(wrapped) == expected
+    assert upgrade_refusal(ValueError("private-message")) is None

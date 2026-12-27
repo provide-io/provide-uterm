@@ -349,7 +349,7 @@ class TermBridge:
         try:
             import websockets
 
-            from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
+            from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted, upgrade_refusal
         except ImportError:  # pragma: no cover
             logger.warning("term_bridge_no_websockets")
             return
@@ -389,7 +389,11 @@ class TermBridge:
             except asyncio.CancelledError:
                 return
             except Exception as exc:
-                logger.warning("term_bridge_disconnected attempt=%d", attempt)
+                refusal = upgrade_refusal(exc)
+                if refusal is None:
+                    logger.warning("term_bridge_disconnected attempt=%d", attempt)
+                else:
+                    logger.warning("term_bridge_disconnected attempt=%d reason=%s", attempt, refusal)
                 # Permanent failures (auth rejected, wrong URL) will never resolve
                 # on their own — stop retrying immediately rather than backing off.
                 _status = getattr(exc, "status_code", None) or getattr(
