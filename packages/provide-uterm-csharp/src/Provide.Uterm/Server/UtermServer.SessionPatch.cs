@@ -80,7 +80,7 @@ public sealed partial class UtermServer
         return StatusOrNotFound(sessionId, status);
     }
 
-    // The reference checks container shapes first, then values in model order.
+    // The reference collects connector_config before validating fields in model order.
     // Build the change without touching the live definition.
     private static string? ReadSessionPatch(string id, Dictionary<string, JsonElement> body,
         List<Action<SessionDefinition>> changes, out Dictionary<string, object?>? replacement)
@@ -96,18 +96,6 @@ public sealed partial class UtermServer
             changes.Add(def => def.ConnectorConfig = parsed);
         }
 
-        if (body.TryGetValue("tags", out var tags))
-        {
-            if (tags.ValueKind != JsonValueKind.Array || tags.EnumerateArray().Any(tag => tag.ValueKind != JsonValueKind.String))
-                return "tags must be a list of strings";
-            var labels = tags.EnumerateArray().Select(tag => tag.GetString()!).ToList();
-            changes.Add(def => def.Tags = labels);
-        }
-
-        if (body.TryGetValue("input_mode", out var mode) && mode.ValueKind != JsonValueKind.String)
-            return "input_mode must be 'open' or 'hijack'";
-        if (body.TryGetValue("visibility", out var visibility) && visibility.ValueKind != JsonValueKind.String)
-            return "visibility must be 'public', 'operator', or 'private'";
         if (body.TryGetValue("display_name", out var display))
         {
             if (display.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) return "Input should be a valid string";
@@ -115,9 +103,10 @@ public sealed partial class UtermServer
             changes.Add(def => def.DisplayName = string.IsNullOrEmpty(name) ? id : name);
         }
 
-        if (mode.ValueKind == JsonValueKind.String)
+        if (body.TryGetValue("input_mode", out var mode))
         {
-            var input = mode.GetString();
+            var input = mode.ValueKind == JsonValueKind.String ? mode.GetString() : null;
+            if (input is null) return $"Value error, invalid input_mode for {id}: {PatchValue(mode)}";
             if (input is not (InputModes.Open or InputModes.Hijack)) return $"Value error, invalid input_mode for {id}: {input}";
             changes.Add(def => def.InputMode = input);
         }
@@ -126,6 +115,15 @@ public sealed partial class UtermServer
         {
             if (ReadFlag(start, out var enabled) is { } invalid) return invalid;
             changes.Add(def => def.AutoStart = enabled);
+        }
+
+        if (body.TryGetValue("tags", out var tags))
+        {
+            if (tags.ValueKind != JsonValueKind.Array) return "Input should be a valid list";
+            if (tags.EnumerateArray().Any(tag => tag.ValueKind != JsonValueKind.String))
+                return "Input should be a valid string";
+            var labels = tags.EnumerateArray().Select(tag => tag.GetString()!).ToList();
+            changes.Add(def => def.Tags = labels);
         }
 
         if (body.TryGetValue("recording_enabled", out var recording))
@@ -141,8 +139,10 @@ public sealed partial class UtermServer
             changes.Add(def => def.Owner = owner.GetString());
         }
 
-        if (visibility.ValueKind == JsonValueKind.String)
+        if (body.TryGetValue("visibility", out var visibility))
         {
+            if (visibility.ValueKind != JsonValueKind.String)
+                return $"Value error, invalid visibility for {id}: {PatchValue(visibility)}";
             var access = visibility.GetString();
             if (access is not ("private" or "operator" or "public")) return $"Value error, invalid visibility for {id}: '{access}'";
             changes.Add(def => def.Visibility = access);
@@ -150,6 +150,14 @@ public sealed partial class UtermServer
 
         return null;
     }
+
+    private static string PatchValue(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Null => "None",
+        JsonValueKind.True => "True",
+        JsonValueKind.False => "False",
+        _ => value.GetRawText(),
+    };
 
     private static string? ReadFlag(JsonElement value, out bool enabled)
     {
