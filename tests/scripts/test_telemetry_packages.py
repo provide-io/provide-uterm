@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import tomllib
 from pathlib import Path
 
@@ -54,3 +55,24 @@ def test_application_logs_use_the_sdk() -> None:
             if any(name.split(".")[0] in {"logging", "structlog"} for name in modules):
                 bypasses.append(source.relative_to(ROOT).as_posix())
     assert not bypasses
+
+
+def test_all_javascript_distributions_resolve_the_same_sdk() -> None:
+    packages = json.loads((ROOT / "package-lock.json").read_text())["packages"]
+    name = "@provide-io/telemetry"
+    installed = [entry["version"] for path, entry in packages.items() if path.endswith(f"node_modules/{name}")]
+    assert installed == [VERSION]
+    for suffix in ("ts", "frontend", "app"):
+        directory = f"packages/provide-uterm-{suffix}"
+        metadata = json.loads((ROOT / directory / "package.json").read_text())
+        assert metadata["dependencies"][name] == VERSION
+        assert packages[directory]["dependencies"][name] == VERSION
+
+
+def test_go_and_dotnet_declare_the_same_sdk() -> None:
+    go = PACKAGES / "provide-uterm-go"
+    module = f"github.com/provide-io/provide-telemetry/go v{VERSION}"
+    assert any(row.strip() == module for row in (go / "go.mod").read_text().splitlines())
+    assert any(row.startswith(f"{module} h1:") for row in (go / "go.sum").read_text().splitlines())
+    props = (PACKAGES / "provide-uterm-csharp/Directory.Build.props").read_text()
+    assert f'<PackageReference Include="Provide.Telemetry" Version="{VERSION}"' in props

@@ -300,6 +300,22 @@ port or `--validate-only` to check the fixtures without starting any clients.
 Changes to a limit should include examples on both sides of the boundary and
 a check of what happens to the connection after rejection.
 
+### Request telemetry
+
+All five hosted servers use the published provide-telemetry 0.12.0 SDK.
+The [shared trace cases](../spec/telemetry_trace.json) cover one version-00
+`traceparent`, nonzero lowercase hexadecimal trace and span IDs, and two
+lowercase hexadecimal flag digits. Missing, repeated or invalid headers leave
+the request uncorrelated. Each request has its own context. Vendor state and
+baggage from the caller stay out of it. Access logs use the route template
+or a fixed fallback. They omit raw paths, query strings and caller request IDs.
+
+The security check runs the trace cases in every language and exercises
+consent and sampling. Rust and Python also check sampling flags on existing
+outbound calls. These checks do not require a telemetry collector. The Node
+CLI reserves standard output for command results. Libraries leave telemetry
+configuration to the application that embeds them.
+
 ### Tunnel endpoints
 
 | Capability | Hosted servers | Cloudflare backend |

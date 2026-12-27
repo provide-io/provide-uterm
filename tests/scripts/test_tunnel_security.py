@@ -88,7 +88,19 @@ def test_successful_process_with_skipped_or_missing_cases_fails(backend: str) ->
 
 def test_one_skipped_registration_among_passes_is_detected() -> None:
     suite = gate.SUITES["python"]
-    rest = [f"{name} PASSED" for name in suite.required if name != "test_registration_limits"]
+    counts = {
+        "test_trace_headers": 25,
+        "test_sdk_policy_and_stderr": 3,
+        "test_access_log_uses_only_route_templates": 3,
+        "test_telemetry_release": 3,
+        "test_python_distributions_declare_telemetry": 7,
+    }
+    rest = [
+        f"{name}[{index}] PASSED"
+        for name in suite.required
+        if name != "test_registration_limits"
+        for index in range(counts.get(name, 1))
+    ]
     passed = [f"test_registration_limits[{index}] PASSED" for index in range(27)]
     gate.verify(suite, "\n".join(rest + passed))
     with pytest.raises(ValueError, match="test_registration_limits"):
@@ -102,4 +114,41 @@ def test_registration_padding_must_be_a_bounded_integer(cases: Path, value: obje
     data[-1]["padding"] = value
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="tunnel_registration"):
+        gate.validate(cases)
+
+
+@pytest.mark.parametrize(
+    ("backend", "required"),
+    [
+        ("rust", "only_one_valid_traceparent_is_bound_without_caller_fields"),
+        ("python", "test_trace_headers"),
+        ("go", "TestRequestTraceCorpus"),
+        ("typescript", "checks all shared traceparent cases"),
+        ("csharp", "A_single_valid_traceparent_flows_only_within_its_request"),
+    ],
+)
+def test_all_ports_replay_request_traces(backend: str, required: str) -> None:
+    assert required in gate.SUITES[backend].required
+
+
+def test_manifest_checks_are_required() -> None:
+    assert {
+        "test_python_distributions_declare_telemetry",
+        "test_all_javascript_distributions_resolve_the_same_sdk",
+        "test_go_and_dotnet_declare_the_same_sdk",
+    } <= set(gate.SUITES["python"].required)
+
+
+@pytest.mark.parametrize("change", ["omit", "invert", "duplicate"])
+def test_trace_fixture_keeps_its_boundaries(cases: Path, change: str) -> None:
+    path = cases / "spec/telemetry_trace.json"
+    rows = json.loads(path.read_text())
+    if change == "omit":
+        rows.pop(0)
+    elif change == "invert":
+        rows[2]["accepted"] = False
+    else:
+        rows[-1] = rows[0]
+    path.write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="telemetry_trace"):
         gate.validate(cases)

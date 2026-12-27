@@ -18,6 +18,7 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
+    "spec/telemetry_trace.json",
     "spec/gateway_redirects.json",
     "spec/inspect_actions.json",
     "spec/tunnel_registration.json",
@@ -33,11 +34,33 @@ def depth(value: object) -> int:
     return 0
 
 
+def validate_trace(rows: list[dict]) -> None:
+    """Check the trace contract independently of each SDK's parser."""
+    parent = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}")
+    cases: set[tuple[str, ...]] = set()
+    flags: set[str] = set()
+    for row in rows:
+        values = row["headers"]
+        if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+            raise ValueError("telemetry_trace requires a list of header values")
+        accepted = len(values) == 1 and parent.fullmatch(values[0]) is not None
+        if row["accepted"] is not accepted:
+            raise ValueError("telemetry_trace has a wrong acceptance verdict")
+        if accepted:
+            flags.add(values[0][-2:])
+        cases.add(tuple(values))
+    if len(rows) != 25 or len(cases) != len(rows) or () not in cases or flags != {"00", "01", "03", "fe"}:
+        raise ValueError("telemetry_trace needs distinct cases including absence and valid trace flags")
+    if not any(len(headers) == 2 and headers[0] == headers[1] for headers in cases):
+        raise ValueError("telemetry_trace needs a repeated header")
+
+
 def validate(root: Path) -> None:
     """Check the intent of the boundary examples independently of native parsers."""
-    redirect, inspect, registration, watch = (
+    trace, redirect, inspect, registration, watch = (
         json.loads((root / path).read_text(encoding="utf-8")) for path in FIXTURES
     )
+    validate_trace(trace)
     allowed, refused = set(redirect["accepted"]), set(redirect["rejected"])
     if (
         redirect["max_bytes"] != 8192
@@ -98,6 +121,10 @@ class Suite(NamedTuple):
 
 
 RUST_CASES = (
+    "only_one_valid_traceparent_is_bound_without_caller_fields",
+    "a_delivery_belongs_to_the_trace_it_was_asked_for_in",
+    "the_sdk_admits_request_logs_by_consent_and_sampling",
+    "credentials_that_are_taken_are_not_written_down",
     "shared_redirect_paths",
     "actions_have_the_same_shape_in_both_encodings",
     "registration_answers_have_byte_depth_and_type_limits",
@@ -107,6 +134,8 @@ RUST_CASES = (
     "every_command_takes_what_it_takes_in_the_reference",
 )
 GO_CASES = (
+    "TestRequestTraceCorpus",
+    "TestRequestTelemetryAdmission",
     "TestSharedRedirectPaths",
     "TestInspectActionCorpus",
     "TestTunnelRegistrationCorpus",
@@ -115,6 +144,10 @@ GO_CASES = (
     "TestWatchReadLimit",
 )
 CSHARP_CASES = (
+    "A_single_valid_traceparent_flows_only_within_its_request",
+    "Http_logs_use_only_the_route_template_or_a_fixed_fallback",
+    "Request_traces_respect_consent_and_never_bind_user_baggage",
+    "The_host_can_suppress_all_three_signals",
     "Redirect_paths_match_the_shared_corpus",
     "Redirect_warnings_omit_the_destination",
     "Answers_have_byte_depth_and_field_type_limits",
@@ -131,6 +164,10 @@ SUITES = {
             "--locked",
             "--all-features",
             "--lib",
+            "--test",
+            "server_admin_webhooks",
+            "--test",
+            "cli_server_secrets",
             "--test",
             "gateway_policy",
             "--test",
@@ -159,6 +196,8 @@ SUITES = {
             "addopts=--import-mode=importlib",
             "-v",
             "--color=no",
+            "packages/provide-uterm-server/tests/server/test_request_telemetry.py",
+            "tests/scripts/test_telemetry_packages.py",
             "packages/provide-uterm-server/tests/gateway/test_redirect.py",
             "packages/provide-uterm-server/tests/tunnel/test_registration_bounds.py",
             "packages/provide-uterm-server/tests/tunnel/test_run_inspect_integration_part2.py",
@@ -166,6 +205,14 @@ SUITES = {
         ),
         r" PASSED\b",
         (
+            "test_trace_headers",
+            "test_sdk_policy_and_stderr",
+            "test_access_log_uses_only_route_templates",
+            "test_telemetry_release",
+            "test_python_distributions_declare_telemetry",
+            "test_all_javascript_distributions_resolve_the_same_sdk",
+            "test_go_and_dotnet_declare_the_same_sdk",
+            "test_application_logs_use_the_sdk",
             "test_shared_paths",
             "test_redirect_diagnostics_omit_paths_and_connection_errors",
             "test_registration_limits",
@@ -176,7 +223,18 @@ SUITES = {
     ),
     "go": Suite(
         "packages/provide-uterm-go",
-        ("go", "test", "-race", "-count=1", "-v", "./cli", "./gateway", "-run", "^(" + "|".join(GO_CASES) + ")$"),
+        (
+            "go",
+            "test",
+            "-race",
+            "-count=1",
+            "-v",
+            "./cli",
+            "./gateway",
+            "./server",
+            "-run",
+            "^(" + "|".join(GO_CASES) + ")$",
+        ),
         r"^--- PASS: ",
         GO_CASES,
     ),
@@ -188,6 +246,8 @@ SUITES = {
             "run",
             "--maxWorkers=2",
             "--reporter=verbose",
+            "src/telemetry/get-logger.test.ts",
+            "src/server/request-trace.test.ts",
             "src/gateway/upstream.test.ts",
             "src/tunnelclient/register.test.ts",
             "src/tunnelclient/inspect-proxy.test.ts",
@@ -196,6 +256,10 @@ SUITES = {
         ),
         r"^\s*✓ ",
         (
+            "checks all shared traceparent cases",
+            "uses the host's logger and its consent and sampling decisions",
+            "keeps CLI stdout for program output",
+            "correlates overlapping requests",
             "preserves accepted paths",
             "checks the reply",
             "is an action or nothing",
@@ -231,6 +295,14 @@ def verify(suite: Suite, output: str) -> None:
     # Vitest reports a separate result for each row of its parameterized cases.
     required_counts = {
         "test_registration_limits": 27,
+        "test_trace_headers": 25,
+        "test_sdk_policy_and_stderr": 3,
+        "test_access_log_uses_only_route_templates": 3,
+        "test_telemetry_release": 3,
+        "test_python_distributions_declare_telemetry": 7,
+        "Http_logs_use_only_the_route_template_or_a_fixed_fallback": 2,
+        "Request_traces_respect_consent_and_never_bind_user_baggage": 3,
+        "The_host_can_suppress_all_three_signals": 2,
         "Redirect_warnings_omit_the_destination": 2,
         "checks the reply": 9,
         "is an action or nothing": 46,
