@@ -106,6 +106,10 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         return true;
     }
 
+    /// <summary>Publish the connector's new mode just as it does on initial attachment.</summary>
+    public Task SetModeAsync(string mode, CancellationToken cancellationToken) =>
+        PublishAsync(_connector.SetMode(mode), cancellationToken);
+
     /// <summary>Take the worker away again, as a dropped WebSocket would.</summary>
     public void Detach()
     {
