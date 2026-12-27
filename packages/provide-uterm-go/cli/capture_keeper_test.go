@@ -42,7 +42,11 @@ func selfStartTicks(t *testing.T) int64 {
 	t.Helper()
 	raw, err := os.ReadFile("/proc/self/stat")
 	if err != nil {
-		t.Skip("no /proc on this host")
+		// On hosts without /proc, identify only this process as live.
+		saved := pamLoginAlive
+		t.Cleanup(func() { pamLoginAlive = saved })
+		pamLoginAlive = func(pid int, ticks int64) bool { return pid == os.Getpid() && ticks == 777 }
+		return 777
 	}
 	text := string(raw)
 	fields := strings.Fields(text[strings.LastIndex(text, ")")+1:])

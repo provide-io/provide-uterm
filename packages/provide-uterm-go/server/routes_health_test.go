@@ -146,3 +146,20 @@ func TestHealthListsTheCaptureSocketModeOnlyWhenItIsOwnerAndGroup(t *testing.T) 
 		}
 	}
 }
+
+func TestCaptureFeaturesFollowOwnerPolicy(t *testing.T) {
+	for owner, feature := range map[string]string{"pam_user": "sessions.capture.owner.pam_user", "hook": "sessions.capture.owner.hook", "none": ""} {
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.Pam.Mode = "capture"
+		cfg.Pam.CaptureOwner = owner
+		s := Server{cfg: cfg}
+		want := []string{"viewers.revoke.subject"}
+		if feature != "" {
+			want = append(want, feature)
+		}
+		want = append(want, "capture.input", "sessions.capture.adopt")
+		if got := s.features(); !reflect.DeepEqual(got, want) {
+			t.Errorf("owner %q: features %v, want %v", owner, got, want)
+		}
+	}
+}

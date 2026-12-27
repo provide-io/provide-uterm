@@ -646,6 +646,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm/tests/terminal/test_control_channel_coverage.py",
     "packages/provide-uterm/tests/terminal/test_control_channel_mutmut.py",
     "packages/provide-uterm/tests/terminal/test_control_channel_decoder_kill.py",
+    "packages/provide-uterm/tests/terminal/test_terminal_data_chunks.py",
     "packages/provide-uterm/tests/test_control_channel_builders.py",
     "packages/provide-uterm/tests/test_control_channel_ordering.py",
     "packages/provide-uterm/tests/test_control_channel_patterns.py",
@@ -1018,13 +1019,17 @@ pytest_add_cli_args_test_selection = [
     # mutated trampoline (not the original source) is exercised.
     "packages/provide-uterm-server/tests/server/test_models_mutation_killing.py",
     # pam_owner_hook.py kill-suite: the capture-owner hook client. Fully
-    # transport-injected (http_post callable) so mutmut's forked workers never
-    # drive real HTTP — the same pattern as test_webhooks_mutation_killing.py.
+    # transport-injected (http_post callable, a mock transport for _http_post)
+    # so mutmut's forked workers never drive real HTTP — the same pattern as test_webhooks_mutation_killing.py.
     "packages/provide-uterm-server/tests/server/test_pam_owner_hook.py",
+    "packages/provide-uterm-server/tests/server/test_pam_owner_hook_http.py",
     # capture_adopt.py kill-suite: the startup login-record scan. Tmp-dir tests
     # fake /proc start ticks and file ownership so mutmut's forked workers never
     # touch real /proc or a real capture directory.
     "packages/provide-uterm-server/tests/server/test_capture_adopt.py",
+    "packages/provide-uterm-server/tests/server/test_capture_adopt_refusals.py",
+    # factory_impl.py: the scan at startup, with the scan itself replaced.
+    "packages/provide-uterm-server/tests/server/test_capture_startup.py",
     # webhooks.py kill-suite: fully network-mocked (autouse getaddrinfo MagicMock +
     # patched HTTP) so mutmut's forked workers NEVER drive the real C resolver/HTTP
     # — that real-DNS-in-a-forked-child path is what segfaulted 307/406 mutants and

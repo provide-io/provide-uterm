@@ -165,7 +165,9 @@ func TestListenerHandlerPanicRecovered(t *testing.T) {
 
 func TestListenerPeerAllowlistReject(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("SO_PEERCRED peer-uid enforcement is Linux-only (macOS warns+allows)")
+		saved := peerUID
+		t.Cleanup(func() { peerUID = saved })
+		peerUID = func(net.Conn) (int, bool) { return os.Geteuid(), true }
 	}
 	path := shortSocketPath(t)
 	// Allowlist that cannot contain our uid.

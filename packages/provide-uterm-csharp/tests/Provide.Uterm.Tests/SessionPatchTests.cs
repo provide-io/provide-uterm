@@ -66,6 +66,69 @@ public sealed class SessionPatchTests
     }
 
     [Theory]
+    [InlineData("{")]
+    [InlineData("[]")]
+    [InlineData("null")]
+    public async Task Invalid_patch_bodies_leave_the_session_untouched(string payload)
+    {
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var before = await http.GetStringAsync(Path);
+        using var response = await http.PatchAsync(Path, new StringContent(payload, Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("session update must be an object", (await C100Server.ReadJsonAsync(response)).GetProperty("detail").GetString());
+        Assert.Equal(before, await http.GetStringAsync(Path));
+    }
+
+    [Fact]
+    public async Task Immutable_fields_alone_return_the_existing_status_without_a_restart()
+    {
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var before = await http.GetStringAsync(Path);
+        using var response = await http.PatchAsync(Path, C100Server.Json(new { session_id = "other", connector_type = "ssh" }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(before, await response.Content.ReadAsStringAsync());
+        Assert.Equal(before, await http.GetStringAsync(Path));
+    }
+
+    [Fact]
+    public async Task Opening_input_releases_the_active_lease_and_applies_numeric_flags()
+    {
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        using var exclusive = await http.PatchAsync(Path, C100Server.Json(new { input_mode = "hijack" }));
+        exclusive.EnsureSuccessStatusCode();
+        using var lease = await http.PostAsync("/worker/demo/hijack/acquire", C100Server.Json(new { owner = "tester", lease_s = 30 }));
+        lease.EnsureSuccessStatusCode();
+        var worker = server.Hub.Registry.Get("demo")!;
+        Assert.NotNull(worker.HijackSession);
+
+        using var response = await http.PatchAsync(Path, C100Server.Json(new { input_mode = "open", auto_start = 0, recording_enabled = 1 }));
+        var status = await C100Server.ReadJsonAsync(response.EnsureSuccessStatusCode());
+        Assert.False(status.GetProperty("auto_start").GetBoolean());
+        Assert.True(status.GetProperty("recording_enabled").GetBoolean());
+        Assert.Equal("open", worker.InputMode);
+        Assert.Null(worker.HijackSession);
+    }
+
+    [Fact]
+    public async Task Allowed_connector_target_is_stored_after_egress_validation()
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c =>
+        {
+            c.Sessions.Last().ConnectorType = "telnet";
+            c.Security.BlockPrivateConnectorTargets = false;
+        } });
+        using var http = server.Http(server.AdminToken);
+        using var response = await http.PatchAsync(Path, C100Server.Json(new { connector_config = new { host = "127.0.0.1" } }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(server.Deps.Registry.TryGetDefinition("demo", out var def));
+        Assert.Equal("127.0.0.1", def.ConnectorConfig["host"]);
+    }
+
+    [Theory]
+    [InlineData("""{"connector_config":{"host":"a","host":"b"}}""", "connector_config contains duplicate keys")]
     [InlineData("""{"connector_config": [], "tags": 2}""", "connector_config must be an object")]
     [InlineData("""{"input_mode": 1, "tags": [false]}""", "Value error, invalid input_mode for demo: 1")]
     [InlineData("""{"input_mode":"bad","tags":[1]}""", "Value error, invalid input_mode for demo: bad")]
@@ -112,6 +175,7 @@ public sealed class SessionPatchTests
     [InlineData("telnet", "host", "127.0.0.1")]
     [InlineData("websocket", "url", "ws://127.0.0.1/socket")]
     [InlineData("websocket", "url", "https://example.org")]
+    [InlineData("websocket", "url", "ws://")]
     [InlineData("ssh", "client_key_path", "forbidden")]
     public async Task Blocked_target_rejects_the_whole_patch(string type, string key, string value)
     {

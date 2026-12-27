@@ -227,7 +227,7 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 		// what gives a single viewer the lease — open would open it to every
 		// viewer at once. With no input path both are inert. (Decision 2.)
 		"input_mode": "hijack",
-		"auto_start":  true,
+		"auto_start": true,
 		// Owned by the PAM login: removed on close, not when the last viewer leaves.
 		"ephemeral":  false,
 		"tags":       []any{"pam", "capture", ev.Username},
@@ -325,6 +325,9 @@ func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]an
 	_ = resp.Body.Close()
 }
 
+// readLoginStat lets tests supply process records on hosts without /proc.
+var readLoginStat = os.ReadFile
+
 // procStartTicks returns when pid started, in clock ticks since boot (field 22
 // of /proc/<pid>/stat), or false when /proc will not say. The command name
 // before it is in parentheses and may itself hold spaces and parentheses;
@@ -334,7 +337,7 @@ func procStartTicks(pid int) (int64, bool) {
 	if pid <= 0 {
 		return 0, false
 	}
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	raw, err := readLoginStat("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
 		return 0, false
 	}

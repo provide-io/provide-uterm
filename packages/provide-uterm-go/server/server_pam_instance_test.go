@@ -66,7 +66,15 @@ func TestPamUnreadableStartTimeFallsBackToARandomTag(t *testing.T) {
 func TestProcStartTicksReadsProcStat(t *testing.T) {
 	raw, err := os.ReadFile("/proc/self/stat")
 	if err != nil {
-		t.Skip("needs /proc")
+		raw = []byte("123 (shell (test)) S 1 " + strings.Repeat("0 ", 17) + "8172")
+		saved := readLoginStat
+		t.Cleanup(func() { readLoginStat = saved })
+		readLoginStat = func(path string) ([]byte, error) {
+			if path == "/proc/"+strconv.Itoa(os.Getpid())+"/stat" {
+				return raw, nil
+			}
+			return nil, os.ErrNotExist
+		}
 	}
 	text := string(raw)
 	want, _ := strconv.ParseInt(strings.Fields(text[strings.LastIndex(text, ")")+1:])[19], 10, 64)

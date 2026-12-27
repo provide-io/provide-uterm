@@ -530,6 +530,12 @@ describe("derivePublicBaseUrl", () => {
 describe("PAM capture owner hook", () => {
   const hook = { capture_owner: "hook", capture_owner_hook_url: "https://example.org/owner" };
 
+  it("names the capture owner hook when rejecting a cleartext URL", () => {
+    expect(() => validatePamConfig({ capture_owner_hook_url: "http://example.org/owner" })).toThrow(
+      "pam.capture_owner_hook_url must use https://",
+    );
+  });
+
   it.each([undefined, null])("requires both hook settings when a value is %s", (missing) => {
     expect(() => validatePamConfig({ ...hook, capture_owner_hook_url: missing })).toThrow(
       "pam.capture_owner_hook_url is required when pam.capture_owner is hook",
