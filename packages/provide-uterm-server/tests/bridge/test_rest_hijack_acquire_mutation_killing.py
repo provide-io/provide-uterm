@@ -526,5 +526,5 @@ async def test_compensating_resume_failure_is_logged_and_original_error_reraised
     with pytest.raises(RuntimeError, match="outer boom"):
         await _call(hub, http_request, WID, REQUEST)
     assert logger_recorder.warning_calls == [
-        ("hijack_acquire_compensating_resume_failed worker_id=%s: %s", WID, release_exc)
+        ("hijack_acquire_compensating_resume_failed worker_id=%s: %s", WID, "OSError")
     ]
