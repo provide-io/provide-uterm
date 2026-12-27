@@ -15,6 +15,7 @@
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { GatewayConfig } from "../serverconfig/index.ts";
 import { carriesPass } from "../sshlogin/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { every } from "./background.ts";
 import {
@@ -129,7 +130,7 @@ export async function followSignIn(app: AppServices, { headers }: Caller, princi
     await gatewayLoginsOf(app)?.keys.signedIn(principal);
   } catch (error) {
     // Their request goes on. The next one tries again.
-    app.hub.logger.error({ error }, "ssh_keys_sign_in_failed");
+    app.hub.logger.error({ error: diagnosticCode(error) }, "ssh_keys_sign_in_failed");
   }
 }
 

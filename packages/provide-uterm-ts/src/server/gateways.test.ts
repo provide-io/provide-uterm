@@ -234,7 +234,7 @@ describe("an open terminal", () => {
     expect(socket.closed).toEqual({ code: 4403, reason: "this SSH key cannot be checked at the moment" });
     const waits = log.events("gateway_recheck_failed");
     expect(waits.map(({ again_in_s }) => again_in_s)).toEqual([1, 2, 4, 1, 2, 4, 8, 16, 32, 60, 60, 60, 57, null]);
-    expect(waits[0]?.error).toBe(error);
+    expect(waits[0]?.error).toBe("Error");
     await socket.leave();
     await stop();
   });
@@ -254,7 +254,7 @@ describe("the keys", () => {
     const { server, app } = built(() => serveGateways([testGateway()], {}, { logger }));
     vi.spyOn(app.controlPlane, "begin").mockRejectedValue(new Error("disk full"));
     expect((await ask(server, "GET", "/api/sessions", undefined, ALICE)).status).toBe(200);
-    expect(events("ssh_keys_sign_in_failed")).toEqual([{ error: new Error("disk full") }]);
+    expect(events("ssh_keys_sign_in_failed")).toEqual([{ error: "Error" }]);
     await expect(ask(server, "POST", "/api/ssh-keys", KEY, ALICE)).rejects.toThrow("disk full");
   });
 

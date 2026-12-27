@@ -537,7 +537,7 @@ describe("attaching the console of a litevirt host", () => {
     const { endpoint } = await litevirtHost(({ stream }) => stream.respond({ ":status": 503 }));
     const refused = await attach(endpoint);
     expect(refused.answer).toEqual({ status: 500, body: { error: ATTACH_LITEVIRT_FAILED } });
-    expect(refused.said).toContain("it answered 503");
+    expect(refused.said).not.toContain("it answered 503");
     expect(refused.said).toContain("gui_attach_litevirt_failed");
 
     const { endpoint: other } = await litevirtHost((call) => call.accept().say(Buffer.from("HTTP/1.1 200 OK")));

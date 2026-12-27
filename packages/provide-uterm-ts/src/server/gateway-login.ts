@@ -23,6 +23,7 @@ import {
   PassVerifier,
   passAudience,
 } from "../sshlogin/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { AuditLog } from "./audit-log.ts";
 import { SESSION_IN_PATH } from "./route-binding.ts";
@@ -236,7 +237,7 @@ export class GatewayLogins {
       this.#patience.answered();
     } catch (error) {
       const pause = this.#patience.pause();
-      this.#options.logger.error({ error, again_in_s: pause ?? null }, "gateway_recheck_failed");
+      this.#options.logger.error({ error: diagnosticCode(error), again_in_s: pause ?? null }, "gateway_recheck_failed");
       if (pause === undefined) {
         for (const login of [...this.#open.keys()]) {
           this.#end(login, "unchecked");

@@ -151,7 +151,7 @@ async function converse(session: BrowserSession, connection: BrowserConnection):
       if (!(error instanceof ControlFrameProtocolError)) {
         throw error;
       }
-      hub.logger.warn({ worker_id: workerId, error: error.message }, "ws_browser_bad_stream");
+      hub.logger.warn({ worker_id: workerId, error: "ControlFrameProtocolError" }, "ws_browser_bad_stream");
       connection.close(1003, error.message);
       return;
     }

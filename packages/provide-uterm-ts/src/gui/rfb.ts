@@ -17,6 +17,7 @@
  * the wire, what is refused, and what a screenshot returns are identical.
  */
 
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { MAX_CUT_TEXT } from "../vnc/rfb-filter.ts";
 import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.ts";
@@ -263,8 +264,7 @@ export class RfbGraphicalSession implements GraphicalSession {
       }
     } catch (error) {
       if (!this.#closed) {
-        const { message } = error as Error;
-        getLogger("provide.uterm.server.gui").info({ error: message }, "rfb_read_loop_ended");
+        getLogger("provide.uterm.server.gui").info({ error: diagnosticCode(error) }, "rfb_read_loop_ended");
       }
     } finally {
       this.#closed = true;

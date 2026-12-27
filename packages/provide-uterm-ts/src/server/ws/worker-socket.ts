@@ -97,7 +97,7 @@ async function converse(hub: SessionHub, workerId: string, connection: SocketCon
       if (!(error instanceof ControlFrameProtocolError)) {
         throw error;
       }
-      hub.logger.warn({ worker_id: workerId, error: error.message }, "ws_worker_bad_stream");
+      hub.logger.warn({ worker_id: workerId, error: "ControlFrameProtocolError" }, "ws_worker_bad_stream");
       connection.close(1003, error.message);
       return;
     }
@@ -116,7 +116,7 @@ async function converse(hub: SessionHub, workerId: string, connection: SocketCon
       }
       // One bad frame does not end the session and everybody's view of it.
       hub.store.metric("ws_worker_frame_invalid_total");
-      hub.logger.warn({ worker_id: workerId, error: error.message }, "ws_worker_frame_invalid");
+      hub.logger.warn({ worker_id: workerId, error: "InvalidWorkerFrameError" }, "ws_worker_frame_invalid");
       return hub.rejectsInvalidWorkerFrames
         ? { code: 1003, frame: { type: "error", reason: "invalid_frame" } }
         : undefined;

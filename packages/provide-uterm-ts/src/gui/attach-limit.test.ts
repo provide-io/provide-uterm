@@ -88,9 +88,7 @@ describe("a console that is not ready in time", () => {
     const { events } = attaching({ connect });
     await pass(ATTACH_TIMEOUT_S);
     refuse(new Error("refused"));
-    await vi.waitFor(() =>
-      expect(events("gui_attach_rfb_failed")).toEqual([{ target: "t", error: "the console was not ready in time" }]),
-    );
+    await vi.waitFor(() => expect(events("gui_attach_rfb_failed")).toEqual([{ target: "t", error: "Error" }]));
     expect(connect).toHaveBeenCalledOnce();
   });
 

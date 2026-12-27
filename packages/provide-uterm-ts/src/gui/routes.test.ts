@@ -643,9 +643,7 @@ describe("attaching an rfb console", () => {
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(502);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
-    expect(records).toEqual([
-      { fields: { target: "gt-rfb", error: "upstream said no" }, msg: "gui_attach_rfb_failed" },
-    ]);
+    expect(records).toEqual([{ fields: { target: "gt-rfb", error: "Error" }, msg: "gui_attach_rfb_failed" }]);
   });
 
   it("does not return the socket error of a real failed dial", async () => {
@@ -707,6 +705,6 @@ describe("attaching an rfb console", () => {
 
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
     expect(deps.consoles.get(WORKER)).toBeInstanceOf(RfbGraphicalSession);
-    expect(records).toEqual([{ fields: { error: "socket already gone" }, msg: "gui_attach_previous_close_failed" }]);
+    expect(records).toEqual([{ fields: { error: "Error" }, msg: "gui_attach_previous_close_failed" }]);
   });
 });

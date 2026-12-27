@@ -235,7 +235,7 @@ describe("a connection with an outbox", () => {
     await settled();
     await expect(outbox.sendText(LINE)).rejects.toThrow("connection closed");
     expect(reader.got).toEqual([]);
-    const error = new Error("connection closed");
+    const error = "Error";
     expect(lines).toEqual([{ level: "warn", event: "browser_outbox_ended", fields: { error } }]);
   });
 

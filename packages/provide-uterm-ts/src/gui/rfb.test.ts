@@ -436,12 +436,13 @@ describe("the session", () => {
       "RFB copy source out of bounds: 3,1 2x1",
     ],
     ["the end", Buffer.alloc(0), "RFB stream ended"],
-  ])("says in the log what it stopped for: %s", async (_what, message, error) => {
+  ])("omits wire details when it stops for %s", async (_what, message, error) => {
     const lines = sdkLogs();
     await settled(message);
     expect(lines).toMatchObject([
-      { name: "provide.uterm.server.gui", level: "INFO", message: "rfb_read_loop_ended", error },
+      { name: "provide.uterm.server.gui", level: "INFO", message: "rfb_read_loop_ended", error: "Error" },
     ]);
+    expect(JSON.stringify(lines)).not.toContain(error);
   });
 
   it("says nothing when it was told to stop", async () => {

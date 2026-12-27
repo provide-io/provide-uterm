@@ -15,6 +15,7 @@
 import { ControlFrameDecoder, encodeControlFrame } from "../../control-channel/index.ts";
 import type { WorkerSocket } from "../../hub/index.ts";
 import { pyJsonDumps } from "../../pycompat/index.ts";
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import {
   CHANNEL_DATA,
   CHANNEL_HTTP,
@@ -199,7 +200,7 @@ async function acceptControl(
         if (!(error instanceof InvalidWorkerFrameError)) {
           throw error;
         }
-        hub.logger.warn({ ...about, error: error.message }, "tunnel_bad_snapshot");
+        hub.logger.warn({ ...about, error: "InvalidWorkerFrameError" }, "tunnel_bad_snapshot");
       }
       return;
     default:
@@ -213,7 +214,13 @@ async function acceptHttp(hub: SessionHub, workerId: string, { payload }: Tunnel
   try {
     message = httpMessage(payload);
   } catch (error) {
-    hub.logger.warn({ worker_id: workerId, error: (error as Error).message }, "tunnel_bad_http_frame");
+    hub.logger.warn(
+      {
+        worker_id: workerId,
+        error: error instanceof InvalidWorkerFrameError ? "InvalidWorkerFrameError" : diagnosticCode(error),
+      },
+      "tunnel_bad_http_frame",
+    );
     return;
   }
   hub.store.touchActivity(workerId);

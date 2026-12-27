@@ -21,6 +21,7 @@ import { WebSocket } from "ws";
 import { parseJson } from "../control-channel/index.ts";
 import { isGatewayId } from "../serverconfig/gateways.ts";
 import { isSafeOrigin, KEYS_PAGE, makePass, type PassDoor, passAudience } from "../sshlogin/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { keepAlive } from "../transports/keep-alive.ts";
 
@@ -214,7 +215,7 @@ export async function ask(
     return { status, body: jsonIn(chunks) };
   } catch (error) {
     // Not the message, which may quote what was said.
-    logger().warn({ error: (error as NodeJS.ErrnoException).code ?? (error as Error).name }, "gateway_no_answer");
+    logger().warn({ error: diagnosticCode(error) }, "gateway_no_answer");
     throw new NoAnswerError();
   }
 }
@@ -355,7 +356,7 @@ export class ServerClient {
       ws.on("error", resolve);
     });
     if (answer instanceof Error) {
-      logger().warn({ error: answer.code ?? answer.name }, "gateway_no_terminal");
+      logger().warn({ error: diagnosticCode(answer) }, "gateway_no_terminal");
       throw new NoAnswerError();
     }
     if (answer.status !== SWITCHING_PROTOCOLS) {

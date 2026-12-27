@@ -19,6 +19,7 @@ import type { AuthContext, Connection, PublicKeyAuthContext, ServerChannel, Sess
 import ssh2 from "ssh2";
 import type { ColorMode } from "../colors/index.ts";
 import { legibleFingerprints, parsePublicKey, type SshKeyTextError } from "../sshlogin/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { listenOn } from "../transports/listen.ts";
 import { deriveColormode } from "./iac.ts";
@@ -144,7 +145,7 @@ class GatewayConnection {
       this.#open(accept());
     });
     // It is followed by the end of the connection, which is what is waited for.
-    client.on("error", (error: Error) => logger().debug({ error: error.message }, "gateway_client_error"));
+    client.on("error", (error: Error) => logger().debug({ error: diagnosticCode(error) }, "gateway_client_error"));
   }
 
   /** Answer one request to log in. Never rejects. */
@@ -189,7 +190,7 @@ class GatewayConnection {
       known = await server.isKnown({ fingerprint, address: this.#address });
     } catch (error) {
       if (!(error instanceof NoAnswerError)) {
-        logger().error({ error }, "gateway_key_check_failed");
+        logger().error({ error: diagnosticCode(error) }, "gateway_key_check_failed");
       }
       sendBanner(this.#client, `${whyNotAsked(error)}\r\n`);
       return false;
@@ -265,7 +266,7 @@ class GatewayConnection {
     try {
       status = await visit(terminal, server, { fingerprint, address: this.#address }, username, times);
     } catch (error) {
-      logger().error({ error }, "gateway_visit_failed");
+      logger().error({ error: diagnosticCode(error) }, "gateway_visit_failed");
     }
     channel.exit(status);
     channel.end();

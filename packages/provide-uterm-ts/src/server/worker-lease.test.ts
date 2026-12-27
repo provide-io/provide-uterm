@@ -266,6 +266,6 @@ describe("whoever takes a lease in the moment in which another worker comes", ()
     hub.registerWorker("w1", gone, "hijack");
     await settled();
     expect(hub.liveLease("w1", "h")).toBeDefined();
-    expect(log.events("pause_worker_failed")).toEqual([{ worker_id: "w1", error: "gone already" }]);
+    expect(log.events("pause_worker_failed")).toEqual([{ worker_id: "w1", error: "Error" }]);
   });
 });

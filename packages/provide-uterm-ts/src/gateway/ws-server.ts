@@ -19,6 +19,7 @@
 import { createServer, type Server as HttpServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { BIND_ALL } from "../defaults/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { keepAlive } from "../transports/keep-alive.ts";
 import { listenOn } from "../transports/listen.ts";
 
@@ -209,7 +210,7 @@ export async function startWebSocketServer(
       const connection = connectionFor(raw as unknown as RawSocket, pathOf(request.url), peerOf(request.socket));
       void handler(connection).catch((error: unknown) => {
         // One connection's failure ends that connection and nothing else.
-        report("connection_failed", { error: (error as Error).message, path: connection.path });
+        report("connection_failed", { error: diagnosticCode(error), path: connection.path });
         connection.close(1011, "handler failed");
       });
     });

@@ -37,6 +37,7 @@ import {
   scopeForTenant,
 } from "../graphical/index.ts";
 import { pyStr } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { RfbGraphicalSession } from "./rfb.ts";
 import { encodeRgbaPng, type GraphicalSession, MemoryGraphicalSession } from "./session.ts";
@@ -248,7 +249,7 @@ async function openConsole(
     });
   } catch (error) {
     attachLogger(deps).info(
-      { target: target.targetId, host: dial.host, reason: errorText(error) },
+      { target: target.targetId, host: dial.host, reason: diagnosticCode(error) },
       "gui_attach_egress_blocked",
     );
     return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
@@ -267,7 +268,7 @@ async function openConsole(
     }
     return await RfbGraphicalSession.over(stream);
   } catch (error) {
-    attachLogger(deps).info({ target: target.targetId, error: errorText(error) }, `gui_attach_${protocol}_failed`);
+    attachLogger(deps).info({ target: target.targetId, error: diagnosticCode(error) }, `gui_attach_${protocol}_failed`);
     return failure;
   }
 }
@@ -309,7 +310,7 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     // Or its socket stays open for as long as this process runs.
     deps.consoles.get(workerId)?.close?.();
   } catch (error) {
-    attachLogger(deps).debug({ error: errorText(error) }, "gui_attach_previous_close_failed");
+    attachLogger(deps).debug({ error: diagnosticCode(error) }, "gui_attach_previous_close_failed");
   }
   deps.consoles.set(workerId, session);
   return { status: 200, body: { ok: true, target_id: targetId } };
