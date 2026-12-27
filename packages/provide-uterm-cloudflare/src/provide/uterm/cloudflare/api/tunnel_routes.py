@@ -11,9 +11,9 @@ multiplexing, hijack, and recording infrastructure.
 from __future__ import annotations
 
 import json
-import logging
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.api._tunnel_text import end_of_channel, show, text_of
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _CHANNEL_CONTROL = 0x00
 _CHANNEL_DATA = 0x01
@@ -128,18 +128,16 @@ async def _handle_control(runtime: RuntimeProtocol, _ws: object, payload: bytes)
     msg_type = msg.get("type")
     if msg_type == "open":
         runtime.lifecycle_state = "running"
-        logger.info(
-            "tunnel open: type=%s channel=%s term_size=%s worker_id=%s",
-            msg.get("tunnel_type"),
-            msg.get("channel", 1),
-            msg.get("term_size"),
-            runtime.worker_id,
-        )
+        logger.info("tunnel_open")
     elif msg_type == "resize":
-        logger.debug("tunnel resize: %sx%s worker_id=%s", msg.get("cols", 80), msg.get("rows", 24), runtime.worker_id)
+        cols, rows = msg.get("cols", 80), msg.get("rows", 24)
+        if type(cols) is int and type(rows) is int and 0 < cols <= 65535 and 0 < rows <= 65535:
+            logger.debug("tunnel_resize", cols=cols, rows=rows)
+        else:
+            logger.debug("tunnel_resize_invalid")
     elif msg_type == "close":
-        logger.info("tunnel close channel %s for worker_id=%s", msg.get("channel", 1), runtime.worker_id)
+        logger.info("tunnel_close")
     elif msg_type == "error":
-        logger.warning("tunnel error from agent: %s worker_id=%s", msg.get("message", "unknown"), runtime.worker_id)
+        logger.warning("tunnel_agent_error")
     else:
-        logger.debug("unknown tunnel control type=%s worker_id=%s", msg_type, runtime.worker_id)
+        logger.debug("tunnel_unknown_control")

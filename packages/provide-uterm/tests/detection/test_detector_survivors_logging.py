@@ -18,21 +18,9 @@ from provide.uterm.detection.detector import (
 
 
 class TestDiagnosticsRegionLogPayload:
-    """The structured-log payload for the region-debug log path.
+    """Screen size and cursor diagnostics must not include terminal content."""
 
-    Mutants dpwd_46/47/112 substitute log args with None — observable via
-    caplog format-failure or rendered message content.
-    """
-
-    def test_region_log_records_cursor_in_region_and_tail(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets dpwd_46 (cursor_in_region → None) and dpwd_47
-        (region_text[-200:] → None).
-
-        Under the original, the rendered message contains a sensible
-        value for cursor_in_region (True/False as string) and a region
-        tail string. Under mutant 46, the message contains "None" where
-        the cursor flag would be. Under mutant 47, the tail is "None".
-        """
+    def test_region_log_records_cursor_and_length(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "p", "regex": r"will-not-match"}])
         screen = "hello-world-this-is-a-screen-tail"
         with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
@@ -43,12 +31,10 @@ class TestDiagnosticsRegionLogPayload:
         # cursor_in_region segment must be True/False (real screen has
         # cursor at y=0, last_idx=0 → cursor_in_region=True).
         assert "cursor_in_region=True" in msg
-        # region_tail segment must contain real content from the screen,
-        # not the literal "None".
-        assert "region_tail=hello" in msg
+        assert f"region_len={len(screen)}" in msg
+        assert screen not in caplog.text
 
-    def test_no_match_log_records_screen_preview(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets dpwd_112 — ``screen[-150:]`` becomes None."""
+    def test_no_match_log_records_screen_length(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "p", "regex": r"will-not-match"}])
         screen = "screen-content-end"
         with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
@@ -56,8 +42,8 @@ class TestDiagnosticsRegionLogPayload:
         no_match_logs = [r for r in caplog.records if "prompt_detection_no_match" in r.getMessage()]
         assert no_match_logs
         msg = no_match_logs[0].getMessage()
-        # screen_preview segment is the real screen tail, not "None".
-        assert "screen_preview=screen-content-end" in msg
+        assert f"screen_len={len(screen)}" in msg
+        assert screen not in caplog.text
 
 
 class TestRunTwoPassMatchLogPayload:

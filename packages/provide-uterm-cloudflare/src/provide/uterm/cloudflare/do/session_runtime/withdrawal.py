@@ -20,10 +20,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.auth.visitor import CHANGED, LINK_ENDED, SIGNED_OUT, TUNNEL_ENDED, Visitor
 
 from provide.uterm.json_nesting import loads
@@ -42,7 +42,7 @@ else:
         from do.persistence import schedule_alarm  # type: ignore[import-not-found,no-redef]
         from state.registry import KV_REFRESH_S  # type: ignore[import-not-found,no-redef]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 _ROLES = ("viewer", "operator", "admin")

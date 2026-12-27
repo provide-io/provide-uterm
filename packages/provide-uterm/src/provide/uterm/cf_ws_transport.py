@@ -30,11 +30,12 @@ side into mojibake. Both are correct; only the consumer knows which applies.
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections import deque
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from provide.telemetry import get_logger
+
+logger = get_logger(__name__)
 
 # Caps to bound buffer growth if drain/flush is never called or a consumer
 # stalls. Generous for normal interactive terminal traffic (a full screen

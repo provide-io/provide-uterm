@@ -4,8 +4,9 @@
 #
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.detection.buffer import BufferManager
 from provide.uterm.detection.detector import PromptDetector
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from provide.uterm.detection.rules import RuleSet
     from provide.uterm.detection.saver import ScreenSaver
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class DetectionEngine:

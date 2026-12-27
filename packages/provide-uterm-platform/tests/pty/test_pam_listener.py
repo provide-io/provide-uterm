@@ -8,7 +8,7 @@ import asyncio
 import json
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -777,16 +777,15 @@ def test_peer_euid_returns_none_on_struct_error(tmp_path) -> None:
     assert result is None
 
 
-async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock_dir, caplog) -> None:
+async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock_dir) -> None:
     """Without allowlist, peer euid is still logged at debug level."""
-    import logging
 
     path = str(short_sock_dir / "notify.sock")
     events: list[PamEvent] = []
     listener = PamNotifyListener(path, require_peer_uids=None)
     listener._peer_euid = lambda w: 500  # type: ignore[method-assign]
 
-    with caplog.at_level(logging.DEBUG, logger="provide.uterm.pty.pam_listener"):
+    with patch("provide.uterm.pty.pam_listener.logger") as logger:
         await listener.start(lambda e: _collect(events, e))
 
         reader, writer = await asyncio.open_unix_connection(path)
@@ -798,4 +797,4 @@ async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock
 
         await listener.stop()
 
-    assert any("euid=500" in r.message for r in caplog.records)
+    logger.debug.assert_any_call("pam_notify peer euid=%s", 500)

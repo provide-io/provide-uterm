@@ -14,7 +14,7 @@ import sys
 import time
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from provide.uterm.cloudflare.do._webhooks import (
@@ -110,13 +110,11 @@ async def test_deliver_webhook_hands_fetch_headers_that_it_can_read(monkeypatch:
     }
 
 
-async def test_deliver_webhook_without_a_fetch_delivers_nothing(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+async def test_deliver_webhook_without_a_fetch_delivers_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "js", None)
-    with caplog.at_level("DEBUG"):
+    with patch("provide.uterm.cloudflare.do._webhooks.logger") as logger:
         await _deliver_webhook("https://example.com/hook", {}, None)
-    assert "outbound fetch unavailable" in caplog.text
+    logger.debug.assert_called_once_with("outbound fetch unavailable — skipping webhook delivery")
 
 
 async def test_deliver_webhook_goes_nowhere_but_where_it_was_registered_for() -> None:

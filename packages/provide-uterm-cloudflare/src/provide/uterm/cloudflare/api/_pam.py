@@ -24,17 +24,17 @@ dashboard but no live I/O).
 from __future__ import annotations
 
 import json
-import logging
 import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
 from provide.uterm.cloudflare.api._body import BodyTooLongError, body_problem, read_json
 from provide.uterm.cloudflare.auth.access import belongs
 from provide.uterm.cloudflare.state.registry import read_entry
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _TTY_SLUG_RE = re.compile(r"[^a-zA-Z0-9]+")
 
@@ -51,7 +51,7 @@ async def _told(request: object, env: object, entry: dict[str, Any]) -> bool:
         response = await ask_the_session(request, env, entry["session_id"], "login", entry)
         return int(response.status) == 200
     except Exception as exc:
-        logger.warning("session not told of its login session_id=%s: %s", entry["session_id"], exc)
+        logger.warning("session not told of its login session_id=%s: %s", entry["session_id"], type(exc).__name__)
         return False
 
 

@@ -13,13 +13,12 @@ the mixin modules in this package.
 from __future__ import annotations
 
 import asyncio
-import logging
 import secrets
 import time
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from provide.telemetry import get_tracer
+from provide.telemetry import get_logger, get_tracer
 from provide.uterm.cloudflare._session_ids import is_a_shell
 
 from provide.uterm.json_nesting import loads
@@ -53,7 +52,7 @@ from .lifecycle import _LifecycleMixin
 from .withdrawal import _WithdrawalMixin
 from .ws_helpers import _WsHelperMixin
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 # How long what the registry said of this session is believed.
@@ -282,7 +281,7 @@ class SessionRuntime(
             raw = await kv_text(kv, f"session:{self.worker_id}")
             entry = loads(raw) if raw is not None else {}
         except Exception as exc:
-            logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
+            logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, type(exc).__name__)
             self._registry_unreadable = True
             return None
         if isinstance(entry, dict) and is_outdated(entry, self._credentials_at):

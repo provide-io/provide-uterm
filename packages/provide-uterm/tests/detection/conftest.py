@@ -12,6 +12,12 @@ from typing import Any
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _capture_detection_events(request: pytest.FixtureRequest) -> None:
+    if "caplog" in request.fixturenames:
+        request.getfixturevalue("capture_telemetry_events")
+
+
 @pytest.fixture
 def snap_factory():
     """Factory for creating ScreenSnapshot dicts."""

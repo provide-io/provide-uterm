@@ -18,12 +18,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import logging
 import sys
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 if TYPE_CHECKING:
     import argparse
@@ -48,7 +49,7 @@ from provide.uterm.tunnel.protocol import (
     encode_frame,
 )
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -369,7 +370,7 @@ async def _run_inspect(
                 await send({"type": "http.response.body", "body": resp_body})
 
         except Exception as exc:
-            log.warning("inspect_proxy_error url=%s error=%s", display_url(target_url), exc)
+            log.warning("inspect_proxy_error url=%s error=%s", display_url(target_url), type(exc).__name__)
             await send({"type": "http.response.start", "status": 502, "headers": [(b"content-type", b"text/plain")]})
             await send({"type": "http.response.body", "body": f"Bad Gateway: {exc}".encode()})
 
@@ -397,7 +398,7 @@ async def _run_inspect(
                         gate.enabled = False
                     _broadcast_state()
         except Exception as exc:
-            log.debug("inspect_tunnel_lost error=%s", exc)
+            log.debug("inspect_tunnel_lost error=%s", type(exc).__name__)
 
     def _broadcast_state() -> None:
         state = {

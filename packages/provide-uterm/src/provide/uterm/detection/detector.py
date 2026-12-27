@@ -12,9 +12,10 @@ End-state goals:
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.detection.detector_compile import (
     DetectorPatternCompileError,
@@ -26,7 +27,7 @@ from provide.uterm.detection.models import PromptDetectionDiagnostics, PromptMat
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Re-exported so ``from provide.uterm.detection.detector import
 # DetectorPatternCompileError`` keeps working after the compile/reload
@@ -375,10 +376,9 @@ class PromptDetector:
         if screen:
             region_text, cursor_in_region = self.prompt_region(snapshot)
             logger.debug(
-                "prompt_detection_region region_len=%d cursor_in_region=%s region_tail=%s",
+                "prompt_detection_region region_len=%d cursor_in_region=%s",
                 len(region_text),
                 cursor_in_region,
-                region_text[-200:],
             )
 
         # Candidate pattern set: always allow all patterns; cursor constraints are checked per-pattern.
@@ -421,9 +421,9 @@ class PromptDetector:
         else:
             # No patterns matched at all - this might be okay (e.g., data display)
             logger.debug(
-                "prompt_detection_no_match total_patterns=%d screen_preview=%s",
+                "prompt_detection_no_match total_patterns=%d screen_len=%d",
                 len(self._compiled_all),
-                screen[-150:],
+                len(screen),
             )
 
         # No explicit ``match=`` kwarg: the model defaults ``match`` to None, so

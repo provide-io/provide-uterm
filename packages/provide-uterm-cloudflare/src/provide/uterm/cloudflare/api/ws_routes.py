@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Browser and worker WebSocket message dispatch for the Cloudflare backend.
 
 The Cloudflare backend supports identity-bound browser WebSocket hijack
@@ -7,10 +11,10 @@ Object's input-delivery guard so ownership cannot change across worker I/O.
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.api._hello import hello_frame
 from provide.uterm.cloudflare.auth.resume_token import is_resume_token_of, resume_token_for
 from provide.uterm.cloudflare.auth.visitor import NOBODY
@@ -20,7 +24,7 @@ from provide.uterm.bridge.contracts import MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VE
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _OPEN = 1
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}

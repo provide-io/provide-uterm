@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import sys
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 if TYPE_CHECKING:
     import argparse
@@ -33,7 +34,7 @@ from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, tunnel_soc
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import CHANNEL_TCP, encode_control
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------

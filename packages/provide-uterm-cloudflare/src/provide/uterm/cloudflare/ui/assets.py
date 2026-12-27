@@ -1,12 +1,17 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """The files of the frontend's build, which the deployment has with it."""
 
 from __future__ import annotations
 
 import importlib.resources
-import logging
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from provide.telemetry import get_logger
 
 from provide.uterm.json_nesting import loads
 
@@ -21,7 +26,7 @@ else:
     except Exception:
         from cf_types import Response  # type: ignore[import-not-found]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _MIME = {
     ".html": "text/html; charset=utf-8",
@@ -92,5 +97,5 @@ def application_files() -> tuple[str, list[str]] | None:
         entry = loads(text)[APPLICATION]
         return str(entry["file"]), [str(name) for name in entry.get("css", [])]
     except (ValueError, KeyError, TypeError) as exc:
-        logger.warning("the manifest of the frontend names no application: %r", exc)
+        logger.warning("the manifest of the frontend names no application: %r", type(exc).__name__)
         return None

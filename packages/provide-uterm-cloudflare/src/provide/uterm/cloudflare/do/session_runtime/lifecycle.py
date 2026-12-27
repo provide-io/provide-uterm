@@ -14,11 +14,11 @@ the ones that are there when the object wakes.
 from __future__ import annotations
 
 import contextlib
-import logging
 import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.api._tunnel_text import end_of_all, show
 from provide.uterm.cloudflare.auth.resume_token import resume_token_for
 from provide.uterm.cloudflare.auth.visitor import NOBODY
@@ -44,7 +44,7 @@ else:
         from cf_types import CFWebSocket  # type: ignore[import-not-found,no-redef]  # noqa: TC002
         from do.ushell import open_shell, recall_shell  # type: ignore[import-not-found,no-redef]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _NORMAL_CLOSURE = 1000
 _OPEN = 1
@@ -160,7 +160,7 @@ class _LifecycleMixin:
             await self.request_screen_for({self.ws_key(ws)})
         except Exception as exc:
             # It left again already. The socket's close is what lets it go.
-            logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, exc)
+            logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, type(exc).__name__)
         if starts is not None:
             await starts.start()
         return True
@@ -201,7 +201,9 @@ class _LifecycleMixin:
                 visitor=visitor_text(visitor),
             )
         except Exception as exc:
-            logger.warning("attachment not written, lost with a hibernation worker_id=%s: %s", self.worker_id, exc)
+            logger.warning(
+                "attachment not written, lost with a hibernation worker_id=%s: %s", self.worker_id, type(exc).__name__
+            )
             ws._ut_role = role
             ws._ut_browser_role = browser_role
             ws._ut_is_tunnel = is_tunnel
@@ -284,7 +286,9 @@ class _LifecycleMixin:
         await self._leave(ws, "stopped")
 
     async def webSocketError(self, ws: CFWebSocket, error: Any) -> None:  # noqa: N802
-        logger.warning("ws_error worker_id=%s role=%s error=%s", self.worker_id, self._socket_role(ws), error)
+        logger.warning(
+            "ws_error worker_id=%s role=%s error=%s", self.worker_id, self._socket_role(ws), type(error).__name__
+        )
         await self._leave(ws, "error")
 
     async def _leave(self, ws: CFWebSocket, state: str) -> None:

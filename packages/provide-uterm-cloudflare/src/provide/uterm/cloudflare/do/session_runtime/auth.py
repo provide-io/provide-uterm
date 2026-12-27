@@ -13,10 +13,10 @@ handlers.
 from __future__ import annotations
 
 import json
-import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.auth import access
 from provide.uterm.cloudflare.auth.visitor import Link, Rights, Visitor
@@ -46,7 +46,7 @@ else:
         )
         from cf_types import Response  # type: ignore[import-not-found]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class _AuthMixin:
@@ -194,7 +194,7 @@ class _AuthMixin:
         except Exception as exc:
             if link is None:
                 raise
-            logger.warning("sign-in beside a link not verified worker_id=%s: %s", self.worker_id, exc)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            logger.warning("sign-in beside a link not verified worker_id=%s: %s", self.worker_id, type(exc).__name__)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return Visitor(None, link)
 
     def rights_of(self, visitor: Visitor) -> Rights:

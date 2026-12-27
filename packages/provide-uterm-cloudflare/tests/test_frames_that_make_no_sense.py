@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from cf_session_doubles import Edge, for_everybody
@@ -79,14 +80,27 @@ async def test_a_tunnel_frame_that_is_no_object_is_left_out(channel: int, payloa
 
 
 @pytest.mark.parametrize("sized", [{"cols": "wide", "rows": None}, {"cols": 100, "rows": 40}])
-async def test_a_tunnel_may_say_any_size(sized: dict[str, Any], caplog: pytest.LogCaptureFixture) -> None:
+async def test_a_tunnel_may_say_any_size(sized: dict[str, Any]) -> None:
     edge = Edge()
     worker = await edge.worker()
-    with caplog.at_level("DEBUG"):
+    with patch("provide.uterm.cloudflare.api.tunnel_routes.logger") as logger:
         await edge.runtime.webSocketMessage(worker, b"\0\0" + json.dumps({"type": "resize", **sized}).encode())
-    assert [record.getMessage() for record in caplog.records if "resize" in record.getMessage()] == [
-        f"tunnel resize: {sized['cols']}x{sized['rows']} worker_id=s1"
-    ]
+    if isinstance(sized["cols"], int):
+        logger.debug.assert_called_once_with("tunnel_resize", cols=100, rows=40)
+    else:
+        logger.debug.assert_called_once_with("tunnel_resize_invalid")
+
+
+@pytest.mark.parametrize("kind", ["open", "error", "close", "private-marker"])
+async def test_tunnel_logs_omit_agent_supplied_text(kind: str) -> None:
+    edge = Edge()
+    worker = await edge.worker()
+    marker = "private-marker"
+    payload = {"type": kind, "tunnel_type": marker, "channel": marker, "message": marker}
+    with patch("provide.uterm.cloudflare.api.tunnel_routes.logger") as logger:
+        await edge.runtime.webSocketMessage(worker, b"\0\0" + json.dumps(payload).encode())
+    assert logger.mock_calls
+    assert marker not in str(logger.mock_calls)
 
 
 FORGED = [

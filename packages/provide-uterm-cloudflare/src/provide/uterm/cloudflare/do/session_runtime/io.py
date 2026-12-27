@@ -10,13 +10,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import logging
 import secrets
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.telemetry import get_tracer
+from provide.telemetry import get_logger, get_tracer
 from provide.uterm.cloudflare._session_ids import is_a_shell, is_generated_shell
 from provide.uterm.cloudflare.api._body import read_text
 from provide.uterm.cloudflare.auth.visitor import READS_TOO_SLOWLY
@@ -71,7 +70,7 @@ if TYPE_CHECKING:
     from .flow_control import FlowController
 
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 _WORKER_SEND_TIMEOUT_S = 5.0
@@ -218,7 +217,9 @@ class _SessionRuntimeIoMixin:
                         timeout=_WORKER_SEND_TIMEOUT_S,
                     )
                 except Exception as exc:
-                    logger.warning("replacement worker pause failed worker_id=%s: %s", self.worker_id, exc)
+                    logger.warning(
+                        "replacement worker pause failed worker_id=%s: %s", self.worker_id, type(exc).__name__
+                    )
                     with contextlib.suppress(Exception):
                         ws.close(1011, "failed to restore active lease")
                     return False
@@ -488,7 +489,7 @@ class _SessionRuntimeIoMixin:
         try:
             await asyncio.wait_for(self.send_ws(worker, payload), timeout=_WORKER_SEND_TIMEOUT_S)
         except Exception as exc:
-            logger.warning("worker send failed worker_id=%s: %s", self.worker_id, exc)
+            logger.warning("worker send failed worker_id=%s: %s", self.worker_id, type(exc).__name__)
             if self.worker_ws is worker:
                 self.worker_ws = None
             with contextlib.suppress(Exception):
