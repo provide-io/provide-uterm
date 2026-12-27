@@ -188,7 +188,8 @@ async def test_resolve_role_generic_exception_wrapped(caplog: pytest.LogCaptureF
     assert excinfo.value.args == ("w",)  # error carries the worker_id, not None
     # Exact message pins the worker_id + error args and the format string.
     assert any(
-        "resolve_browser_role_failed worker_id=w error=nope [provide.uterm.server.bridge.hub.store]" in r.getMessage()
+        "resolve_browser_role_failed worker_id=w error=ValueError [provide.uterm.server.bridge.hub.store]"
+        in r.getMessage()
         for r in caplog.records
     )
 

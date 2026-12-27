@@ -140,7 +140,7 @@ class StateStore:
         try:
             callback(name, int(value))
         except Exception as exc:  # pragma: no cover - defensive only
-            logger.warning("metric_callback_failed metric=%s error=%s", name, exc)
+            logger.warning("metric_callback_failed metric=%s error=%s", name, type(exc).__name__)
 
     # -- Hijack-state predicates ----------------------------------------
 
@@ -187,7 +187,11 @@ class StateStore:
             task: asyncio.Task[object] = asyncio.create_task(result)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
             task.add_done_callback(
                 lambda t: (
-                    logger.warning("on_hijack_changed callback raised worker_id=%s error=%s", worker_id, t.exception())
+                    logger.warning(
+                        "on_hijack_changed callback raised worker_id=%s error=%s",
+                        worker_id,
+                        type(t.exception()).__name__,
+                    )
                     if not t.cancelled() and t.exception() is not None
                     else None
                 )
@@ -219,7 +223,7 @@ class StateStore:
         except (BrowserRoleResolutionError, WebSocketAuthDenied, WebSocketException):
             raise
         except Exception as exc:
-            logger.warning("resolve_browser_role_failed worker_id=%s error=%s", worker_id, exc)
+            logger.warning("resolve_browser_role_failed worker_id=%s error=%s", worker_id, type(exc).__name__)
             raise BrowserRoleResolutionError(worker_id) from exc
         if isinstance(resolved_role, str) and resolved_role in {"viewer", "operator", "admin"}:
             return resolved_role

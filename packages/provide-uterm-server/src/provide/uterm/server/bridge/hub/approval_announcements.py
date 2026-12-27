@@ -69,7 +69,7 @@ async def _can_decide(ws: WebSocket, role: str, request: ApprovalRequest) -> boo
     try:
         return bool(await authz.is_admin(principal) and await is_for_admin(state, principal, request))
     except Exception as exc:
-        logger.warning("approval_admin_check_failed: %s", exc)
+        logger.warning("approval_admin_check_failed: %s", type(exc).__name__)
         return False
 
 
@@ -88,7 +88,7 @@ async def _send(
         try:
             await ws.send_text(frame)
         except Exception as exc:
-            logger.debug("approval_announcement_failed worker_id=%s: %s", worker_id, exc)
+            logger.debug("approval_announcement_failed worker_id=%s: %s", worker_id, type(exc).__name__)
             dead.add(ws)
     if dead:
         await hub.remove_dead_browsers(worker_id, dead)

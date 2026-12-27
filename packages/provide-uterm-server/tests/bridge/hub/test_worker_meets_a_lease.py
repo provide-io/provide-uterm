@@ -145,7 +145,7 @@ async def test_a_worker_that_cannot_be_told_stands_all_the_same() -> None:
         await _connects(hub, gone)
     assert state.worker_ws is gone
     ((message, worker_id, why), _) = logger.debug.call_args
-    assert (message % (worker_id, why)) == "pause_worker_failed worker_id=w1: is closed"
+    assert (message % (worker_id, why)) == "pause_worker_failed worker_id=w1: RuntimeError"
 
     deaf, never = _socket(), asyncio.Event()
 

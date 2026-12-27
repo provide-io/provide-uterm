@@ -142,7 +142,7 @@ async def _may_attach(websocket: WebSocket, principal: Any, worker_id: str) -> b
         return session is not None and await authz.can_drive_session(principal, session, CAP_DRIVE)
     except Exception as exc:
         # A policy that cannot answer has not said yes.
-        logger.warning("gui_vnc_authz_error worker_id=%s error=%s", worker_id, exc)
+        logger.warning("gui_vnc_authz_error worker_id=%s error=%s", worker_id, type(exc).__name__)
         return False
 
 
@@ -285,7 +285,7 @@ def register_gui_vnc_ws_routes(
                         "gui_vnc_upstream_factory_error worker_id=%s target_id=%s error=%s",
                         worker_id,
                         target_id,
-                        exc,
+                        type(exc).__name__,
                     )
                     streams = None
 
@@ -458,7 +458,7 @@ async def _run_ws_relay(
             await asyncio.to_thread(relay_done.wait, 5.0)
             await asyncio.to_thread(thr.join, 2.0)
             if relay_error:
-                logger.warning("gui_vnc_relay_error worker_id=%s error=%s", worker_id, relay_error[0])
+                logger.warning("gui_vnc_relay_error worker_id=%s error=%s", worker_id, type(relay_error[0]).__name__)
     finally:
         _close_quietly(browser_sock)
         _close_quietly(relay_sock)

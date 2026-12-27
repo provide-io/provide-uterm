@@ -78,7 +78,7 @@ async def disconnect_worker(mgr: ConnectionManager, worker_id: str) -> bool:
     try:
         await ws.close()
     except Exception as exc:
-        logger.debug("disconnect_worker close error worker_id=%s: %s", worker_id, exc)
+        logger.debug("disconnect_worker close error worker_id=%s: %s", worker_id, type(exc).__name__)
     await hub.broadcast(worker_id, cast("dict[str, Any]", make_worker_disconnected_frame(worker_id)))
     if was_hijacked:
         hub.notify_hijack_changed(worker_id, enabled=False, owner=None)

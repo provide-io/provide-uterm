@@ -239,7 +239,7 @@ def test_a_failure_to_start_configured_sessions_is_reported(
     with pytest.raises(RuntimeError, match="no such connector"), TestClient(app) as client:
         client.get("/api/durability/capabilities")
 
-    recorder.error.assert_called_once_with("auto_start_sessions_failed error=%s", failure)
+    recorder.error.assert_called_once_with("auto_start_sessions_failed error=%s", "RuntimeError")
 
 
 def test_a_shutdown_before_the_sessions_start_is_not_reported_as_a_failure(
@@ -322,7 +322,7 @@ async def test_a_failed_close_does_not_replace_what_ended_the_server(monkeypatch
             raise OSError("disk full")
 
     plane.close.assert_awaited_once()
-    recorder.warning.assert_called_once_with("server_control_plane_close_failed error=%s", close_failure)
+    recorder.warning.assert_called_once_with("server_control_plane_close_failed error=%s", "RuntimeError")
 
 
 async def test_a_failed_server_with_a_clean_close_logs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

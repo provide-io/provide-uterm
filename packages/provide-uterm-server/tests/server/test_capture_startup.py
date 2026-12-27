@@ -69,7 +69,7 @@ async def test_notify_mode_has_no_logins_to_adopt(tmp_path: Path, monkeypatch: p
 
 async def test_a_failed_scan_does_not_stop_the_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     logger = await _start(tmp_path, monkeypatch, AsyncMock(side_effect=RuntimeError("no")))
-    logger.error.assert_any_call("capture_sessions_adopt_failed", exc_info=True)
+    logger.error.assert_any_call("capture_sessions_adopt_failed")
 
 
 @pytest.mark.parametrize(

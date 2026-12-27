@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
-from provide.uterm.server._http import error_text
 from provide.uterm.server._patterns import compile_bounded
 from provide.uterm.server.bridge.hub.event_bus import DEFAULT_MAX_PATTERN_LENGTH, screen_matches
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
@@ -30,7 +29,7 @@ async def policy_redactor(gate: OutputPolicyGate, context: PolicyContext) -> Str
     try:
         rules = await gate.get_redaction_rules(context)
     except Exception as exc:
-        logger.warning("output_policy_failed worker_id=%s error=%s", context.worker_id, error_text(exc))
+        logger.warning("output_policy_failed worker_id=%s error=%s", context.worker_id, type(exc).__name__)
         raise OutputPolicyUnavailableError from exc
     return StreamRedactor(rules) if rules else None
 

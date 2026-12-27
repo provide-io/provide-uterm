@@ -566,7 +566,7 @@ async def test_ws_relay_logs_error_on_bad_security_type(monkeypatch: pytest.Monk
     )
     websocket.close.assert_awaited_once()
     ((_message, worker_id, error), _) = log.warning.call_args
-    assert (worker_id, str(error)) == (WID, "unsupported security type 2")
+    assert (worker_id, error) == (WID, "ValueError")
 
 
 def test_ws_relay_thread_finishes_without_error(monkeypatch: pytest.MonkeyPatch) -> None:

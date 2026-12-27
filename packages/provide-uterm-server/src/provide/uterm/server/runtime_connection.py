@@ -67,7 +67,7 @@ class ConnectionRecordingMixin:
             _logger().warning(
                 "hosted_session_recording_close_failed session_id=%s error=%s",
                 self.definition.session_id,
-                exc,
+                type(exc).__name__,
             )
             close_error = f"recording close failed: {exc}"
             self._last_error = f"{connection_error}; {close_error}" if connection_error else close_error
@@ -89,5 +89,5 @@ class ConnectionRecordingMixin:
             _logger().warning(
                 "hosted_session_runtime_error_log_failed session_id=%s error=%s",
                 self.definition.session_id,
-                exc,
+                type(exc).__name__,
             )

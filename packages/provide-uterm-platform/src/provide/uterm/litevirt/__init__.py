@@ -147,7 +147,7 @@ class _Call:
                 self._console.sendall(data)
             logger.info("litevirt_console_ended")
         except (grpc.RpcError, OSError) as exc:
-            logger.info("litevirt_console_lost error=%s", self.refusal() or exc)
+            logger.info("litevirt_console_lost error=%s", type(exc).__name__)
         finally:
             self.close()
 

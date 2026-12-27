@@ -187,7 +187,7 @@ class LocalIdentityProvider(IdentityProvider):
         try:
             principal = self._principal_from_jwt_token(token)
         except Exception as exc:
-            logger.warning("jwt_auth_failed error=%s", exc)
+            logger.warning("jwt_auth_failed error=%s", type(exc).__name__)
             audit_event("auth.failure", detail={"error": str(exc)})
             return self._anonymous_principal()
 

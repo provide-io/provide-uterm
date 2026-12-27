@@ -525,7 +525,7 @@ class AgentProcessManager:
             if released:
                 logger.info("manager_released_account", agent_id=agent_id)
         except Exception as e:
-            logger.warning("account_release_failed", agent_id=agent_id, error=str(e))
+            logger.warning("account_release_failed", agent_id=agent_id, error=type(e).__name__)
 
     async def _launch_queued_agent(self, agent_id: str, config: str) -> None:
         try:
@@ -552,7 +552,7 @@ class AgentProcessManager:
             try:
                 await self.kill_agent(agent_id)
             except Exception as e:
-                logger.error("failed_to_kill_agent", agent_id=agent_id, error=str(e))
+                logger.error("failed_to_kill_agent", agent_id=agent_id, error=type(e).__name__)
 
         await asyncio.gather(*map(end, tuple(self.manager.processes)))
 

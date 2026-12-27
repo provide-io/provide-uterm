@@ -221,7 +221,9 @@ class TestReleaseAgentAccountKills:
             # exception must be swallowed: no raise
             pm.release_agent_account("agent-xyz")
 
-        mock_logger.warning.assert_called_once_with("account_release_failed", agent_id="agent-xyz", error="boom-msg")
+        mock_logger.warning.assert_called_once_with(
+            "account_release_failed", agent_id="agent-xyz", error="RuntimeError"
+        )
         mock_logger.info.assert_not_called()
 
     def test_failure_warning_event_name_is_literal(self, pm, manager):
@@ -235,11 +237,10 @@ class TestReleaseAgentAccountKills:
         args, kwargs = mock_logger.warning.call_args
         # kills 15 (None), 21 (XX-wrapped), 22 (uppercase)
         assert args == ("account_release_failed",)
-        # kills 16 (agent_id=None), 17/23 (error not real message), 19/20 (dropped kwargs)
-        assert kwargs == {"agent_id": "agent-xyz", "error": "boom-msg"}
+        # kills 16 (agent_id=None), 17/23 (missing error category), 19/20 (dropped kwargs)
+        assert kwargs == {"agent_id": "agent-xyz", "error": "RuntimeError"}
 
-    def test_failure_error_is_str_of_exception_not_literal_none(self, pm, manager):
-        # Specifically targets mutant 23: error=str(None) would be "None".
+    def test_failure_reports_only_the_exception_class(self, pm, manager):
         pool = MagicMock()
         pool.release_by_agent.side_effect = ValueError("the-real-error")
         manager.account_pool = pool
@@ -248,8 +249,8 @@ class TestReleaseAgentAccountKills:
             pm.release_agent_account("a1")
 
         _, kwargs = mock_logger.warning.call_args
-        assert kwargs["error"] == "the-real-error"
-        assert kwargs["error"] != "None"
+        assert kwargs["error"] == "ValueError"
+        assert "the-real-error" not in str(kwargs)
 
 
 class TestLaunchQueuedAgentLogging:

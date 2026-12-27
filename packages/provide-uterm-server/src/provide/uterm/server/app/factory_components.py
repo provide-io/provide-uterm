@@ -299,7 +299,7 @@ async def resume_audit_chain(
             # Whatever the last line is, the next record does not go on with it.
             end_last_line(chain_file)
     except OSError as exc:
-        logger.warning("audit_chain_not_mended error=%s", exc)
+        logger.warning("audit_chain_not_mended error=%s", type(exc).__name__)
     if torn is not None:
         logger.warning("audit_chain_torn_record_cut bytes=%s: the last run did not shut down cleanly", len(torn))
         result = verify_audit_log(chain_file, checkpoint=cp_head)

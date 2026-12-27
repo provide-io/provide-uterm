@@ -145,7 +145,7 @@ def create_manager_app(
             async with manager._ws_lock:
                 manager.websocket_clients.discard(websocket)
         except Exception as e:  # pragma: no cover — requires mid-stream WS failure
-            logger.exception("websocket_error", error=str(e))
+            logger.error("websocket_error", error=type(e).__name__)
             async with manager._ws_lock:
                 manager.websocket_clients.discard(websocket)
 
@@ -160,7 +160,7 @@ def create_manager_app(
         except WebSocketDisconnect:
             await manager.unregister_mcp_client(websocket)
         except Exception as e:  # pragma: no cover - requires mid-stream WS failure
-            logger.exception("mcp_client_websocket_error", error=str(e))
+            logger.error("mcp_client_websocket_error", error=type(e).__name__)
             await manager.unregister_mcp_client(websocket)
 
     # Load persisted state

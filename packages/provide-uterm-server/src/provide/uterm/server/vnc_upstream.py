@@ -278,7 +278,7 @@ def resolve_rfb_target(
     try:
         return registry.get(scope, tid)
     except Exception as exc:
-        logger.debug("vnc_target_lookup_error target_id=%s error=%s", tid, exc)
+        logger.debug("vnc_target_lookup_error target_id=%s error=%s", tid, type(exc).__name__)
         return None
 
 
@@ -366,38 +366,31 @@ def make_vnc_upstream_factory(
         try:
             addresses = await checked_addresses(dial, block_private=block_private)
         except EgressBlockedError as exc:
-            logger.warning("vnc_upstream_egress_blocked target_id=%s error=%s", dial.target_id, exc)
+            logger.warning("vnc_upstream_egress_blocked target_id=%s error=%s", dial.target_id, type(exc).__name__)
             return None
         try:
             # The dial blocks for up to connect_timeout_s per address.
             streams = await asyncio.to_thread(open_console, dial, addresses, deadline, create_connection)
         except ConsoleUnsupportedError as exc:
-            logger.warning("vnc_upstream_unsupported target_id=%s error=%s", dial.target_id, exc)
+            logger.warning("vnc_upstream_unsupported target_id=%s error=%s", dial.target_id, type(exc).__name__)
             return None
         except ssl.SSLError as exc:
             # ssl.SSLError subclasses OSError, so this must precede the OSError
             # handler or TLS failures would be misreported as generic dial errors.
             logger.warning(
-                "vnc_upstream_tls_failed target_id=%s endpoint=%s error=%s",
+                "vnc_upstream_tls_failed target_id=%s error=%s",
                 dial.target_id,
-                dial.endpoint_label(),
-                exc,
+                type(exc).__name__,
             )
             return None
         except OSError as exc:
             logger.warning(
-                "vnc_upstream_dial_failed target_id=%s endpoint=%s error=%s",
+                "vnc_upstream_dial_failed target_id=%s error=%s",
                 dial.target_id,
-                dial.endpoint_label(),
-                exc,
+                type(exc).__name__,
             )
             return None
-        logger.info(
-            "vnc_upstream_dial_ok target_id=%s endpoint=%s dial=%s",
-            dial.target_id,
-            dial.endpoint_label(),
-            dial,
-        )
+        logger.info("vnc_upstream_dial_ok target_id=%s", dial.target_id)
         return streams
 
     return factory

@@ -74,7 +74,7 @@ async def test_a_worker_that_cannot_be_ended_keeps_no_other_running(
     monkeypatch.setattr(fleet.pm, "_stop_process_tree", stop_b)
     with patch.object(process_impl, "logger") as logger:
         await fleet.manager.close()
-    logger.error.assert_called_once_with("failed_to_kill_agent", agent_id="a", error="not permitted")
+    logger.error.assert_called_once_with("failed_to_kill_agent", agent_id="a", error="OSError")
     assert b.returncode == -15
     assert _saved(fleet)["agents"]["b"]["state"] == "stopped"
 

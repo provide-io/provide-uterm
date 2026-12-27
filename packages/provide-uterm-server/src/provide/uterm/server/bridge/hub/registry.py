@@ -42,7 +42,7 @@ def close_console(state: WorkerTermState) -> None:
         try:
             close()
         except Exception:
-            logger.debug("graphical_console_close_failed", exc_info=True)
+            logger.debug("graphical_console_close_failed")
 
 
 class WorkerRegistry:

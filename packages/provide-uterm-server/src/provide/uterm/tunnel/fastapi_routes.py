@@ -143,7 +143,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     try:
                         http_msg = _http_message(frame.payload)
                     except ValueError as exc:
-                        logger.warning("tunnel_bad_http_frame worker_id=%s error=%s", worker_id, exc)
+                        logger.warning("tunnel_bad_http_frame worker_id=%s error=%s", worker_id, type(exc).__name__)
                         continue
                     await hub.touch_activity(worker_id)
                     await hub.broadcast(worker_id, http_msg)
@@ -154,7 +154,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             # Normal tunnel worker disconnect; the finally block below performs cleanup.
             pass
         except Exception as exc:  # pragma: no cover
-            logger.warning("tunnel_ws_error worker_id=%s error=%s", worker_id, exc)
+            logger.warning("tunnel_ws_error worker_id=%s error=%s", worker_id, type(exc).__name__)
         finally:
             await see_through(hub, _agent_left(hub, websocket, worker_id, registry, cleanup_task, output))
 
@@ -307,7 +307,7 @@ async def _handle_control(
         try:
             snapshot = _build_worker_frame("snapshot", msg)
         except (KeyError, TypeError, ValueError) as exc:
-            logger.warning("tunnel_bad_snapshot worker_id=%s error=%s", worker_id, exc)
+            logger.warning("tunnel_bad_snapshot worker_id=%s error=%s", worker_id, type(exc).__name__)
             return
         committed = await hub.commit_snapshot_event(worker_id, snapshot, expected_worker=websocket)
         if committed is not None:

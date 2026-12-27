@@ -74,7 +74,7 @@ async def run_behavioral_audit_loop(router: MessageRouter) -> None:
         try:
             await hub._audit_all_browsers()
         except Exception:
-            logger.exception("behavioral_audit_loop_error")
+            logger.error("behavioral_audit_loop_error")
 
 
 async def audit_all_browsers(router: MessageRouter) -> None:

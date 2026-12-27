@@ -207,7 +207,9 @@ def test_unknown_keys_are_noted_once_at_load_and_not_warned(tmp_path: Path, capl
     assert record.session_id == SID
     [noted] = [r for r in caplog.records if "capture_state_keys_ignored" in r.getMessage()]
     assert noted.levelno == logging.INFO
-    assert "keys=another,surprise " in noted.getMessage()
+    assert "capture_state_keys_ignored count=2" in noted.getMessage()
+    assert "surprise" not in noted.getMessage()
+    assert str(tmp_path) not in noted.getMessage()
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 

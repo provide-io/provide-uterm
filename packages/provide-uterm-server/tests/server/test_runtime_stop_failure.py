@@ -186,7 +186,7 @@ async def test_a_failed_runtime_error_write_is_logged_not_raised(monkeypatch: py
 
     logger.log_event.assert_awaited_once_with("runtime_error", {"error": "worker gone"})
     recorder.warning.assert_called_once_with(
-        "hosted_session_runtime_error_log_failed session_id=%s error=%s", "cap-1", failure
+        "hosted_session_runtime_error_log_failed session_id=%s error=%s", "cap-1", "OSError"
     )
 
 

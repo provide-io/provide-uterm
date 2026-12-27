@@ -290,7 +290,7 @@ async def _broadcast_to_current_browsers(
     dead: set[WebSocket] = set()
     for (ws, _role), result in zip(browsers_with_roles, results, strict=True):
         if isinstance(result, Exception):
-            logger.debug("broadcast_send_failed worker_id=%s: %s", worker_id, result)
+            logger.debug("broadcast_send_failed worker_id=%s: %s", worker_id, type(result).__name__)
             if msg.get("type") == "snapshot":
                 # DEBUG is below the level a manager runs at, so a snapshot send
                 # that timed out left no production trace at all — the frame was
@@ -303,7 +303,7 @@ async def _broadcast_to_current_browsers(
                     "snapshot_broadcast_send_failed",
                     worker_id=worker_id,
                     screen_hash=msg.get("screen_hash"),
-                    error=str(result)[:200],
+                    error=type(result).__name__,
                 )
             dead.add(ws)
     if dead:
@@ -356,7 +356,7 @@ async def send_hijack_state_to(
                 await ws.send_text(payload)
         except Exception as exc:
             if not suppress_errors:
-                logger.debug("broadcast_hijack_state_send_failed worker_id=%s: %s", worker_id, exc)
+                logger.debug("broadcast_hijack_state_send_failed worker_id=%s: %s", worker_id, type(exc).__name__)
             dead.add(ws)
     return dead
 
@@ -477,7 +477,7 @@ async def send_worker(
         await ws.send_text(_encode_worker_frame(msg))
         return True
     except BaseException as exc:
-        logger.debug("send_worker_failed worker_id=%s: %s", worker_id, exc)
+        logger.debug("send_worker_failed worker_id=%s: %s", worker_id, type(exc).__name__)
         async with hub._lock:
             st2 = hub.registry.get(worker_id)
             if st2 is not None and st2.worker_ws is ws:  # pragma: no branch

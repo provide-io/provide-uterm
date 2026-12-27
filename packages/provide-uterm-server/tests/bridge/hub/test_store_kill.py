@@ -213,7 +213,7 @@ def test_metric_callback_exception_is_swallowed_and_logged(caplog: pytest.LogCap
     with caplog.at_level(logging.WARNING, logger="provide.uterm.server.bridge.hub"):
         store.metric("hits", 3)  # must not raise
     assert any(
-        "metric_callback_failed metric=hits error=boom [provide.uterm.server.bridge.hub.store]" in r.getMessage()
+        "metric_callback_failed metric=hits error=ValueError [provide.uterm.server.bridge.hub.store]" in r.getMessage()
         for r in caplog.records
     )
 
@@ -326,6 +326,6 @@ async def test_notify_hijack_changed_async_exception_logs_worker_and_error(caplo
     # Anchored on the logger suffix to pin the worker_id + error args AND the
     # event text against an "XX…XX"-wrapped string mutant.
     assert any(
-        "on_hijack_changed callback raised worker_id=w error=kapow [provide.uterm.server.bridge.hub.store]" in m
+        "on_hijack_changed callback raised worker_id=w error=ValueError [provide.uterm.server.bridge.hub.store]" in m
         for m in (r.getMessage() for r in caplog.records)
     )

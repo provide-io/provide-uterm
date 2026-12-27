@@ -46,7 +46,7 @@ def _read_vanilla_manifest() -> dict[str, Any] | None:
     except Exception:
         # An unreadable manifest falls back to the unhashed asset names; log it
         # (as the Vite manifest reader does) so a broken build is diagnosable.
-        logger.debug("vanilla_manifest read failed", exc_info=True)
+        logger.debug("vanilla_manifest read failed")
     return _vanilla_manifest
 
 
@@ -85,7 +85,7 @@ def _read_vite_manifest() -> dict[str, Any] | None:
         else:
             logger.debug("vite_manifest not found — React app has not been built")
     except Exception:
-        logger.debug("vite_manifest read failed", exc_info=True)
+        logger.debug("vite_manifest read failed")
     return _vite_manifest
 
 

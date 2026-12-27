@@ -170,7 +170,7 @@ class EventBus:
             for sub in targets:
                 self._deliver(sub, worker_id, event, fitted_by_cap=fitted_by_cap)
         except Exception as exc:
-            logger.warning("event_bus_enqueue_error worker_id=%s error=%s", worker_id, exc)
+            logger.warning("event_bus_enqueue_error worker_id=%s error=%s", worker_id, type(exc).__name__)
 
     def _deliver(
         self,

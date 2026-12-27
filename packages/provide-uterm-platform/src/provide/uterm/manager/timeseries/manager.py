@@ -170,7 +170,7 @@ class TimeseriesManager:
             try:
                 if f.stat().st_mtime < cutoff:
                     f.unlink()
-                    logger.info("timeseries_cleanup", path=str(f))
+                    logger.info("timeseries_cleanup")
             except OSError:
                 continue
 
@@ -196,7 +196,7 @@ class TimeseriesManager:
         self._close_fh()  # close before rename
         archived = self.timeseries_dir / f"{self.path.stem}_{self.samples_count}.jsonl"
         self.path.rename(archived)
-        logger.info("timeseries_rotated", archived=str(archived))
+        logger.info("timeseries_rotated")
 
     def write_sample(self, status: Any, *, reason: str) -> None:
         """Append one timeseries sample row (safe to call from a thread)."""
@@ -208,7 +208,7 @@ class TimeseriesManager:
             self._rotate_if_needed()
         except Exception as e:
             self._close_fh()  # reset on error so next write retries open
-            logger.exception("failed_to_write_timeseries_sample", error=str(e))
+            logger.error("failed_to_write_timeseries_sample", error=type(e).__name__)
 
     async def loop(self) -> None:
         """Continuously write timeseries samples."""

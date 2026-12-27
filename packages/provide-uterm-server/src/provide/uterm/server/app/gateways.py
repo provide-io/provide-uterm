@@ -148,4 +148,4 @@ async def follow_sign_in(connection: HTTPConnection, principal: Principal, login
         await logins.keys.signed_in(principal)
     except Exception:
         # Their request goes on. The next one tries again.
-        logger.error("ssh_keys_sign_in_failed", exc_info=True)
+        logger.error("ssh_keys_sign_in_failed")

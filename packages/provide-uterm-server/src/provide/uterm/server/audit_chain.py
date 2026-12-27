@@ -210,7 +210,7 @@ class AuditChain:
         # Where the whole records end, if a part of one is behind them.
         self._torn_at: int | None = None
         if not hasattr(os, "fchmod"):  # pragma: no cover - exercised only on Windows CI
-            logger.warning("audit_chain_0600_permission_unavailable_on_windows", path=self._path)
+            logger.warning("audit_chain_0600_permission_unavailable_on_windows")
 
     @property
     def seq(self) -> int:

@@ -134,7 +134,7 @@ async def _tell_whose_it_is(worker_id: str, ws: WebSocket, lease: HijackLease) -
     try:
         await tell_to_pause(ws, held_by)
     except Exception as exc:
-        logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, exc)
+        logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, type(exc).__name__)
 
 
 class ConnectionManager:

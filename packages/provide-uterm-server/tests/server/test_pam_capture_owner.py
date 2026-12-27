@@ -354,4 +354,4 @@ async def test_a_failure_is_logged_when_nothing_counts_it(
 
     await _resolve_owner_via_hook(_make_event(), _make_cfg(), registry, "s1")
 
-    logger.warning.assert_called_once_with(message, "s1", asked or patched)
+    logger.warning.assert_called_once_with(message, "s1", type(asked or patched).__name__)

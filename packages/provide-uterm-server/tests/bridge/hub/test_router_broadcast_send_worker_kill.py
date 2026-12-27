@@ -253,4 +253,4 @@ async def test_a_failed_send_says_which_worker_failed_and_why(monkeypatch: pytes
 
     assert await hub.router.send_worker("w1", dict(_INPUT)) is False
 
-    recorder.debug.assert_called_once_with("send_worker_failed worker_id=%s: %s", "w1", failure)
+    recorder.debug.assert_called_once_with("send_worker_failed worker_id=%s: %s", "w1", "RuntimeError")

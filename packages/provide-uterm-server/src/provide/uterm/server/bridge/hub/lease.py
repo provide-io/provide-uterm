@@ -317,7 +317,7 @@ class HijackLeaseManager:
                         if not is_tunnel:
                             await tell_to_pause(worker_ws, {"owner": owner, "hijack_id": hijack_id})
                     except Exception as exc:
-                        logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, exc)
+                        logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, type(exc).__name__)
                         async with self._lock:
                             st = self._registry._workers.get(worker_id)
                             if st is state and st.worker_ws is worker_ws:  # pragma: no branch

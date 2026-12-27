@@ -262,7 +262,7 @@ class CaptureStateStore:
         try:
             await write
         except (OSError, RecordError) as exc:
-            logger.warning("capture_state_write_failed session_id=%s error=%s", record.session_id, exc)
+            logger.warning("capture_state_write_failed session_id=%s error=%s", record.session_id, type(exc).__name__)
             return False
         return True
 
@@ -306,7 +306,7 @@ class CaptureStateStore:
             return []
         listing = _listing(directory) if problem is None else problem
         if isinstance(listing, str):
-            logger.warning("capture_state_dir_ignored path=%s error=%s", str(directory), listing)
+            logger.warning("capture_state_dir_ignored error=%s", listing)
             return []
         records: list[CaptureRecord] = []
         for path in listing:
@@ -317,15 +317,12 @@ class CaptureStateStore:
                 continue
             if path.suffix != ".json":
                 continue
-            try:
-                record = _parse_file(path, path.stem, kind)
-            except RecordError as exc:
-                logger.warning("capture_state_file_ignored path=%s error=%s", str(path), exc)
+            record = _parse_file_or_refusal(path, path.stem, kind)
+            if isinstance(record, RecordError):
+                logger.warning("capture_state_file_ignored error=%s", record)
                 continue
             if record.ignored_keys:
-                # A newer build of the same format wrote it: expected on a
-                # downgrade, so not a warning. Once a file, at load.
-                logger.info("capture_state_keys_ignored path=%s keys=%s", str(path), ",".join(record.ignored_keys))
+                logger.info("capture_state_keys_ignored count=%d", len(record.ignored_keys))
             records.append(record)
         return records
 
@@ -381,7 +378,7 @@ class CaptureStateStore:
         # _write_bytes).
         read = await asyncio.to_thread(_parse_file_or_refusal, path, session_id, "previous")
         if isinstance(read, RecordError):
-            logger.warning("capture_state_file_ignored path=%s error=%s", str(path), read)
+            logger.warning("capture_state_file_ignored error=%s", read)
             return None
         return read
 

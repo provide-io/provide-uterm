@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
@@ -35,6 +36,10 @@ async def main(case):
         policy = WebhookAgentSpawnPolicyGate("https://policy.invalid" + path)
         with patch("provide.uterm.manager.ext._http.send_checked", side_effect=TimeoutError(marker)):
             assert not await policy.intercept_spawn(marker, path, {})
+    elif case == "detector":
+        from provide.uterm.detection.detector import PromptDetector
+        detector = PromptDetector([{"id": marker, "regex": marker + "("}])
+        assert detector.compile_failures[0]["id"] == marker
     elif case == "sweep":
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
@@ -84,6 +89,7 @@ asyncio.run(main(sys.argv[1]))
     ("case", "event"),
     [
         ("manager", "manager"),
+        ("detector", "pattern_compile_failed"),
         ("sweep", "recording_retention_sweep"),
         ("replay", "replay_log"),
         ("file", "others_may_use_private_file"),
@@ -157,3 +163,33 @@ async def test_http_filter_is_scoped_to_the_call(caplog: pytest.LogCaptureFixtur
     assert "concurrent host" in caplog.text
     assert "host after timeout" in caplog.text
     assert "uterm private request" not in caplog.text
+
+
+def _exception_value(value: ast.expr, name: str | None) -> bool:
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "str" and value.args:
+        value = value.args[0]
+    return isinstance(value, ast.Name) and value.id == name
+
+
+def test_no_direct_exception_payloads_in_sdk_events() -> None:
+    """Catch direct exception arguments and automatic tracebacks at the call site."""
+    root = Path(__file__).resolve().parents[2]
+    found = set()
+    for path in (root / "packages").glob("provide-uterm*/src/provide/uterm/**/*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for handler in (node for node in ast.walk(tree) if isinstance(node, ast.ExceptHandler)):
+            for call in (node for node in ast.walk(handler) if isinstance(node, ast.Call)):
+                method = call.func
+                if not isinstance(method, ast.Attribute):
+                    continue
+                receiver = method.value.func if isinstance(method.value, ast.Call) else method.value
+                if not isinstance(receiver, ast.Name) or receiver.id not in {"logger", "_logger", "log"}:
+                    continue
+                values = [*call.args, *(kw.value for kw in call.keywords)]
+                traceback = any(
+                    kw.arg == "exc_info" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                    for kw in call.keywords
+                )
+                if method.attr == "exception" or traceback or any(_exception_value(v, handler.name) for v in values):
+                    found.add(f"{path.relative_to(root)}:{call.lineno}")
+    assert not found, sorted(found)

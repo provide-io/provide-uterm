@@ -139,7 +139,7 @@ def run_human_relay_streams(
                 on_upstream_eof()
             except Exception as cb_exc:
                 # Callback must never kill the pump thread.
-                logger.debug("vnc_upstream_eof_callback_error error=%s", cb_exc)
+                logger.debug("vnc_upstream_eof_callback_error error=%s", type(cb_exc).__name__)
 
     def _pump_upstream() -> None:
         # Chunked read + flush-per-write: live RFB peers send ProtocolVersion
@@ -154,7 +154,7 @@ def run_human_relay_streams(
                     flush()
         except BaseException as exc:
             pump_errors.append(exc)
-            logger.debug("vnc_upstream_pump_error error=%s", exc)
+            logger.debug("vnc_upstream_pump_error error=%s", type(exc).__name__)
         # The relay session is over: the upstream is done, or the browser takes
         # nothing more. Signal the owner so it can tear down the browser side,
         # which is otherwise parked reading browser input forever when the
@@ -182,7 +182,7 @@ def run_human_relay_streams(
                 with write_lock:
                     upstream_w.write(_DRIVE_FBUR)
             except BaseException as exc:  # upstream closed / shutdown race
-                logger.debug("vnc_update_driver_stopped error=%s", exc)
+                logger.debug("vnc_update_driver_stopped error=%s", type(exc).__name__)
                 return
             stop_driver.wait(interval)
 
@@ -233,6 +233,6 @@ def run_human_relay_streams(
     # Log them; the filter path is the authoritative result.
     for exc in pump_errors:
         if isinstance(exc, (OSError, ValueError)):
-            logger.debug("vnc_upstream_pump_shutdown error=%s", exc)
+            logger.debug("vnc_upstream_pump_shutdown error=%s", type(exc).__name__)
             continue
         raise exc

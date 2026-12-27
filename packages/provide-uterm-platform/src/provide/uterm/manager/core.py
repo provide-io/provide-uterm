@@ -187,7 +187,7 @@ class AgentManager:
                 await self.kill_agent(agent_id)
                 killed.append(agent_id)
             except Exception:
-                logger.exception("failed_to_kill_agent", agent_id=agent_id)
+                logger.error("failed_to_kill_agent", agent_id=agent_id)
         return {"killed": killed, "count": len(killed)}
 
     async def clear_swarm(self) -> dict[str, Any]:
@@ -437,7 +437,7 @@ class AgentManager:
         _port = port or self.config.port
         # The app was built for the address of the configuration at that time.
         refuse_unauthenticated_bind(_host, env_var=self.config.auth_token_env_var)
-        logger.info("swarm_manager_starting", host=_host, port=_port)
+        logger.info("swarm_manager_starting", port=_port)
 
         def _hold(task: asyncio.Task[Any]) -> None:
             self._background_tasks.add(task)

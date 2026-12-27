@@ -223,10 +223,9 @@ class CFWebSocketStreamWriter:
             logger.debug("cf_writer_send send_seq=%d bytes=%d", self.send_seq, len(text))
         except Exception as e:
             logger.error(
-                "cf_writer_send_failed error_type=%s text_len=%d error=%s",
+                "cf_writer_send_failed error_type=%s text_len=%d",
                 type(e).__name__,
                 len(text),
-                e,
             )
             self._closed = True
 

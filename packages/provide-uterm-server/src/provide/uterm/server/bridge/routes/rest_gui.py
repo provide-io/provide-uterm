@@ -190,7 +190,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                 # this a tenant who can name a target can name 169.254.169.254.
                 addresses = await checked_addresses(dial, block_private=_block_private(request))
             except Exception as exc:
-                logger.info("gui_attach_egress_blocked target=%s host=%s reason=%s", target.target_id, dial.host, exc)
+                logger.info("gui_attach_egress_blocked target=%s reason=%s", target.target_id, type(exc).__name__)
                 return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
 
             ended = asyncio.Event()
@@ -200,7 +200,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                 with hub.registry.until_session_ends(worker_id, ended.set):
                     console = await asyncio.to_thread(RfbGraphicalSession.connect, dial, addresses, deadline)
             except ConsoleUnsupportedError as exc:
-                logger.warning("gui_attach_unsupported target=%s error=%s", target.target_id, exc)
+                logger.warning("gui_attach_unsupported target=%s error=%s", target.target_id, type(exc).__name__)
                 return JSONResponse({"error": f"graphical protocol not supported: {exc}"}, status_code=501)
             except (ConnectionError, OSError) as exc:
                 if time.monotonic() >= deadline:
@@ -208,7 +208,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                     return JSONResponse({"error": ATTACH_HANDSHAKE_FAILED}, status_code=502)
                 # The registry entry is valid and the console is unreachable, so
                 # this is a bad gateway rather than a bad request.
-                logger.info("gui_attach_%s_failed target=%s error=%s", protocol, target.target_id, exc)
+                logger.info("gui_attach_%s_failed target=%s error=%s", protocol, target.target_id, type(exc).__name__)
                 status, said = (_NOT_READY if isinstance(exc, HandshakeError) else _UNREACHED)[protocol]
                 return JSONResponse({"error": said}, status_code=status)
             if ended.is_set():

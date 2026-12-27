@@ -270,7 +270,9 @@ async def _hijack_acquire(
                     hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
                     await hub.broadcast_hijack_state(worker_id)
             except (asyncio.CancelledError, OSError, RuntimeError) as exc:
-                logger.warning("hijack_acquire_compensating_resume_failed worker_id=%s: %s", worker_id, exc)
+                logger.warning(
+                    "hijack_acquire_compensating_resume_failed worker_id=%s: %s", worker_id, type(exc).__name__
+                )
 
 
 async def _hijack_heartbeat(

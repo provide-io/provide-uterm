@@ -256,7 +256,7 @@ class GatewayLogins:
                 await self.recheck()
             except Exception:
                 left = patience.pause()
-                logger.error("gateway_recheck_failed again_in_s=%s", left, exc_info=True)
+                logger.error("gateway_recheck_failed again_in_s=%s", left)
                 if left is None:
                     for login in list(self._open):
                         self._end(login, UNCHECKED)

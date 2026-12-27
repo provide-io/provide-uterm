@@ -417,5 +417,5 @@ class TestTryAcquireRestObservability:
         with patch("provide.uterm.server.bridge.hub.lease.logger") as mlog:
             ok, err = await mgr.try_acquire_rest("w1", owner="op", lease_s=90, hijack_id="hid", now=1.0)
         assert (ok, err) == (False, "no_worker")
-        mlog.debug.assert_called_once_with("pause_worker_failed worker_id=%s: %s", "w1", boom)
+        mlog.debug.assert_called_once_with("pause_worker_failed worker_id=%s: %s", "w1", "RuntimeError")
         mlog.info.assert_not_called()

@@ -50,36 +50,33 @@ def _live_file(tmp_path: Path, name: str, data: Any) -> Path:
     return path
 
 
-def test_a_directory_that_will_not_do_is_logged_by_its_path_and_reason(tmp_path: Path) -> None:
+def test_a_directory_that_will_not_do_is_logged_by_reason(tmp_path: Path) -> None:
     live = private_dir(tmp_path / "state" / "live")
     live.chmod(0o755)
     with patch.object(cs, "logger") as logger:
         assert store(tmp_path).load_live() == []
-    logger.warning.assert_called_once_with(
-        "capture_state_dir_ignored path=%s error=%s", str(live), "mode 0755, not 0700"
-    )
+    logger.warning.assert_called_once_with("capture_state_dir_ignored error=%s", "mode 0755, not 0700")
 
 
-def test_a_file_that_will_not_do_is_logged_by_its_path_and_reason(tmp_path: Path) -> None:
-    path = _live_file(tmp_path, f"{SID}.json", "{not json")
+def test_a_file_that_will_not_do_is_logged_by_reason(tmp_path: Path) -> None:
+    _live_file(tmp_path, f"{SID}.json", "{not json")
     with patch.object(cs, "logger") as logger:
         assert store(tmp_path).load_live() == []
     [(args, _)] = logger.warning.call_args_list
-    assert (args[0], args[1], str(args[2])) == (
-        "capture_state_file_ignored path=%s error=%s",
-        str(path),
+    assert (args[0], str(args[1])) == (
+        "capture_state_file_ignored error=%s",
         "not an object",
     )
 
 
-def test_unknown_keys_are_noted_by_the_files_path(tmp_path: Path) -> None:
+def test_unknown_keys_are_counted_without_names_or_path(tmp_path: Path) -> None:
     data = valid()
     data["session"] |= {"zeta": 1, "alpha": 2}
-    path = _live_file(tmp_path, f"{SID}.json", data)
+    _live_file(tmp_path, f"{SID}.json", data)
     with patch.object(cs, "logger") as logger:
         [record] = store(tmp_path).load_live()
     assert record.ignored_keys == ("alpha", "zeta")
-    logger.info.assert_called_once_with("capture_state_keys_ignored path=%s keys=%s", str(path), "alpha,zeta")
+    logger.info.assert_called_once_with("capture_state_keys_ignored count=%d", 2)
     logger.warning.assert_not_called()
 
 
@@ -109,9 +106,8 @@ async def test_a_previous_session_that_cannot_be_read_is_logged_by_its_path(tmp_
     with patch.object(cs, "logger") as logger:
         assert await s.previous_session(SID) is None
     [(args, _)] = logger.warning.call_args_list
-    assert (args[0], args[1], str(args[2])) == (
-        "capture_state_file_ignored path=%s error=%s",
-        str(previous_path(tmp_path)),
+    assert (args[0], str(args[1])) == (
+        "capture_state_file_ignored error=%s",
         "cannot open: ENOENT",
     )
 
@@ -122,7 +118,7 @@ async def test_a_failed_write_is_logged_by_its_session(tmp_path: Path) -> None:
     failure = OSError("disk full")
     with patch.object(cs, "write_file", side_effect=failure), patch.object(cs, "logger") as logger:
         await s.save_screen(SID, snapshot(), [])
-    logger.warning.assert_called_once_with("capture_state_write_failed session_id=%s error=%s", SID, failure)
+    logger.warning.assert_called_once_with("capture_state_write_failed session_id=%s error=%s", SID, "OSError")
 
 
 async def test_a_screen_that_cannot_be_taken_is_logged_by_its_session(tmp_path: Path) -> None:

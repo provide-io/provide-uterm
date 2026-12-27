@@ -139,9 +139,9 @@ def _read_record(directory: int, name: str) -> bytes:
     return data
 
 
-def _read_records(cap_dir: str) -> tuple[list[tuple[Path, int, bytes]], int]:
+def _read_records(cap_dir: str) -> tuple[list[tuple[int, bytes]], int]:
     """The records in *cap_dir* that root wrote, with their pids, and how many others there are."""
-    records: list[tuple[Path, int, bytes]] = []
+    records: list[tuple[int, bytes]] = []
     skipped = 0
     try:
         directory = _open_directory(cap_dir)
@@ -149,7 +149,7 @@ def _read_records(cap_dir: str) -> tuple[list[tuple[Path, int, bytes]], int]:
         # No logins have opened, or capture_socket_dir was never created.
         return records, skipped
     except (OSError, _RefusedError) as exc:
-        logger.warning("pam_capture_adopt_skipped dir=%s reason=%s", cap_dir, _reason(exc))
+        logger.warning("pam_capture_adopt_skipped reason=%s", _reason(exc))
         return records, skipped
     try:
         # The open directory, not its path again: pathlib cannot list one.
@@ -157,13 +157,12 @@ def _read_records(cap_dir: str) -> tuple[list[tuple[Path, int, bytes]], int]:
             match = _LOGIN_RECORD_RE.match(name)
             if match is None:
                 continue  # not a login record
-            path = Path(cap_dir) / name
             try:
-                records.append((path, int(match.group("pid")), _read_record(directory, name)))
+                records.append((int(match.group("pid")), _read_record(directory, name)))
             except FileNotFoundError:
                 skipped += 1  # the login has just ended
             except (OSError, _RefusedError) as exc:
-                logger.warning("pam_capture_adopt_skipped path=%s reason=%s", path, _reason(exc))
+                logger.warning("pam_capture_adopt_skipped reason=%s", _reason(exc))
                 skipped += 1
     finally:
         os.close(directory)
@@ -221,25 +220,20 @@ async def scan_login_records(
 
     logins = OpenLogins() if logins is None else logins
 
-    for entry, pid, data in records:
+    for pid, data in records:
         ev = _parse_event(data)
         if ev is None:
-            logger.warning("pam_capture_adopt_skipped path=%s reason=bad_json", entry)
+            logger.warning("pam_capture_adopt_skipped reason=bad_json")
             skipped += 1
             continue
 
         if ev.event != "open" or ev.mode != "capture":
-            logger.warning(
-                "pam_capture_adopt_skipped path=%s reason=wrong_event event=%s mode=%s",
-                entry,
-                ev.event,
-                ev.mode,
-            )
+            logger.warning("pam_capture_adopt_skipped reason=wrong_event")
             skipped += 1
             continue
 
         if ev.pid != pid:
-            logger.warning("pam_capture_adopt_skipped path=%s reason=pid_mismatch got=%d", entry, ev.pid)
+            logger.warning("pam_capture_adopt_skipped reason=pid_mismatch")
             skipped += 1
             continue
 
@@ -247,12 +241,7 @@ async def scan_login_records(
         # pid in its filename, and must be confined to the capture directory.
         expected_socket = _expected_capture_socket(cap_dir, pid)
         if ev.capture_socket != expected_socket:
-            logger.warning(
-                "pam_capture_adopt_skipped path=%s reason=socket_mismatch expected=%s got=%s",
-                entry,
-                expected_socket,
-                ev.capture_socket,
-            )
+            logger.warning("pam_capture_adopt_skipped reason=socket_mismatch")
             skipped += 1
             continue
 
@@ -261,19 +250,11 @@ async def scan_login_records(
             resolved_socket = Path(ev.capture_socket).resolve()
             resolved_dir = cap_path.resolve()
             if not resolved_socket.is_relative_to(resolved_dir):
-                logger.warning(
-                    "pam_capture_adopt_skipped path=%s reason=socket_not_confined socket=%s",
-                    entry,
-                    ev.capture_socket,
-                )
+                logger.warning("pam_capture_adopt_skipped reason=socket_not_confined")
                 skipped += 1
                 continue
         except Exception:
-            logger.warning(
-                "pam_capture_adopt_skipped path=%s reason=socket_resolve_failed socket=%s",
-                entry,
-                ev.capture_socket,
-            )
+            logger.warning("pam_capture_adopt_skipped reason=socket_resolve_failed")
             skipped += 1
             continue
 
@@ -283,7 +264,7 @@ async def scan_login_records(
         # /proc/<pid>/stat start_ticks is what the process reports now. They
         # must be equal — a pid reused by a different process is gone.
         if ev.start_ticks is None:
-            logger.debug("pam_capture_adopt_skipped path=%s reason=no_start_ticks", entry)
+            logger.debug("pam_capture_adopt_skipped reason=no_start_ticks")
             skipped += 1
             continue
 
@@ -291,11 +272,7 @@ async def scan_login_records(
         if current_ticks is None or current_ticks != ev.start_ticks:
             # A dead login's leftover is normal after an sshd crash; debug, not
             # warning.
-            logger.debug(
-                "pam_capture_adopt_skipped path=%s reason=login_dead pid=%d",
-                entry,
-                pid,
-            )
+            logger.debug("pam_capture_adopt_skipped reason=login_dead")
             skipped += 1
             continue
 
@@ -307,11 +284,7 @@ async def scan_login_records(
         if existing is not None:
             # Restored from its file; its close is still to come.
             _remember_login(logins, _login_key(ev), session_id)
-            logger.debug(
-                "pam_capture_adopt_skipped path=%s reason=already_in_registry session_id=%s",
-                entry,
-                session_id,
-            )
+            logger.debug("pam_capture_adopt_skipped reason=already_in_registry")
             skipped += 1
             continue
 
@@ -332,7 +305,7 @@ async def scan_login_records(
                 "pam_capture_adopt_failed session_id=%s pid=%d error=%s",
                 session_id,
                 pid,
-                exc,
+                type(exc).__name__,
             )
             made = False
         # Without a session (the registry refused it, or its socket is bound
@@ -345,11 +318,6 @@ async def scan_login_records(
             skipped += 1
 
     if adopted or skipped:
-        logger.info(
-            "pam_capture_adopt_scan_complete adopted=%d skipped=%d dir=%s",
-            adopted,
-            skipped,
-            cap_dir,
-        )
+        logger.info("pam_capture_adopt_scan_complete adopted=%d skipped=%d", adopted, skipped)
 
     return (adopted, skipped)

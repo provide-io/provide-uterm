@@ -228,7 +228,7 @@ async def resolve_approval(
             try:
                 await ws.send_text(encode_terminal_data(msg))
             except Exception as exc:
-                logger.debug("approval_deny_send_failed worker_id=%s: %s", worker_id, exc)
+                logger.debug("approval_deny_send_failed worker_id=%s: %s", worker_id, type(exc).__name__)
                 dead.add(ws)
 
     outcome = _outcome(decision, delivered)
@@ -254,7 +254,7 @@ async def resolve_approval(
                 )
             )
         except Exception as exc:
-            logger.debug("approval_resolved_send_failed worker_id=%s: %s", worker_id, exc)
+            logger.debug("approval_resolved_send_failed worker_id=%s: %s", worker_id, type(exc).__name__)
             dead.add(ws)
 
     if dead:
@@ -315,7 +315,7 @@ async def handle_expired_approval(hub: TermHub, request: Any) -> None:
         try:
             await ws.send_text(frame)
         except Exception as exc:
-            logger.debug("approval_timeout_send_failed worker_id=%s: %s", request.worker_id, exc)
+            logger.debug("approval_timeout_send_failed worker_id=%s: %s", request.worker_id, type(exc).__name__)
             dead.add(ws)
     if dead:
         await hub.remove_dead_browsers(request.worker_id, dead)

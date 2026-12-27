@@ -420,7 +420,7 @@ async def _on_open(
             try:
                 await bridge.start()
             except Exception as exc:
-                logger.warning("pam_tunnel_start_failed session_id=%s error=%s", session_id, exc)
+                logger.warning("pam_tunnel_start_failed session_id=%s error=%s", session_id, type(exc).__name__)
                 await _stop_bridge(bridge)
                 return True
             if instances is not None and instances.get(_login_key(ev)) != session_id:
@@ -434,7 +434,7 @@ async def _stop_bridge(bridge: PamTunnelBridge) -> None:
     try:
         await bridge.stop()
     except Exception as exc:
-        logger.debug("pam_bridge_stop_failed error=%s", exc)
+        logger.debug("pam_bridge_stop_failed error=%s", type(exc).__name__)
 
 
 async def _on_close(
@@ -473,7 +473,7 @@ async def _on_close(
         await registry.delete_session(session_id)
         logger.info("pam_session_deleted session_id=%s", session_id)
     except Exception as exc:
-        logger.debug("pam_session_delete_failed session_id=%s error=%s", session_id, exc)
+        logger.debug("pam_session_delete_failed session_id=%s error=%s", session_id, type(exc).__name__)
 
 
 # ── notify mode ───────────────────────────────────────────────────────────────
@@ -648,7 +648,7 @@ async def _resolve_owner_via_hook(
         logger.warning(
             "pam_capture_owner_hook_failed session_id=%s reason=unexpected error=%s",
             session_id,
-            exc,
+            type(exc).__name__,
         )
         if on_metric is not None:
             on_metric("pam_capture_owner_hook_failed_total", 1)
@@ -680,7 +680,7 @@ async def _resolve_owner_via_hook(
         logger.warning(
             "pam_capture_owner_hook_patch_failed session_id=%s error=%s",
             session_id,
-            exc,
+            type(exc).__name__,
         )
         if on_metric is not None:
             on_metric("pam_capture_owner_hook_failed_total", 1)
@@ -733,7 +733,7 @@ async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) ->
     try:
         await registry.create_session(payload)
     except Exception as exc:
-        logger.warning("pam_session_create_failed session_id=%s error=%s", session_id, exc)
+        logger.warning("pam_session_create_failed session_id=%s error=%s", session_id, type(exc).__name__)
         return False
     logger.info("pam_session_created session_id=%s", session_id)
     return True

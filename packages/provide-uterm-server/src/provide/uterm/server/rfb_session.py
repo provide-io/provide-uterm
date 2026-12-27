@@ -249,7 +249,7 @@ class RfbGraphicalSession:
                     _send_update_request(self._writer, self.width, self.height, incremental=True)
         except Exception as exc:
             if not self._closed.is_set():
-                logger.info("rfb_read_loop_ended error=%s", exc)
+                logger.info("rfb_read_loop_ended error=%s", type(exc).__name__)
         finally:
             self._closed.set()
 
@@ -342,4 +342,4 @@ class RfbGraphicalSession:
             try:
                 stream.close()
             except OSError:
-                logger.debug("rfb_close_error", exc_info=True)
+                logger.debug("rfb_close_error")

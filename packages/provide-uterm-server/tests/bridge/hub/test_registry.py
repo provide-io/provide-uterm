@@ -146,4 +146,4 @@ def test_the_log_says_why_a_console_could_not_be_closed(monkeypatch: pytest.Monk
     said = MagicMock()
     monkeypatch.setattr(registry, "logger", said)
     registry.close_console(WorkerTermState(graphical_session=MagicMock(close=MagicMock(side_effect=OSError))))
-    said.debug.assert_called_once_with("graphical_console_close_failed", exc_info=True)
+    said.debug.assert_called_once_with("graphical_console_close_failed")

@@ -333,7 +333,7 @@ class SessionLogger:
                 logger.warning(
                     "session_logger_periodic_flush_failed",
                     session_id=self._session_id,
-                    error=str(exc),
+                    error=type(exc).__name__,
                 )
 
     def _redact_text(self, value: str) -> str:

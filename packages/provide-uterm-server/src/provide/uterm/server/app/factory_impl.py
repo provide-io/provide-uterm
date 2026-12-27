@@ -155,7 +155,7 @@ class _ClosedAtTheEnd:
         except Exception as close_exc:
             if ended_by is None:
                 raise
-            logger.warning("server_control_plane_close_failed error=%s", close_exc)
+            logger.warning("server_control_plane_close_failed error=%s", type(close_exc).__name__)
 
 
 def create_server_app(
@@ -583,7 +583,7 @@ def create_server_app(
                 if adopted or skipped:
                     logger.info("capture_sessions_adopted adopted=%s skipped=%s", adopted, skipped)
             except Exception:
-                logger.error("capture_sessions_adopt_failed", exc_info=True)
+                logger.error("capture_sessions_adopt_failed")
 
         # WORM audit chain (opt-in): resume+verify the chain, then start the
         # periodic head checkpoint.  ``audit_event`` is threaded so the resume
@@ -599,7 +599,7 @@ def create_server_app(
         boot_task = asyncio.create_task(_delayed_boot())
         boot_task.add_done_callback(
             lambda t: (
-                logger.error("auto_start_sessions_failed error=%s", t.exception())
+                logger.error("auto_start_sessions_failed error=%s", type(t.exception()).__name__)
                 if not t.cancelled() and t.exception() is not None
                 else None
             )

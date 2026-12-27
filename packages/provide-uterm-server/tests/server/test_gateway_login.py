@@ -548,7 +548,7 @@ def test_a_request_goes_on_when_the_keys_cannot_be_reached(server: Server) -> No
         mock.patch("provide.uterm.server.app.gateways.logger") as logger,
     ):
         assert server.client.get("/api/sessions", headers=person("alice", "viewer")).status_code == 200
-    logger.error.assert_called_once_with("ssh_keys_sign_in_failed", exc_info=True)
+    logger.error.assert_called_once_with("ssh_keys_sign_in_failed")
     assert _role(server) == "operator"
 
 
@@ -682,7 +682,7 @@ def test_a_fault_while_looking_again_is_not_the_end_of_it(server: Server) -> Non
             server.now = NOW + 30 * DAY
             while not logger.error.called:
                 time.sleep(0.01)
-        logger.error.assert_called_with("gateway_recheck_failed again_in_s=%s", 1.0, exc_info=True)
+        logger.error.assert_called_with("gateway_recheck_failed again_in_s=%s", 1.0)
         assert close_of(ws)[0] == 4403
 
 

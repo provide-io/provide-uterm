@@ -50,7 +50,7 @@ async def test_a_failed_close_is_logged_and_kept_after_the_connection_error() ->
     # Not stopping: a close failure on a reconnect is raised nowhere.
     assert host._pending_close_failure is None
     logger.warning.assert_called_once_with(
-        "hosted_session_recording_close_failed session_id=%s error=%s", "s1", failure
+        "hosted_session_recording_close_failed session_id=%s error=%s", "s1", "OSError"
     )
 
 
@@ -83,5 +83,5 @@ async def test_a_runtime_error_that_cannot_be_written_is_logged_not_raised() -> 
     with patch.object(runtime, "logger") as logger:
         await host._log_runtime_error({"error": "boom"})
     logger.warning.assert_called_once_with(
-        "hosted_session_runtime_error_log_failed session_id=%s error=%s", "s1", failure
+        "hosted_session_runtime_error_log_failed session_id=%s error=%s", "s1", "OSError"
     )

@@ -245,7 +245,7 @@ class TelnetTransport(ConnectionTransport):
 
         await self._send_will(OPT_BINARY)
         await self._send_will(OPT_SGA_OPT)
-        logger.debug("telnet_transport connected host=%s port=%d", host, port)
+        logger.debug("telnet_transport connected port=%d", port)
 
     async def disconnect(self) -> None:
         """Close the connection and forget what was not read of it."""

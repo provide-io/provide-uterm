@@ -107,7 +107,9 @@ async def test_the_failure_says_which_session_lost_a_browser(monkeypatch: pytest
 
     await hub.router.broadcast_hijack_state(_WORKER)
 
-    recorder.debug.assert_called_once_with("broadcast_hijack_state_send_failed worker_id=%s: %s", _WORKER, failure)
+    recorder.debug.assert_called_once_with(
+        "broadcast_hijack_state_send_failed worker_id=%s: %s", _WORKER, "RuntimeError"
+    )
 
 
 async def test_a_stalled_browser_does_not_hold_the_notification_open(
