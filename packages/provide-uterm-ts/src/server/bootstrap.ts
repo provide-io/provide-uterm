@@ -246,7 +246,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     onHijackChanged: options.onHijackChanged,
   });
   // The runtimes record: the store the configuration chose, and its knobs.
+  const blockPrivate = section(config, "security").block_private_connector_targets === true;
   const runtimes = new SessionRuntimes(registry, hub, {
+    blockPrivate,
     now: options.now,
     recordingStore,
     recordingSettings: recording,
@@ -259,6 +261,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     auth,
     hub,
     connectors: runtimes,
+    blockPrivate,
     recordings: runtimes,
     version: SERVER_VERSION,
     controlPlaneBackend: String(section(config, "control_plane").backend),

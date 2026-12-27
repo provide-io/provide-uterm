@@ -20,8 +20,9 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BAD_TOKEN } from "../conformance/transport.ts";
+import * as egress from "../egress/index.ts";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import {
@@ -181,7 +182,7 @@ describe("the reference's own answers, probe by probe", () => {
 describe("where this port answers differently, and why", () => {
   it("advertises only the verbs it binds when it refuses a method", async () => {
     // The reference binds the whole session family, so its Allow header on
-    // this path names three verbs. This port binds the read half, and a
+    // this path names three verbs. This port omits DELETE, and a
     // router that advertised operations it cannot serve would send a client
     // to a verb that 404s. Stated as an assertion so the gap cannot close by
     // accident and go unnoticed.
@@ -197,10 +198,11 @@ describe("where this port answers differently, and why", () => {
       }),
     );
     expect(response.status).toBe(reference.status);
-    expect(response.headers.get("allow")).toBe("GET");
+    expect(response.headers.get("allow")).toBe("GET, PATCH");
     expect(SERVED_ROUTES.map((route) => route.capability)).toEqual([
       "sessions.list",
       "sessions.get",
+      "sessions.update",
       "sessions.set_mode",
       "sessions.snapshot",
       "sessions.recording",
@@ -695,5 +697,193 @@ describe("saying how old a snapshot is, and where it came from", () => {
     const stamped = stampSnapshotFreshness({ type: "snapshot", screen: "hi", ts: 1 });
     expect(stamped.type).toBe("snapshot");
     expect(stamped.screen).toBe("hi");
+  });
+});
+
+describe("PATCH /api/sessions/{session_id}", () => {
+  function fixture(session: Record<string, unknown> = {}, blockPrivate = false) {
+    const built = bootstrapServer({
+      authMode: "dev_token",
+      now: () => 1_700_000_000,
+      document: {
+        sessions: [{ session_id: "one", owner: "someone", ...session }],
+        security: { block_private_connector_targets: blockPrivate },
+      },
+    });
+    const patch = (body: unknown, token = built.token, id = "one") =>
+      built.app.handle(
+        new Request(`${BASE}/api/sessions/${id}`, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify(body),
+        }),
+      );
+    return { ...built, patch };
+  }
+
+  it("requires mutation rights and separately requires an admin for any owner field", async () => {
+    const { patch, registry, auth, token } = fixture();
+    const operator = tokenFor(auth, ["operator"]);
+    expect((await patch({}, BAD_TOKEN, "missing")).status).toBe(401);
+    expect((await patch({}, token, "missing")).status).toBe(404);
+    const viewer = await patch({ owner: null }, tokenFor(auth, ["viewer"]));
+    expect(viewer.status).toBe(403);
+    expect(await viewer.json()).toEqual({ detail: "insufficient privileges" });
+    const denied = await patch({ owner: null, visibility: "private", tags: 1 }, operator);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ detail: "admin privileges required to reassign owner" });
+    expect(registry.definition("one")?.visibility).toBe("public");
+    expect((await patch({ tags: ["test"] }, operator)).status).toBe(200);
+    const admin = await patch({
+      owner: "another",
+      visibility: "private",
+      auto_start: "false",
+      recording_enabled: true,
+    });
+    expect(await admin.json()).toMatchObject({
+      owner: "another",
+      visibility: "private",
+      tags: ["test"],
+      auto_start: false,
+      recording_enabled: true,
+    });
+    expect((await patch({ tags: [] }, operator)).status).toBe(403);
+  });
+
+  it.each([
+    [{ visibility: "bad", tags: [1], input_mode: "wrong" }, "Value error, invalid input_mode for one: wrong"],
+    [{ visibility: "bad", tags: [1] }, "Input should be a valid string"],
+    [{ visibility: "bad" }, "Value error, invalid visibility for one: 'bad'"],
+    [{ connector_config: null }, "connector_config must be an object"],
+  ] as const)("rejects the entire update in schema order for %j", async (body, detail) => {
+    const { patch, registry } = fixture();
+    const original = registry.definition("one");
+    const response = await patch({ owner: "another", display_name: "changed", ...body });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ detail });
+    expect(registry.definition("one")).toBe(original);
+  });
+
+  it("rejects malformed input and ignores immutable fields without touching the target", async () => {
+    const { patch, registry } = fixture({ connector_type: "telnet", connector_config: { host: "127.0.0.1" } }, true);
+    for (const invalid of [null, [], "string", undefined]) {
+      expect((await patch(invalid)).status).toBe(422);
+    }
+    const original = registry.definition("one");
+    expect((await patch({ connector_type: "shell", session_id: "two" })).status).toBe(200);
+    expect((await patch({ tags: ["new"] })).status).toBe(422);
+    expect(registry.definition("one")).toBe(original);
+  });
+
+  it.each([
+    ["ssh", { client_key_path: "/x" }],
+    ["ssh", { host: "169.254.169.254" }],
+    ["telnet", { host: "127.0.0.1" }],
+    ["websocket", { url: "wss://127.0.0.1/path" }],
+    ["websocket", { url: "https://example.org" }],
+    ["websocket", {}],
+    ["websocket", { url: "ws:///missing" }],
+    ["websocket", { url: "ws://[invalid]" }],
+    ["telnet", { host: { toString: null } }],
+  ] as const)("checks the %s replacement target before committing", async (connector_type, connector_config) => {
+    const { patch, registry } = fixture({ connector_type }, true);
+    const original = registry.definition("one");
+    const result = await patch({ connector_config, owner: null, connector_type: "shell" });
+    expect(result.status).toBe(422);
+    expect(registry.definition("one")).toBe(original);
+  });
+
+  it("allows a hostless configuration in a server without running connectors", async () => {
+    const { auth, registry, hub, token } = fixture({ connector_type: "telnet" });
+    const app = createServerApp({
+      registry,
+      auth,
+      hub,
+      connectors: noConnectors,
+      recordings: noRecordings,
+      version: "0.0.0",
+      controlPlaneBackend: "memory",
+      startupTime: 1,
+      now: () => 1_700_000_001,
+    });
+    const result = await app.handle(
+      new Request(`${BASE}/api/sessions/one`, {
+        method: "PATCH",
+        headers: authHeader("token", token),
+        body: JSON.stringify({ connector_config: {} }),
+      }),
+    );
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ config_pending_restart: false });
+  });
+
+  it("propagates unexpected failures without locking the next update out", async () => {
+    const { patch, runtimes, registry } = fixture({ connector_type: "telnet" });
+    const original = registry.definition("one");
+    const guard = vi.spyOn(egress, "assertConnectorTargetAllowed").mockRejectedValueOnce(new Error("unexpected"));
+    try {
+      await expect(patch({ connector_config: { host: "127.0.0.1" } })).rejects.toThrow("unexpected");
+    } finally {
+      guard.mockRestore();
+    }
+    vi.spyOn(runtimes, "reconfigure").mockImplementationOnce(() => {
+      throw "unexpected";
+    });
+    await expect(patch({ connector_config: {} })).rejects.toEqual("unexpected");
+    expect(registry.definition("one")).toBe(original);
+    expect((await patch({ display_name: "second" })).status).toBe(200);
+  });
+
+  it("replaces a stopped connector's full config and serializes concurrent updates", async () => {
+    const { patch, registry } = fixture({ connector_type: "ssh", connector_config: { host: "old", port: 22 } });
+    const [first, second] = await Promise.all([
+      patch({ connector_config: { host: "127.0.0.1" } }),
+      patch({ tags: ["a"] }),
+    ]);
+    expect(first.status).toBe(200);
+    expect(await second.json()).toMatchObject({ config_pending_restart: false, tags: ["a"] });
+    expect(registry.definition("one")?.connector_config).toEqual({ host: "127.0.0.1" });
+  });
+
+  it("updates the live connector and hub and marks deferred configuration until restart", async () => {
+    const { patch, runtimes, hub, registry } = fixture();
+    await runtimes.start("one");
+    try {
+      const result = await patch({ connector_config: {}, input_mode: "hijack" });
+      expect(await result.json()).toMatchObject({ input_mode: "hijack", config_pending_restart: true });
+      expect(hub.registry.get("one")?.inputMode).toBe("hijack");
+      expect(await runtimes.connector("one")?.getAnalysis()).toContain("hijack");
+      await runtimes.stopAll();
+      await runtimes.start("one");
+      expect(registry.status("one")?.config_pending_restart).toBe(false);
+      expect(await runtimes.connector("one")?.getAnalysis()).toContain("hijack");
+    } finally {
+      await runtimes.stopAll();
+    }
+  });
+
+  it("offers the current mode and commits only when the live connector accepts the config", async () => {
+    const { patch, registry, runtimes } = fixture();
+    await runtimes.start("one");
+    try {
+      const connector = runtimes.connector("one");
+      if (!connector) throw new Error("shell failed to start");
+      connector.reconfigure = (config) => {
+        if (config.bad) throw new TypeError("bad setting");
+        expect(config).toEqual({ input_mode: "open" });
+        return true;
+      };
+      const original = registry.definition("one");
+      const failed = await patch({ connector_config: { bad: true }, owner: null, input_mode: "hijack" });
+      expect(failed.status).toBe(422);
+      expect(await failed.json()).toEqual({ detail: "connector_config rejected: bad setting" });
+      expect(registry.definition("one")).toBe(original);
+      expect(await (await patch({ connector_config: {}, input_mode: "hijack" })).json()).toMatchObject({
+        config_pending_restart: false,
+        input_mode: "hijack",
+      });
+    } finally {
+      await runtimes.stopAll();
+    }
   });
 });
