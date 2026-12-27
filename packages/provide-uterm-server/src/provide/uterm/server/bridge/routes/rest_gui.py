@@ -199,9 +199,13 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                 # decides how long the handshake takes, up to the deadline.
                 with hub.registry.until_session_ends(worker_id, ended.set):
                     console = await asyncio.to_thread(RfbGraphicalSession.connect, dial, addresses, deadline)
-            except ConsoleUnsupportedError as exc:
-                logger.warning("gui_attach_unsupported target=%s error=%s", target.target_id, type(exc).__name__)
-                return JSONResponse({"error": f"graphical protocol not supported: {exc}"}, status_code=501)
+            except ConsoleUnsupportedError:
+                logger.warning(
+                    "gui_attach_unsupported target=%s error=%s", target.target_id, ConsoleUnsupportedError.guidance
+                )
+                return JSONResponse(
+                    {"error": f"graphical protocol not supported: {ConsoleUnsupportedError.guidance}"}, status_code=501
+                )
             except (ConnectionError, OSError) as exc:
                 if time.monotonic() >= deadline:
                     logger.info("gui_attach_timed_out target=%s", target.target_id)

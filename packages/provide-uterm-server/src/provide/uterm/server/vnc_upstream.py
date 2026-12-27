@@ -104,6 +104,8 @@ class LitevirtDialConfig:
 class ConsoleUnsupportedError(Exception):
     """This server is installed without what it takes to speak to the console."""
 
+    guidance = "litevirt consoles need the extra provide-uterm-platform[litevirt] on the server"
+
 
 def _as_bool(value: object, *, default: bool = False) -> bool:
     if value is None:
@@ -329,9 +331,7 @@ def open_console(
         # An extra of another package, and with a library of its own.
         from provide.uterm import litevirt
     except ImportError as exc:
-        raise ConsoleUnsupportedError(
-            "litevirt consoles need the extra provide-uterm-platform[litevirt] on the server"
-        ) from exc
+        raise ConsoleUnsupportedError(ConsoleUnsupportedError.guidance) from exc
     return litevirt.open_console(dial.host, dial.port, addresses, dial.vm_name, plain=dial.plain, deadline=deadline)
 
 
@@ -371,8 +371,10 @@ def make_vnc_upstream_factory(
         try:
             # The dial blocks for up to connect_timeout_s per address.
             streams = await asyncio.to_thread(open_console, dial, addresses, deadline, create_connection)
-        except ConsoleUnsupportedError as exc:
-            logger.warning("vnc_upstream_unsupported target_id=%s error=%s", dial.target_id, type(exc).__name__)
+        except ConsoleUnsupportedError:
+            logger.warning(
+                "vnc_upstream_unsupported target_id=%s error=%s", dial.target_id, ConsoleUnsupportedError.guidance
+            )
             return None
         except ssl.SSLError as exc:
             # ssl.SSLError subclasses OSError, so this must precede the OSError
