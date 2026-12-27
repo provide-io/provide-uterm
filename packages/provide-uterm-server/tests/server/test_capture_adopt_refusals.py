@@ -69,6 +69,16 @@ class _Scan:
         self.opened.assert_not_awaited()
         done = call.info("pam_capture_adopt_scan_complete adopted=%d skipped=%d dir=%s", 0, 1, str(self.directory))
         assert self.logger.mock_calls == [getattr(call, level)(message, *args), done]
+        await self.counts_one_and_goes_on()
+
+    async def counts_one_and_goes_on(self) -> None:
+        """Count earlier skips and keep scanning after this refusal, in filename order."""
+        for pid in (1, 9999):
+            (self.directory / f"uterm-cap-{pid}.login").write_text("not json")
+        assert await self.run() == (0, 3)
+        self.logger.info.assert_called_with(
+            "pam_capture_adopt_scan_complete adopted=%d skipped=%d dir=%s", 0, 3, str(self.directory)
+        )
 
 
 @pytest.fixture
@@ -106,6 +116,8 @@ async def test_a_record_that_goes_away_is_skipped(scan: _Scan, monkeypatch: pyte
     monkeypatch.setattr(Path, "lstat", MagicMock(side_effect=FileNotFoundError))
     assert await scan.run() == (0, 1)
     scan.opened.assert_not_awaited()
+    scan.logger.warning.assert_not_called()
+    await scan.counts_one_and_goes_on()
 
 
 async def test_a_record_that_is_a_symlink_is_refused(scan: _Scan) -> None:
@@ -123,6 +135,12 @@ async def test_a_record_that_root_does_not_own_is_refused(scan: _Scan) -> None:
 async def test_a_record_others_can_write_is_refused(scan: _Scan, mode: int) -> None:
     scan.record.chmod(mode)
     await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=writable mode=%o", scan.record, mode)
+
+
+async def test_read_and_execute_permissions_do_not_make_a_record_writable(scan: _Scan) -> None:
+    scan.record.chmod(0o755)
+    assert await scan.run() == (1, 0)
+    scan.opened.assert_awaited_once()
 
 
 async def test_a_record_may_hold_16_kib_and_no_more(scan: _Scan) -> None:
@@ -222,6 +240,7 @@ async def test_a_session_that_cannot_be_opened_is_reported(scan: _Scan) -> None:
     assert scan.logger.mock_calls[0] == call.warning(
         "pam_capture_adopt_failed session_id=%s pid=%d error=%s", SESSION_ID, PID, failure
     )
+    await scan.counts_one_and_goes_on()
 
 
 async def test_one_bad_record_does_not_stop_the_rest(scan: _Scan) -> None:
