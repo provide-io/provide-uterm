@@ -271,6 +271,8 @@ async fn connection(stream: TcpStream, target: Arc<Target>, stop: CancellationTo
     let http = http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(HEADER_TIMEOUT)
+        // A client may finish sending while a file or pipelined reply is pending.
+        .half_close(true)
         .serve_connection(TokioIo::new(stream), service)
         .with_upgrades();
     tokio::select! {

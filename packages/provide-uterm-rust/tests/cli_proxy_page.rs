@@ -86,6 +86,34 @@ async fn the_front_page_opens_a_terminal_on_the_path() {
 }
 
 #[tokio::test]
+async fn a_half_closed_client_receives_the_static_file() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    let (_remote, port) = listener().await;
+    let root = frontend(&[
+        ("vanilla-manifest.json", MANIFEST),
+        ("assets/page.js", "script"),
+    ]);
+    let (running, port) = proxy(port, root.path(), &[]).await;
+    let mut client = within(TcpStream::connect(("127.0.0.1", port)))
+        .await
+        .expect("connected");
+    client
+        .write_all(b"GET /static/assets/page.js HTTP/1.1\r\nHost: h\r\n\r\n")
+        .await
+        .expect("sent");
+    client.shutdown().await.expect("half closed");
+    let mut answer = String::new();
+    within(client.read_to_string(&mut answer))
+        .await
+        .expect("answered");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.ends_with("script"), "{answer}");
+    assert_eq!(running.stop().await.0, 0);
+}
+
+#[tokio::test]
 async fn the_frontend_is_below_static_and_nothing_else_is() {
     let (_remote, port) = listener().await;
     let root = frontend(&[
