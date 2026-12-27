@@ -1,8 +1,14 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from provide.telemetry import get_logger
 
 # The only algorithm the worker's Web Crypto path verifies.
 _JWT_ALGORITHM = "RS256"
@@ -258,9 +264,8 @@ class CloudflareConfig:
         role_map_raw = _get("JWT_ROLE_MAP", "").strip()
         if role_map_raw:
             import json as _json
-            import logging as _logging
 
-            _log = _logging.getLogger(__name__)
+            _log = get_logger(__name__)
             try:
                 parsed = _json.loads(role_map_raw)
                 if isinstance(parsed, dict):
@@ -268,7 +273,7 @@ class CloudflareConfig:
                 else:
                     _log.warning("JWT_ROLE_MAP is valid JSON but not an object — ignored: %s", type(parsed).__name__)
             except (ValueError, TypeError):
-                _log.warning("JWT_ROLE_MAP contains invalid JSON — ignored: %r", role_map_raw[:200])
+                _log.warning("JWT_ROLE_MAP contains invalid JSON — ignored")
         queue = _get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display"
         if queue not in ("display", "replay"):
             raise ValueError("DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'")

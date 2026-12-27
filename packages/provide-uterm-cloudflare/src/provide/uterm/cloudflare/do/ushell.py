@@ -25,15 +25,15 @@ started while the browsers are still there goes on with that.
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare._session_ids import is_a_shell
 
 from provide.uterm.control_channel import terminal_data_chunks
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # What stands for the generation of a worker while the session's own shell runs.
 SHELL_GENERATION = "ushell"
@@ -117,7 +117,7 @@ def _load_connector(
         from provide.uterm.shell.terminal._connector import UshellConnector
     except ImportError as exc:
         _IMPORT_ERROR = str(exc)
-        logger.warning("ushell: could not import UshellConnector: %s", exc)
+        logger.warning("ushell: could not import UshellConnector: %s", type(exc).__name__)
         return None
 
     # Build context dict with CF bindings available to commands.
@@ -204,7 +204,7 @@ class SessionShell:
             async with self._turn:
                 await self._say(await self.connector.handle_input(data))
         except Exception as exc:
-            logger.warning("ushell input failed worker_id=%s: %s", self._runtime.worker_id, exc)
+            logger.warning("ushell input failed worker_id=%s: %s", self._runtime.worker_id, type(exc).__name__)
             return False
         return True
 
@@ -213,7 +213,7 @@ class SessionShell:
         try:
             await self.connector.handle_control(action)
         except Exception as exc:
-            logger.warning("ushell control failed worker_id=%s: %s", self._runtime.worker_id, exc)
+            logger.warning("ushell control failed worker_id=%s: %s", self._runtime.worker_id, type(exc).__name__)
             return False
         return True
 

@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Authentication and authorization helpers for the CF Worker entrypoint.
 
 Covers JWT enforcement (`_require_jwt`), CF Access service-token detection
@@ -8,9 +12,9 @@ reader (`_read_header`).
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.auth.access import runs_the_deployment
 from provide.uterm.cloudflare.entry.fallback_stubs import (
     CloudflareConfig,
@@ -21,7 +25,7 @@ from provide.uterm.cloudflare.entry.fallback_stubs import (
     json_response,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _has_cf_service_token(request: object) -> bool:
@@ -29,7 +33,7 @@ def _has_cf_service_token(request: object) -> bool:
     try:
         _ = request.headers  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
     except Exception as exc:
-        logger.debug("cf_service_token_header_check_failed: %s", exc)
+        logger.debug("cf_service_token_header_check_failed: %s", type(exc).__name__)
     return False
 
 

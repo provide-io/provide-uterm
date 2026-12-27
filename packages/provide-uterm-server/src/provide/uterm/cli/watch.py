@@ -6,12 +6,13 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from ipaddress import IPv4Network, IPv6Address, ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
+
+from provide.telemetry import get_logger
 
 if TYPE_CHECKING:
     import argparse
@@ -20,7 +21,7 @@ from provide.uterm.cli.share import _default_token_file_hint
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.transports.ws_dial import DEFAULT_WS_MESSAGE_BYTES, message_limit
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 _URL_TUNNEL_RE = re.compile(r"/(?:app/(?:inspect|session|operator)/|s/)([a-zA-Z0-9_-]+)")
 

@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Worker registration: route-pattern matching, ``Default`` handler class.
 
 Defines the worker-id extractor used by the DO proxy path and the
@@ -7,9 +11,9 @@ validation phase detects as the registered HTTP handler.
 
 from __future__ import annotations
 
-import logging
 import re
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare._session_ids import SESSION_ID, names_a_session
 from provide.uterm.cloudflare.entry.fallback_stubs import (
     CloudflareConfig,
@@ -19,7 +23,7 @@ from provide.uterm.cloudflare.entry.fallback_stubs import (
 from provide.uterm.cloudflare.entry.handlers import _route_request
 from provide.uterm.cloudflare.entry.security import _apply_security_headers
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _NATIVE_DO_ROUTE_PATTERNS = (
     re.compile(rf"^/ws/browser/(?P<worker_id>{SESSION_ID})/term$"),

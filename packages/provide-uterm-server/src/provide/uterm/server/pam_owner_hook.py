@@ -42,13 +42,13 @@ import base64
 import functools
 import hashlib
 import json
-import logging
 import re
 import secrets
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from provide.telemetry import get_logger
 from provide.uterm.json_nesting import loads
 from provide.uterm.server import _http
 from provide.uterm.server.egress import EgressBlockedError, assert_webhook_target_allowed
@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     # (url, headers, body, timeout_s) to (status, response headers, response body).
     _HttpPost = Callable[[str, Mapping[str, str], bytes, float], Awaitable[tuple[int, Mapping[str, str], bytes]]]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # The owner pattern: a machine answer arriving without an admin behind it, so
 # stricter than the live PATCH's (which takes any string). Must not start with

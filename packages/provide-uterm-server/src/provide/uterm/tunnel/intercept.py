@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import logging
 from typing import TYPE_CHECKING, Any, TypedDict
+
+from provide.telemetry import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Headers that an operator-controlled browser MUST NOT be allowed to inject
 # into the forwarded request. These split into three categories:
@@ -106,7 +107,7 @@ def parse_action_message(msg: dict[str, Any]) -> InterceptDecision:
             try:
                 body = base64.b64decode(body_b64, validate=True)
             except Exception:
-                logger.warning("intercept_invalid_body_b64 id=%s", msg.get("id"))
+                logger.warning("intercept_invalid_body_b64")
     return InterceptDecision(action=action, headers=headers, body=body)
 
 

@@ -13,11 +13,11 @@ from __future__ import annotations
 import contextlib
 import inspect
 import json
-import logging
 import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.api.tunnel_routes import encode_for_agent
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
@@ -26,7 +26,7 @@ from provide.uterm.json_nesting import loads
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 _ATTACHMENT_PREFIX = "uterm-v2:"
 
 
@@ -60,7 +60,7 @@ class _WsHelperMixin:
                 if isinstance(value, dict):
                     return {str(key): str(item) for key, item in value.items() if item is not None}
         except Exception as exc:
-            logger.debug("failed to decode socket attachment: %s", exc)
+            logger.debug("failed to decode socket attachment: %s", type(exc).__name__)
         return {}
 
     def _serialize_socket_attachment(
@@ -235,7 +235,7 @@ class _WsHelperMixin:
                 if len(parts) >= 2 and parts[1] in {"admin", "operator", "viewer"}:
                     return parts[1]
         except Exception as exc:
-            logger.debug("failed to deserialize browser role attachment: %s", exc)
+            logger.debug("failed to deserialize browser role attachment: %s", type(exc).__name__)
         # Instance-attribute fallback (set in fetch() when serializeAttachment raises).
         # This attribute is NOT preserved across hibernation, so it will be absent
         # on hibernation-resume paths.
@@ -267,7 +267,7 @@ class _WsHelperMixin:
                 if len(parts) >= 3 and parts[2]:
                     return parts[2]
         except Exception as exc:
-            logger.debug("failed to deserialize worker_id from attachment: %s", exc)
+            logger.debug("failed to deserialize worker_id from attachment: %s", type(exc).__name__)
         worker_id: str = self.worker_id
         return worker_id
 

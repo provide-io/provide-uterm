@@ -11,11 +11,12 @@ so they can be tested independently of the full Durable Object runtime.
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from provide.telemetry import get_logger
+
+logger = get_logger(__name__)
 
 
 def schedule_alarm(ctx: Any, wall_seconds: float) -> None:

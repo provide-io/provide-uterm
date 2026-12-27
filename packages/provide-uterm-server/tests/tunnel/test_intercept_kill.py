@@ -28,12 +28,14 @@ _LOGGER = "provide.uterm.tunnel.intercept"
 # == log-message content =====================================================
 
 
-def test_invalid_body_b64_warns_with_request_id(caplog: pytest.LogCaptureFixture) -> None:
-    """A modify decision with un-decodable body_b64 logs the exact warning + request id."""
+def test_invalid_body_b64_warns_without_request_data(caplog: pytest.LogCaptureFixture) -> None:
+    """Report the failure without copying identifiers or body bytes into logs."""
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
         decision = parse_action_message({"action": "modify", "body_b64": "!!not-base64!!", "id": "req-42"})
     assert decision["body"] is None  # validate=True ⇒ rejected (kills validate=True→False)
-    assert any(r.getMessage() == "intercept_invalid_body_b64 id=req-42" for r in caplog.records)
+    assert any(r.name == _LOGGER and "intercept_invalid_body_b64" in r.getMessage() for r in caplog.records)
+    assert "req-42" not in caplog.text
+    assert "!!not-base64!!" not in caplog.text
 
 
 def test_denylisted_headers_warn_with_sorted_names(caplog: pytest.LogCaptureFixture) -> None:
@@ -41,7 +43,8 @@ def test_denylisted_headers_warn_with_sorted_names(caplog: pytest.LogCaptureFixt
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
         decision = parse_action_message({"action": "modify", "headers": {"Authorization": "Bearer x"}})
     assert decision["headers"] == {}  # the denylisted header was stripped
-    assert any(r.getMessage() == "intercept_headers_denylisted dropped=['Authorization']" for r in caplog.records)
+    assert any("intercept_headers_denylisted dropped=['Authorization']" in r.getMessage() for r in caplog.records)
+    assert "Bearer x" not in caplog.text
 
 
 # == cancel_all: the not-done guard ==========================================

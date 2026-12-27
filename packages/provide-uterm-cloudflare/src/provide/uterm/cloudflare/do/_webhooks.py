@@ -24,12 +24,12 @@ import asyncio
 import hashlib
 import hmac
 import json
-import logging
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from provide.telemetry import get_logger
 from provide.uterm.cloudflare.do._outbound import leads_inside
 
 from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
@@ -42,7 +42,7 @@ except ImportError:  # pragma: no cover - CF flat bundle path
         encrypt_secret,
     )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
@@ -156,7 +156,7 @@ async def fire_webhooks(
                 if compile_bounded(pat, _MAX_PATTERN_CHARS).search(screen[:MAX_SEARCHED_CHARS]) is None:
                     continue
             except ValueError as exc:
-                logger.warning("webhook_pattern_not_used webhook=%s reason=%s", wh["webhook_id"], exc)
+                logger.warning("webhook_pattern_not_used webhook=%s reason=%s", wh["webhook_id"], type(exc).__name__)
                 continue
         # What was registered before may have been let through by less.
         problem = _url_problem(wh["url"])

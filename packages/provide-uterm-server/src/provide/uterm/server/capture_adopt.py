@@ -45,13 +45,13 @@ not a reason to poll.
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from provide.telemetry import get_logger
 from provide.uterm.server.capture_record import errno_name
 
 if TYPE_CHECKING:
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from provide.uterm.server.pam_integration import OpenLogins
     from provide.uterm.server.registry import SessionRegistry
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # A login record filename: uterm-cap-<pid>.login. The pid is what pam_uterm
 # wrote (the PAM process's pid), and it is also in the JSON line's "pid" field.

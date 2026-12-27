@@ -20,6 +20,7 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -325,3 +326,17 @@ def example_server() -> Generator[str, None, None]:
 
     server.should_exit = True
     thread.join(timeout=5)
+
+
+@pytest.fixture
+def capture_telemetry_events() -> Iterator[None]:
+    """Capture SDK event names and arguments before console formatting in caplog tests."""
+    import structlog
+    from provide.telemetry.testing import configure_caplog_for_structlog
+
+    previous = structlog.get_config()
+    configure_caplog_for_structlog(processors=[structlog.stdlib.render_to_log_kwargs])
+    try:
+        yield
+    finally:
+        structlog.configure(**previous)

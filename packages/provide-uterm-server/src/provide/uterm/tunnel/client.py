@@ -7,9 +7,9 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Protocol, cast
 
+from provide.telemetry import get_logger
 from provide.uterm.server._ws import connect_checked
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -20,7 +20,7 @@ from provide.uterm.tunnel.protocol import (
     encode_frame,
 )
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 MAX_MESSAGE_BYTES = 1 << 20
 BACKOFF_SCHEDULE: tuple[int, ...] = (1, 2, 5, 10, 30)
