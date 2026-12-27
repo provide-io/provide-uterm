@@ -114,7 +114,8 @@ async def test_webhook_delivery_includes_traceparent_end_to_end() -> None:
     """Exercise the real ``_deliver`` POST path under an active trace context."""
     manager = _make_manager()
     secret = "uterm-test-secret-32-byte-minimum-key"  # pragma: allowlist secret
-    cfg = await manager.register("s1", "https://example.com/hook", secret=secret)
+    with patch("provide.uterm.server.webhooks._resolve_hostname_sync", return_value=("93.184.216.34",)):
+        cfg = await manager.register("s1", "https://example.com/hook", secret=secret)
 
     captured_headers: list[dict[str, str]] = []
 

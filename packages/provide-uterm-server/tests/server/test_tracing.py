@@ -94,12 +94,12 @@ def app_client() -> TestClient:
 
 
 def test_telemetry_middleware_is_added(app_client: TestClient) -> None:
-    """TelemetryMiddleware should be present in the middleware stack."""
-    from provide.telemetry import TelemetryMiddleware
+    """Bind the validated parent in the middleware stack."""
+    from provide.uterm.server.app.middleware import RequestTelemetry
 
     # Starlette stores added middleware as a list of Middleware namedtuples.
     mw_types = [m.cls for m in getattr(app_client.app, "user_middleware", [])]
-    assert TelemetryMiddleware in mw_types
+    assert RequestTelemetry in mw_types
 
 
 # ---------------------------------------------------------------------------
