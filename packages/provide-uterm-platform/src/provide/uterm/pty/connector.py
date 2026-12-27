@@ -64,6 +64,7 @@ _VALID_MODES = frozenset({"open", "hijack"})
 # graceful SIGTERM→wait→SIGKILL escalation (manager/process_impl _stop_process_tree).
 _STOP_GRACE_POLLS = 20
 _STOP_GRACE_POLL_S = 0.05
+_LAST_OUTPUT_S = 2.0
 
 # Why a program could not be run that may be gone the next time: no room for another.
 _MAY_PASS = frozenset({errno.EAGAIN, errno.ENOMEM})
@@ -137,6 +138,7 @@ class PTYConnector:
         # there: macOS drops the last output of a program 0.6 s after its end when
         # nobody has read it and nobody else has the terminal open.
         self._slave_fd: int | None = None
+        self._drain_until: float | None = None
         self._child_pid: int | None = None
         self._connected = False
         # Somebody holds the hijack. That stops nothing here: the hub lets only the
@@ -243,6 +245,7 @@ class PTYConnector:
             # ── parent ─────────────────────────────────────────────────────
             self._master_fd = master_fd
             self._slave_fd = slave_fd
+            self._drain_until = None
             self._child_pid = pid
             os.close(refused)
             try:
@@ -486,6 +489,9 @@ class PTYConnector:
         return [self._snapshot()]
 
     def _read_master(self) -> bytes:
+        if self._drain_until is not None and time.monotonic() >= self._drain_until:
+            self._connected = False
+            return b""
         data = self._read_available()
         if data or self._slave_fd is None or not self._child_has_ended():
             return data
@@ -494,6 +500,9 @@ class PTYConnector:
         data = self._read_available()
         if not data:
             self._close_slave()
+            # A background writer may still have the slave. Keep late output
+            # briefly without waiting for that writer to close it.
+            self._drain_until = time.monotonic() + _LAST_OUTPUT_S
             data = self._read_available()
         return data
 

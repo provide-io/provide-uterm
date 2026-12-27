@@ -453,6 +453,7 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
 
     private readonly object _lock = new();
     private int _slave = slave;
+    private long? _drainUntil;
     private int _hungUp;
     private bool _disposed;
 
@@ -501,15 +502,22 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (AtEnd || Environment.TickCount64 >= _drainUntil)
+            {
+                AtEnd = true;
+                return 0;
+            }
             var n = ReadAvailable(buffer);
             if (n == NotNow && _slave >= 0 && child.HasEnded())
             {
-                // What it wrote after the read above is still there. Then the terminal
-                // ends as soon as nobody has it open, we included.
+                // Pick up anything written between our first read and the exit.
                 n = ReadAvailable(buffer);
                 if (n == NotNow)
                 {
                     CloseSlave();
+                    // Another writer can keep the slave open. Bound the wait for
+                    // final output even if that writer never closes its descriptor.
+                    _drainUntil = Environment.TickCount64 + 2000;
                     n = ReadAvailable(buffer);
                 }
             }

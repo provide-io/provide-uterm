@@ -9,4 +9,4 @@ package processgroup
 
 // AwaitEnd returns at once: how to wait for a child without reaping it is known
 // for Linux and macOS only.
-func AwaitEnd(int) {}
+func AwaitEnd(int) bool { return false }

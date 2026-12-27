@@ -317,6 +317,30 @@ fn analysis() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_paused_reader_gets_its_drain_interval_on_resume() {
+    let connector = shell("unused");
+    connector.shared().attach();
+    connector.handle_control("flow_pause");
+    let (mut program, reader) = tokio::io::duplex(64);
+    program.write_all(b"last words").await.unwrap();
+    let reading = tokio::spawn(read_loop(
+        Arc::clone(connector.shared()),
+        reader,
+        None,
+        std::future::ready(()),
+    ));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(connector.is_connected());
+    assert!(screen(&connector).is_empty());
+    connector.handle_control("flow_resume");
+    let resumed = tokio::time::Instant::now();
+    reading.await.unwrap();
+    assert_eq!(resumed.elapsed().as_secs(), 2);
+    assert_eq!(screen(&connector), "last words");
+    assert!(!connector.is_connected());
+}
+
 /// A terminal that takes nothing any more and never ends either.
 #[tokio::test(start_paused = true)]
 async fn an_end_that_does_not_come_after_a_failed_write_is_given_up() {
@@ -325,7 +349,12 @@ async fn an_end_that_does_not_come_after_a_failed_write_is_given_up() {
     let (mut program, reader) = tokio::io::duplex(64);
     program.write_all(b"last words").await.unwrap();
     let (tap, mut tapped) = tokio::sync::mpsc::channel(4);
-    let reading = read_loop(Arc::clone(connector.shared()), reader, Some(tap));
+    let reading = read_loop(
+        Arc::clone(connector.shared()),
+        reader,
+        Some(tap),
+        std::future::pending(),
+    );
     let (terminal, gone) = tokio::io::duplex(64);
     drop(gone);
     let writing = write_loop(Arc::clone(connector.shared()), terminal);
@@ -350,7 +379,12 @@ async fn the_reader_stops_at_the_end_of_file() {
     let connector = connector("/bin/cat", &[], json!({}));
     connector.shared().attach();
     let (mut writer, reader) = tokio::io::duplex(64);
-    let reading = tokio::spawn(read_loop(Arc::clone(connector.shared()), reader, None));
+    let reading = tokio::spawn(read_loop(
+        Arc::clone(connector.shared()),
+        reader,
+        None,
+        std::future::pending(),
+    ));
     writer.write_all(b"hello").await.unwrap();
     drop(writer);
     soon(reading).await.unwrap();
@@ -380,6 +414,26 @@ async fn starting_twice_is_refused_and_starting_again_is_not() {
     connector.handle_input("again\n");
     screen_with(&connector, "again").await;
     connector.stop().await;
+}
+
+#[tokio::test]
+async fn a_background_writer_cannot_keep_an_exited_program_connected() {
+    let case: Value =
+        serde_json::from_str(&std::fs::read_to_string("../../spec/pty_shutdown.json").unwrap())
+            .unwrap();
+    let writer = &case["background_writer"];
+    let connector = shell(writer["script"].as_str().unwrap());
+    connector.start().await.unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        while connector.is_connected() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    let output = screen(&connector);
+    connector.stop().await;
+    ended.expect("terminal stayed open after the program exited");
+    assert!(output.contains(writer["output"].as_str().unwrap()));
 }
 
 /// A cleanup handler can still write to its terminal before saving.

@@ -10,7 +10,19 @@ import { expect, it, onTestFinished } from "vitest";
 import { spawnNodePty } from "./index.ts";
 
 const spec = resolve(import.meta.dirname, "../../../../spec/pty_shutdown.json");
-const { script, ready, saved } = JSON.parse(readFileSync(spec, "utf8")) as Record<"script" | "ready" | "saved", string>;
+const { script, ready, saved, background_writer: writer } = JSON.parse(readFileSync(spec, "utf8")) as {
+  script: string;
+  ready: string;
+  saved: string;
+  background_writer: { script: string; output: string };
+};
+
+it("ends after the program exits even when another writer has the terminal open", async () => {
+  const backend = await spawnNodePty({ command: "/bin/sh", args: ["-c", writer.script] });
+  onTestFinished(() => backend.close());
+  await expect.poll(() => backend.isAlive(), { timeout: 5000 }).toBe(false);
+  expect(new TextDecoder().decode(backend.read())).toContain(writer.output);
+}, 8000);
 
 it.each([true, false])("drains output while the hangup handler saves (echo=%s)", async (echo) => {
   const folder = mkdtempSync(join(tmpdir(), "uterm-shutdown-"));

@@ -11,14 +11,35 @@ namespace Provide.Uterm.Tests.Pty;
 
 public sealed class SessionPtyTests
 {
+    private static async Task<System.Text.Json.JsonDocument> ShutdownCorpus()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory.FullName, "spec", "pty_shutdown.json")))
+            directory = directory.Parent ?? throw new FileNotFoundException("Missing PTY shutdown corpus");
+        return System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "spec", "pty_shutdown.json")));
+    }
+
+    [Fact]
+    public async Task A_background_writer_cannot_keep_an_exited_program_connected()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        using var corpus = await ShutdownCorpus();
+        var writer = corpus.RootElement.GetProperty("background_writer");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var term = NativeUnixPty.Spawn("/bin/sh", ["-c", Text(writer, "script")!], 80, 24, new Dictionary<string, string>());
+        var expected = Text(writer, "output")!;
+        var buffer = new byte[expected.Length];
+        await term.ReadExactlyAsync(buffer, limit.Token);
+        Assert.Equal(expected, System.Text.Encoding.ASCII.GetString(buffer));
+        Assert.Equal(0, await term.ReadAsync(buffer, limit.Token));
+        await term.EndAsync().WaitAsync(limit.Token);
+    }
+
     [Fact]
     public async Task The_hangup_handler_can_finish_before_the_terminal_closes()
     {
         if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(directory.FullName, "spec", "pty_shutdown.json")))
-            directory = directory.Parent ?? throw new FileNotFoundException("Missing PTY shutdown corpus");
-        using var corpus = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "spec", "pty_shutdown.json")));
+        using var corpus = await ShutdownCorpus();
         var row = corpus.RootElement;
         var file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         try

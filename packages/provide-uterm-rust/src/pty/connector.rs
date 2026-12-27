@@ -57,8 +57,7 @@ const TAPPED_READS: usize = 16;
 /// save shell history or an editor's swap file.
 const STOP_GRACE: Duration = Duration::from_secs(1);
 
-/// How long what the child said last is still read once a write has found it
-/// gone, if the reading does not end by itself.
+/// How long to drain after exit or a failed write if the terminal stays open.
 const LAST_OUTPUT: Duration = Duration::from_secs(2);
 
 struct State {
@@ -331,11 +330,19 @@ impl PtyConnector {
         }
         let (stop, stopping) = oneshot::channel();
         let tap = lock(&self.tap).take();
-        let reader = read_loop(Arc::clone(&self.shared), spawned.reader, tap);
+        // Scope this notice to one start. A previous supervisor must never
+        // end the reader of a later program on the same connector.
+        let (finished, exited) = oneshot::channel();
+        let reader = read_loop(Arc::clone(&self.shared), spawned.reader, tap, async {
+            let _ = exited.await;
+        });
         let writer = write_loop(Arc::clone(&self.shared), spawned.writer);
         *running = Some(Running {
             reader: AbortOnDrop(tokio::spawn(reader)),
-            supervisor: tokio::spawn(spawn::supervise(spawned.child, spawned.far_end, stopping)),
+            supervisor: tokio::spawn(async move {
+                spawn::supervise(spawned.child, spawned.far_end, stopping).await;
+                let _ = finished.send(());
+            }),
             stop,
             writer: AbortOnDrop(tokio::spawn(writer)),
             capture,
@@ -581,8 +588,22 @@ pub(super) async fn read_loop<R: AsyncRead + Unpin>(
     shared: Arc<Shared>,
     terminal: R,
     tap: Option<Tap>,
+    exited: impl std::future::Future<Output = ()>,
 ) {
     let mut gone = shared.gone.subscribe();
+    // A background writer can keep the slave open after the program exits.
+    // Give the reader a full drain interval once flow control permits it.
+    let drained = async {
+        exited.await;
+        let mut hold = shared.hold.subscribe();
+        loop {
+            let _ = hold.wait_for(|held| !*held).await;
+            tokio::select! {
+                _ = hold.wait_for(|held| *held) => {}
+                () = tokio::time::sleep(LAST_OUTPUT) => return,
+            }
+        }
+    };
     let given_up = async {
         // The sender lives as long as `shared`.
         let _ = gone.wait_for(|gone| *gone).await;
@@ -592,6 +613,7 @@ pub(super) async fn read_loop<R: AsyncRead + Unpin>(
         biased;
         () = read_to_the_end(&shared, terminal, tap) => {}
         () = given_up => {}
+        () = drained => {}
     }
     lock(&shared.state).connected = false;
 }

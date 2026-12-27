@@ -20,11 +20,12 @@ import (
 type spawnedChild struct {
 	master *os.File
 	cmd    *exec.Cmd
+	ended  <-chan error
 }
 
 // reap waits for the child to end and closes done.
 func (s *spawnedChild) reap(done chan<- struct{}) {
-	_ = s.cmd.Wait()
+	<-s.ended
 	close(done)
 }
 
@@ -64,7 +65,7 @@ func spawnPTY(
 		}
 	}
 
-	master, err := ptychild.Start(c, func(terminal *os.File) error {
+	master, ended, err := ptychild.Start(c, func(terminal *os.File) error {
 		// The size, and local echo off so that server-written input is not reflected
 		// in the read stream (the frontend renders its own echo).
 		return errors.Join(
@@ -75,7 +76,7 @@ func spawnPTY(
 	if err != nil {
 		return nil, err
 	}
-	return &spawnedChild{master: master, cmd: c}, nil
+	return &spawnedChild{master: master, cmd: c, ended: ended}, nil
 }
 
 // setNoEcho and userGroupIDs are disableEcho and (*user.User).GroupIds, as

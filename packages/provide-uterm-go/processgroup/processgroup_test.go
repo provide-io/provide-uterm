@@ -55,7 +55,9 @@ func TestAwaitEndLeavesTheChildToBeReaped(t *testing.T) {
 		t.Fatal(err)
 	}
 	begun := time.Now()
-	AwaitEnd(child.Process.Pid)
+	if !AwaitEnd(child.Process.Pid) {
+		t.Fatal("did not observe the child exit")
+	}
 	if took := time.Since(begun); took < 150*time.Millisecond {
 		t.Errorf("waited %s", took)
 	}
@@ -65,7 +67,9 @@ func TestAwaitEndLeavesTheChildToBeReaped(t *testing.T) {
 	if _ = child.Wait(); child.ProcessState.ExitCode() != 3 {
 		t.Errorf("reaped %v", child.ProcessState)
 	}
-	AwaitEnd(child.Process.Pid)
+	if AwaitEnd(child.Process.Pid) {
+		t.Fatal("child was already reaped")
+	}
 }
 
 func TestTheProcessTableTellsWhoLivesInAGroup(t *testing.T) {

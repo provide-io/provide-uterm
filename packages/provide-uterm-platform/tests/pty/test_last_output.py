@@ -178,6 +178,23 @@ def test_the_terminal_ends_after_its_last_output(
     assert connector.is_connected() is connected
 
 
+def test_a_background_writer_can_only_extend_the_session_for_two_seconds() -> None:
+    connector, terminal = make_connector(), _Terminal([None, None, None, b"late"], [CHILD])
+    connector._master_fd, connector._slave_fd, connector._child_pid = MASTER, SLAVE, CHILD
+    connector._connected = True
+    with (
+        patch.multiple(
+            "provide.uterm.pty.connector.os", read=terminal.read, waitpid=terminal.waitpid, close=terminal.close
+        ),
+        patch("provide.uterm.pty.connector.time.monotonic", side_effect=[40.0, 41.99, 42.0]),
+    ):
+        assert connector._read_master() == b""
+        assert connector._read_master() == b"late"
+        assert connector.is_connected()
+        assert connector._read_master() == b""
+        assert not connector.is_connected()
+
+
 def test_a_terminal_that_the_server_has_let_go_is_only_read() -> None:
     connector, terminal = make_connector(), _Terminal([None, None], [])
     connector._master_fd, connector._child_pid = MASTER, CHILD

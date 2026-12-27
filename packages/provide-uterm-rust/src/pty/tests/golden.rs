@@ -168,7 +168,12 @@ async fn failed_writes() {
         let left = case["left"].as_array().unwrap().iter();
         let left = Reads(left.map(|read| latin1(read.as_str().unwrap())).collect());
         let had_output = !left.0.is_empty();
-        let reading = read_loop(Arc::clone(connector.shared()), left, None);
+        let reading = read_loop(
+            Arc::clone(connector.shared()),
+            left,
+            None,
+            std::future::pending(),
+        );
         let (terminal, program) = tokio::io::duplex(64);
         drop(program);
         let writing = write_loop(Arc::clone(connector.shared()), terminal);

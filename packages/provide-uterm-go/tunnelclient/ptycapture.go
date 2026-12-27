@@ -44,6 +44,7 @@ type PTYSource interface {
 type SpawnedPty struct {
 	master *os.File
 	cmd    *exec.Cmd
+	ended  <-chan error
 
 	mu     sync.Mutex
 	closed bool
@@ -59,11 +60,11 @@ func SpawnPTY(command []string) (*SpawnedPty, error) {
 		command = []string{shell}
 	}
 	c := exec.Command(command[0], command[1:]...) //nolint:gosec // user-chosen command, by design (== Python execvp)
-	master, err := ptychild.Start(c, nil)
+	master, ended, err := ptychild.Start(c, nil)
 	if err != nil {
 		return nil, err
 	}
-	return &SpawnedPty{master: master, cmd: c}, nil
+	return &SpawnedPty{master: master, cmd: c, ended: ended}, nil
 }
 
 // Read reads from the PTY master.
@@ -74,7 +75,7 @@ func (s *SpawnedPty) Write(p []byte) (int, error) { return s.master.Write(p) }
 
 // HangUp tells the program that its terminal goes away, as closing a window does.
 func (s *SpawnedPty) HangUp() bool {
-	// One that has ended by itself is still there to be reaped.
+	// Signalling a program that already exited is harmless.
 	_ = s.cmd.Process.Signal(syscall.SIGHUP)
 	return true
 }
@@ -105,9 +106,8 @@ func (s *SpawnedPty) TermSize() (cols, rows int) {
 	return int(ws.Cols), int(ws.Rows)
 }
 
-// Close closes the master fd and reaps the child. Idempotent. It kills the child
-// (best-effort) then Waits so no zombie is left — the Go analogue of Python's
-// os.close + waitpid(WNOHANG), but deterministic for tests.
+// Close closes the master, stops the program if still running and waits
+// for ptychild to reap it. Repeated calls have no effect.
 func (s *SpawnedPty) Close() error {
 	s.mu.Lock()
 	if s.closed {
@@ -120,7 +120,7 @@ func (s *SpawnedPty) Close() error {
 	_ = s.master.Close()
 	if s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
-		_ = s.cmd.Wait()
+		<-s.ended
 	}
 	return nil
 }

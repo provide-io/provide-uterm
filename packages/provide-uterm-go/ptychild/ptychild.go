@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"syscall"
 
 	"github.com/creack/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
@@ -36,11 +37,13 @@ func cells(n int) uint16 {
 // program does: macOS discards what a program that has already ended wrote when
 // the terminal's attributes are set after that.
 //
-// Nothing here waits for c, which the caller has to.
-func Start(c *exec.Cmd, prepare func(terminal *os.File) error) (*os.File, error) {
+// Start owns the wait. The result channel receives the exit error once, even
+// if the caller is still draining the terminal. On Linux and macOS the
+// original process group is stopped when the leader exits.
+func Start(c *exec.Cmd, prepare func(terminal *os.File) error) (*os.File, <-chan error, error) {
 	master, slave, err := open()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if prepare != nil {
 		err = prepare(slave)
@@ -53,14 +56,22 @@ func Start(c *exec.Cmd, prepare func(terminal *os.File) error) (*os.File, error)
 	if err != nil {
 		_ = master.Close()
 		_ = slave.Close()
-		return nil, err
+		return nil, nil, err
 	}
+	done := make(chan error, 1)
 	go func() {
 		// macOS may drop the program's last output when it is not read within 0.6 s
 		// of its end and nobody else has the terminal open. So it is open here for
 		// as long as the program is there.
-		processgroup.AwaitEnd(c.Process.Pid)
+		// Another writer in this session's original group can keep the slave
+		// open after its leader exits. Act only while the unreaped leader
+		// reserves the group number. The master still has the final bytes.
+		if processgroup.AwaitEnd(c.Process.Pid) {
+			_ = processgroup.Signal(c.Process.Pid, syscall.SIGKILL)
+		}
 		_ = slave.Close()
+		done <- c.Wait()
+		close(done)
 	}()
-	return master, nil
+	return master, done, nil
 }
