@@ -8,12 +8,11 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -226,48 +225,84 @@ func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
 		return nil, false
 	}
 	switch typeOf(msg) {
-	case "http_action", "http_intercept_toggle", "http_inspect_toggle":
-		return msg, true
-	default:
-		return nil, false
+	case "http_action":
+		if validDecision(msg) {
+			return msg, true
+		}
+	case "http_intercept_toggle", "http_inspect_toggle":
+		if _, ok := msg["enabled"].(bool); ok {
+			return msg, true
+		}
 	}
+	return nil, false
 }
 
-// actionRID coerces an http_action id from JSON (string or number) to the
-// string form used by InterceptGate ("r1", "r2", …).
-func actionRID(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case float64:
-		if t == float64(int64(t)) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
-	case json.Number:
-		return t.String()
-	default:
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprint(v)
+func validDecision(msg map[string]any) bool {
+	if id, _ := msg["id"].(string); id == "" {
+		return false
 	}
+	switch msg["action"] {
+	case "forward", "drop":
+		return true
+	case "modify":
+		return validHeaders(msg) && validBody(msg)
+	}
+	return false
+}
+
+func validHeaders(msg map[string]any) bool {
+	raw, present := msg["headers"]
+	if !present {
+		return true
+	}
+	headers, ok := raw.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, value := range headers {
+		if _, isString := value.(string); !isString {
+			return false
+		}
+	}
+	return true
+}
+
+func validBody(msg map[string]any) bool {
+	raw, present := msg["body_b64"]
+	if !present {
+		return true
+	}
+	encoded, ok := raw.(string)
+	if !ok || strings.ContainsAny(encoded, "\r\n") {
+		return false
+	}
+	_, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	return err == nil
 }
 
 // dispatchAction applies one decoded action message to the gate.
 func (s *inspectSession) dispatchAction(ctx context.Context, msg map[string]any) {
 	switch typeOf(msg) {
 	case "http_action":
-		decision := tunnelclient.ParseActionMessage(msg)
-		s.gate.Resolve(actionRID(msg["id"]), decision)
+		if id, ok := msg["id"].(string); ok {
+			s.gate.Resolve(id, tunnelclient.ParseActionMessage(msg))
+		}
 	case "http_intercept_toggle":
-		s.gate.SetEnabled(boolOf(msg["enabled"], false))
+		enabled, ok := msg["enabled"].(bool)
+		if !ok {
+			return
+		}
+		s.gate.SetEnabled(enabled)
 		if !s.gate.Enabled() {
 			s.gate.CancelAll("forward")
 		}
 		s.broadcastState(ctx)
 	case "http_inspect_toggle":
-		s.gate.SetInspectEnabled(boolOf(msg["enabled"], true))
+		enabled, ok := msg["enabled"].(bool)
+		if !ok {
+			return
+		}
+		s.gate.SetInspectEnabled(enabled)
 		if !s.gate.InspectEnabled() {
 			s.gate.CancelAll("forward")
 			s.gate.SetEnabled(false)
@@ -301,14 +336,6 @@ func filterHeaders(headers map[string]string, drop map[string]struct{}) map[stri
 }
 
 func typeOf(msg map[string]any) string { t, _ := msg["type"].(string); return t }
-
-// boolOf coerces a JSON value to bool, using def when the key is absent/null.
-func boolOf(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
 
 func nowUnix() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 

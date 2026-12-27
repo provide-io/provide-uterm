@@ -33,7 +33,7 @@ from .test_run_inspect_integration_part1 import (
 def _action_cases() -> list[dict[str, str | bool]]:
     path = Path(__file__).resolve().parents[4] / "spec/inspect_actions.json"
     cases: list[dict[str, str | bool]] = json.loads(path.read_text())
-    assert len(cases) == 15
+    assert len(cases) == 46
     return cases
 
 
@@ -168,6 +168,12 @@ class TestRunInspectIntegration:
         req_task = asyncio.create_task(_do_request())
 
         req_frame = await mock_tunnel_ws.wait_for_frame("http_req")
+        await mock_tunnel_ws.send_text_action({"type": "http_intercept_toggle"})
+        await mock_tunnel_ws.send_action({"type": "http_inspect_toggle", "enabled": 0})
+        await mock_tunnel_ws.send_action({"type": "http_action", "id": req_frame["id"], "action": "other"})
+        await mock_tunnel_ws.send_action(
+            {"type": "http_action", "id": req_frame["id"], "action": "modify", "body_b64": "?"}
+        )
         await mock_tunnel_ws.send_action({"type": "http_action", "id": req_frame["id"], "action": "drop"})
 
         resp = await asyncio.wait_for(req_task, timeout=5.0)

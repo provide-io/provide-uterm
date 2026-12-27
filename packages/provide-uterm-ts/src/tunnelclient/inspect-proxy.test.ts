@@ -261,6 +261,7 @@ describe("who decides on a request", () => {
     const second = ask("/", { method: "POST", headers: { "x-a": "1" }, body: "old" });
     await vi.waitFor(() => expect(events("http_req")).toHaveLength(2));
     act({ type: "http_action", id: "r2", action: "modify", body_b64: "?" });
+    act({ type: "http_action", id: "r2", action: "forward" });
     await second;
     expect(seen[1]?.body).toBe("old");
     expect(seen[1]?.headers).toContain("x-a");
@@ -270,6 +271,10 @@ describe("who decides on a request", () => {
     const { ask, act, events, seen } = await inspected(ok, {}, holding());
     const asking = ask("/");
     await vi.waitFor(() => expect(events("http_req")).toHaveLength(1));
+    act({ type: "http_intercept_toggle" });
+    act({ type: "http_inspect_toggle", enabled: 0 });
+    act({ type: "http_action", id: "r1", action: "other" });
+    act({ type: "http_action", id: "r1", action: "modify", body_b64: "?" });
     act({ type: "http_action", id: "r1", action: "drop" });
     const { status, body } = await asking;
     expect([status, body.toString()]).toEqual([502, "Request dropped by interceptor"]);
@@ -283,9 +288,9 @@ describe("who decides on a request", () => {
     const states = () => events("http_intercept_state").map((state) => [state.enabled, state.inspect_enabled]);
     const asking = ask("/");
     await vi.waitFor(() => expect(events("http_req")).toHaveLength(1));
-    act({ type: "http_intercept_toggle", enabled: {} });
+    act({ type: "http_intercept_toggle", enabled: false });
     expect((await asking).status).toBe(200);
-    act({ type: "http_intercept_toggle", enabled: 1 });
+    act({ type: "http_intercept_toggle", enabled: true });
     far.ws.send(JSON.stringify({ type: "http_inspect_toggle", enabled: false }));
     await vi.waitFor(() =>
       expect(states()).toEqual([
@@ -297,7 +302,7 @@ describe("who decides on a request", () => {
     );
     const shown = events().length;
     expect((await ask("/")).status).toBe(200);
-    act({ type: "http_inspect_toggle" });
+    act({ type: "http_inspect_toggle", enabled: true });
     await vi.waitFor(() => expect(states().at(-1)).toEqual([false, true]));
     expect(events()).toHaveLength(shown + 1);
   });
@@ -316,7 +321,7 @@ describe("who decides on a request", () => {
 describe("what viewers ask for", () => {
   const corpus = new URL("../../../../spec/inspect_actions.json", import.meta.url);
   const rows: { text: string; accept: boolean }[] = JSON.parse(readFileSync(corpus, "utf8"));
-  it("checks every shared action", () => expect(rows).toHaveLength(15));
+  it("checks every shared action", () => expect(rows).toHaveLength(46));
   it.each(rows)("is an action or nothing: $text", ({ text, accept }) => {
     expect(actionOf(text) !== undefined).toBe(accept);
     expect(actionOf(Buffer.from([CHANNEL_HTTP, 0, ...Buffer.from(text)])) !== undefined).toBe(accept);

@@ -51,11 +51,21 @@ def test_missing_edge_fails_before_execution(cases: Path, name: str) -> None:
         gate.validate(cases)
 
 
-def test_a_changed_verdict_with_the_same_number_of_rows_fails(cases: Path) -> None:
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "[]",
+        '{"type":"http_inspect_toggle"}',
+        '{"type":"http_intercept_toggle","enabled":"false"}',
+        '{"type":"http_action","id":"r1","action":"other"}',
+        '{"type":"http_action","id":"r1","action":"modify","body_b64":"YR=="}',
+    ],
+)
+def test_a_changed_verdict_with_the_same_number_of_rows_fails(cases: Path, invalid: str) -> None:
     path = cases / "spec/inspect_actions.json"
     data = json.loads(path.read_text())
     for row in data:
-        if row["text"] == "[]":
+        if row["text"] == invalid:
             row["accept"] = True
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="inspect_actions"):

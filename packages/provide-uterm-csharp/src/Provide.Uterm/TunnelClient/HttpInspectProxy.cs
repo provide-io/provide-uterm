@@ -40,9 +40,6 @@ public sealed class HttpInspectProxy(int targetPort, InterceptGate gate, Func<by
 
     private static readonly TimeSpan ToConnect = TimeSpan.FromSeconds(5);
 
-    /// <summary>What a tunnel tells: names and values as they are, for a terminal or a page to escape.</summary>
-    private static readonly string[] Orders = ["http_action", "http_intercept_toggle", "http_inspect_toggle"];
-
     private readonly HttpMessageInvoker _target = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -107,13 +104,13 @@ public sealed class HttpInspectProxy(int targetPort, InterceptGate gate, Func<by
         switch (order["type"] as string)
         {
             case "http_action":
-                gate.Resolve(order.TryGetValue("id", out var id) ? InterceptHeaders.StringifyHeaderValue(id) : "", InterceptHeaders.ParseActionMessage(order));
+                gate.Resolve((string)order["id"]!, InterceptHeaders.ParseActionMessage(order));
                 return;
             case "http_intercept_toggle":
-                gate.Enabled = order.TryGetValue("enabled", out var holds) && IsTrue(holds);
+                gate.Enabled = (bool)order["enabled"]!;
                 break;
             default:
-                gate.InspectEnabled = !order.TryGetValue("enabled", out var shows) || IsTrue(shows);
+                gate.InspectEnabled = (bool)order["enabled"]!;
                 if (!gate.InspectEnabled) gate.Enabled = false;
                 break;
         }
@@ -144,7 +141,12 @@ public sealed class HttpInspectProxy(int targetPort, InterceptGate gate, Func<by
             using var said = JsonDocument.Parse(json);
             if (said.RootElement.ValueKind != JsonValueKind.Object) return null;
             var order = ControlChannelCodec.JsonElementToDictionary(said.RootElement);
-            return order.TryGetValue("type", out var type) && Orders.Contains(type as string) ? order : null;
+            return order.GetValueOrDefault("type") switch
+            {
+                "http_intercept_toggle" or "http_inspect_toggle" when order.GetValueOrDefault("enabled") is bool => order,
+                "http_action" when ValidDecision(order) => order,
+                _ => null,
+            };
         }
         // JsonDocument can defer string decoding until a property is read.
         catch (Exception error) when (error is JsonException or InvalidOperationException)
@@ -153,13 +155,27 @@ public sealed class HttpInspectProxy(int targetPort, InterceptGate gate, Func<by
         }
     }
 
-    /// <summary>Python's <c>bool</c>, of a value that came as JSON.</summary>
-    private static bool IsTrue(object? value) => value switch
+    private static bool ValidDecision(Dictionary<string, object?> order)
     {
-        null or false or "" or 0 or 0L or 0.0 => false,
-        System.Collections.ICollection { Count: 0 } => false,
-        _ => true,
-    };
+        if (order.GetValueOrDefault("id") is not string { Length: > 0 }) return false;
+        var action = order.GetValueOrDefault("action");
+        if (action is "forward" or "drop") return true;
+        if (action is not "modify") return false;
+        if (order.TryGetValue("headers", out var raw) &&
+            (raw is not Dictionary<string, object?> headers || headers.Values.Any(value => value is not string)))
+            return false;
+
+        if (!order.TryGetValue("body_b64", out var body)) return true;
+        if (body is not string encoded) return false;
+        try
+        {
+            return Convert.ToBase64String(Convert.FromBase64String(encoded)) == encoded;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 
     private Task TellStateAsync() => TellAsync(new()
     {

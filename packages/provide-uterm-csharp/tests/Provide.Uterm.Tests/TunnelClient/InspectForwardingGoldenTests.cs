@@ -26,7 +26,7 @@ public sealed class InspectForwardingGoldenTests
         while (!File.Exists(Path.Combine(directory.FullName, "spec", "inspect_actions.json")))
             directory = directory.Parent ?? throw new FileNotFoundException("Missing inspect action corpus");
         using var corpus = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "spec", "inspect_actions.json")));
-        Assert.Equal(15, corpus.RootElement.GetArrayLength());
+        Assert.Equal(46, corpus.RootElement.GetArrayLength());
         foreach (var row in corpus.RootElement.EnumerateArray())
         {
             var text = Encoding.UTF8.GetBytes(row.GetProperty("text").GetString()!);
@@ -42,6 +42,13 @@ public sealed class InspectForwardingGoldenTests
                 var pending = gate.AwaitDecisionAsync("r1");
                 await proxy.TakeAsync(message);
                 var accepted = replies == 1 || gate.PendingCount == 0;
+                if (!row.GetProperty("accept").GetBoolean())
+                {
+                    Assert.True(gate.Enabled && gate.InspectEnabled);
+                    Assert.False(pending.IsCompleted);
+                    await proxy.TakeAsync("""{"type":"http_action","id":"r1","action":"drop"}"""u8.ToArray());
+                    Assert.Equal("drop", (await pending).Action);
+                }
                 gate.CancelAll("forward");
                 await pending;
                 Assert.True(accepted == row.GetProperty("accept").GetBoolean(), row.ToString());

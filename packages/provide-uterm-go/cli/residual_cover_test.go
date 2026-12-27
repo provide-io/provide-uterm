@@ -246,8 +246,8 @@ func TestInspectSendHTTPDropsUnencodableEvent(t *testing.T) {
 }
 
 func TestActionRIDFractionalNumber(t *testing.T) {
-	if got := actionRID(1.5); got != "1.5" {
-		t.Fatalf("actionRID(1.5) = %q", got)
+	if _, ok := decodeActionMessage(true, []byte(`{"type":"http_action","id":1.5,"action":"forward"}`)); ok {
+		t.Fatal("accepted fractional request id")
 	}
 }
 

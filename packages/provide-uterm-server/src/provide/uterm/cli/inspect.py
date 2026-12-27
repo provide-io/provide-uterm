@@ -16,6 +16,7 @@ Example::
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import sys
@@ -153,13 +154,32 @@ def _decode_action_message(raw: str | bytes) -> dict[str, Any] | None:
         msg = loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
     except ValueError:
         return None
-    if not isinstance(msg, dict) or msg.get("type") not in (
-        "http_action",
-        "http_intercept_toggle",
-        "http_inspect_toggle",
-    ):
+    if not isinstance(msg, dict):
+        return None
+    if msg.get("type") in ("http_intercept_toggle", "http_inspect_toggle"):
+        return msg if isinstance(msg.get("enabled"), bool) else None
+    if msg.get("type") != "http_action" or not isinstance(msg.get("id"), str) or not msg["id"]:
+        return None
+    if msg.get("action") in ("forward", "drop"):
+        return msg
+    if msg.get("action") != "modify":
+        return None
+    headers = msg.get("headers", {})
+    if not isinstance(headers, dict) or not all(isinstance(value, str) for value in headers.values()):
+        return None
+    if "body_b64" in msg and not _canonical_body(msg["body_b64"]):
         return None
     return msg
+
+
+def _canonical_body(encoded: object) -> bool:
+    if not isinstance(encoded, str):
+        return False
+    try:
+        body = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return False
+    return base64.b64encode(body).decode("ascii") == encoded
 
 
 async def _run_inspect(
@@ -363,16 +383,15 @@ async def _run_inspect(
                 msg_type = msg["type"]
                 if msg_type == "http_action":
                     decision = parse_action_message(msg)
-                    rid = str(msg.get("id", ""))
-                    if not gate.resolve(rid, decision):
-                        log.warning("intercept_unknown_id id=%s", rid)
+                    if not gate.resolve(msg["id"], decision):
+                        log.warning("intercept_unknown_id")
                 elif msg_type == "http_intercept_toggle":
-                    gate.enabled = bool(msg.get("enabled", False))
+                    gate.enabled = msg["enabled"]
                     if not gate.enabled:
                         gate.cancel_all("forward")
                     _broadcast_state()
                 else:  # http_inspect_toggle
-                    gate.inspect_enabled = bool(msg.get("enabled", True))
+                    gate.inspect_enabled = msg["enabled"]
                     if not gate.inspect_enabled:
                         gate.cancel_all("forward")
                         gate.enabled = False

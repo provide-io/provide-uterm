@@ -5,9 +5,26 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use provide_uterm::tunnelclient::{parse_action_message, DENYLISTED_HEADERS};
+use provide_uterm::tunnelclient::{
+    decode_action_message, parse_action_message, DENYLISTED_HEADERS,
+};
 
 fuzz_target!(|data: &[u8]| {
+    if let Some(command) = decode_action_message(true, data) {
+        match command["type"].as_str() {
+            Some("http_action") => {
+                assert!(command["id"].as_str().is_some_and(|id| !id.is_empty()));
+                assert!(matches!(
+                    command["action"].as_str(),
+                    Some("forward" | "drop" | "modify")
+                ));
+            }
+            Some("http_inspect_toggle" | "http_intercept_toggle") => {
+                assert!(command["enabled"].is_boolean())
+            }
+            _ => panic!("unknown command accepted"),
+        }
+    }
     let Ok(serde_json::Value::Object(msg)) = serde_json::from_slice(data) else {
         return;
     };

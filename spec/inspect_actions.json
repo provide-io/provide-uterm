@@ -58,5 +58,129 @@
   {
     "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":true}",
     "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\",\"enabled\":null}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\",\"enabled\":1}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\",\"enabled\":\"false\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\",\"enabled\":{}}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\",\"enabled\":[]}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":null}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":1}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":\"false\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":{}}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":[]}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_intercept_toggle\",\"enabled\":true}",
+    "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"action\":\"forward\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"\",\"action\":\"drop\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":1,\"action\":\"drop\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":null}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":[\"forward\"]}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"other\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"headers\":[]}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"headers\":{\"x-test\":1}}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":1}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":\"?\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":\"YQ\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":\"YQ==\\n\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":\"YR==\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"headers\":{\"x-test\":\"yes\"}}",
+    "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":\"\"}",
+    "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"modify\",\"body_b64\":\"YQ==\"}",
+    "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"drop\"}",
+    "accept": true
   }
 ]

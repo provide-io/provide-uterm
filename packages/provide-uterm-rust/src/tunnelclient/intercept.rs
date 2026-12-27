@@ -130,7 +130,16 @@ fn warn(message: &str) {
     provide_telemetry::get_logger(Some("uterm.tunnelclient")).warn(message);
 }
 
-/// Reads an `http_action` message. An unknown action forwards; headers are
+pub(super) fn parse_action_headers(raw: &Map<String, Value>) -> BTreeMap<String, String> {
+    let (cleaned, dropped) = sanitize_headers(raw.iter().map(|(k, v)| (k.clone(), str_value(v))));
+    if !dropped.is_empty() {
+        warn(&format!("intercept_headers_denylisted dropped={dropped:?}"));
+    }
+    cleaned
+}
+
+/// Converts decision fields after validation. For untrusted frames use
+/// [`super::decode_action_message`] first. An unknown action forwards; headers are
 /// sanitised; a body that is not base64 is ignored.
 #[must_use]
 pub fn parse_action_message(msg: &Map<String, Value>) -> Decision {
@@ -143,12 +152,7 @@ pub fn parse_action_message(msg: &Map<String, Value>) -> Decision {
         return decision;
     }
     if let Some(Value::Object(raw)) = msg.get("headers") {
-        let (cleaned, dropped) =
-            sanitize_headers(raw.iter().map(|(k, v)| (k.clone(), str_value(v))));
-        if !dropped.is_empty() {
-            warn(&format!("intercept_headers_denylisted dropped={dropped:?}"));
-        }
-        decision.headers = Some(cleaned);
+        decision.headers = Some(parse_action_headers(raw));
     }
     if let Some(encoded) = msg.get("body_b64").and_then(Value::as_str) {
         match B64.decode(encoded) {

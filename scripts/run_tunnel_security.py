@@ -63,8 +63,21 @@ def validate(root: Path) -> None:
             raise ValueError(f"{name} needs examples at both sides of the nesting limit")
 
     actions = {row["text"]: row["accept"] for row in inspect}
-    if any(actions.get(text) is not False for text in ("[]", "null", "{}", '{"type":"other"}')):
-        raise ValueError("inspect_actions needs invalid objects and nonobject examples")
+    invalid = (
+        "[]",
+        "null",
+        "{}",
+        '{"type":"other"}',
+        '{"type":"http_inspect_toggle"}',
+        '{"type":"http_intercept_toggle"}',
+        '{"type":"http_intercept_toggle","enabled":"false"}',
+        '{"type":"http_action","id":1,"action":"drop"}',
+        '{"type":"http_action","id":"r1","action":"other"}',
+        '{"type":"http_action","id":"r1","action":"modify","headers":[]}',
+        '{"type":"http_action","id":"r1","action":"modify","body_b64":"YR=="}',
+    )
+    if len(actions) != len(inspect) or any(actions.get(text) is not False for text in invalid):
+        raise ValueError("inspect_actions needs distinct refusal cases for malformed controls")
     if any(type(row["padding"]) is not int or not 0 <= row["padding"] <= 65537 for row in registration):
         raise ValueError("tunnel_registration needs bounded integer padding")
     lengths = {(len(row["body"].encode()) + row["padding"], row["accept"]) for row in registration}
@@ -220,7 +233,7 @@ def verify(suite: Suite, output: str) -> None:
         "test_registration_limits": 27,
         "Redirect_warnings_omit_the_destination": 2,
         "checks the reply": 9,
-        "is an action or nothing": 15,
+        "is an action or nothing": 46,
         "checks --max-message-bytes": 5,
         "bytes at construction": 5,
     }

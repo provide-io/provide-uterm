@@ -22,21 +22,15 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
-func TestActionRIDCoercion(t *testing.T) {
-	if actionRID("r3") != "r3" {
-		t.Fatalf("string rid = %q", actionRID("r3"))
-	}
-	if actionRID(float64(7)) != "7" {
-		t.Fatalf("float rid = %q", actionRID(float64(7)))
-	}
-	if actionRID(json.Number("12")) != "12" {
-		t.Fatalf("json.Number rid = %q", actionRID(json.Number("12")))
-	}
-	if actionRID(nil) != "" {
-		t.Fatalf("nil rid = %q", actionRID(nil))
-	}
-	if actionRID(true) != "true" {
-		t.Fatalf("bool rid = %q", actionRID(true))
+func TestInspectRejectsNonStringIDs(t *testing.T) {
+	for _, id := range []any{float64(7), json.Number("12"), nil, true, ""} {
+		raw, err := json.Marshal(map[string]any{"type": "http_action", "action": "drop", "id": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := decodeActionMessage(true, raw); ok {
+			t.Fatalf("accepted id %v", id)
+		}
 	}
 }
 

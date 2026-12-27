@@ -290,7 +290,7 @@ the outer object as level one.
 |---|---|---|---|
 | Gateway redirect | Same authority, absolute path up to 8,192 bytes, optional query. Preserve existing percent escapes. Omit destinations from diagnostics. | Never follow a target containing a second authority, a scheme, a fragment, a space or control characters. | [Redirects](../spec/gateway_redirects.json) |
 | Tunnel registration reply | JSON object up to 65,536 bytes and 64 levels deep. Known string fields can also be null. | Fail registration before opening the tunnel. Bound and sanitize error text. | [Registration](../spec/tunnel_registration.json) |
-| Inspection command | UTF-8 JSON object up to 64 levels deep with a recognized action type, in text or a binary HTTP frame. | Ignore malformed messages and keep reading subsequent commands. | [Actions](../spec/inspect_actions.json) |
+| Inspection command | UTF-8 JSON object up to 64 levels deep, in text or a binary HTTP frame. Both toggles require a boolean `enabled`. A decision requires a nonempty string `id` and an explicit `forward`, `drop` or `modify`. Optional replacements on `modify` are a string map of headers and a canonical base64 body. | Ignore malformed commands without changing either switch or resolving a request. The existing timeout and its configured action still apply. | [Actions](../spec/inspect_actions.json) |
 | Watch and control | Integer byte limit in the range above. | Reject an invalid setting before connecting. End the connection on an oversized message. | [Message limits](../packages/provide-uterm-ts/testdata/tunnelclient_golden.json) |
 
 Before a full run, use `uv run python scripts/run_tunnel_security.py` in a
