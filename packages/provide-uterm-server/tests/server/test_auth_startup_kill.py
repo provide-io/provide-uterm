@@ -186,7 +186,7 @@ def test_the_mode_the_local_provider_sets_is_checked_like_any_other(monkeypatch:
 @pytest.mark.parametrize(
     ("host", "proxies", "trusted"),
     [
-        (_ROUTABLE, ["10.0.0.2", "10.0.0.1"], "trusted proxy IPs ['10.0.0.1', '10.0.0.2']"),
+        (_ROUTABLE, ["10.0.0.2", "10.0.0.1"], "listed proxies"),
         ("127.0.0.1", [], "all callers"),
     ],
 )
@@ -197,10 +197,11 @@ def test_header_mode_names_whom_it_trusts(
     monkeypatch.setattr(startup, "logger", logger)
     startup._validate_auth_config(_config(host, **_HEADER, trusted_proxy_ips=proxies))
     logger.warning.assert_called_once_with(
-        "auth_mode=header: trusting X-Principal/X-Role headers from %s. "
-        "This mode MUST run behind a reverse proxy that sets these headers. "
-        "Direct exposure allows any client to claim any identity.",
-        trusted,
+        "server.auth.header",
+        auth_mode="header",
+        trusted=trusted,
+        proxy_count=len(proxies),
+        guidance="Run behind a reverse proxy that sets X-Principal and X-Role. Direct exposure permits identity claims.",
     )
 
 

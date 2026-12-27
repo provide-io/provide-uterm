@@ -99,10 +99,12 @@ def log_durability_posture(config: ServerConfig) -> None:
     """Emit the startup durability-warning lines for the active control plane."""
     if config.control_plane.backend == "memory":
         logger.warning(
-            "standalone_server_durability=process-local: the FastAPI reference server keeps live control-plane state "
-            "in memory only (tunnel tokens/share state, approvals, resume state, webhook registrations, and live "
-            "session arbitration state). It is not HA or persistent across restart/failover; run it as a single active "
-            "instance or use a durable backend for multi-node deployment."
+            "server.durability.memory",
+            standalone_server_durability="process-local",
+            guidance=(
+                "Tunnel tokens, shares, approvals, resume state, webhook registrations and session arbitration "
+                "are lost on restart or failover. Run a single active instance."
+            ),
         )
         # Escalate when common multi-replica orchestrators are detected.
         # Process-local control-plane state diverges across replicas: a
@@ -113,20 +115,25 @@ def log_durability_posture(config: ServerConfig) -> None:
         _replica_hints = _detect_multi_replica_environment()
         if _replica_hints:
             logger.error(
-                "standalone_server_durability=process-local in a multi-replica environment (%s). "
-                "Tunnel tokens, approvals, webhook registrations, and live runtime state are NOT replicated; "
-                "share/control URLs issued on one replica will NOT authenticate against another. "
-                "Pin to a single replica or move to a durable backend (control_plane.backend=sqlite/postgres).",
-                ", ".join(sorted(_replica_hints)),
+                "server.durability.replicas",
+                standalone_server_durability="process-local",
+                platforms=", ".join(sorted(_replica_hints)),
+                guidance=(
+                    "In a multi-replica environment, tunnel tokens, approvals, webhooks and live state are not "
+                    "replicated. Share and control URLs can fail on other replicas. Pin to a single replica."
+                ),
             )
     else:
+        # Keep startup validation separate from diagnostics. Paths are private.
+        resolve_database_path(config.control_plane.database_url or ":memory:")
         logger.info(
-            "standalone_server_durability=sqlite: the resume-token store is "
-            "persisted to %s. Session records, approvals, and hijack leases are in-memory and lost on restart; "
-            "tunnel tokens, webhook registrations, fan-out groups, and live runtime state also remain process-local; "
-            "see /api/durability/capabilities.",
-            # Never the URL: this refuses one of another kind, which may hold a password.
-            resolve_database_path(config.control_plane.database_url or ":memory:"),
+            "server.durability.sqlite",
+            standalone_server_durability="sqlite",
+            guidance=(
+                "Only the resume-token store persists. Session records, approvals, hijack leases, tunnel tokens, "
+                "webhook registrations, fan-out groups and live state remain process-local. "
+                "See /api/durability/capabilities."
+            ),
         )
 
 

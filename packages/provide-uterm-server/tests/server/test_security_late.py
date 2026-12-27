@@ -389,6 +389,8 @@ class TestWorkerBearerTokenScope:
         cfg.auth = auth
         with caplog.at_level(logging.WARNING, logger="provide.uterm.server.app"):
             _validate_auth_config(cfg)
+        assert "server.auth.header" in caplog.text
+        assert "_schema_error" not in caplog.text
         assert any("auth_mode=header" in r.message and "reverse proxy" in r.message for r in caplog.records)
 
     def test_worker_bearer_token_rejected_on_browser_ws(self) -> None:

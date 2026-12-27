@@ -196,10 +196,11 @@ def _validate_auth_config(config: ServerConfig) -> None:
                 "that can reach the listener can claim any role via X-Uterm-Role."
             )
         logger.warning(
-            "auth_mode=header: trusting X-Principal/X-Role headers from %s. "
-            "This mode MUST run behind a reverse proxy that sets these headers. "
-            "Direct exposure allows any client to claim any identity.",
-            f"trusted proxy IPs {sorted(trusted_proxy_ips)}" if trusted_proxy_ips else "all callers",
+            "server.auth.header",
+            auth_mode="header",
+            trusted="listed proxies" if trusted_proxy_ips else "all callers",
+            proxy_count=len(trusted_proxy_ips),
+            guidance="Run behind a reverse proxy that sets X-Principal and X-Role. Direct exposure permits identity claims.",
         )
     if config.auth.identity_provider == "webhook" and not config.auth.webhook_idp_url:
         raise ValueError("auth.webhook_idp_url is required when auth.identity_provider='webhook'")
