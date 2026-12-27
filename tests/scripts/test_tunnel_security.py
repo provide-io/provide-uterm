@@ -86,26 +86,28 @@ def test_successful_process_with_skipped_or_missing_cases_fails(backend: str) ->
         gate.verify(suite, "0 failed\n" + "\n".join(f"SKIPPED {name}" for name in suite.required))
 
 
-def test_one_skipped_registration_among_passes_is_detected() -> None:
+@pytest.mark.parametrize(
+    ("case", "total"),
+    [("test_registration_limits", 27), ("test_diagnostic_keeps_the_event_private_fields_stay_local", 7)],
+)
+def test_one_skipped_row_among_passes_is_detected(case: str, total: int) -> None:
     suite = gate.SUITES["python"]
     counts = {
         "test_trace_headers": 25,
         "test_sdk_policy_and_stderr": 3,
         "test_access_log_uses_only_route_templates": 3,
         "test_telemetry_release": 3,
-        "test_diagnostic_keeps_the_event_private_fields_stay_local": 6,
+        "test_diagnostic_keeps_the_event_private_fields_stay_local": 7,
+        "test_registration_limits": 27,
         "test_python_distributions_declare_telemetry": 7,
     }
     rest = [
-        f"{name}[{index}] PASSED"
-        for name in suite.required
-        if name != "test_registration_limits"
-        for index in range(counts.get(name, 1))
+        f"{name}[{index}] PASSED" for name in suite.required if name != case for index in range(counts.get(name, 1))
     ]
-    passed = [f"test_registration_limits[{index}] PASSED" for index in range(27)]
+    passed = [f"{case}[{index}] PASSED" for index in range(total)]
     gate.verify(suite, "\n".join(rest + passed))
-    with pytest.raises(ValueError, match="test_registration_limits"):
-        gate.verify(suite, "\n".join(rest + passed[:-1] + ["test_registration_limits[26] SKIPPED"]))
+    with pytest.raises(ValueError, match=case):
+        gate.verify(suite, "\n".join(rest + passed[:-1] + [f"{case}[{total - 1}] SKIPPED"]))
 
 
 @pytest.mark.parametrize("value", [-1, 0.5, False, 1000000])
@@ -138,6 +140,7 @@ def test_manifest_checks_are_required() -> None:
         "test_all_javascript_distributions_resolve_the_same_sdk",
         "test_go_and_dotnet_declare_the_same_sdk",
         "test_diagnostic_keeps_the_event_private_fields_stay_local",
+        "test_no_direct_exception_payloads_in_sdk_events",
         "test_http_filter_is_scoped_to_the_call",
     } <= set(gate.SUITES["python"].required)
 
