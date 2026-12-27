@@ -155,6 +155,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+Use `config.clone()` to copy server settings in memory. This preserves whether
+the operator supplied `server.public_base_url`, which the SSH gateway requires.
+`config.to_value()` exports the effective settings, including an inferred URL
+and cleartext secrets. Reading that document back treats the URL as explicit.
+Keep exports out of logs.
+
 ### Take over a session with the HTTP client
 
 The session's `input_mode` has to be `hijack`: in `open` mode, the default,
