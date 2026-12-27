@@ -21,6 +21,7 @@ import { createServer, type Socket } from "node:net";
 import type { AuthContext, Connection, ServerChannel } from "ssh2";
 import ssh2 from "ssh2";
 import { BIND_ALL, SSH_PORT } from "../defaults/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { type SshProcess, SshStreamReader, SshStreamWriter } from "../transports/index.ts";
 import { listenOn } from "../transports/listen.ts";
 import { generateHostKey, getOrCreateHostKey } from "./host-key.ts";
@@ -249,7 +250,7 @@ export async function startSshServer(
         accepted = accepts(context, options);
       } catch (error) {
         // A validator that fails has vouched for nobody.
-        report("authentication_failed", { user, method, error: (error as Error).message });
+        report("authentication_failed", { user, method, error: diagnosticCode(error) });
       }
       if (accepted) {
         accept(context);
@@ -286,7 +287,7 @@ export async function startSshServer(
           .catch((error: unknown) => {
             // A handler that throws ends its own session and nothing else: one
             // session's failure must not take the server down.
-            report("session_failed", { error: (error as Error).message, peer: peer?.[0] });
+            report("session_failed", { error: diagnosticCode(error), peer: peer?.[0] });
             writer.close();
           })
           .finally(() => {
@@ -318,7 +319,7 @@ export async function startSshServer(
       });
     });
 
-    client.on("error", (error: Error) => report("client_error", { error: error.message, peer: peer?.[0] }));
+    client.on("error", (error: Error) => report("client_error", { error: diagnosticCode(error), peer: peer?.[0] }));
   };
 
   /** `ssh2` for one connection, so that whom it reports is whoever is on that one. */

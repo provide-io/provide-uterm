@@ -83,15 +83,16 @@ describe("a request in the log", () => {
     ]);
   });
 
-  it("that fails is there with why", async () => {
+  it("that fails omits exception details from diagnostics", async () => {
     const { logger, events } = recording();
     const { app, registry } = serve([], {}, { logger });
-    const error = new Error("fault");
+    const error = new Error("private-value");
     vi.spyOn(registry, "definitions").mockImplementation(() => {
       throw error;
     });
     await expect(app.handle(get("/api/sessions", ADMIN))).rejects.toThrow(error);
-    expect(events("http_request_failed")).toMatchObject([{ method: "GET", path: "/api/sessions", error }]);
+    expect(events("http_request_failed")).toMatchObject([{ method: "GET", path: "/api/sessions" }]);
+    expect(events("http_request_failed")[0]).not.toHaveProperty("error");
     expect(events("http_request")).toEqual([]);
   });
 });

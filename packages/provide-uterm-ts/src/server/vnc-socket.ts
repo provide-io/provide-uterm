@@ -17,6 +17,7 @@ import { identityOf } from "../auth/tenancy.ts";
 import { dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
 import { highestRole } from "./authorization.ts";
 import { type AppServices, perApp, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
@@ -152,7 +153,7 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
       });
     } catch (error) {
       logger.warn(
-        { worker_id: workerId, target_id: targetId, error: (error as Error).message },
+        { worker_id: workerId, target_id: targetId, error: diagnosticCode(error) },
         "gui_vnc_upstream_unavailable",
       );
       // Not why: it would be a way to look around the network.
@@ -192,7 +193,7 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
         },
       );
     } catch (error) {
-      logger.warn({ worker_id: workerId, error: (error as Error).message }, "gui_vnc_relay_error");
+      logger.warn({ worker_id: workerId, error: diagnosticCode(error) }, "gui_vnc_relay_error");
     }
     // Nobody looks at what it still draws, but it has to be read.
     console.resume();

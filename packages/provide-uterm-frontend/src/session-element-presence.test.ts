@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+import { setupTelemetry } from "@provide-io/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeckMux } from "./app/deckmux/deckmux.js";
 import { encodeWsFrame } from "./hijack-codec.js";
@@ -75,6 +76,7 @@ describe("presence on <uterm-session>", () => {
   });
 
   it("says why, when it does close its socket over a frame", async () => {
+    setupTelemetry({ captureToWindow: false, logFormat: "json" });
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     const failure = new Error("the page could not take the frame");
     const socket = await connected(() => {
@@ -84,7 +86,10 @@ describe("presence on <uterm-session>", () => {
     socket.onmessage?.({ data: encodeWsFrame({ type: "presence_sync", users: [] }) });
 
     expect(socket.readyState).toBe(FakeSocket.CLOSED);
-    expect(report).toHaveBeenCalledWith(expect.any(String), failure);
+    expect(report).toHaveBeenCalledWith(expect.stringContaining("a frame could not be handled"));
+    expect(JSON.parse(report.mock.calls[0]?.[0])).toMatchObject({ name: "provide.uterm.frontend", level: "ERROR" });
+    expect(report.mock.calls[0]?.[0]).not.toContain(failure.message);
+    expect(window).not.toHaveProperty("__pinoLogs");
   });
 });
 

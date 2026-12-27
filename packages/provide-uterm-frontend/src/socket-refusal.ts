@@ -11,6 +11,7 @@
  * is no server at all. So the same person asks for the same session over HTTP.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import type { SocketCloseInfo } from "./connection-events.js";
 
 /** What a browser calls a close that the server did not say anything of. */
@@ -43,8 +44,8 @@ async function ask(url: string): Promise<number | null> {
       signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
     });
     return REFUSALS.has(status) ? status : null;
-  } catch (err) {
-    console.debug("uterm: nobody says why the socket was not opened", err);
+  } catch {
+    getLogger("provide.uterm.frontend").debug({}, "uterm: nobody says why the socket was not opened");
     return null;
   }
 }

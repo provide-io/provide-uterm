@@ -12,10 +12,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type SshKeyRecord, transact } from "../controlplane/index.ts";
 import type { GatewayPass } from "../sshlogin/index.ts";
-import { type LogRecord, setLogSink } from "../telemetry/index.ts";
 import { FINGERPRINT, KEY_LINES, serveGateways, testGateway } from "../testing/gateway.ts";
 import { must } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { ask, converse, NOW } from "../testing/served.ts";
 import { as, built } from "../testing/sharing.ts";
 import { type FakeSocket, settled } from "../testing/socket-harness.ts";
@@ -73,11 +73,10 @@ describe("a gateway", () => {
   });
 
   it("is refused in the log of the sign-ins when no other is given", async () => {
-    const lines: LogRecord[] = [];
-    onTestFinished(setLogSink((line) => void lines.push(line)));
+    const lines = sdkLogs();
     const headers = testGateway().pass("sessions");
     await serveGateways([testGateway()]).app.handle(new Request("http://127.0.0.1/api/gateway/sessions", { headers }));
-    expect(lines.filter(({ msg }) => msg === "gateway_login_refused").map(({ name }) => name)).toEqual([
+    expect(lines.filter(({ message }) => message === "gateway_login_refused").map(({ name }) => name)).toEqual([
       "provide.uterm.server.auth",
     ]);
   });
@@ -235,7 +234,7 @@ describe("an open terminal", () => {
     expect(socket.closed).toEqual({ code: 4403, reason: "this SSH key cannot be checked at the moment" });
     const waits = log.events("gateway_recheck_failed");
     expect(waits.map(({ again_in_s }) => again_in_s)).toEqual([1, 2, 4, 1, 2, 4, 8, 16, 32, 60, 60, 60, 57, null]);
-    expect(waits[0]?.error).toBe(error);
+    expect(waits[0]?.error).toBe("Error");
     await socket.leave();
     await stop();
   });
@@ -255,7 +254,7 @@ describe("the keys", () => {
     const { server, app } = built(() => serveGateways([testGateway()], {}, { logger }));
     vi.spyOn(app.controlPlane, "begin").mockRejectedValue(new Error("disk full"));
     expect((await ask(server, "GET", "/api/sessions", undefined, ALICE)).status).toBe(200);
-    expect(events("ssh_keys_sign_in_failed")).toEqual([{ error: new Error("disk full") }]);
+    expect(events("ssh_keys_sign_in_failed")).toEqual([{ error: "Error" }]);
     await expect(ask(server, "POST", "/api/ssh-keys", KEY, ALICE)).rejects.toThrow("disk full");
   });
 

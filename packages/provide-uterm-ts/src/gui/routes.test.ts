@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import { InMemoryGraphicalTargetRegistry, makeGraphicalTarget } from "../graphical/index.ts";
-import { type Logger, setLogSink } from "../telemetry/index.ts";
+import type { Logger } from "../telemetry/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import {
   CAP_GRAPHICAL_ATTACH,
   type GraphicalSession,
@@ -642,9 +643,7 @@ describe("attaching an rfb console", () => {
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(502);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
-    expect(records).toEqual([
-      { fields: { target: "gt-rfb", error: "upstream said no" }, msg: "gui_attach_rfb_failed" },
-    ]);
+    expect(records).toEqual([{ fields: { target: "gt-rfb", error: "Error" }, msg: "gui_attach_rfb_failed" }]);
   });
 
   it("does not return the socket error of a real failed dial", async () => {
@@ -687,10 +686,9 @@ describe("attaching an rfb console", () => {
 
   it("writes to the log of the server's consoles when it is given none", async () => {
     const { deps, request } = rfbDeps("169.254.169.254:5900");
-    const names: string[] = [];
-    onTestFinished(setLogSink(({ name, msg }) => names.push(`${name} ${msg}`)));
+    const lines = sdkLogs();
     expect((await guiAttach(deps, request, WORKER)).status).toBe(403);
-    expect(names).toEqual(["provide.uterm.server.gui gui_attach_egress_blocked"]);
+    expect(lines).toMatchObject([{ name: "provide.uterm.server.gui", message: "gui_attach_egress_blocked" }]);
   });
 
   it("attaches though the console it replaces cannot be closed", async () => {
@@ -707,6 +705,6 @@ describe("attaching an rfb console", () => {
 
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
     expect(deps.consoles.get(WORKER)).toBeInstanceOf(RfbGraphicalSession);
-    expect(records).toEqual([{ fields: { error: "socket already gone" }, msg: "gui_attach_previous_close_failed" }]);
+    expect(records).toEqual([{ fields: { error: "Error" }, msg: "gui_attach_previous_close_failed" }]);
   });
 });

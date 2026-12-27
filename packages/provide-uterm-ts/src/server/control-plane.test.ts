@@ -10,10 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { MemoryControlPlane } from "../controlplane/index.ts";
-import { type LogRecord, setLogSink } from "../telemetry/index.ts";
 import { serveGateways, testGateway } from "../testing/gateway.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { ask, NOW, serve } from "../testing/served.ts";
 import { as, built } from "../testing/sharing.ts";
 import { ServerBootstrapError } from "./bootstrap.ts";
@@ -66,10 +66,9 @@ describe("what is there after a restart", () => {
 });
 
 it("is written down in the log of the server when no other is given", async () => {
-  const lines: LogRecord[] = [];
-  onTestFinished(setLogSink((line) => void lines.push(line)));
+  const lines = sdkLogs();
   await (await serve().app.start())();
-  expect(lines.filter(({ msg }) => msg === "server_durability").map(({ name }) => name)).toEqual([
+  expect(lines.filter(({ message }) => message === "server_durability").map(({ name }) => name)).toEqual([
     "provide.uterm.server",
   ]);
 });

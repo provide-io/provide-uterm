@@ -273,6 +273,14 @@ describe("what the program sends", () => {
     await agent.leave();
   });
 
+  it("keeps malformed HTTP payloads out of warnings", async () => {
+    const { agent, lines } = await build();
+    await agent.type(http("private-payload"));
+    expect(lines.at(-1)).toMatchObject({ event: "tunnel_bad_http_frame", fields: { error: "Error" } });
+    expect(JSON.stringify(lines)).not.toContain("private");
+    await agent.leave();
+  });
+
   it("cannot be what only the server says", async () => {
     const { hub, browser, agent, lines } = await build();
     const types = ["hijack_state", "term", "", " http_req", "HTTP_REQ", 7];
@@ -280,7 +288,7 @@ describe("what the program sends", () => {
       await agent.type(http(JSON.stringify({ type, hijacked: true, owner: "me" })));
     }
     expect(browser.news()).toEqual([]);
-    const refused = { worker_id: "w1", error: "not a message about HTTP" };
+    const refused = { worker_id: "w1", error: "InvalidWorkerFrameError" };
     expect(lines.filter(({ event }) => event === "tunnel_bad_http_frame").map(({ fields }) => fields)).toEqual(
       types.map(() => refused),
     );

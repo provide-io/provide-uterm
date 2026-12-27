@@ -13,6 +13,7 @@
 // Everything it does lives in `src/conformance/`, which is held at 100%
 // coverage; this file only hands over the arguments and the exit code.
 
+import "./telemetry.mjs";
 import { runCli } from "../src/conformance/cli.ts";
 
 process.exitCode = await runCli(process.argv.slice(2));

@@ -3,148 +3,106 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { getLogger, type LogRecord, setLogSink } from "./index.ts";
-
-/** Capture everything emitted while `run` executes. */
-function capture(run: () => void): LogRecord[] {
-  const records: LogRecord[] = [];
-  const restore = setLogSink((record) => records.push(record));
-  try {
-    run();
-  } finally {
-    restore();
-  }
-  return records;
-}
+import { spawnSync } from "node:child_process";
+import {
+  getConfig,
+  getLogger as provided,
+  runWithContext,
+  setConsentLevel,
+  setSamplingPolicy,
+  setTraceContext,
+  setupTelemetry,
+  setupTelemetryAsync,
+} from "@provide-io/telemetry";
+import { afterEach, expect, it, vi } from "vitest";
+import { getLogger } from "./index.ts";
 
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
+  setTraceContext(undefined, undefined);
+  setupTelemetry();
 });
 
-describe("getLogger", () => {
-  it("carries the whole level surface", () => {
-    const log = getLogger("uterm.test");
-    for (const method of ["trace", "debug", "info", "warn", "error"] as const) {
-      expect(typeof log[method]).toBe("function");
-    }
-    expect(typeof log.child).toBe("function");
+it("uses the host's logger and its consent and sampling decisions", () => {
+  setupTelemetry({ serviceName: "embedded", captureToWindow: false, logFormat: "json" });
+  const seen = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const log = getLogger("uterm.test").child({ scope: "outer" });
+  setConsentLevel("NONE");
+  log.warn({ event: "refused" });
+  setConsentLevel("FULL");
+  setSamplingPolicy("logs", { defaultRate: 0 });
+  log.warn({ event: "sampled_out" });
+  setSamplingPolicy("logs", { defaultRate: 1 });
+  log.child({ worker_id: "w1" }).warn({ scope: "inner", nested: { password: "private-data" } }, "allowed");
+  expect(seen).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(seen.mock.calls[0]?.[0])).toMatchObject({
+    service: "embedded",
+    name: "uterm.test",
+    level: "WARN",
+    message: "allowed",
+    scope: "inner",
+    worker_id: "w1",
+    nested: { password: "***" },
   });
-
-  it("emits the logger name, level, fields and message", () => {
-    const records = capture(() => {
-      getLogger("uterm.test").info({ event: "started", port: 8780 }, "listening");
-    });
-    expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({
-      name: "uterm.test",
-      level: "info",
-      msg: "listening",
-      fields: { event: "started", port: 8780 },
-    });
-  });
-
-  it("emits without a message when none is given", () => {
-    const records = capture(() => {
-      getLogger("uterm.test").warn({ event: "slow" });
-    });
-    expect(records[0]?.msg).toBeUndefined();
-  });
-
-  it("stamps each record with the current time", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(1_700_000_000_500));
-    const records = capture(() => {
-      getLogger("uterm.test").info({ event: "x" });
-    });
-    expect(records[0]?.ts).toBe(1_700_000_000.5);
-  });
-
-  it("routes every level under its own name", () => {
-    const records = capture(() => {
-      const log = getLogger("uterm.test");
-      log.trace({ event: "a" });
-      log.debug({ event: "b" });
-      log.info({ event: "c" });
-      log.warn({ event: "d" });
-      log.error({ event: "e" });
-    });
-    expect(records.map((r) => r.level)).toStrictEqual(["trace", "debug", "info", "warn", "error"]);
-  });
+  expect(getLogger).toBe(provided);
 });
 
-describe("child loggers", () => {
-  it("merges bound fields into every record", () => {
-    const records = capture(() => {
-      getLogger("uterm.test").child({ worker_id: "w1" }).info({ event: "x" });
-    });
-    expect(records[0]?.fields).toStrictEqual({ worker_id: "w1", event: "x" });
+it("keeps application configuration and correlates log records across an awaited operation", async () => {
+  await setupTelemetryAsync({ serviceName: "embedded", captureToWindow: false, logFormat: "json" });
+  const config = getConfig();
+  const trace = "4b".repeat(16);
+  const span = "c7".repeat(8);
+  setTraceContext(trace, span);
+  const seen = vi.spyOn(console, "log").mockImplementation(() => {});
+  await runWithContext({ request_id: "request-a" }, async () => {
+    await Promise.resolve();
+    getLogger("uterm.test").info({ event: "connected" });
   });
-
-  it("lets a call field override a bound one", () => {
-    const records = capture(() => {
-      getLogger("uterm.test").child({ scope: "outer" }).info({ scope: "inner" });
-    });
-    expect(records[0]?.fields).toStrictEqual({ scope: "inner" });
+  getLogger("uterm.test").info({ event: "done" });
+  expect(JSON.parse(seen.mock.calls[0]?.[0])).toMatchObject({
+    request_id: "request-a",
+    trace_id: trace,
+    span_id: span,
   });
-
-  it("accumulates bindings across nested children", () => {
-    const records = capture(() => {
-      getLogger("uterm.test").child({ a: 1 }).child({ b: 2 }).info({ c: 3 });
-    });
-    expect(records[0]?.fields).toStrictEqual({ a: 1, b: 2, c: 3 });
-  });
-
-  it("keeps the parent's name", () => {
-    const records = capture(() => {
-      getLogger("uterm.test").child({ a: 1 }).info({});
-    });
-    expect(records[0]?.name).toBe("uterm.test");
-  });
-
-  it("does not leak a child's bindings back to its parent", () => {
-    const records = capture(() => {
-      const parent = getLogger("uterm.test");
-      parent.child({ a: 1 }).info({ event: "child" });
-      parent.info({ event: "parent" });
-    });
-    expect(records[1]?.fields).toStrictEqual({ event: "parent" });
-  });
+  expect(JSON.parse(seen.mock.calls[1]?.[0])).not.toHaveProperty("request_id");
+  expect(getConfig()).toBe(config);
 });
 
-describe("the default sink", () => {
-  it("writes one JSON line to stderr", () => {
-    // Asserted directly because it is the behaviour an operator sees when
-    // nothing has configured a sink, which is the common case in production.
-    const written: string[] = [];
-    const original = process.stderr.write.bind(process.stderr);
-    const spy = vi.spyOn(process.stderr, "write").mockImplementation(((chunk: string | Uint8Array) => {
-      written.push(String(chunk));
-      return true;
-    }) as typeof original);
-    try {
-      getLogger("uterm.test").info({ event: "x" }, "hello");
-    } finally {
-      spy.mockRestore();
-    }
-    expect(written).toHaveLength(1);
-    const line = written[0] as string;
-    expect(line.endsWith("\n")).toBe(true);
-    expect(JSON.parse(line)).toMatchObject({ name: "uterm.test", level: "info", msg: "hello" });
-  });
+it("keeps CLI stdout for program output and sanitizes diagnostics on stderr", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `process.argv = ["node", "uterm-ts", "--help"];
+       await import("./bin/uterm-ts.mjs");
+       const { getLogger } = await import("./src/telemetry/index.ts");
+       const log = getLogger("uterm.test");
+       log.info({ event: "info_probe" });
+       log.warn({ queued_keys: "private-data" }, "warning_probe");`,
+    ],
+    { encoding: "utf8", env: { PROVIDE_LOG_LEVEL: "trace", PROVIDE_LOG_MODULE_LEVELS: "uterm=debug" } },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain("usage:");
+  expect(result.stdout).not.toContain("_probe");
+  expect(result.stderr).not.toContain("private-data");
+  expect(JSON.parse(result.stderr)).toMatchObject({ level: "WARN", message: "warning_probe", queued_keys: "***" });
 });
 
-describe("setLogSink", () => {
-  it("returns a restore function that puts the previous sink back", () => {
-    const first: LogRecord[] = [];
-    const restoreFirst = setLogSink((record) => first.push(record));
-    const second: LogRecord[] = [];
-    const restoreSecond = setLogSink((record) => second.push(record));
-    getLogger("uterm.test").info({ event: "x" });
-    restoreSecond();
-    getLogger("uterm.test").info({ event: "y" });
-    restoreFirst();
-    expect(second.map((r) => r.fields.event)).toStrictEqual(["x"]);
-    expect(first.map((r) => r.fields.event)).toStrictEqual(["y"]);
-  });
+it("keeps the conformance driver response a single JSON line", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `await import("./bin/uterm-conformance.mjs");
+       const { getLogger } = await import("./src/telemetry/index.ts");
+       getLogger("uterm.test").debug({ event: "debug_probe" });`,
+    ],
+    { encoding: "utf8", env: { PROVIDE_LOG_LEVEL: "debug" } },
+  );
+  expect(result.status).toBe(2);
+  expect(result.stdout.trim().split("\n")).toHaveLength(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({ role: null, status: "error" });
 });

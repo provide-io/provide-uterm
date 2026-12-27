@@ -18,6 +18,7 @@
  */
 
 import { createServer, type Server, type Socket } from "node:net";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { listenOn } from "../transports/listen.ts";
 import { IacNegotiator } from "./iac.ts";
@@ -256,7 +257,7 @@ export class TelnetGateway {
       const colormode = negotiator.derivedColormode();
       await serve(client, { colormode, term: negotiator.term, env: { ...negotiator.env } });
     } catch (error) {
-      getLogger("provide.uterm.gateway").warn({ error }, "gateway_session_failed");
+      getLogger("provide.uterm.gateway").warn({ error: diagnosticCode(error) }, "gateway_session_failed");
     }
   }
 }

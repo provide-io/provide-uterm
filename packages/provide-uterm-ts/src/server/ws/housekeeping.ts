@@ -10,6 +10,7 @@
  * each connection looks once a second.
  */
 
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import type { SessionHub } from "../session-hub.ts";
 
 /** How often leases are looked at, in seconds. */
@@ -26,7 +27,9 @@ export function watchLeases(hub: SessionHub, workerId: string): () => void {
     looking = true;
     hub.lease
       .cleanupExpired(workerId)
-      .catch((error: unknown) => hub.logger.warn({ worker_id: workerId, error }, "hijack_cleanup_failed"))
+      .catch((error: unknown) =>
+        hub.logger.warn({ worker_id: workerId, error: diagnosticCode(error) }, "hijack_cleanup_failed"),
+      )
       .finally(() => {
         looking = false;
       });

@@ -34,6 +34,7 @@ import type { OutboundWay } from "../egress/index.ts";
 import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { requestScope } from "../telemetry/request.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
 import {
@@ -214,7 +215,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const requestLogger = options.logger ?? getLogger("provide.uterm.server.http");
 
   async function handle(request: Request, clientAddress?: string): Promise<Response> {
-    return secured(await loggedRequest(request, () => answer(request, clientAddress), options.hub, requestLogger));
+    const url = new URL(request.url);
+    const here = routes.filter((one) => isAt(url.pathname, one.template));
+    const route = here.find((one) => one.method === request.method.toUpperCase());
+    const template = route?.template ?? "unmatched";
+    return requestScope(request.headers, template, async () => {
+      const respond = () => answer(request, url, here, route, clientAddress);
+      return secured(await loggedRequest(request, respond, options.hub, requestLogger, template));
+    });
   }
 
   /** Every answer carries these, whatever it is. */
@@ -225,8 +233,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return response;
   }
 
-  async function answer(request: Request, clientAddress?: string): Promise<Response> {
-    const url = new URL(request.url);
+  async function answer(
+    request: Request,
+    url: URL,
+    here: FeatureRoute[],
+    route: FeatureRoute | undefined,
+    clientAddress?: string,
+  ): Promise<Response> {
     const path = url.pathname;
     const method = request.method.toUpperCase();
 
@@ -234,11 +247,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     // below would make of it, and nothing in it that is not public before
     // the caller is known: neither whether a session exists nor the grammar
     // of an id is for an anonymous caller to probe.
-    const here = routes.filter((one) => isAt(path, one.template));
     if (here.length === 0) {
       return refusal(404, "Not Found");
     }
-    const route = here.find((one) => one.method === method);
     if (route === undefined) {
       const allowed = here.map((one) => one.method).sort();
       return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });

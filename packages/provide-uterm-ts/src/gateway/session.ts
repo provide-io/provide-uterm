@@ -17,6 +17,7 @@ import { WebSocket } from "ws";
 import { applyColorModeBytes, type ColorMode } from "../colors/index.ts";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { keepAlive } from "../transports/keep-alive.ts";
 import { applyRedirect, openingFrames, type ResumeToken, type TextEncoding, UpstreamDecoder } from "./upstream.ts";
@@ -208,7 +209,9 @@ class Session {
       rejectUnauthorized: true,
     });
     // Followed by a close, which says how it ended.
-    ws.on("error", (error) => getLogger("provide.uterm.gateway").debug({ error: error.message }, "gateway_ws_error"));
+    ws.on("error", (error) =>
+      getLogger("provide.uterm.gateway").debug({ error: diagnosticCode(error) }, "gateway_ws_error"),
+    );
     const closed = new Promise<number>((resolve) => {
       ws.once("close", resolve);
     });

@@ -58,12 +58,12 @@ import {
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
 import { digestsMatch } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import type { AuthorizationProvider } from "./authorization-provider.ts";
 import { Authorization } from "./authorization-service.ts";
-import { errorText } from "./error-text.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
@@ -409,7 +409,7 @@ export class SessionHub {
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
         requestScreenFor: (workerId, ws) => this.presence.requestScreenFor(workerId, ws),
         pauseFailed: (workerId, error) =>
-          this.logger.debug({ worker_id: workerId, error: errorText(error) }, "pause_worker_failed"),
+          this.logger.debug({ worker_id: workerId, error: diagnosticCode(error) }, "pause_worker_failed"),
       },
       now,
       wallNow,

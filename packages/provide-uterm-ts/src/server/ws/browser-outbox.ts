@@ -26,6 +26,7 @@
 
 import { DLE, STX } from "../../control-channel/index.ts";
 import { CLOSE_TOO_SLOW, MAX_WAITING_CHARS, TOO_SLOW, Waiting } from "../../hub/index.ts";
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import type { Logger } from "../../telemetry/index.ts";
 import type { SocketConnection } from "./connection.ts";
 
@@ -222,7 +223,7 @@ export class BrowserOutbox implements BrowserConnection {
       }
     } catch (error) {
       // It has gone, or read nothing for too long, or the screen may not be shown.
-      this.#options.logger.warn({ error }, "browser_outbox_ended");
+      this.#options.logger.warn({ error: diagnosticCode(error) }, "browser_outbox_ended");
       this.#dropAll();
     }
     if (this.#ended) {

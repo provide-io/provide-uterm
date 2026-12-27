@@ -13,6 +13,7 @@ import { type IncomingMessage, STATUS_CODES } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { wsFrameToChannelStr } from "../control-channel/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import { keepAlive } from "../transports/keep-alive.ts";
 import { closeReason, MAX_WS_MESSAGE_BYTES, type SocketConnection, type SocketHandler } from "./ws/connection.ts";
@@ -175,7 +176,7 @@ export class NodeSockets {
       const held = handler(connection, gone.signal).then(
         () => connection.close(1000),
         (error: unknown) => {
-          this.#logger.error({ error }, "ws_handler_failed");
+          this.#logger.error({ error: diagnosticCode(error) }, "ws_handler_failed");
           connection.close(1011, "internal error");
         },
       );

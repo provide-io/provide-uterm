@@ -359,7 +359,7 @@ describe("a console in a browser", () => {
     await say(socket, ...HELLO);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1000, reason: "eof" }));
     await socket.leave();
-    expect(logged()).toEqual([["warn", "gui_vnc_relay_error", { worker_id: "s1", error: "gone" }]]);
+    expect(logged()).toEqual([["warn", "gui_vnc_relay_error", { worker_id: "s1", error: "Error" }]]);
   });
 
   it("is given up when the console stops reading", async () => {
@@ -377,7 +377,7 @@ describe("a console in a browser", () => {
     expect(stuck.destroyed).toBe(true);
     expect(socket.closed).toEqual({ code: 1000, reason: "eof" });
     await socket.leave();
-    const error = "the console has stopped reading";
+    const error = "Error";
     expect(logged()).toEqual([["warn", "gui_vnc_relay_error", { worker_id: "s1", error }]]);
   });
 });

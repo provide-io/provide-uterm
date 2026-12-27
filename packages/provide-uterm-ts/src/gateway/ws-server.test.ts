@@ -178,21 +178,22 @@ describe("a live WebSocket server", () => {
 
   it("keeps one connection's failure from taking the server down", async () => {
     let connections = 0;
-    const events: string[] = [];
+    const events: Record<string, unknown>[] = [];
     const server = await serve(
       async (connection) => {
         connections += 1;
         if (connections === 1) {
-          throw new Error("first connection fails");
+          throw Object.assign(new Error("private-message"), { name: "private-name", code: "private-code" });
         }
         connection.send("second works");
         connection.close();
       },
-      { onEvent: (event) => events.push(event) },
+      { onEvent: (event, detail) => events.push({ event, ...detail }) },
     );
     await converse(server, []);
     expect(await converse(server, [])).toEqual(["second works"]);
-    expect(events).toContain("connection_failed");
+    expect(events).toContainEqual(expect.objectContaining({ event: "connection_failed", error: "Error" }));
+    expect(JSON.stringify(events)).not.toContain("private");
   });
 
   it("refuses a message larger than the cap", async () => {
