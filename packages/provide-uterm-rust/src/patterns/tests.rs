@@ -8,6 +8,7 @@ use proptest::prelude::*;
 use serde_json::Value;
 
 use super::parse::{Mistake, Pattern};
+use super::part::Part;
 use super::{compile, count, is_at_the_end_of, Flags, PatternError, MAX_SEARCHED_CHARS};
 
 fn corpus() -> Value {
@@ -225,6 +226,13 @@ const READINGS: &[(&str, &str)] = &[
         "missing ), unterminated subpattern at position 0",
     ),
     ("(?x)(?-x: # a)", ""),
+    (
+        "x|(?i)y",
+        "global flags not at the start of the expression at position 2",
+    ),
+    ("(?x)a| # [", ""),
+    ("(?x:a| # [\n b)", ""),
+    ("#(", "missing ), unterminated subpattern at position 1"),
     ("(?ix)a # b", ""),
     ("(?x)a b # c", ""),
     ("(?x:a b)c d", ""),
@@ -381,6 +389,16 @@ fn a_refusal_says_why() {
         let refused = refused(elsewhere, Flags::NONE);
         assert_eq!(refused.to_string(), "not a valid regex", "{elsewhere}");
     }
+}
+
+#[test]
+fn singleton_sets_reduce_to_a_literal_even_with_duplicates() {
+    let pattern = Pattern::read("[xx][^y-y][z]", Flags::NONE).expect("three singleton sets");
+    assert!(matches!(
+        pattern.parts.as_slice(),
+        [Part::Literal(x), Part::NotLiteral(y), Part::Literal(z)]
+            if (*x, *y, *z) == (u32::from('x'), u32::from('y'), u32::from('z'))
+    ));
 }
 
 #[test]
