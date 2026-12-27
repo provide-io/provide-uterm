@@ -33,7 +33,7 @@ on each server, including encoding, late join and revoked host keys.
 | Fan-out, approvals, GUI and VNC relay | Y | Y | Y | Y | Y |
 | Manager and fleet orchestration | Y | Y | Y | Y | Y |
 | provide-telemetry request context | Y | Y | Y | Y | Y |
-| [MCP tools](#mcp-tools) | Y | Y | Y | N | Y (SDK transport) |
+| [MCP tools](#mcp-tools) | Y | Y | Y | partial (6 lease tools) | Y (SDK transport) |
 | FastAPI embedding | N/A | Y | N/A | N/A | N/A |
 | Separate Worker implementation | N | Y | N | N | Y |
 
@@ -246,7 +246,9 @@ Python, Rust, Go and TypeScript share the [MCP wire corpus](../packages/provide-
 It records 28 schemas in argument order, 141 calls and 49 argument cases.
 The Rust crate exposes the server through its `mcp` module and ships the
 `uterm-mcp` program for standard input and output. TypeScript callers attach
-an SDK transport. C# has no `uterm-mcp` program.
+an SDK transport. The C# server exposes six lease tools over its authenticated
+`/mcp` WebSocket for operators and admins. C# has no standalone `uterm-mcp`
+program.
 
 The Go SDK includes an empty `annotations` object in tool descriptions.
 Its replay omits that empty field when comparing schemas. An unknown tool

@@ -93,9 +93,10 @@ Binaries:
 | `uterm` | `cmd/Uterm` |
 | `uterm-manager` | `cmd/Uterm.Manager` |
 
-> **MCP** (`uterm-mcp`) is **not shipped** for the C# port (operator de-scope).
-> Python and Go keep the MCP tool surface. There is no `Mcp/` namespace and no
-> `Uterm.Mcp` binary in this tree.
+> **MCP** support is partial. The hosted server exposes six lease tools over
+> the authenticated `/mcp` WebSocket for operators and admins. These are
+> `hijack_begin`, `hijack_heartbeat`, `hijack_read`, `hijack_send`, `hijack_step`
+> and `hijack_release`. The C# port has no standalone `uterm-mcp` program.
 
 CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
 `inspect`, `watch`, `audit`, `server`, `gateway`, `ssh-key`.
