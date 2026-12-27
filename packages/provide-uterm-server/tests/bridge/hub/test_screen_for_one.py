@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -229,16 +230,8 @@ def test_over_the_sockets_during_the_hijack_of_somebody_else() -> None:
                 assert holder.receive_json()["screen"] == browser.receive_json()["screen"] == "for all"
 
 
-@pytest.mark.parametrize("mode", ["retry", "warn"])
-async def test_one_timeout_for_those_still_waiting(
-    mode: Literal["warn", "retry"], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    hub = TermHub(join_screen_timeout=mode)
-    worker, other = AsyncMock(), AsyncMock()
-    await hub.register_worker(ID, worker)
-    await hub.register_browser(ID, other, "viewer")
-    import asyncio
-
+@pytest.fixture
+def screen_alarm(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
     gate = asyncio.Event()
 
     async def wait(seconds: float) -> None:
@@ -246,13 +239,22 @@ async def test_one_timeout_for_those_still_waiting(
         await gate.wait()
 
     monkeypatch.setattr(screen_for_one, "_wait", wait)
+    return gate
+
+
+@pytest.mark.parametrize("mode", ["retry", "warn"])
+async def test_one_timeout_for_those_still_waiting(mode: Literal["warn", "retry"], screen_alarm: asyncio.Event) -> None:
+    hub = TermHub(join_screen_timeout=mode)
+    worker, other = AsyncMock(), AsyncMock()
+    await hub.register_worker(ID, worker)
+    await hub.register_browser(ID, other, "viewer")
     waiting = await joined(hub)
     gone = await joined(hub)
     await hub.cleanup_browser_disconnect(ID, gone, False)
     state = hub.registry.get(ID)
     assert state and state.screen_timeout
     (first,) = said(worker)
-    gate.set()
+    screen_alarm.set()
     await state.screen_timeout
     if mode == "retry":
         (second,) = said(worker)
@@ -267,8 +269,56 @@ async def test_one_timeout_for_those_still_waiting(
     assert state.screen_timeout is None
 
 
+@pytest.mark.parametrize("removed", ["session", "viewer"])
+async def test_no_retry_when_the_session_or_last_viewer_is_gone(removed: str, screen_alarm: asyncio.Event) -> None:
+    hub = TermHub(join_screen_timeout="retry")
+    worker = AsyncMock()
+    await hub.register_worker(ID, worker)
+    viewer = await joined(hub)
+    state = hub.registry.require(ID)
+    timer = state.screen_timeout
+    assert timer is not None
+    (request,) = said(worker)
+
+    # Model a timeout that sees a registry change before disconnect cleanup runs.
+    if removed == "session":
+        hub.registry.pop(ID)
+    else:
+        state.browsers.pop(viewer)
+    screen_alarm.set()
+    await timer
+    assert request["type"] == "snapshot_req"
+    assert said(worker) == said(viewer) == []
+
+
+async def test_a_new_request_replaces_the_expired_timer(
+    monkeypatch: pytest.MonkeyPatch, screen_alarm: asyncio.Event
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(screen_for_one, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: 7.0))
+    hub = TermHub(join_screen_timeout="warn")
+    worker = AsyncMock()
+    await hub.register_worker(ID, worker)
+    first = await joined(hub)
+    state = hub.registry.require(ID)
+    original = state.screen_timeout
+    assert original is not None
+
+    now += screen_for_one.SCREEN_QUESTION_LOST_S
+    second = await joined(hub)
+    replacement = state.screen_timeout
+    assert replacement is not None
+    screen_alarm.set()
+    _, result = await asyncio.gather(original, replacement, return_exceptions=True)
+    assert original.cancelled()
+    assert result is None
+    earlier, latest = said(worker)
+    assert earlier["req_id"] != latest["req_id"]
+    assert said(first) == said(second) == [screen_for_one.SCREEN_WARNING]
+
+
 @pytest.mark.parametrize("stop", ["leave", "replace", "answer", "broadcast", "disconnect"])
-async def test_cancel_pending_timeout(stop: str) -> None:
+async def test_cancel_pending_timeout(stop: str, screen_alarm: asyncio.Event) -> None:
     hub = TermHub(join_screen_timeout="warn")
     worker = AsyncMock()
     await hub.register_worker(ID, worker)
@@ -284,5 +334,7 @@ async def test_cancel_pending_timeout(stop: str) -> None:
         await hub.deregister_worker(ID, worker)
     else:
         await answer(hub, worker, "answer", "join:q" if stop == "answer" else None)
-    assert timer.cancelling() or timer.cancelled()
+    screen_alarm.set()
+    with pytest.raises(asyncio.CancelledError):
+        await timer
     assert state.screen_timeout is None
