@@ -137,7 +137,7 @@ class _WsHelperMixin:
 
         key = f"{time.time_ns()}_{secrets.token_hex(4)}"
         with contextlib.suppress(Exception):
-            ws._ut_ws_key = key  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            ws._ut_ws_key = key  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         return key
 
     def _socket_role(self, ws: CFWebSocket) -> str:
@@ -210,9 +210,9 @@ class _WsHelperMixin:
         # In none/dev mode every caller is already treated as admin by design
         # (no per-socket role granularity), so the admin fallback is intentional,
         # not a privilege escalation.
-        if self.config.jwt.mode not in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if self.config.jwt.mode not in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             logger.warning("browser role unavailable (post-hibernation fallback), defaulting to viewer")
-        return "admin" if self.config.jwt.mode in {"none", "dev"} else "viewer"  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return "admin" if self.config.jwt.mode in {"none", "dev"} else "viewer"  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     def _socket_worker_id(self, ws: CFWebSocket) -> str:
         """Return the worker_id from the socket attachment (stored at connect time).
@@ -263,7 +263,7 @@ class _WsHelperMixin:
         self.raw_sockets.pop(ws_id, None)
         self.browser_hijack_owner.pop(ws_id, None)
         self.browser_resume_tokens.pop(ws_id, None)
-        self._flow.forget(ws_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        self._flow.forget(ws_id)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None:
         frame_type = str(payload.get("type") or "")
@@ -295,8 +295,8 @@ class _WsHelperMixin:
                 "type": "presence_sync",
                 "users": [{"user_id": uid} for uid in connected_ids],
                 "config": {
-                    "auto_transfer_idle_s": self.config.deckmux_auto_transfer_idle_s,  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-                    "keystroke_queue": self.config.deckmux_keystroke_queue,  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+                    "auto_transfer_idle_s": self.config.deckmux_auto_transfer_idle_s,  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+                    "keystroke_queue": self.config.deckmux_keystroke_queue,  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
                 },
                 "ts": time.time(),
             },
@@ -312,7 +312,7 @@ class _WsHelperMixin:
         """
         exclude_key = self.ws_key(exclude_ws) if exclude_ws is not None else None
         try:
-            all_ws = list(self.ctx.getWebSockets())  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            all_ws = list(self.ctx.getWebSockets())  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         except Exception:
             all_ws = []
         if not all_ws:

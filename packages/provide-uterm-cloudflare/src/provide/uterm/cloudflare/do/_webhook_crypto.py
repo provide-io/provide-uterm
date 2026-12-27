@@ -44,7 +44,7 @@ _js_crypto: Any = None
 _to_js: Any = None
 _js_object: Any = None
 try:  # pragma: no cover - CF runtime only
-    import js as _js_mod  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+    import js as _js_mod  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
 
     _js_crypto = _js_mod.crypto
     _js_object = _js_mod.Object

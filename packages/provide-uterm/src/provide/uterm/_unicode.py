@@ -23,7 +23,7 @@ scripts/gen_unicode_tables.py.
 from __future__ import annotations
 
 import pyte.screens
-import unicodedata2  # ty:ignore[unresolved-import]  # a C extension with no stubs
+import unicodedata2  # ty:ignore[import-not-found]  # a C extension with no stubs
 
 #: The Unicode version combining marks are composed with.
 UNICODE_VERSION: str = unicodedata2.unidata_version

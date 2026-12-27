@@ -38,7 +38,7 @@ async def cmd_fetch(arg: str) -> list[str]:
 
     try:
         try:
-            import js  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            import js  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
 
             opts: dict[str, object] = {"method": method}
             if body is not None:

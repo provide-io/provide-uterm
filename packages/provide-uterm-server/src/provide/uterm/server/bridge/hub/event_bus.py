@@ -106,7 +106,7 @@ class _Subscription:
             return int(tracked)
         total = 0
         # asyncio.Queue._queue is a CPython private deque that typeshed does not declare.
-        for item in self.queue._queue:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        for item in self.queue._queue:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             total += _serialized_bytes(item)
         return total
 

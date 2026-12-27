@@ -46,7 +46,7 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         if not hasattr(self, "_config"):
             if _import_error:  # pragma: no cover
                 logger.error("IMPORT_FALLBACK:\n%s", _import_error)  # pragma: no cover
-            self._config = CloudflareConfig.from_env(self.env)  # ty:ignore[unresolved-attribute]
+            self._config = CloudflareConfig.from_env(self.env)  # ty:ignore[missing-union-attribute]
         response = await _route_request(request, self.env, self._config)
         if getattr(response, "status", None) != 101:
             _apply_security_headers(response, self._config)

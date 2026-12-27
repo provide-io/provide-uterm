@@ -83,7 +83,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
     try:
-        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         body = raw.to_py() if hasattr(raw, "to_py") else raw
     except Exception:
         body = {}
@@ -353,7 +353,7 @@ async def resolve_share_context(
 async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) -> tuple[str, str, str] | None:
     """Ask the session DO to consume a one-time invite atomically."""
     try:
-        query = parse_qs(urlparse(str(request.url)).query)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        query = parse_qs(urlparse(str(request.url)).query)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         invite = (query.get("invite", [None]) or [None])[0]
     except Exception:
         invite = None
@@ -370,7 +370,7 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         payload = json.dumps({"invite": str(invite)})
         headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
         try:
-            from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            from js import Request  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
 
             internal_request = Request(url, {"method": "POST", "headers": headers, "body": payload})
         except ImportError:

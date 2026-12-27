@@ -287,6 +287,7 @@ def _parse_event(line: bytes) -> PamEvent | None:
             ssh_auth_info = None
 
     # Process start time in clock ticks (field 22 of /proc/<pid>/stat).
+    start_ticks: int | None
     try:
         start_ticks = int(data.get("start_ticks") or 0)
         if start_ticks == 0:
