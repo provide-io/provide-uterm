@@ -328,13 +328,11 @@ public sealed partial class ManagerServer : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            // Fixed text out, exception to the log: a handler fault describes
-            // the manager, not the request. The reference answers its generic 500.
+            // Request paths and exception messages can contain private values.
             ManagerLog.Error("manager_request_failed", new Dictionary<string, object?>
             {
-                ["method"] = ctx.Request.Method,
-                ["path"] = ctx.Request.Path.Value,
-                ["error"] = ex.Message,
+                ["method"] = TelemetryMiddleware.Method(ctx.Request.Method),
+                ["error.type"] = ex.GetType().Name,
             });
             try { await WriteResponse(ctx, 500, new { detail = "internal error" }).ConfigureAwait(false); }
             catch { /* ignore */ }
