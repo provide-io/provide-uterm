@@ -85,7 +85,9 @@ class Unread {
     }
     const wasFull = this.#size >= MAX_WAITING_BYTES;
     this.#size -= taken.length;
-    if (wasFull && this.#size < MAX_WAITING_BYTES) {
+    // Draining after close must leave the terminal paused. A child winding
+    // down has already resumed in neverWait and needs no more notifications.
+    if (!this.#ended && !this.#neverWaits && wasFull && this.#size < MAX_WAITING_BYTES) {
       this.#room(true);
     }
     return taken;

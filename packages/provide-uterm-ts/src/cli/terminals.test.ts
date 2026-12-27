@@ -180,6 +180,41 @@ describe("the terminal a command runs in", () => {
     await expect(terminal.writeLocal(Buffer.from("x"))).rejects.toMatchObject({ code: "ERR_STREAM_DESTROYED" });
   });
 
+  it("resumes once when the unread bytes drop below the threshold", async () => {
+    const { input, terminal } = local();
+    const resume = vi.spyOn(input, "resume");
+    input.emit("data", Buffer.alloc((1 << 20) + 1));
+    expect(input.isPaused()).toBe(true);
+    await terminal.read(1);
+    expect(input.isPaused()).toBe(true);
+    await terminal.read(1);
+    expect(input.isPaused()).toBe(false);
+    await terminal.read(1);
+    expect(resume).toHaveBeenCalledOnce();
+    await terminal.close();
+  });
+
+  it("keeps input paused when draining a full buffer after close", async () => {
+    const { input, terminal } = local();
+    const size = 1 << 20;
+    input.emit("data", Buffer.alloc(size));
+    await terminal.close();
+    for (const event of ["data", "end", "error"]) expect(input.listenerCount(event)).toBe(0);
+    expect(await terminal.read(size)).toHaveLength(size);
+    expect(input.isPaused()).toBe(true);
+    expect(await terminal.read(1)).toHaveLength(0);
+  });
+
+  it("ends a pending read on input failure and ignores later data", async () => {
+    const { input, terminal } = local();
+    const pending = terminal.read(1);
+    input.emit("error", new Error("input closed"));
+    input.emit("data", Buffer.from("late"));
+    expect(await pending).toHaveLength(0);
+    expect(await terminal.read(1)).toHaveLength(0);
+    await terminal.close();
+  });
+
   it("has whoever types wait for one that reads slowly", async () => {
     const { terminal, input } = local();
     input.write(Buffer.alloc(1 << 20));
