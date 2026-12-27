@@ -224,7 +224,7 @@ impl Not for Characters {
 
 #[cfg(test)]
 mod tests {
-    use super::{Category, Characters, Flags, Kind, Part};
+    use super::{Category, Characters, Flags, Item, Kind, Part};
 
     fn literal(ch: char, flags: Flags) -> Characters {
         Characters::of(&Part::Literal(u32::from(ch)), flags)
@@ -269,5 +269,39 @@ mod tests {
                 assert_eq!(literal(ch, Flags::IGNORE_CASE), expected, "{ch:?}");
             }
         }
+    }
+
+    #[test]
+    fn negating_mixed_categories_excludes_every_member() {
+        let category = |kind| Item::Category(Category { kind, not: false });
+        let items = [category(Kind::Space), category(Kind::Digit)];
+        let others = Characters::among(true, &items, Flags::NONE);
+        for ch in ['0', '٣', ' ', '\u{2003}'] {
+            assert!(!others.meets(literal(ch, Flags::NONE)));
+        }
+        assert!(others.meets(literal('a', Flags::NONE)));
+    }
+
+    #[test]
+    fn unicode_ranges_include_categories_between_the_endpoints() {
+        let items = [Item::Range(0x80, 0x3000)];
+        let range = Characters::among(false, &items, Flags::NONE);
+        for ch in ['É', '٣', '\u{2003}', 'ſ', '\u{345}'] {
+            assert!(range.meets(literal(ch, Flags::NONE)), "{ch:?}");
+        }
+        assert!(!range.meets(literal('B', Flags::NONE)));
+    }
+
+    #[test]
+    fn folding_a_letter_or_a_combining_mark_allows_its_counterpart() {
+        let iota = literal('Ι', Flags::NONE);
+        let mark = literal('\u{345}', Flags::NONE);
+        let both = iota | mark;
+        for set in [iota, mark, both] {
+            assert_eq!(set.in_any_case(), both);
+        }
+        let digit = literal('٣', Flags::NONE);
+        assert_eq!((iota | digit).in_any_case(), both | digit);
+        assert_eq!(digit.in_any_case(), digit);
     }
 }
