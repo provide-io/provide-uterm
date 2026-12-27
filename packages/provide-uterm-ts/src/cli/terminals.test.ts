@@ -29,6 +29,18 @@ async function shown(terminal: SharedTerminal): Promise<string> {
   }
 }
 
+/** Startup lines can span reads or share a chunk with the program's output. */
+async function firstLine(terminal: SharedTerminal): Promise<string> {
+  let line = "";
+  while (line.length < 100) {
+    const [byte] = await terminal.read(1);
+    if (byte === undefined) throw new Error("terminal closed before its startup line");
+    line += String.fromCharCode(byte);
+    if (byte === 10) return line;
+  }
+  throw new Error("terminal startup line exceeded 100 bytes");
+}
+
 /** A shell that runs `script`. */
 async function shell(script: string, env: Record<string, string | undefined> = ENV): Promise<SharedTerminal> {
   const terminal = await spawnTerminal(["/bin/sh", "-c", script], env);
@@ -89,7 +101,7 @@ describe("a terminal for a program", () => {
     ["read", 500],
   ])("loses nothing of a program that is %s when this process is busy at its end", async (how, size) => {
     const terminal = await shell(`echo $$; read go; head -c ${size} /dev/zero; printf the-end`);
-    const pid = Number.parseInt(Buffer.from(await terminal.read(100)).toString(), 10);
+    const pid = Number.parseInt(await firstLine(terminal), 10);
     await terminal.write(Buffer.from("go\n"));
     const reading = how === "read" ? shown(terminal) : undefined;
     const began = performance.now();
@@ -107,7 +119,7 @@ describe("a terminal for a program", () => {
     "ends a program that waits because nobody reads: %s",
     async (program) => {
       const terminal = await shell(`echo $$; ${program}`);
-      const pid = Number.parseInt(Buffer.from(await terminal.read(100)).toString(), 10);
+      const pid = Number.parseInt(await firstLine(terminal), 10);
       await new Promise((resolve) => setTimeout(resolve, 500));
       await terminal.close();
       expect(runs(pid)).toBe(false);
@@ -118,14 +130,14 @@ describe("a terminal for a program", () => {
 
   it("shows what a program still says when it is ended", async () => {
     const terminal = await shell('trap "echo bye; exit" HUP; echo up; while :; do sleep 0.1; done');
-    expect(Buffer.from(await terminal.read(100)).toString()).toBe("up\r\n");
+    expect(await firstLine(terminal)).toBe("up\r\n");
     await terminal.close();
     expect(await shown(terminal)).toBe("bye\r\n");
   });
 
   it("ends a program that does not want to", async () => {
     const terminal = await shell('trap "" HUP; echo up; while :; do sleep 1; done');
-    expect(Buffer.from(await terminal.read(100)).toString()).toBe("up\r\n");
+    expect(await firstLine(terminal)).toBe("up\r\n");
     await terminal.close();
     expect(await terminal.read(1)).toEqual(new Uint8Array());
   });
@@ -142,6 +154,16 @@ describe("the terminal a command runs in", () => {
     terminal.start();
     return { terminal, input, output, modes, stopped };
   }
+
+  it("reads a split startup line and leaves the next bytes for the caller", async () => {
+    const { terminal, input } = local();
+    input.write("up");
+    input.write("\r");
+    input.end("\nnext");
+    expect(await firstLine(terminal)).toBe("up\r\n");
+    expect(await shown(terminal)).toBe("next");
+    await terminal.close();
+  });
 
   it("gives each key, and shows what comes", async () => {
     const { terminal, input, output, modes } = local();
