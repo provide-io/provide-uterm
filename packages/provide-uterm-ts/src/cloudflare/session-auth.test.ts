@@ -243,9 +243,8 @@ describe("the role a caller acts with", () => {
     };
     const both = withCookie(golden.share_token, { Authorization: "Bearer t" });
     expect(await roleFor(both, context(), broken, NOW)).toBe("viewer");
-    expect(log).toHaveBeenCalledWith(
-      `sign-in beside a link not verified worker_id=${context().workerId}: jwks unreachable`,
-    );
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("worker_link_verification_failed"));
+    expect(log.mock.calls.join("")).not.toMatch(/worker_id|jwks unreachable/);
   });
 
   it("falls back to viewer with no token", async () => {

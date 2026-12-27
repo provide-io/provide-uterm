@@ -22,6 +22,7 @@ import {
   TOP_LEVEL_FIELD_SPEC,
 } from "../serverconfig/index.ts";
 import { type Logger, noopLogger } from "../telemetry/index.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 import { SETTING_SUPPORT, type SettingHandling } from "./setting-support-table.ts";
 
@@ -167,7 +168,7 @@ describe("a setting without effect", () => {
     const told = warningsOf(documentSetting(name));
     const session = name.startsWith("sessions.") ? { session_id: "one" } : {};
     expect(told).toStrictEqual([
-      [{ name, reason: SETTING_SUPPORT[name]?.reason, ...session }, "setting_without_effect"],
+      [{ setting: name, reason: SETTING_SUPPORT[name]?.reason, ...session }, "setting_without_effect"],
     ]);
     expect(JSON.stringify(told)).not.toContain("telltale");
   });
@@ -178,13 +179,16 @@ describe("a setting without effect", () => {
   });
 
   it("is said to the server's own log when nobody brings one", () => {
-    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-    try {
-      bootstrapServer({ document: { tunnel: { token_transport: "both" } } });
-      expect(write.mock.calls.join("")).toContain("provide.uterm.server.config");
-    } finally {
-      write.mockRestore();
-    }
+    const records = sdkLogs();
+    bootstrapServer({ document: { tunnel: { token_transport: "both" } } });
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        level: "WARN",
+        name: "provide.uterm.server.config",
+        message: "setting_without_effect",
+        setting: "tunnel.token_transport",
+      }),
+    );
   });
 });
 

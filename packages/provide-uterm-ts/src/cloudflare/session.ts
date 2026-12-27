@@ -19,6 +19,7 @@
  * for something in between.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import type { HijackSession } from "../hub/index.ts";
 import { TokenBucket } from "../ratelimit/ratelimit.ts";
 import {
@@ -582,7 +583,7 @@ export class Session {
     const fromOutside = seen && frameForWire(seen);
     const size = Buffer.byteLength(message);
     if (size > this.config.limits.max_buffer_bytes) {
-      console.warn(`frame of ${size} bytes is over the buffer limit worker_id=${this.state.workerId}`);
+      getLogger("provide.uterm.cloudflare").warn({ bytes: size }, "worker_frame_oversized");
       return;
     }
     for (const socket of browsers) {

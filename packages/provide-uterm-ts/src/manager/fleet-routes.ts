@@ -14,6 +14,7 @@ import { pyInt } from "../pycompat/index.ts";
 import { lastQueryValue, QueryReader, validationFailure } from "../server/query-params.ts";
 import { jsonObject } from "../server/request-body.ts";
 import { coerceFloat, coerceInt, MESSAGES } from "../serverconfig/schema.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Problem } from "./agent.ts";
 import { MAX_WAIT_S } from "./config.ts";
 import { failure, invalidBody, type ManagerCall, type ManagerRoute } from "./http.ts";
@@ -56,8 +57,8 @@ function configPath(manager: AgentManager, path: string): string | Response {
   try {
     return manager.checkedConfigPath(path);
   } catch (error) {
-    const { message, publicMessage } = error as ConfigPathRejectedError;
-    manager.fleet.logger.warn({ error: message }, "config_path_rejected");
+    const { publicMessage } = error as ConfigPathRejectedError;
+    manager.fleet.logger.warn({ error: diagnosticCode(error) }, "config_path_rejected");
     return failure(400, publicMessage);
   }
 }

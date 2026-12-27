@@ -15,8 +15,9 @@
  */
 
 import { createHmac } from "node:crypto";
-import { displayUrl } from "../egress/display-url.ts";
-import { compileBounded, type PatternError } from "../patterns/index.ts";
+import { getLogger } from "@provide-io/telemetry";
+import { compileBounded } from "../patterns/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { leadsInside } from "./outbound.ts";
 import { MAX_INFLIGHT_WEBHOOKS } from "./session-io.ts";
 import type { SqliteStateStore } from "./store.ts";
@@ -43,7 +44,7 @@ export function webhookUrlProblem(url: string): string | undefined {
 }
 
 /** Whether a webhook asked for an event. */
-function wants({ webhook_id, event_types: types, pattern }: WebhookRecord, { type, data }: SessionEvent): boolean {
+function wants({ event_types: types, pattern }: WebhookRecord, { type, data }: SessionEvent): boolean {
   if (Array.isArray(types) && !types.includes(type)) {
     return false;
   }
@@ -55,7 +56,7 @@ function wants({ webhook_id, event_types: types, pattern }: WebhookRecord, { typ
     return filter.isAtTheBeginningOf(String((data as { screen: unknown }).screen));
   } catch (error) {
     // It may have been registered by an older Worker, which took others.
-    console.warn(`webhook pattern not used webhook=${webhook_id} reason=${(error as PatternError).message}`);
+    getLogger("provide.uterm.cloudflare").warn({ error: diagnosticCode(error) }, "worker_webhook_pattern_rejected");
     return false;
   }
 }
@@ -110,7 +111,7 @@ export class WebhookDeliveries {
       return;
     }
     if (this.#inFlight >= MAX_INFLIGHT_WEBHOOKS) {
-      console.warn(`webhook backlog full, event dropped type=${event.type} session=${sessionId}`);
+      getLogger("provide.uterm.cloudflare").warn({}, "worker_webhook_backlog_full");
       return;
     }
     this.#inFlight += 1;
@@ -130,7 +131,7 @@ export class WebhookDeliveries {
       webhookUrlProblem(url) ??
       (await postWebhook(url, body, secret ? await decryptSecret(this.#env, String(secret)) : undefined));
     if (problem !== undefined) {
-      console.warn(`webhook not delivered url=${displayUrl(url)} reason=${problem}`);
+      getLogger("provide.uterm.cloudflare").warn({}, "worker_webhook_delivery_failed");
     }
   }
 }

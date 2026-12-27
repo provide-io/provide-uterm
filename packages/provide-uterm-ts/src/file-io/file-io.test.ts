@@ -195,11 +195,11 @@ describe("a file of somebody else that others may use", () => {
     writeFileSync(target, "");
     chmodSync(target, 0o644);
     const refused = () => {
-      throw new Error("EPERM: operation not permitted");
+      throw Object.assign(new Error("private details"), { code: "EPERM" });
     };
     chmod.mockImplementationOnce(refused).mockImplementationOnce(refused);
     keepPrivate(target, logger);
-    expect(events("others_may_use_private_file")).toEqual([{ path: target, error: "EPERM: operation not permitted" }]);
+    expect(events("others_may_use_private_file")).toEqual([{ path: target, error: "EPERM" }]);
     expect(() => keepPrivate(target)).not.toThrow();
     expect(mode(target)).toBe(0o644);
   });

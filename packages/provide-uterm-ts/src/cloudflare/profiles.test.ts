@@ -227,7 +227,7 @@ describe("a registry that is down", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     kv.broken = true;
     expect(await as("ann", "GET", "/own")).toEqual([500, { error: "internal error" }]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("registry down"));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("worker_request_failed"));
   });
 });
 

@@ -137,9 +137,7 @@ describe("a frame", () => {
     const fields = channel === CHANNEL_HTTP ? '"type":"http_req",' : '"type":"open","input_mode":"open",';
     for (const depth of TOO_DEEP) {
       await say(nested(depth, fields));
-      expect(console.warn).toHaveBeenLastCalledWith(
-        "tunnel frame that cannot be read worker_id=s1: invalid control payload",
-      );
+      expect(console.warn).toHaveBeenLastCalledWith(expect.stringContaining("worker_tunnel_frame_invalid"));
     }
     expect([agent.closed, browser.take()]).toEqual([[], []]);
     await say(nested(FRAME_LEVELS, fields));

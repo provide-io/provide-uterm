@@ -13,6 +13,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { type AgentStatus, newAgent, TERMINAL_STATES } from "./agent.ts";
 import { dropCommand } from "./commands.ts";
 import type { Fleet } from "./fleet.ts";
@@ -109,7 +110,7 @@ export class Launcher {
       fleet.announce();
       return pid;
     } catch (error) {
-      fleet.logger.error({ agent_id: agentId, error }, "agent_spawn_failed");
+      fleet.logger.error({ agent_id: agentId, error: diagnosticCode(error) }, "agent_spawn_failed");
       throw error;
     }
   }
@@ -326,7 +327,10 @@ export class Launcher {
       await this.start(config, agentId);
       logger.info({ agent_id: agentId }, "respawn_after_restart_complete");
     } catch (error) {
-      logger.warn({ agent_id: agentId, config_path: config, error }, "respawn_after_restart_failed");
+      logger.warn(
+        { agent_id: agentId, config_path: config, error: diagnosticCode(error) },
+        "respawn_after_restart_failed",
+      );
     }
   }
 
@@ -343,7 +347,7 @@ export class Launcher {
         logger.info({ agent_id: agentId }, "manager_released_account");
       }
     } catch (error) {
-      logger.warn({ agent_id: agentId, error }, "account_release_failed");
+      logger.warn({ agent_id: agentId, error: diagnosticCode(error) }, "account_release_failed");
     }
   }
 

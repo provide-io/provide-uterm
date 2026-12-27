@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { setConsentLevel, setSamplingPolicy } from "@provide-io/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { readText } from "./body.ts";
 import * as entry from "./entry.ts";
 import { MAX_BODY_BYTES, SessionRuntime } from "./index.ts";
@@ -46,21 +48,40 @@ describe("every answer", () => {
   });
 
   it("is a refusal on settings that are not safe, which are not told to the caller", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = sdkLogs();
     const edge = new Edge({ WORKER_BEARER_TOKEN: "change-me" });
     expect(await edge.told("/api/health")).toEqual([500, { error: "misconfigured" }]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("WORKER_BEARER_TOKEN"));
-    expect(log.mock.calls.join("")).not.toContain("change-me");
+    expect(log).toMatchObject([{ name: "provide.uterm.cloudflare", level: "ERROR", message: "worker_misconfigured" }]);
+    expect(JSON.stringify(log)).not.toMatch(/WORKER_BEARER_TOKEN|change-me/);
   });
 
   it("does not say what went wrong inside", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = sdkLogs();
     const edge = new Edge();
     edge.answer = async () => {
-      throw new Error("the inside");
+      throw Object.assign(new Error("the inside https://private.example?key=abc"), { code: "private-code" });
     };
     expect(await edge.told("/worker/s1/hijack/acquire", await as("admin"))).toEqual([500, { error: "internal error" }]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("the inside"));
+    expect(log).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "ERROR", message: "worker_request_failed", error: "Error" },
+    ]);
+    expect(JSON.stringify(log)).not.toMatch(/the inside|private|https:|stack|hijack/);
+  });
+
+  it("honors SDK consent and sampling without a parallel Worker sink", async () => {
+    const log = sdkLogs();
+    const edge = new Edge({ WORKER_BEARER_TOKEN: "change-me" });
+    try {
+      setConsentLevel("NONE");
+      await edge.told("/api/health");
+      setConsentLevel("FULL");
+      setSamplingPolicy("logs", { defaultRate: 0 });
+      await edge.told("/api/health");
+      expect(log).toEqual([]);
+    } finally {
+      setConsentLevel("FULL");
+      setSamplingPolicy("logs", { defaultRate: 1 });
+    }
   });
 
   it("is not found where nothing is", async () => {
@@ -317,7 +338,8 @@ describe("the sessions there are", () => {
       return Response.json({ ok: true });
     };
     expect(await remove(edge)).toEqual([200, { ok: false, deleted: 1, failed: ["s1"] }]);
-    expect(log).toHaveBeenCalledWith("session not deleted session_id=s1: it is overloaded");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("worker_session_delete_failed"));
+    expect(log.mock.calls.join("")).not.toContain("overloaded");
   });
 
   it("are deleted in the state that is asked for", async () => {

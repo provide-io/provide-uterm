@@ -3,8 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-const NETWORK_ERRORS = new Set([
+const KNOWN_CODES = new Set([
   "EISDIR",
+  "EACCES",
+  "EIO",
+  "ENOSPC",
+  "EPERM",
+  "ENOTDIR",
+  "ENOENT",
   "EADDRINUSE",
   "ECONNRESET",
   "ECONNREFUSED",
@@ -20,7 +26,7 @@ const NETWORK_ERRORS = new Set([
 export function diagnosticCode(error: unknown): string {
   if (error instanceof Error) {
     const code: unknown = Object.getOwnPropertyDescriptor(error, "code")?.value;
-    if (typeof code === "string" && NETWORK_ERRORS.has(code)) return code;
+    if (typeof code === "string" && KNOWN_CODES.has(code)) return code;
     if (error instanceof SyntaxError) return "SyntaxError";
     if (error instanceof TypeError) return "TypeError";
     if (error instanceof RangeError) return "RangeError";

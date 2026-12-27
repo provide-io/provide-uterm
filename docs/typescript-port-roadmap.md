@@ -415,6 +415,11 @@ entry points also disable window capture. Browser diagnostics use fixed
 event labels and omit raw exceptions, socket frames and URLs. SDK consent
 and sampling apply before emission.
 
+The Worker entry point uses the same SDK for JSON warnings and errors.
+Worker diagnostics use fixed event names, bounded error codes and byte
+counts. The offline workerd tests check that a malformed tunnel frame
+produces an SDK warning without its private payload or credentials.
+
 The Node HTTP server uses SDK request context for the matched route template
 or `unmatched`. A single valid W3C version 00 `traceparent` adds `trace_id`,
 `parent_span_id` and `trace_flags` to that request. The server ignores

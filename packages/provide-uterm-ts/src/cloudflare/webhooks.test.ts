@@ -309,9 +309,9 @@ describe("a delivery", () => {
     await app.say(worker, { type: "snapshot", screen: "aa" });
     expect(posted.map(({ url }) => url)).toEqual([HOOK]);
     expect(warnings()).toEqual([
-      "webhook not delivered url=https://***@172.16.0.1/in reason=url host is not allowed",
-      "webhook pattern not used webhook=w2 reason=may take too long",
-      "webhook not delivered url=https://***@172.16.0.1/in reason=url host is not allowed",
+      expect.stringContaining("worker_webhook_delivery_failed"),
+      expect.stringContaining("worker_webhook_pattern_rejected"),
+      expect.stringContaining("worker_webhook_delivery_failed"),
     ]);
   });
 
@@ -331,9 +331,10 @@ describe("a delivery", () => {
     await app.worker();
     expect(posted.map(({ url }) => url)).toEqual([`${HOOK}?token=abc`, `${HOOK}/other`]);
     expect(warnings()).toEqual([
-      `webhook not delivered url=${HOOK}?*** reason=TypeError`,
-      `webhook not delivered url=${HOOK}/other reason=302`,
+      expect.stringContaining("worker_webhook_delivery_failed"),
+      expect.stringContaining("worker_webhook_delivery_failed"),
     ]);
+    expect(warnings().join("")).not.toMatch(/https:|token|abc/);
     expect(browser.takeTypes()).toEqual(["worker_connected"]);
   });
 
@@ -363,8 +364,8 @@ describe("a delivery", () => {
     expect(posted).toHaveLength(MAX_INFLIGHT_WEBHOOKS);
     expect(app.ctx.rows("session_events")).toBe(MAX_INFLIGHT_WEBHOOKS + 3);
     expect(warnings()).toEqual([
-      "webhook backlog full, event dropped type=term session=s1",
-      "webhook backlog full, event dropped type=term session=s1",
+      expect.stringContaining("worker_webhook_backlog_full"),
+      expect.stringContaining("worker_webhook_backlog_full"),
     ]);
     expect(timeout).toHaveBeenCalledWith(WEBHOOK_TIMEOUT_MS);
     finish();

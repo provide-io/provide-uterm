@@ -20,6 +20,7 @@ import {
   YAML11_SCHEMA,
 } from "js-yaml";
 import { pyRepr, pyStr } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { isRecord } from "./agent.ts";
 import type { Fleet } from "./fleet.ts";
 import type { WorkerKind } from "./plugins.ts";
@@ -113,7 +114,7 @@ export function readWorkerConfig(path: string, { logger }: Pick<Fleet, "logger">
     return parseWorkerConfig(readFileSync(path, "utf8"));
   } catch (error) {
     // Only the name of the error: a parser quotes what it did not understand, which may be a password.
-    logger.warn({ config_path: path, error: (error as Error).name }, "worker_type_read_failed");
+    logger.warn({ config_path: path, error: diagnosticCode(error) }, "worker_type_read_failed");
     return { workerType: DEFAULT_WORKER_TYPE, raw: {} };
   }
 }

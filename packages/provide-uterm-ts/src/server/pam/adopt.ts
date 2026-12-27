@@ -16,8 +16,8 @@
 import { constants, type Stats } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { errnoName } from "../../capturestate/index.ts";
 import { type PamEvent, parsePamEvent } from "../../pty/pam-events.ts";
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import type { Logger } from "../../telemetry/index.ts";
 import type { StartTicks } from "./logins.ts";
 
@@ -96,7 +96,7 @@ function loginIn(record: Uint8Array, directory: string, pid: number, startTicks:
 }
 
 const reasonOf = (error: unknown) =>
-  error instanceof Refused ? error.message : `read_failed ${errnoName(error as NodeJS.ErrnoException)}`;
+  error instanceof Refused ? error.message : `read_failed ${diagnosticCode(error)}`;
 
 /** The logins recorded in `directory` that are still open. What is refused is logged and left alone. */
 export async function recordedLogins(

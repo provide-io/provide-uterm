@@ -12,6 +12,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { keepPrivate, replacePrivateFile } from "../file-io/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import {
   ACTIVE_STATES,
@@ -209,7 +210,7 @@ export class Fleet {
     try {
       replacePrivateFile(path, JSON.stringify(state, null, 2));
     } catch (error) {
-      this.logger.error({ error, state_file: path }, "state_save_failed");
+      this.logger.error({ error: diagnosticCode(error), state_file: path }, "state_save_failed");
     }
   }
 
@@ -230,7 +231,7 @@ export class Fleet {
       }
       this.#take(JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>);
     } catch (error) {
-      this.logger.error({ error }, "state_load_failed");
+      this.logger.error({ error: diagnosticCode(error) }, "state_load_failed");
       return;
     }
     this.logger.info(

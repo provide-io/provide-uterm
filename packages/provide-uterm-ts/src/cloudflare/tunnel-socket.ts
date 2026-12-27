@@ -13,6 +13,7 @@
  * that it hears nothing.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import { ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
 import { pyJsonDumps } from "../pycompat/index.ts";
 import {
@@ -54,9 +55,8 @@ const NOT_IN_A_FRAME = "not what a frame holds";
 
 /** Take one message off a tunnel's socket. */
 export async function handleTunnelMessage(session: Session, socket: RuntimeSocket, message: Uint8Array): Promise<void> {
-  const { workerId } = session.state;
   if (message.byteLength > session.config.limits.max_ws_message_bytes) {
-    console.warn(`tunnel frame of ${message.byteLength} bytes is too large worker_id=${workerId}`);
+    getLogger("provide.uterm.cloudflare").warn({ bytes: message.byteLength }, "worker_tunnel_frame_oversized");
     return;
   }
   try {
@@ -66,7 +66,7 @@ export async function handleTunnelMessage(session: Session, socket: RuntimeSocke
       throw error;
     }
     // The next one may well be good.
-    console.warn(`tunnel frame that cannot be read worker_id=${workerId}: ${error.message}`);
+    getLogger("provide.uterm.cloudflare").warn({}, "worker_tunnel_frame_invalid");
   }
 }
 
@@ -143,7 +143,7 @@ function say(session: Session, text: string): void {
 async function obey(session: Session, message: Record<string, unknown>): Promise<void> {
   const { state } = session;
   if (message.type === "error") {
-    console.warn(`the agent of a tunnel reports an error worker_id=${state.workerId}`);
+    getLogger("provide.uterm.cloudflare").warn({}, "worker_tunnel_agent_failed");
   }
   if (message.type !== "open") {
     return;

@@ -31,6 +31,7 @@ import {
 import { dirname } from "node:path";
 import { DEFAULT_PALETTE } from "../ansi/index.ts";
 import { pyJsonLoads } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 
 /** Permission options for the secure-open helpers. */
@@ -119,7 +120,7 @@ export function keepPrivate(path: string, logger: Logger = getLogger("provide.ut
     try {
       chmodSync(path, 0o600);
     } catch (error) {
-      logger.warn({ path, error: (error as Error).message }, "others_may_use_private_file");
+      logger.warn({ path, error: diagnosticCode(error) }, "others_may_use_private_file");
     }
   }
 }

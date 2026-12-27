@@ -12,7 +12,9 @@
  * the host itself.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import { parseJson } from "../control-channel/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { bodyProblem, readText } from "./body.ts";
 import type { GlobalHandler } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
@@ -43,7 +45,7 @@ async function isTold(url: string, env: WorkerEnv, entry: { session_id: string }
   try {
     return (await tellSession(env, url, id, "login", entry))?.status === 200;
   } catch (error) {
-    console.warn(`session not told of its login session_id=${id}: ${(error as Error).message}`);
+    getLogger("provide.uterm.cloudflare").warn({ error: diagnosticCode(error) }, "worker_login_notification_failed");
     return false;
   }
 }

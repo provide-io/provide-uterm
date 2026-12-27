@@ -14,7 +14,9 @@
  * nobody can have objects started by asking for them.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import { API_ROUTE_REGISTRY, type RouteDef } from "../api-routes/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { dispatchApiRoute, rolesSatisfyRoute } from "./api-dispatch.ts";
 import { serveAsset } from "./assets.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
@@ -53,15 +55,14 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   try {
     config = configFromEnv(env);
   } catch (error) {
-    // Says which setting is refused, and not what it is.
-    console.error(`refusing to serve: ${(error as Error).message}`);
+    getLogger("provide.uterm.cloudflare").error({ error: diagnosticCode(error) }, "worker_misconfigured");
     return jsonResponse({ error: "misconfigured" }, 500);
   }
   let response: Response;
   try {
     response = await route(request, env, config);
   } catch (error) {
-    console.error(`request failed: ${(error as Error).stack}`);
+    getLogger("provide.uterm.cloudflare").error({ error: diagnosticCode(error) }, "worker_request_failed");
     response = jsonResponse({ error: "internal error" }, 500);
   }
   // The answer to an upgrade carries the socket, and no page.
