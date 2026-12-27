@@ -32,6 +32,23 @@ public sealed class ServerConfigSettingTableTests
         Assert.Throws<ArgumentException>(() => Load("join_screen_timeout = \"always\""));
     }
 
+    [Fact]
+    public void Invalid_worker_frames_can_be_rejected()
+    {
+        Assert.Equal("drop", Load("").WorkerFrameOnInvalid);
+        Assert.Equal("reject", Load("worker_frame_on_invalid = \"reject\"").WorkerFrameOnInvalid);
+    }
+
+    [Fact]
+    public void Audit_chain_needs_both_the_switch_and_the_file()
+    {
+        Assert.False(Load("[audit]\nchain_file = \"/audit.log\"").Audit.ChainEnabled);
+        var audit = Load("[audit]\nchain_enabled = true\nchain_file = \"/audit.log\"").Audit;
+        Assert.True(audit.ChainEnabled);
+        Assert.Equal("/audit.log", audit.ChainFile);
+        Assert.Throws<ArgumentException>(() => Load("[audit]\nchain_enabled = true"));
+    }
+
     private const string Secret = "hunter2-kept-quiet"; // pragma: allowlist secret
 
     private static readonly JsonElement Schema = Golden("configschema_golden.json");
