@@ -365,8 +365,8 @@ public sealed class ServerRecordingRetireTests : IDisposable
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
 
-        public SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change) =>
-            inner.PatchSession(expected, change);
+        public SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
+            inner.PatchSession(sessionId, displayName, visibility, tags);
     }
 
     [Fact]

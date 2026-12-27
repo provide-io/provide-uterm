@@ -108,9 +108,40 @@ public sealed class Coverage100ServerRestTests
         using var admin = s.Http(s.AdminToken);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/sessions/{C100Server.Session}/analyze", null)).StatusCode);
 
-        Assert.Null(inner.PatchSession(new SessionDefinition { SessionId = "ghost" }, _ => { }));
-        Assert.True(inner.TryGetDefinition(C100Server.Session, out var current));
-        Assert.Equal("private", inner.PatchSession(current, def => def.Visibility = "private")!.Visibility);
+        Assert.Null(inner.PatchSession("ghost", "x", null, null));
+        Assert.Equal("private", inner.PatchSession(C100Server.Session, null, "private", null)!.Visibility);
+    }
+
+    [Fact]
+    public async Task Legacy_registry_still_handles_metadata_and_refuses_unsupported_changes_atomically()
+    {
+        await using var server = await C100Server.StartAsync(new C100Server.Options
+        {
+            Deps = (cfg, hub) =>
+            {
+                var deps = C100Server.Default(cfg, hub);
+                return new ServerDeps
+                {
+                    Config = cfg, Hub = hub, Auth = deps.Auth, Authz = deps.Authz,
+                    Registry = new StatuslessRegistry(new InMemorySessionRegistry(cfg.Sessions)),
+                };
+            },
+        });
+        using var admin = server.Http(server.AdminToken);
+        const string path = "/api/sessions/demo";
+        using var changed = await admin.PatchAsync(path, C100Server.Json(new
+        {
+            display_name = "Updated", visibility = "private", tags = new[] { "one" },
+        }));
+        var status = await C100Server.ReadJsonAsync(changed.EnsureSuccessStatusCode());
+        Assert.Equal("Updated", status.GetProperty("display_name").GetString());
+        Assert.Equal("private", status.GetProperty("visibility").GetString());
+        Assert.Equal("one", Assert.Single(status.GetProperty("tags").EnumerateArray()).GetString());
+
+        var before = await admin.GetStringAsync(path);
+        using var refused = await admin.PatchAsync(path, C100Server.Json(new { display_name = "Ignored", owner = "other" }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal(before, await admin.GetStringAsync(path));
     }
 
     [Fact]
@@ -262,7 +293,7 @@ public sealed class Coverage100ServerRestTests
         public SessionStatus? RestartSession(string sessionId) => inner.RestartSession(sessionId);
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
-        public SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change) =>
-            inner.PatchSession(expected, change);
+        public SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
+            inner.PatchSession(sessionId, displayName, visibility, tags);
     }
 }
