@@ -17,6 +17,7 @@ from provide.uterm.recording import (
 )
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.config import default_server_config
+from provide.uterm.server.config_schema import UtermServerConfig
 from provide.uterm.server.recording import WebhookRecordingStore
 
 
@@ -251,16 +252,39 @@ async def test_memory_backend_schedules_reaper(monkeypatch: pytest.MonkeyPatch) 
     assert called.is_set()
 
 
-@pytest.mark.asyncio
-async def test_node_registry_heartbeat_outer_exception_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An exception raised before discovery_provider.announce (e.g. from hub.browser_count_total)
-    is caught by the outer try/except in _node_registry_heartbeat (lines 486-487).
-    """
+def _heartbeat_config() -> UtermServerConfig:
     config = default_server_config()
     config.governance.registry_webhook_url = "https://fleet.example.com/heartbeat"
     config.governance.registry_webhook_interval_s = 0.01
+    return config
 
-    app = create_server_app(config, api_only=True)
+
+@pytest.mark.asyncio
+async def test_shutdown_cancels_an_in_flight_registry_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
+    from provide.uterm.server.app.factory_sweeps import node_registry_heartbeat
+    from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
+
+    started = asyncio.Event()
+    pending: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    async def announce(_provider: WebhookDiscoveryProvider, _status: NodeStatus) -> None:
+        started.set()
+        await pending
+
+    monkeypatch.setattr(WebhookDiscoveryProvider, "announce", announce)
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        heartbeat = tasks.create_task(node_registry_heartbeat(config=_heartbeat_config(), hub=TermHub()))
+        await started.wait()
+        heartbeat.cancel()
+    assert pending.cancelled()
+    assert heartbeat.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_node_registry_heartbeat_outer_exception_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An exception raised by hub.browser_count_total is caught by the heartbeat loop."""
+    app = create_server_app(_heartbeat_config(), api_only=True)
 
     # Force the outer try block to raise by patching hub.browser_count_total
     # before the lifespan starts the heartbeat task.
