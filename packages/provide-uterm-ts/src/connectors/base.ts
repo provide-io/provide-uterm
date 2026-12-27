@@ -32,6 +32,8 @@ export interface SessionConnector {
   getAnalysis(): Promise<string>;
   /** Change the input mode. */
   setMode(mode: string): Promise<WorkerMessage[]>;
+  /** Validate before applying. False defers the replacement until restart. */
+  reconfigure?(config: Record<string, unknown>): boolean;
   /** Reset the visible state. */
   clear(): Promise<WorkerMessage[]>;
 }

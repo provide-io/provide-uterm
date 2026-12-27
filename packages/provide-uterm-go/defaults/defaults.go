@@ -18,6 +18,18 @@ import (
 )
 
 const (
+	// PAM logins and retained capture screens.
+	PamMode                        = "notify"
+	PamAutoSessionCommand          = "/bin/bash"
+	PamCaptureOwner                = "pam_user"
+	PamCaptureOwnerHookTimeoutS    = 1.0
+	OwnerOnlyCaptureSocketMode     = 0o600
+	OwnerAndGroupCaptureSocketMode = 0o660
+	PreviousKeepDays               = 0
+	PreviousScrollbackLines        = 1000
+	MaxPreviousKeepDays            = 3650
+	MaxPreviousScrollbackLines     = 10000
+
 	// TelnetHost is the default telnet host.
 	TelnetHost = "127.0.0.1"
 	// TelnetPort is the default telnet port.

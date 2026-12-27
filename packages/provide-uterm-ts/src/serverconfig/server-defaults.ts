@@ -16,6 +16,8 @@
  * moment a default changes on either side.
  */
 
+import * as defaults from "../defaults/capture.ts";
+
 /** A configuration document, as the loader passes one around. */
 export type ServerConfigDocument = Readonly<Record<string, unknown>>;
 
@@ -107,10 +109,14 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
   max_workers: 10000,
   pam: {
     auto_session: false,
-    auto_session_command: "/bin/bash",
+    auto_session_command: defaults.PAM_AUTO_SESSION_COMMAND,
+    capture_owner: defaults.PAM_CAPTURE_OWNER,
+    capture_owner_hook_secret: null,
+    capture_owner_hook_timeout_s: defaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S,
+    capture_owner_hook_url: null,
     capture_socket_dir: null,
-    capture_socket_mode: 0o600,
-    mode: "notify",
+    capture_socket_mode: defaults.OWNER_ONLY_CAPTURE_SOCKET_MODE,
+    mode: defaults.PAM_MODE,
     notify_socket: null,
     relay_token: null,
     relay_url: null,
@@ -161,8 +167,8 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
   session_idle_timeout_s: 0,
   session_persistence: {
     persist_capture: false,
-    previous_keep_days: 0,
-    previous_scrollback_lines: 1000,
+    previous_keep_days: defaults.PREVIOUS_KEEP_DAYS,
+    previous_scrollback_lines: defaults.PREVIOUS_SCROLLBACK_LINES,
     state_dir: null,
   },
   session_retention_s: 0,

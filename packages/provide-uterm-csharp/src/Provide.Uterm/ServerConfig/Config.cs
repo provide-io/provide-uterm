@@ -191,14 +191,14 @@ public sealed class WebhooksConfig
 public sealed class SessionPersistenceConfig
 {
     /// <summary>The most days a previous session may be kept.</summary>
-    public const int MaxPreviousKeepDays = 3650;
+    public const int MaxPreviousKeepDays = TerminalDefaults.MaxPreviousKeepDays;
 
     /// <summary>The most rows of scrollback a previous session may keep.</summary>
-    public const int MaxPreviousScrollbackLines = 10000;
+    public const int MaxPreviousScrollbackLines = TerminalDefaults.MaxPreviousScrollbackLines;
 
     public bool PersistCapture { get; set; }
-    public int PreviousKeepDays { get; set; }
-    public int PreviousScrollbackLines { get; set; } = 1000;
+    public int PreviousKeepDays { get; set; } = TerminalDefaults.PreviousKeepDays;
+    public int PreviousScrollbackLines { get; set; } = TerminalDefaults.PreviousScrollbackLines;
 
     /// <summary>Where the files would go: an absolute path, as the reference
     /// normalises it; null until one is named.</summary>

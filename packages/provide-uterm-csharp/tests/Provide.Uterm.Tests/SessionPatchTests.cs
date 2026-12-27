@@ -1,0 +1,134 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Net;
+using System.Text;
+using Provide.Uterm.Tests.Coverage100;
+
+namespace Provide.Uterm.Tests;
+
+public sealed class SessionPatchTests
+{
+    private const string Path = "/api/sessions/demo";
+
+    [Fact]
+    public async Task Patch_updates_the_definition_runtime_and_hub_and_tracks_restart_debt()
+    {
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        Assert.True(server.Deps.Registry.TryGetDefinition("demo", out var def));
+        def.ConnectorConfig["old"] = "removed";
+        using var response = await http.PatchAsync(Path, C100Server.Json(new
+        {
+            owner = "alice", input_mode = "hijack", display_name = "Updated", visibility = "private",
+            connector_config = new { keyboard_socket = "new", nested = new { enabled = true } },
+            auto_start = "off", recording_enabled = true, tags = new[] { "one" }, connector_type = "ssh",
+        }));
+        var status = await C100Server.ReadJsonAsync(response.EnsureSuccessStatusCode());
+        Assert.Equal("alice", status.GetProperty("owner").GetString());
+        Assert.Equal("hijack", status.GetProperty("input_mode").GetString());
+        Assert.True(server.Deps.Registry.TryGetStatus("demo", out var runtime));
+        Assert.Equal("hijack", runtime.InputMode);
+        Assert.Equal("hijack", server.Hub.Registry.Get("demo")!.InputMode);
+        Assert.Equal(("alice", "hijack", "Updated", "private", "shell"), (def.Owner, def.InputMode, def.DisplayName, def.Visibility, def.ConnectorType));
+        Assert.False(status.GetProperty("auto_start").GetBoolean());
+        Assert.True(status.GetProperty("recording_enabled").GetBoolean());
+        Assert.Equal("one", Assert.Single(def.Tags));
+        Assert.False(status.TryGetProperty("connector_config", out _));
+        Assert.DoesNotContain("old", def.ConnectorConfig.Keys);
+        Assert.Equal("new", def.ConnectorConfig["keyboard_socket"]);
+        Assert.IsType<Dictionary<string, object?>>(def.ConnectorConfig["nested"]);
+        Assert.True(status.GetProperty("config_pending_restart").GetBoolean());
+        var metadata = await C100Server.ReadJsonAsync(await http.PatchAsync(Path, C100Server.Json(new { owner = (string?)null })));
+        Assert.Null(metadata.GetProperty("owner").GetString());
+        Assert.True(metadata.GetProperty("config_pending_restart").GetBoolean());
+        var restart = await C100Server.ReadJsonAsync(await http.PostAsync(Path + "/restart", null));
+        Assert.False(restart.GetProperty("config_pending_restart").GetBoolean());
+        await http.PostAsync(Path + "/disconnect", null);
+        var stopped = await C100Server.ReadJsonAsync(await http.PatchAsync(Path, C100Server.Json(new { connector_config = new { } })));
+        Assert.False(stopped.GetProperty("config_pending_restart").GetBoolean());
+        Assert.Empty(def.ConnectorConfig);
+    }
+
+    [Fact]
+    public async Task Even_the_current_operator_owner_needs_admin_to_reassign_or_clear_owner()
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Sessions.Last().Owner = "alice" });
+        using var http = server.Http(server.Token("alice", "operator"));
+        foreach (var owner in new string?[] { "bob", null })
+        {
+            using var response = await http.PatchAsync(Path, C100Server.Json(new { owner, input_mode = "bad" }));
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("admin privileges required to reassign owner", (await C100Server.ReadJsonAsync(response)).GetProperty("detail").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"connector_config": [], "tags": 2}""", "connector_config must be an object")]
+    [InlineData("""{"input_mode": 1, "tags": [false]}""", "Value error, invalid input_mode for demo: 1")]
+    [InlineData("""{"input_mode":"bad","tags":[1]}""", "Value error, invalid input_mode for demo: bad")]
+    [InlineData("""{"input_mode":null}""", "Value error, invalid input_mode for demo: None")]
+    [InlineData("""{"tags":2}""", "Input should be a valid list")]
+    [InlineData("""{"visibility":1,"tags":[false]}""", "Input should be a valid string")]
+    [InlineData("""{"visibility":true}""", "Value error, invalid visibility for demo: True")]
+    [InlineData("""{"visibility":false}""", "Value error, invalid visibility for demo: False")]
+    [InlineData("""{"visibility":"secret","input_mode":"bad"}""", "Value error, invalid input_mode for demo: bad")]
+    [InlineData("""{"owner":5,"visibility":"secret"}""", "Input should be a valid string")]
+    [InlineData("""{"input_mode":"hijack","visibility":"hidden"}""", "Value error, invalid visibility for demo: 'hidden'")]
+    [InlineData("""{"auto_start":"maybe"}""", "Input should be a valid boolean, unable to interpret input")]
+    public async Task Validation_precedes_all_changes(string fields, string expected)
+    {
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var before = await http.GetStringAsync(Path);
+        using var response = await http.PatchAsync(Path, new StringContent(fields[..^1] + """, "display_name":"changed"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(expected, (await C100Server.ReadJsonAsync(response)).GetProperty("detail").GetString());
+        Assert.Equal(before, await http.GetStringAsync(Path));
+    }
+
+    [Fact]
+    public async Task Unsupported_live_capture_configuration_refuses_the_whole_patch()
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Sessions.Last().ConnectorType = "pty_capture" });
+        using var http = server.Http(server.AdminToken);
+        var before = await http.GetStringAsync(Path);
+        using var response = await http.PatchAsync(Path, C100Server.Json(new
+        {
+            owner = "alice", input_mode = "hijack", connector_config = new { cols = "wide" },
+        }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("live pty_capture connector_config updates are not supported",
+            (await C100Server.ReadJsonAsync(response)).GetProperty("detail").GetString());
+        Assert.Equal(before, await http.GetStringAsync(Path));
+        Assert.True(server.Deps.Registry.TryGetDefinition("demo", out var def));
+        Assert.Empty(def.ConnectorConfig);
+    }
+
+    [Theory]
+    [InlineData("ssh", "host", "169.254.169.254")]
+    [InlineData("telnet", "host", "127.0.0.1")]
+    [InlineData("websocket", "url", "ws://127.0.0.1/socket")]
+    [InlineData("websocket", "url", "https://example.org")]
+    [InlineData("ssh", "client_key_path", "forbidden")]
+    public async Task Blocked_target_rejects_the_whole_patch(string type, string key, string value)
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c =>
+        {
+            c.Sessions.Last().ConnectorType = type;
+            c.Security.BlockPrivateConnectorTargets = true;
+        } });
+        using var http = server.Http(server.AdminToken);
+        using var response = await http.PatchAsync(Path, C100Server.Json(new
+        {
+            owner = "new", input_mode = "hijack", connector_type = "shell",
+            connector_config = new Dictionary<string, string> { [key] = value },
+        }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.True(server.Deps.Registry.TryGetDefinition("demo", out var def));
+        Assert.Equal(("admin", "open"), (def.Owner, def.InputMode));
+        Assert.Empty(def.ConnectorConfig);
+    }
+}

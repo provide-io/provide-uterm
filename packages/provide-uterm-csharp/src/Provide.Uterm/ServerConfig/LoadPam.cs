@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
 using Tomlyn.Model;
 
 namespace Provide.Uterm.ServerConfig;
@@ -20,9 +21,9 @@ internal static class PamLoader
 {
     /// <summary>
     /// Owner-only, and owner and group: the two modes a capture socket may
-    /// have. Written from their octal digits, since C# has no octal literal.
+    /// have.
     /// </summary>
-    private static readonly long[] CaptureSocketModes = [Convert.ToInt64("600", 8), Convert.ToInt64("660", 8)];
+    private static readonly long[] CaptureSocketModes = [TerminalDefaults.OwnerOnlyCaptureSocketMode, TerminalDefaults.OwnerAndGroupCaptureSocketMode];
 
     public static void Apply(TomlTable t)
     {

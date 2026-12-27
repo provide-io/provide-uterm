@@ -44,6 +44,8 @@ import { type RecordingAccess, recordingHandlers } from "./recording-routes.ts";
 import { bindApiRoutes, matchesShape, type RouteHandler } from "./route-binding.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { filterSessions, type SessionListQuery, type SessionRegistry } from "./session-registry.ts";
+import type { SessionDefinition } from "./session-status.ts";
+import { isObject, sessionUpdate } from "./session-update.ts";
 import {
   isShareSubjectOf,
   SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
@@ -63,6 +65,7 @@ export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
 export const SERVED_CAPABILITIES: readonly string[] = [
   "sessions.list",
   "sessions.get",
+  "sessions.update",
   "sessions.snapshot",
   "sessions.set_mode",
   "sessions.recording",
@@ -72,12 +75,15 @@ export const SERVED_CAPABILITIES: readonly string[] = [
 
 /** How a session's connector is reached, when one is running. */
 export interface ConnectorAccess {
+  /** True when the connector needs no restart. */
+  reconfigure?(definition: SessionDefinition): boolean;
   /** Tell a running connector its input mode changed. */
   setMode(sessionId: string, mode: InputMode): Promise<void>;
 }
 
 /** What a server app is built with. */
 export interface ServerAppOptions {
+  blockPrivate?: boolean;
   registry: SessionRegistry;
   auth: AuthSettings;
   /** The hub the lease routes arbitrate through. */
@@ -382,7 +388,7 @@ export async function unservedCapability(): Promise<Response> {
   throw new Error("unregistered shared API capability invoked");
 }
 
-/** The shared routes this server binds, which is the read half of the family. */
+/** The shared routes this server binds. */
 export const SERVED_ROUTES: readonly RouteDef[] = API_ROUTES.filter((route) =>
   SERVED_CAPABILITIES.includes(route.capability),
 );
@@ -454,25 +460,61 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return Response.json(snapshot === undefined ? null : stampSnapshotFreshness(snapshot));
     });
 
+    map.set("sessions.update", async (context) => {
+      const sessionId = context.params.session_id as string;
+      const body: unknown = await request.json().catch(() => null);
+      return registry.write(sessionId, async () => {
+        const current = registry.definition(sessionId);
+        if (!current) return refusal(404, `unknown session: ${sessionId}`);
+        if (!canMutateSession(principal, current, "session.control.update")) {
+          return refusal(403, "insufficient privileges");
+        }
+        if (!isObject(body)) return refusal(422, "invalid request body");
+        if ("owner" in body && !isAdmin(principal)) {
+          return refusal(403, "admin privileges required to reassign owner");
+        }
+        const next = await sessionUpdate(current, body, options.blockPrivate ?? false);
+        if (typeof next === "string") return refusal(422, next);
+        let pending: boolean | undefined;
+        if ("connector_config" in body) {
+          try {
+            const applied =
+              options.connectors.reconfigure?.({ ...next, input_mode: current.input_mode }) ??
+              registry.status(sessionId)?.lifecycle_state !== "running";
+            pending = !applied;
+          } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            return refusal(422, `connector_config rejected: ${error.message}`);
+          }
+        }
+        if ("input_mode" in body) await setSessionMode(sessionId, next.input_mode);
+        if (current !== next) registry.replace(next, pending);
+        return Response.json(registry.status(sessionId));
+      });
+    });
+
     map.set("sessions.set_mode", async (context) => {
       const sessionId = context.params.session_id as string;
-      const definition = registry.definition(sessionId);
-      if (definition === undefined) {
-        return refusal(404, `unknown session: ${sessionId}`);
-      }
-      // Existence, then privilege, then the payload — a caller who may not
-      // touch the session learns nothing about whether their body was valid.
-      if (!canMutateSession(principal, definition, "session.control.mode")) {
-        return refusal(403, "insufficient privileges");
-      }
-      const body = await readBody(request);
-      const mode = String(body.input_mode ?? "").trim();
-      if (!INPUT_MODES.has(mode)) {
-        return refusal(422, INPUT_MODE_DETAIL);
-      }
-      await setSessionMode(sessionId, mode as InputMode);
-      // Present, because its definition is.
-      return Response.json(registry.status(sessionId) as object);
+      return registry.write(sessionId, async () => {
+        const definition = registry.definition(sessionId);
+        if (definition === undefined) {
+          return refusal(404, `unknown session: ${sessionId}`);
+        }
+        // Existence, then privilege, then the payload — a caller who may not
+        // touch the session learns nothing about whether their body was valid.
+        if (!canMutateSession(principal, definition, "session.control.mode")) {
+          return refusal(403, "insufficient privileges");
+        }
+        const body = await readBody(request);
+        const mode = String(body.input_mode ?? "").trim();
+        if (!INPUT_MODES.has(mode)) {
+          return refusal(422, INPUT_MODE_DETAIL);
+        }
+        await setSessionMode(sessionId, mode as InputMode);
+        registry.setInputMode(sessionId, mode as InputMode);
+        // Present, because its definition is.
+        return Response.json(registry.status(sessionId) as object);
+      });
     });
     for (const [capability, handler] of recordingHandlers({
       registry,
@@ -490,8 +532,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   /**
    * Move one session between `open` and `hijack`.
    *
-   * Three places hold the mode and all three are written, in the reference's
-   * order. The hub's copy is what an acquire is refused against, so a port
+   * Update both live copies before committing the definition. The hub's copy is what an acquire is refused against, so a port
    * that changed only the definition would report `hijack` to every reader
    * while still refusing every lease with "not available in open input mode".
    *
@@ -504,7 +545,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (mode === "open") {
       await options.hub.forceReleaseHijack(sessionId);
     }
-    options.registry.setInputMode(sessionId, mode);
     await options.connectors.setMode(sessionId, mode);
     await options.hub.setInputMode(sessionId, mode);
   }

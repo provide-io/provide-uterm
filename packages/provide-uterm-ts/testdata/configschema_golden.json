@@ -561,11 +561,6 @@
         "optional": true,
         "required": false
       },
-      "capture_session_dir": {
-        "kind": "str",
-        "optional": true,
-        "required": false
-      },
       "capture_owner": {
         "kind": "literal",
         "choices": [
@@ -3337,6 +3332,10 @@
         "relay_url": null,
         "relay_token": null,
         "capture_socket_dir": null,
+        "capture_owner": "pam_user",
+        "capture_owner_hook_url": null,
+        "capture_owner_hook_secret": null,
+        "capture_owner_hook_timeout_s": 1.0,
         "require_peer_uids": null,
         "capture_socket_mode": 384
       }
@@ -3358,6 +3357,10 @@
         "relay_url": null,
         "relay_token": null,
         "capture_socket_dir": null,
+        "capture_owner": "pam_user",
+        "capture_owner_hook_url": null,
+        "capture_owner_hook_secret": null,
+        "capture_owner_hook_timeout_s": 1.0,
         "require_peer_uids": [
           0,
           1000
@@ -3398,6 +3401,10 @@
         "relay_url": null,
         "relay_token": null,
         "capture_socket_dir": null,
+        "capture_owner": "pam_user",
+        "capture_owner_hook_url": null,
+        "capture_owner_hook_secret": null,
+        "capture_owner_hook_timeout_s": 1.0,
         "require_peer_uids": null,
         "capture_socket_mode": 384
       }
@@ -3416,6 +3423,10 @@
         "relay_url": null,
         "relay_token": null,
         "capture_socket_dir": null,
+        "capture_owner": "pam_user",
+        "capture_owner_hook_url": null,
+        "capture_owner_hook_secret": null,
+        "capture_owner_hook_timeout_s": 1.0,
         "require_peer_uids": null,
         "capture_socket_mode": 384
       }
@@ -3434,6 +3445,10 @@
         "relay_url": null,
         "relay_token": null,
         "capture_socket_dir": null,
+        "capture_owner": "pam_user",
+        "capture_owner_hook_url": null,
+        "capture_owner_hook_secret": null,
+        "capture_owner_hook_timeout_s": 1.0,
         "require_peer_uids": null,
         "capture_socket_mode": 432
       }
@@ -3999,6 +4014,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -4205,6 +4224,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -4411,6 +4434,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -4602,6 +4629,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -4793,6 +4824,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -4984,6 +5019,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -5175,6 +5214,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -5366,6 +5409,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -5764,6 +5811,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },
@@ -5997,6 +6048,10 @@
           "relay_url": null,
           "relay_token": null,
           "capture_socket_dir": null,
+          "capture_owner": "pam_user",
+          "capture_owner_hook_url": null,
+          "capture_owner_hook_secret": null,
+          "capture_owner_hook_timeout_s": 1.0,
           "require_peer_uids": null,
           "capture_socket_mode": 384
         },

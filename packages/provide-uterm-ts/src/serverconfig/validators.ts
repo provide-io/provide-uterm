@@ -13,6 +13,7 @@
  * operator without telling them.
  */
 
+import * as defaults from "../defaults/capture.ts";
 import { CAPTURE_SOCKET_MODES } from "../pty/capture.ts";
 import { floatRepr } from "../pycompat/index.ts";
 import { AUTH_DEFAULTS, AUTH_FIELDS } from "./defaults.ts";
@@ -255,7 +256,7 @@ export function validateControlPlaneConfig(input: Record<string, unknown>): void
 export function validatePamConfig(input: Record<string, unknown>): void {
   requireSecureUrl(input.relay_url as string | undefined, "pam.relay_url");
   requireSecureUrl(input.capture_owner_hook_url as string | undefined, "pam.capture_owner_hook_url");
-  const owner = input.capture_owner ?? "pam_user";
+  const owner = input.capture_owner ?? defaults.PAM_CAPTURE_OWNER;
   if (owner === "hook") {
     if (input.capture_owner_hook_url === undefined || input.capture_owner_hook_url === null) {
       throw new Error("pam.capture_owner_hook_url is required when pam.capture_owner is hook");
@@ -264,7 +265,7 @@ export function validatePamConfig(input: Record<string, unknown>): void {
       throw new Error("pam.capture_owner_hook_secret is required when pam.capture_owner is hook");
     }
   }
-  const timeout = input.capture_owner_hook_timeout_s as number | undefined ?? 1.0;
+  const timeout = input.capture_owner_hook_timeout_s as number | undefined ?? defaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S;
   if (timeout < 0.1 || timeout > 5.0) {
     throw new Error(
       `pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${timeout}`,
@@ -342,10 +343,10 @@ export function normalizePath(value: string): string {
 }
 
 /** The most days a previous capture session is kept (`session_persistence.previous_keep_days`). */
-export const MAX_PREVIOUS_KEEP_DAYS = 3650;
+export const MAX_PREVIOUS_KEEP_DAYS = defaults.MAX_PREVIOUS_KEEP_DAYS;
 
 /** The most rows of scrollback a previous capture session keeps (`session_persistence.previous_scrollback_lines`). */
-export const MAX_PREVIOUS_SCROLLBACK_LINES = 10000;
+export const MAX_PREVIOUS_SCROLLBACK_LINES = defaults.MAX_PREVIOUS_SCROLLBACK_LINES;
 
 /**
  * The reference's refusal of a `previous_keep_days` outside its bounds, or

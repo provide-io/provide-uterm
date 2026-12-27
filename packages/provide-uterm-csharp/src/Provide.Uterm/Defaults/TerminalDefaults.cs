@@ -11,6 +11,13 @@ namespace Provide.Uterm.Defaults;
 /// </summary>
 public static class TerminalDefaults
 {
+    public const int OwnerOnlyCaptureSocketMode = 384; // 0o600
+    public const int OwnerAndGroupCaptureSocketMode = 432; // 0o660
+    public const int PreviousKeepDays = 0;
+    public const int PreviousScrollbackLines = 1000;
+    public const int MaxPreviousKeepDays = 3650;
+    public const int MaxPreviousScrollbackLines = 10000;
+
     public const string TelnetHost = "127.0.0.1";
     public const int TelnetPort = 2102;
     public const int SshPort = 2222;
