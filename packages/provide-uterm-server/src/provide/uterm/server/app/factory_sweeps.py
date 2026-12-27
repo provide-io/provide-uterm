@@ -99,14 +99,10 @@ async def sweep_idle_sessions(*, config: ServerConfig, hub: TermHub) -> None:
         now = time.monotonic()
         for worker_id, last_at in candidates:
             try:
-                logger.info(
-                    "session_idle_timeout worker_id=%s idle_s=%d",
-                    worker_id,
-                    int(now - last_at),
-                )
+                logger.info("session_idle_timeout", idle_s=int(now - last_at))
                 await hub.disconnect_worker(worker_id)
             except Exception:
-                logger.exception("session_idle_timeout_error worker_id=%s", worker_id)
+                logger.error("session_idle_timeout_error")
 
 
 async def sweep_expired_sessions(*, config: ServerConfig, registry: SessionRegistry) -> None:
@@ -126,13 +122,9 @@ async def sweep_expired_sessions(*, config: ServerConfig, registry: SessionRegis
             if (now - sess_status.stopped_at) >= retention_s:
                 try:
                     await registry.delete_session(sess_status.session_id)
-                    logger.info(
-                        "session_retention_sweep session_id=%s age_s=%d",
-                        sess_status.session_id,
-                        int(now - sess_status.stopped_at),
-                    )
+                    logger.info("session_retention_sweep", age_s=int(now - sess_status.stopped_at))
                 except Exception:
-                    logger.exception("session_retention_sweep_error session_id=%s", sess_status.session_id)
+                    logger.error("session_retention_sweep_error")
 
 
 def expired_recordings(files: Mapping[str, float], *, retention_s: float, alive: Collection[str]) -> list[str]:
@@ -172,9 +164,9 @@ async def sweep_expired_recordings(*, config: ServerConfig, registry: SessionReg
             path = directory / name
             try:
                 path.unlink(missing_ok=True)
-                logger.info("recording_retention_sweep path=%s age_s=%d", str(path), int(ages[name]))
+                logger.info("recording_retention_sweep", age_s=int(ages[name]))
             except Exception:
-                logger.exception("recording_retention_sweep_error path=%s", str(path))
+                logger.error("recording_retention_sweep_error")
 
 
 async def sweep_previous_sessions(*, store: CaptureStateStore | None) -> None:
@@ -203,7 +195,7 @@ def sweep_tunnel_tokens(tunnel_tokens: dict[str, dict[str, object]], visits: Vis
         if any(visit.door == AGENT for visit in visits.of(sid)):
             continue
         del tunnel_tokens[sid]
-        logger.info("tunnel_token_expired session_id=%s swept=true", sid)
+        logger.info("tunnel_token_expired", swept=True)
 
 
 async def sweep_expired_tunnel_tokens(
@@ -229,7 +221,7 @@ async def sweep_expired_approvals(*, hub: TermHub) -> None:
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("approval_sweep_error")
+            logger.error("approval_sweep_error")
 
 
 async def sweep_control_plane_reap(*, config: ServerConfig, control_plane: SharedControlPlane) -> None:
@@ -243,7 +235,7 @@ async def sweep_control_plane_reap(*, config: ServerConfig, control_plane: Share
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("control_plane_reap_error")
+            logger.error("control_plane_reap_error")
 
 
 async def checkpoint_audit_head(
@@ -266,7 +258,7 @@ async def checkpoint_audit_head(
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("audit_head_checkpoint_error")
+            logger.error("audit_head_checkpoint_error")
 
 
 async def node_registry_heartbeat(*, config: ServerConfig, hub: TermHub) -> None:

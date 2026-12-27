@@ -35,6 +35,26 @@ async def main(case):
         policy = WebhookAgentSpawnPolicyGate("https://policy.invalid" + path)
         with patch("provide.uterm.manager.ext._http.send_checked", side_effect=TimeoutError(marker)):
             assert not await policy.intercept_spawn(marker, path, {})
+    elif case == "sweep":
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from provide.uterm.server.app import factory_sweeps
+        marker = sys.argv[2]
+        directory = Path(marker)
+        directory.mkdir()
+        (directory / "old.jsonl").touch()
+        (directory / "busy.jsonl").mkdir()
+        recording = SimpleNamespace(directory=directory, retention_s=1, store_type="local")
+        registry = AsyncMock()
+        registry.list_sessions_with_definitions.return_value = []
+        clock = SimpleNamespace(time=lambda: directory.stat().st_mtime + 120)
+        sleep = AsyncMock(side_effect=[None, asyncio.CancelledError])
+        with patch.object(factory_sweeps, "time", clock), patch.object(factory_sweeps, "asyncio", SimpleNamespace(sleep=sleep)):
+            try:
+                await factory_sweeps.sweep_expired_recordings(config=SimpleNamespace(recording=recording), registry=registry)
+            except asyncio.CancelledError:
+                pass
+        assert sorted(directory.iterdir()) == [directory / "busy.jsonl"]
     elif case == "replay":
         from provide.uterm.replay.viewer import replay_log
         path = Path(marker)
@@ -64,6 +84,7 @@ asyncio.run(main(sys.argv[1]))
     ("case", "event"),
     [
         ("manager", "manager"),
+        ("sweep", "recording_retention_sweep"),
         ("replay", "replay_log"),
         ("file", "others_may_use_private_file"),
         ("pam", "pam_notify_listener"),
@@ -71,9 +92,12 @@ asyncio.run(main(sys.argv[1]))
     ],
 )
 def test_diagnostic_keeps_the_event_private_fields_stay_local(tmp_path: Path, case: str, event: str) -> None:
-    fixture = json.loads((Path(__file__).resolve().parents[2] / "spec/manager_diagnostics.json").read_text())
+    fixture = {}
+    if case in {"manager", "sweep"}:
+        path = Path(__file__).resolve().parents[2] / f"spec/{case}_diagnostics.json"
+        fixture = json.loads(path.read_text(encoding="utf-8"))
     result = subprocess.run(
-        [sys.executable, "-c", _PROBE, case, fixture["marker"], fixture["path"]],
+        [sys.executable, "-c", _PROBE, case, fixture.get("marker", ""), fixture.get("path", "")],
         env={
             "HOME": str(tmp_path),
             "XDG_CACHE_HOME": str(tmp_path),
@@ -91,7 +115,11 @@ def test_diagnostic_keeps_the_event_private_fields_stay_local(tmp_path: Path, ca
         check=True,
     )
     assert result.stdout == ""
-    if case == "manager":
+    if case == "sweep":
+        assert all(name in result.stderr.split() for name in fixture["events"])
+        assert fixture["marker"] not in result.stderr
+        assert "busy.jsonl" not in result.stderr
+    elif case == "manager":
         assert fixture["policy_event"] in result.stderr
         assert fixture["refusal_event"] in result.stderr
         assert fixture["marker"] not in result.stderr

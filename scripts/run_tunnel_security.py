@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
     "spec/telemetry_trace.json",
     "spec/manager_diagnostics.json",
+    "spec/sweep_diagnostics.json",
     "spec/manager_state.json",
     "spec/gateway_redirects.json",
     "spec/inspect_actions.json",
@@ -59,7 +60,7 @@ def validate_trace(rows: list[dict]) -> None:
 
 def validate(root: Path) -> None:
     """Check the intent of the boundary examples independently of native parsers."""
-    trace, manager, state, redirect, inspect, registration, watch = (
+    trace, manager, sweep, state, redirect, inspect, registration, watch = (
         json.loads((root / path).read_text(encoding="utf-8")) for path in FIXTURES
     )
     validate_trace(trace)
@@ -71,6 +72,12 @@ def validate(root: Path) -> None:
         and manager.get("policy_event") == "spawn_policy_webhook_failed"
     ):
         raise ValueError("manager_diagnostics needs a marked path and both manager events")
+    if not isinstance(sweep, dict) or not (
+        isinstance(sweep.get("marker"), str)
+        and re.fullmatch(r"[a-z-]{8,64}", sweep["marker"])
+        and sweep.get("events") == ["recording_retention_sweep", "recording_retention_sweep_error"]
+    ):
+        raise ValueError("sweep_diagnostics needs a private marker and success and failure events")
     if not isinstance(state, dict) or not (
         state.get("name") == "state.json"
         and state.get("neighbors") == ["state.tmp", "state.json.tmp"]
@@ -347,7 +354,7 @@ def verify(suite: Suite, output: str) -> None:
         "test_sdk_policy_and_stderr": 3,
         "test_access_log_uses_only_route_templates": 3,
         "test_telemetry_release": 3,
-        "test_diagnostic_keeps_the_event_private_fields_stay_local": 5,
+        "test_diagnostic_keeps_the_event_private_fields_stay_local": 6,
         "test_python_distributions_declare_telemetry": 7,
         "Http_logs_use_only_the_route_template_or_a_fixed_fallback": 2,
         "Request_traces_respect_consent_and_never_bind_user_baggage": 3,

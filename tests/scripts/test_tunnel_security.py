@@ -93,7 +93,7 @@ def test_one_skipped_registration_among_passes_is_detected() -> None:
         "test_sdk_policy_and_stderr": 3,
         "test_access_log_uses_only_route_templates": 3,
         "test_telemetry_release": 3,
-        "test_diagnostic_keeps_the_event_private_fields_stay_local": 5,
+        "test_diagnostic_keeps_the_event_private_fields_stay_local": 6,
         "test_python_distributions_declare_telemetry": 7,
     }
     rest = [
@@ -163,6 +163,15 @@ def test_manager_diagnostic_marker_must_be_in_the_path(cases: Path) -> None:
     fixture["path"] = "/unknown/unrelated"
     path.write_text(json.dumps(fixture))
     with pytest.raises(ValueError, match="manager_diagnostics"):
+        gate.validate(cases)
+
+
+def test_sweep_diagnostics_cover_both_outcomes(cases: Path) -> None:
+    path = cases / "spec/sweep_diagnostics.json"
+    fixture = json.loads(path.read_text())
+    fixture["events"].pop()
+    path.write_text(json.dumps(fixture))
+    with pytest.raises(ValueError, match="sweep_diagnostics"):
         gate.validate(cases)
 
 

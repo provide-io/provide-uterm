@@ -43,7 +43,7 @@ export async function disconnectIdle(app: AppServices): Promise<void> {
     app,
     timeoutS > 0 ? app.hub.store.idleFor(timeoutS) : [],
     "session_idle_timeout",
-    ({ workerId, idleS }) => ({ worker_id: workerId, idle_s: Math.trunc(idleS) }),
+    ({ idleS }) => ({ idle_s: Math.trunc(idleS) }),
     ({ workerId }) => disconnectWorker(app.hub, workerId),
   );
 }
@@ -60,7 +60,7 @@ export async function removeStopped(app: AppServices): Promise<void> {
     app,
     old,
     "session_retention_sweep",
-    (one) => one,
+    ({ age_s }) => ({ age_s }),
     ({ session_id }) => app.sessions.remove(session_id),
   );
 }
@@ -124,7 +124,7 @@ export async function deleteOldRecordings(app: AppServices): Promise<void> {
     app,
     expired,
     "recording_retention_sweep",
-    (name) => ({ path: join(directory, name), age_s: Math.trunc(ages.get(name) as number) }),
+    (name) => ({ age_s: Math.trunc(ages.get(name) as number) }),
     (name) => rmSync(join(directory, name), { force: true }),
   );
 }

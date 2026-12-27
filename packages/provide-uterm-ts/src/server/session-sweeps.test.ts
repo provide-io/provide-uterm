@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SessionLifecycle } from "../bridge/index.ts";
-import { loadGolden, must } from "../testing/golden.ts";
+import { loadGolden, loadSpec, must } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { NOW, serve } from "../testing/served.ts";
@@ -64,10 +64,7 @@ describe("a session from which nothing comes", () => {
     const { app, log, workers } = await silent(100, 101, 90, 200);
     await disconnectIdle(app);
     expect(workers.map(({ closed }) => closed?.code)).toEqual([1000, undefined, 1000]);
-    expect(log.events("session_idle_timeout")).toEqual([
-      { worker_id: "s1", idle_s: 101 },
-      { worker_id: "s3", idle_s: 200 },
-    ]);
+    expect(log.events("session_idle_timeout")).toEqual([{ idle_s: 101 }, { idle_s: 200 }]);
   });
 
   it("stays while somebody watches it", async () => {
@@ -100,7 +97,7 @@ describe("a session that was stopped", () => {
     server.registry.setState("s3", { lifecycle_state: "stopped", stopped_at: null });
     await removeStopped(app);
     expect(server.registry.statuses().map(({ session_id }) => session_id)).toEqual(left);
-    expect(log.events("session_retention_sweep")).toEqual(left.length < 3 ? [{ session_id: "s1", age_s: 100 }] : []);
+    expect(log.events("session_retention_sweep")).toEqual(left.length < 3 ? [{ age_s: 100 }] : []);
   });
 
   it("does not keep the others when it cannot be removed", async () => {
@@ -112,7 +109,7 @@ describe("a session that was stopped", () => {
     vi.spyOn(app.sessions, "remove").mockRejectedValueOnce(error);
     await removeStopped(app);
     expect(server.registry.statuses().map(({ session_id }) => session_id)).toEqual(["s1"]);
-    expect(log.events("session_retention_sweep_error")).toEqual([{ session_id: "s1", age_s: 5, error: "Error" }]);
+    expect(log.events("session_retention_sweep_error")).toEqual([{ age_s: 5, error: "Error" }]);
   });
 });
 
@@ -141,10 +138,7 @@ describe("a recording", () => {
     server.registry.setState("s3", { lifecycle_state: "stopped" });
     await deleteOldRecordings(app);
     expect(readdirSync(directory).toSorted()).toEqual(["notes.txt", "s1.jsonl", "s2.jsonl"]);
-    expect(log.events("recording_retention_sweep")).toEqual([
-      { path: join(directory, "gone.jsonl"), age_s: 101 },
-      { path: join(directory, "s3.jsonl"), age_s: 101 },
-    ]);
+    expect(log.events("recording_retention_sweep")).toEqual([{ age_s: 101 }, { age_s: 101 }]);
   });
 
   it.each([
@@ -158,12 +152,15 @@ describe("a recording", () => {
   });
 
   it("does not keep the others when it cannot be deleted", async () => {
-    const { directory, app, log } = recorded({ retention_s: 1 }, ["b.jsonl"], 50);
+    const { marker, events } = loadSpec<{ marker: string; events: [string, string] }>("sweep_diagnostics.json");
+    const { directory, app, log } = recorded({ retention_s: 1 }, [`${marker}.jsonl`], 50);
     mkdirSync(join(directory, "a.jsonl"));
     utimesSync(join(directory, "a.jsonl"), NOW - 50, NOW - 50);
     await deleteOldRecordings(app);
     expect(readdirSync(directory)).toEqual(["a.jsonl"]);
-    expect(log.events("recording_retention_sweep_error")).toMatchObject([{ path: join(directory, "a.jsonl") }]);
+    expect(log.events(events[0])).toEqual([{ age_s: 50 }]);
+    expect(log.events(events[1])).toEqual([{ age_s: 50, error: expect.any(String) }]);
+    expect(JSON.stringify(log.lines)).not.toContain(marker);
   });
 
   it("may go while they are looked at", async () => {

@@ -77,7 +77,7 @@ async def test_idle_session_disconnected_after_timeout(hub: TermHub) -> None:
     _worker(hub, "idle-1", silent_s=600)
     log = await _run_sweep_once(hub, timeout_s=300)
     assert hub.registry.get("idle-1") is None
-    log.info.assert_called_once_with("session_idle_timeout worker_id=%s idle_s=%d", "idle-1", 600)
+    log.info.assert_called_once_with("session_idle_timeout", idle_s=600)
 
 
 async def test_active_session_not_disconnected(hub: TermHub) -> None:
@@ -113,7 +113,7 @@ async def test_sweep_resilient_to_per_worker_errors(hub: TermHub) -> None:
     with patch.object(hub, "disconnect_worker", fails_for_one):
         log = await _run_sweep_once(hub, timeout_s=300)
     assert hub.registry.get("ok-1") is None
-    log.exception.assert_called_once_with("session_idle_timeout_error worker_id=%s", "fail-1")
+    log.error.assert_called_once_with("session_idle_timeout_error")
 
 
 async def test_activity_updated_on_worker_data() -> None:
