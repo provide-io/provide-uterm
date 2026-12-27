@@ -36,10 +36,17 @@ Parity-label definitions — `served`, `unserved`, `unsupported`, `partial`,
 | `Vt` / `Emulator` | pyte-compatible screen/stream |
 | `Hub` / `Server` | Lease, presence, REST health/sessions, WS host |
 
-Idle WebSockets use a 20-second ping interval and a 20-second reply timeout.
-After a missed pong, .NET aborts the socket. The C# transport reports code
-1011 and `keepalive ping timeout` locally. The peer can see a dropped
-connection without a close frame.
+### WebSocket keepalive on .NET
+
+The server, manager, proxy, and outbound clients default to a 20-second
+ping interval and a 20-second reply timeout. If the peer fails to return a pong,
+.NET aborts the WebSocket before the application can send a close frame.
+`WebSocketTransport` reports `1011` and `keepalive ping timeout` locally.
+The peer can see EOF or a connection reset and receives no close code.
+[WebSocketTransportLivenessTests](tests/Provide.Uterm.Tests/Server/WebSocketTransportLivenessTests.cs)
+checks both sides of this platform limitation.
+
+### Local terminal accounts
 
 On Linux and macOS, a server administrator can host a `pty` session with an
 absolute `command`, a list of `args`, and optional `env`, `cols`, and `rows`.
