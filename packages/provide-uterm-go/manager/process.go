@@ -188,7 +188,7 @@ func (pm *AgentProcessManager) loadWorkerType(configPath string) (string, map[st
 	raw := map[string]any{}
 	data, err := os.ReadFile(configPath) //nolint:gosec // path is sandbox-validated by the route
 	if err != nil {
-		pm.logger.Warn("worker_type_read_failed", "config_path", configPath, "error", err.Error())
+		pm.logger.Warn("worker_type_read_failed", "error_type", fmt.Sprintf("%T", err))
 		return "default", raw
 	}
 	if json.Unmarshal(data, &raw) == nil {
@@ -289,7 +289,7 @@ func envSlice(env map[string]string) []string {
 
 // start starts an agent there is room for, and enters it.
 func (pm *AgentProcessManager) start(ctx context.Context, configPath, agentID string) error {
-	pm.logger.Info("spawning_agent", "agent_id", agentID, "config_path", configPath)
+	pm.logger.Info("spawning_agent", "agent_id", agentID)
 
 	workerType, raw := pm.loadWorkerType(configPath)
 
@@ -300,7 +300,7 @@ func (pm *AgentProcessManager) start(ctx context.Context, configPath, agentID st
 
 	registryEntry, err := pm.getRegistryEntry(workerType, configPath)
 	if err != nil {
-		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error", err.Error())
+		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
 		return fmt.Errorf("Failed to spawn agent: %w", err) //nolint:staticcheck // matches Python error text
 	}
 	cmd := pm.SpawnCommand(registryEntry.WorkerModule(), configPath, agentID)
@@ -313,7 +313,7 @@ func (pm *AgentProcessManager) start(ctx context.Context, configPath, agentID st
 
 	proc, err := pm.spawnProcess(agentID, cmd, env)
 	if err != nil {
-		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error", err.Error())
+		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
 		return fmt.Errorf("Failed to spawn agent: %w", err) //nolint:staticcheck // matches Python error text
 	}
 

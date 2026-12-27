@@ -5,6 +5,7 @@
 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadSpec } from "../testing/golden.ts";
 import { configIn, placedIn, scratch } from "../testing/manager.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { newAgent } from "./agent.ts";
@@ -54,11 +55,14 @@ describe("readWorkerConfig", () => {
     const nothing = { workerType: "default", raw: {} };
     expect(readWorkerConfig(configIn(directory), { logger })).toEqual({ ...nothing, raw: { worker_type: "default" } });
     expect(lines).toEqual([]);
-    const broken = configIn(directory, "broken.yaml", "password: [hunter2"); // pragma: allowlist secret
+    const { marker } = loadSpec<{ marker: string }>("manager_diagnostics.json");
+    const broken = configIn(directory, marker + ".yaml", "password: [hunter2"); // pragma: allowlist secret
     expect(readWorkerConfig(broken, { logger })).toEqual(nothing);
     const big = configIn(directory, "big.yaml", `a: ${"b".repeat(1024 * 1024)}`);
     expect(readWorkerConfig(big, { logger })).toEqual(nothing);
-    expect(events("worker_type_read_failed")).toMatchObject([{ config_path: broken }, { config_path: big }]);
+    expect(events("worker_type_read_failed")).toHaveLength(2);
+    expect(JSON.stringify(lines)).not.toContain(directory);
+    expect(JSON.stringify(lines)).not.toContain(marker);
     expect(JSON.stringify(lines)).not.toContain("hunter2");
   });
 });

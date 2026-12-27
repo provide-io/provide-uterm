@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -102,25 +104,14 @@ class TestLoadWorkerTypeKills:
         assert raw is not None
 
     async def test_read_failure_logs_warning(self, pm, tmp_path):
-        """Kills 21,22,23,25,26,27,28,29: the warning event name and kwargs
-        emitted on the exception path."""
-        missing = tmp_path / "nope.yaml"
+        """A parser error can include the config path or its contents."""
+        spec = Path(__file__).resolve().parents[5] / "spec/manager_diagnostics.json"
+        marker = json.loads(spec.read_text())["marker"]
+        missing = tmp_path / f"{marker}.yaml"
         with patch("provide.uterm.manager.process_impl.logger") as mock_logger:
             await pm._load_worker_type(str(missing))
-        mock_logger.warning.assert_called_once()
-        args, kwargs = mock_logger.warning.call_args
-        # message positional (kills 21=None, 27=XX-wrapped, 28=uppercased)
-        assert args[0] == "worker_type_read_failed"
-        # config_path kwarg present and correct (kills 22=None, 25=dropped)
-        assert "config_path" in kwargs
-        assert kwargs["config_path"] == str(missing)
-        # error kwarg present + a real non-empty error string
-        # (kills 23=None, 26=dropped, 29=str(None)=='None')
-        assert "error" in kwargs
-        assert kwargs["error"] is not None
-        assert isinstance(kwargs["error"], str)
-        assert kwargs["error"] != "None"
-        assert kwargs["error"] != ""
+        mock_logger.warning.assert_called_once_with("worker_type_read_failed", error_type="FileNotFoundError")
+        assert marker not in str(mock_logger.mock_calls)
 
 
 # ---- kill_agent (18 killed, 3 equiv) ----
@@ -261,60 +252,19 @@ class TestReleaseAgentAccountKills:
         assert kwargs["error"] != "None"
 
 
-# ---- _launch_queued_agent (8 killed, 0 equiv) ----
-
-
 class TestLaunchQueuedAgentLogging:
-    """_launch_queued_agent — kills mutmut_5/6/7/9/10/11/12/13, all of which
-    mutate the logger.exception(...) call emitted when spawn_agent raises."""
+    """Preserve the event without forwarding the exception or traceback."""
 
-    async def test_exception_log_exact_call_args(self, pm, manager):
-        """Kills mutmut_5/6/7/9/10/11/12/13: the logger.exception call must use
-        the exact event name 'stale_queued_agent_launch_failed' plus
-        agent_id=<id> and error=<str(exception)>."""
-        pm.spawn_agent = AsyncMock(side_effect=RuntimeError("boom"))
+    @pytest.mark.parametrize("error", [RuntimeError("boom"), ValueError("real_failure_detail")])
+    async def test_queued_failure_keeps_only_the_error_type(self, pm, manager, error):
+        pm.spawn_agent = AsyncMock(side_effect=error)
         manager.broadcast_status = AsyncMock()
         with patch("provide.uterm.manager.process_impl.logger") as mock_logger:
             await pm._launch_queued_agent("agent_042", "cfg.yaml")
-        mock_logger.exception.assert_called_once_with(
-            "stale_queued_agent_launch_failed",
-            agent_id="agent_042",
-            error="boom",
+        mock_logger.error.assert_called_once_with(
+            "stale_queued_agent_launch_failed", agent_id="agent_042", error_type=type(error).__name__
         )
-
-    async def test_exception_log_event_name_literal(self, pm, manager):
-        """mutmut_5/11/12: positional event name must be the exact lowercase
-        literal, not None, not 'XXstale_queued_agent_launch_failedXX', not
-        uppercased."""
-        pm.spawn_agent = AsyncMock(side_effect=RuntimeError("x"))
-        manager.broadcast_status = AsyncMock()
-        with patch("provide.uterm.manager.process_impl.logger") as mock_logger:
-            await pm._launch_queued_agent("a", "c")
-        assert len(mock_logger.exception.call_args.args) == 1
-        assert mock_logger.exception.call_args.args[0] == "stale_queued_agent_launch_failed"
-
-    async def test_exception_log_error_is_message_not_literal_none(self, pm, manager):
-        """mutmut_7/13: error kwarg must be str(e) (the real message), not None
-        and not the string 'None' (str(None))."""
-        pm.spawn_agent = AsyncMock(side_effect=ValueError("real_failure_detail"))
-        manager.broadcast_status = AsyncMock()
-        with patch("provide.uterm.manager.process_impl.logger") as mock_logger:
-            await pm._launch_queued_agent("a", "c")
-        kw = mock_logger.exception.call_args.kwargs
-        assert "error" in kw  # mutmut_10 drops error entirely
-        assert kw["error"] == "real_failure_detail"
-        assert kw["error"] is not None
-        assert kw["error"] != "None"
-
-    async def test_exception_log_agent_id_kwarg_present(self, pm, manager):
-        """mutmut_6/9: agent_id kwarg must be passed and equal to the real id."""
-        pm.spawn_agent = AsyncMock(side_effect=RuntimeError("boom"))
-        manager.broadcast_status = AsyncMock()
-        with patch("provide.uterm.manager.process_impl.logger") as mock_logger:
-            await pm._launch_queued_agent("agent_777", "c")
-        kw = mock_logger.exception.call_args.kwargs
-        assert "agent_id" in kw  # mutmut_9 drops agent_id entirely
-        assert kw["agent_id"] == "agent_777"
+        mock_logger.exception.assert_not_called()
 
 
 # ---- monitor_processes (7 killed, 1 equiv) ----

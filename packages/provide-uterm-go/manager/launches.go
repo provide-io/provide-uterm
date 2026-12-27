@@ -303,7 +303,7 @@ func (pm *AgentProcessManager) SpawnSwarm(ctx context.Context, configPaths []str
 			return agentIDs, ctx.Err()
 		}
 		if err != nil {
-			pm.logger.Error("agent_spawn_failed_in_group", "agent_id", id, "config", config, "error", err.Error())
+			pm.logger.Error("agent_spawn_failed_in_group", "agent_id", id, "error_type", fmt.Sprintf("%T", err))
 			pm.launchFailed(id, err)
 			continue
 		}
@@ -323,7 +323,7 @@ func (pm *AgentProcessManager) stillQueued(agentID string) bool {
 // _launch_queued_agent.
 func (pm *AgentProcessManager) launchQueuedAgent(ctx context.Context, agentID, config string) {
 	if _, err := pm.SpawnAgent(ctx, config, agentID); err != nil && ctx.Err() == nil {
-		pm.logger.Error("stale_queued_agent_launch_failed", "agent_id", agentID, "error", err.Error())
+		pm.logger.Error("stale_queued_agent_launch_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
 		pm.launchFailed(agentID, err)
 	}
 }

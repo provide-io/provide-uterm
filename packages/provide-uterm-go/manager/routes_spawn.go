@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -272,7 +273,7 @@ func (s *Server) respawnAfterRestartExit(ctx context.Context, agentID, configPat
 	}
 	s.M.mu.Unlock()
 	if _, err := s.M.SpawnAgent(ctx, configPath, agentID); err != nil {
-		s.M.logger.Warn("respawn_after_restart_failed", "agent_id", agentID, "config_path", configPath, "error", err.Error())
+		s.M.logger.Warn("respawn_after_restart_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
 		return
 	}
 	s.M.logger.Info("respawn_after_restart_complete", "agent_id", agentID)

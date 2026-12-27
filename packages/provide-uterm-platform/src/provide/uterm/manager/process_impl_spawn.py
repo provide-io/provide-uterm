@@ -96,7 +96,7 @@ async def spawn_agent(self: AgentProcessManager, config_path: str, agent_id: str
 
 async def _start(self: AgentProcessManager, config_path: str, agent_id: str) -> str:
     """Start an agent there is room for."""
-    logger.info("spawning_agent", agent_id=agent_id, config_path=config_path)
+    logger.info("spawning_agent", agent_id=agent_id)
 
     worker_type, raw = await self._load_worker_type(config_path)
 
@@ -158,7 +158,7 @@ async def _start(self: AgentProcessManager, config_path: str, agent_id: str) -> 
         return agent_id
 
     except Exception as e:
-        logger.exception("agent_spawn_failed", agent_id=agent_id, error=str(e))
+        logger.error("agent_spawn_failed", agent_id=agent_id, error_type=type(e).__name__)
         raise RuntimeError(f"Failed to spawn agent: {e}") from e
 
 

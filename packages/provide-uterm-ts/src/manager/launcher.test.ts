@@ -56,10 +56,11 @@ function held() {
 
 describe("starting an agent", () => {
   it("has it run, and known", async () => {
-    const { fleet, launcher, config, pidOf } = setUp();
+    const { fleet, launcher, config, pidOf, events } = setUp();
     const heard: string[] = [];
     fleet.listen(async (status) => void heard.push(status));
     await launcher.start(config, "agent_001");
+    expect(events("spawning_agent")).toEqual([{ agent_id: "agent_001" }]);
     const pid = pidOf("agent_001");
     expect(isAlive(pid)).toBe(true);
     expect(fleet.agents.get("agent_001")).toEqual(
@@ -118,6 +119,7 @@ describe("starting an agent", () => {
     const { fleet, launcher, config, events } = setUp(options as Options, more);
     await expect(launcher.start(config, id)).rejects.toThrow(message);
     expect(events("agent_spawn_failed")).toMatchObject([{ agent_id: id }]);
+    expect(JSON.stringify(events("spawning_agent"))).not.toContain(config);
     expect([fleet.agents.size, fleet.processes.size]).toEqual([0, 0]);
     expect(launcher.isComing(id)).toBe(false);
   });

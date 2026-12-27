@@ -299,7 +299,7 @@ class AgentProcessManager:
             # identical either way) that a loaded machine can spuriously "kill".
             worker_type = str(raw.get("worker_type") or "default")
         except Exception as exc:
-            logger.warning("worker_type_read_failed", config_path=config_path, error=str(exc))
+            logger.warning("worker_type_read_failed", error_type=type(exc).__name__)
             worker_type = "default"
         return worker_type, raw
 
@@ -458,7 +458,7 @@ class AgentProcessManager:
                     await self.spawn_agent(config, bid)
                     agent_ids.append(bid)
                 except Exception as e:
-                    logger.exception("agent_spawn_failed_in_group", agent_id=bid, config=config, error=str(e))
+                    logger.error("agent_spawn_failed_in_group", agent_id=bid, error_type=type(e).__name__)
                     await self._launch_failed(bid, e)
 
             if group_end < total:
@@ -531,7 +531,7 @@ class AgentProcessManager:
         try:
             await self.spawn_agent(config, agent_id)
         except Exception as e:
-            logger.exception("stale_queued_agent_launch_failed", agent_id=agent_id, error=str(e))
+            logger.error("stale_queued_agent_launch_failed", agent_id=agent_id, error_type=type(e).__name__)
             await self._launch_failed(agent_id, e)
 
     async def _launch_failed(self, agent_id: str, error: Exception) -> None:

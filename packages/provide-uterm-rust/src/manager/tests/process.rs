@@ -317,11 +317,15 @@ fn worker_type_is_read_from_yaml_and_json() {
 #[tokio::test]
 async fn an_unreadable_config_runs_as_the_default_type_without_logging_it() {
     let fixture = Fixture::running(command(&["true"]));
-    let config = fixture.config_with("agent.yaml", "password: [hunter2");
+    let data = fs::read_to_string("../../spec/manager_diagnostics.json").unwrap();
+    let row: serde_json::Value = serde_json::from_str(&data).unwrap();
+    let marker = row["marker"].as_str().unwrap();
+    let config = fixture.config_with(&format!("{marker}.yaml"), "password: [hunter2");
     crate::manager::log::capture::take();
     fixture.spawn_agent(&config, "agent_001").await.unwrap();
     let log = crate::manager::log::capture::take();
     assert!(log.contains("worker_type_read_failed"), "{log}");
+    assert!(!log.contains(marker), "{log}");
     assert!(!log.contains("hunter2"), "{log}");
 
     let config = fixture.config_with("big.yaml", &format!("a: {}", "b".repeat(1024 * 1024)));

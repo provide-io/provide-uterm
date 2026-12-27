@@ -113,7 +113,7 @@ async def spawn(config_path: str, agent_id: str = "", manager: AgentManager = De
         agent_id = await manager.spawn_agent(checked, agent_id)
         return {"agent_id": agent_id, "pid": manager.agents[agent_id].pid}
     except Exception as e:
-        logger.warning("swarm_spawn_failed", config_path=config_path, agent_id=agent_id, error=str(e))
+        logger.warning("swarm_spawn_failed", error_type=type(e).__name__)
         return JSONResponse({"error": SPAWN_FAILED_MESSAGE}, status_code=400)
 
 
@@ -380,6 +380,5 @@ async def _respawn_after_restart_exit(
         logger.warning(
             "respawn_after_restart_failed",
             agent_id=agent_id,
-            config_path=config_path,
-            error=str(exc),
+            error_type=type(exc).__name__,
         )

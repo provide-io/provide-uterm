@@ -139,6 +139,7 @@ class Suite(NamedTuple):
 
 
 RUST_CASES = (
+    "an_unreadable_config_runs_as_the_default_type_without_logging_it",
     "saves_use_their_own_private_temporary_file",
     "a_refusal_event_keeps_the_requested_path_private",
     "only_one_valid_traceparent_is_bound_without_caller_fields",
@@ -154,6 +155,7 @@ RUST_CASES = (
     "every_command_takes_what_it_takes_in_the_reference",
 )
 GO_CASES = (
+    "TestWorkerConfigDiagnostics",
     "TestStateFilePrivacy",
     "TestPolicyDiagnosticFields",
     "TestForeignPageDiagnostics",
@@ -167,6 +169,7 @@ GO_CASES = (
     "TestWatchReadLimit",
 )
 CSHARP_CASES = (
+    "Worker_config_errors_keep_the_path_private",
     "State_saves_are_private_and_preserve_neighboring_files",
     "Manager_faults_log_the_exception_type_without_a_path_or_exception_message",
     "A_single_valid_traceparent_flows_only_within_its_request",
@@ -225,6 +228,10 @@ SUITES = {
             "tests/scripts/test_telemetry_packages.py",
             "tests/scripts/test_telemetry_privacy.py",
             (
+                "packages/provide-uterm-platform/tests/manager/manager/test_process_kill_part04.py"
+                "::TestLoadWorkerTypeKills::test_read_failure_logs_warning"
+            ),
+            (
                 "packages/provide-uterm-platform/tests/manager/manager/test_core.py"
                 "::TestStatePersistence::test_saves_use_their_own_private_temporary_file"
             ),
@@ -236,6 +243,7 @@ SUITES = {
         r" PASSED\b",
         (
             "test_saves_use_their_own_private_temporary_file",
+            "test_read_failure_logs_warning",
             "test_trace_headers",
             "test_sdk_policy_and_stderr",
             "test_access_log_uses_only_route_templates",
@@ -283,6 +291,7 @@ SUITES = {
             "src/telemetry/get-logger.test.ts",
             "src/manager/spawn-policy.test.ts",
             "src/manager/fleet.test.ts",
+            "src/manager/worker-setup.test.ts",
             "src/server/request-trace.test.ts",
             "src/gateway/upstream.test.ts",
             "src/tunnelclient/register.test.ts",
@@ -293,6 +302,7 @@ SUITES = {
         r"^\s*✓ ",
         (
             "writes a private file without touching neighboring temporary files",
+            "goes on without what it cannot read, and does not say what is in it",
             "checks all shared traceparent cases",
             "keeps the policy destination out of diagnostics",
             "uses the host's logger and its consent and sampling decisions",

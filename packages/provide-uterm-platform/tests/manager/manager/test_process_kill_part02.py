@@ -274,7 +274,7 @@ class TestBuildPreexecRlimitFn2:
     # --- logger.exception on spawn failure ---------------------------------
     @pytest.mark.asyncio
     async def test_spawn_failure_logged_with_args(self, pm, manager, tmp_path):
-        """mutmut_52-62: logger.exception(event, agent_id=, config=, error=)."""
+        """The group event identifies the agent without disclosing the configuration."""
         cfg = tmp_path / "cfg.yaml"
         cfg.write_text("worker_type: test_game\n")
         manager.broadcast_status = AsyncMock()
@@ -288,13 +288,10 @@ class TestBuildPreexecRlimitFn2:
         ):
             await pm.spawn_swarm([str(cfg)])
 
-        # Locate the swarm-level exception call.
-        exc_calls = [c for c in mlog.exception.call_args_list if c.args and c.args[0] == "agent_spawn_failed_in_group"]
-        assert len(exc_calls) == 1  # kills mutmut_52/60/61 (event-name mutations)
-        call = exc_calls[0]
-        assert call.kwargs.get("agent_id") == "agent_000"  # mutmut_53/57
-        assert call.kwargs.get("config") == str(cfg)  # mutmut_54/58
-        assert call.kwargs.get("error") == "boom"  # mutmut_55/59/62
+        mlog.error.assert_called_once_with(
+            "agent_spawn_failed_in_group", agent_id="agent_000", error_type="RuntimeError"
+        )
+        mlog.exception.assert_not_called()
 
     # --- logger.info on completion -----------------------------------------
     @pytest.mark.asyncio

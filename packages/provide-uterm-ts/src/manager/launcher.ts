@@ -134,7 +134,7 @@ export class Launcher {
   async #launch(configPath: string, agentId: string): Promise<WorkerProcess> {
     const { fleet } = this;
     const { config, options } = fleet;
-    fleet.logger.info({ agent_id: agentId, config_path: configPath }, "spawning_agent");
+    fleet.logger.info({ agent_id: agentId }, "spawning_agent");
     const { workerType, raw } = readWorkerConfig(configPath, fleet);
     const question = { agent_id: agentId, config_path: configPath, raw_config: raw };
     if ((await options.policy?.(question)) === false) {
@@ -327,10 +327,7 @@ export class Launcher {
       await this.start(config, agentId);
       logger.info({ agent_id: agentId }, "respawn_after_restart_complete");
     } catch (error) {
-      logger.warn(
-        { agent_id: agentId, config_path: config, error: diagnosticCode(error) },
-        "respawn_after_restart_failed",
-      );
+      logger.warn({ agent_id: agentId, error: diagnosticCode(error) }, "respawn_after_restart_failed");
     }
   }
 

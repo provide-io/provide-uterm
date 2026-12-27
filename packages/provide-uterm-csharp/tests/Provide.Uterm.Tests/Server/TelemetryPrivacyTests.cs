@@ -207,6 +207,32 @@ public sealed class TelemetryPrivacyTests
     }
 
     [Fact]
+    public async Task Worker_config_errors_keep_the_path_private()
+    {
+        using var fixture = await ReadSpecAsync("manager_diagnostics.json");
+        var marker = fixture.RootElement.GetProperty("marker").GetString()!;
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, marker + ".yaml");
+            await File.WriteAllTextAsync(path, new string('x', 1024 * 1024 + 1));
+            var config = new ManagerConfig { Port = 0, SpawnConfigDir = root.FullName };
+            await using var server = new ManagerServer(new AgentManager(config)) { Getenv = _ => null };
+            await server.StartAsync();
+            using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+            var record = await CaptureAsync(async () =>
+            {
+                using var response = await http.PostAsync("/swarm/spawn?config_path=" + Uri.EscapeDataString(path), null);
+                Assert.Equal(400, (int)response.StatusCode);
+            });
+            Assert.Contains("agent_spawn_failed", record);
+            Assert.Contains(nameof(InvalidDataException), record);
+            Assert.DoesNotContain(marker, record);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task Manager_faults_log_the_exception_type_without_a_path_or_exception_message()
     {
         using var fixture = await ReadSpecAsync("manager_diagnostics.json");

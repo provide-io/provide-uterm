@@ -131,7 +131,7 @@ class TestSpawnAgentKills:
     # ---- logger.info("spawning_agent", ...) ----------------------------
     @pytest.mark.asyncio
     async def test_spawning_agent_info_log_args(self, pm, manager, tmp_path):
-        """m7/8/9/11/12/13/14: logger.info first positional + agent_id/config_path kwargs."""
+        """The event identifies the agent without exposing its configuration path."""
         # spawn_agent was extracted into process_impl_spawn; its module-level
         # ``logger`` lives there now, so patch.object targets that module.
         import provide.uterm.manager.process_impl_spawn as mod
@@ -150,7 +150,7 @@ class TestSpawnAgentKills:
         a, k = spawning[0]
         assert a[0] == "spawning_agent"
         assert k.get("agent_id") == "agent_009"
-        assert k.get("config_path") == cfg
+        assert "config_path" not in k
 
     # ---- _load_worker_type(config_path) --------------------------------
     @pytest.mark.asyncio
@@ -366,10 +366,10 @@ class TestSpawnAgentKills:
             await pm.spawn_agent(cfg, "agent_000")
         assert manager.agents["agent_000"].last_update_time > 0.0
 
-    # ---- exception path: logger.exception("agent_spawn_failed", ...) ---
+    # ---- exception path: logger.error("agent_spawn_failed", ...) ---
     @pytest.mark.asyncio
     async def test_spawn_failure_exception_log_and_raise(self, pm, manager, tmp_path):
-        """m100/101/102/104/105/106/107/108: logger.exception args + RuntimeError wrap."""
+        """Diagnostic fields omit exception text while the caller receives the failure."""
         # spawn_agent was extracted into process_impl_spawn; its module-level
         # ``logger`` lives there now, so patch.object targets that module.
         import provide.uterm.manager.process_impl_spawn as mod
@@ -384,16 +384,8 @@ class TestSpawnAgentKills:
                 with pytest.raises(RuntimeError, match="Failed to spawn agent: kaboom-unique-123"):
                     await pm.spawn_agent(cfg, "agent_011")
 
-        failed = [
-            (c.args, c.kwargs)
-            for c in fake_logger.exception.call_args_list
-            if c.args and c.args[0] == "agent_spawn_failed"
-        ]
-        assert failed, f"missing failure log: {fake_logger.exception.call_args_list}"
-        a, k = failed[0]
-        assert a[0] == "agent_spawn_failed"
-        assert k.get("agent_id") == "agent_011"
-        assert k.get("error") == "kaboom-unique-123"
+        fake_logger.error.assert_called_once_with("agent_spawn_failed", agent_id="agent_011", error_type="ValueError")
+        fake_logger.exception.assert_not_called()
 
 
 # ---- _build_preexec_rlimit_fn (35 killed, 0 equiv) ----

@@ -177,6 +177,19 @@ func TestForeignPageDiagnostics(t *testing.T) {
 	}
 }
 
+func TestWorkerConfigDiagnostics(t *testing.T) {
+	fixture := diagnosticFixture(t)
+	var log bytes.Buffer
+	m := testManager(t, nil)
+	m.PM.logger = slog.New(slog.NewTextHandler(&log, nil))
+	missing := filepath.Join(t.TempDir(), fixture["marker"]+".yaml")
+	worker, _ := m.PM.loadWorkerType(missing)
+	if worker != "default" || !strings.Contains(log.String(), "worker_type_read_failed") ||
+		strings.Contains(log.String(), fixture["marker"]) {
+		t.Error("unexpected worker config diagnostic", log.String())
+	}
+}
+
 func TestPolicyDiagnosticFields(t *testing.T) {
 	fixture := diagnosticFixture(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

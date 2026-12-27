@@ -114,7 +114,7 @@ export function readWorkerConfig(path: string, { logger }: Pick<Fleet, "logger">
     return parseWorkerConfig(readFileSync(path, "utf8"));
   } catch (error) {
     // Only the name of the error: a parser quotes what it did not understand, which may be a password.
-    logger.warn({ config_path: path, error: diagnosticCode(error) }, "worker_type_read_failed");
+    logger.warn({ error: diagnosticCode(error) }, "worker_type_read_failed");
     return { workerType: DEFAULT_WORKER_TYPE, raw: {} };
   }
 }
