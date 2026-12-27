@@ -32,10 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A directory with a path short enough for a Unix socket on macOS.
 fn short_dir() -> TempDir {
-    tempfile::Builder::new()
-        .prefix("ut")
-        .tempdir_in("/tmp")
-        .unwrap()
+    crate::socket_test_dir().unwrap()
 }
 
 fn socket_in(dir: &TempDir, name: &str) -> String {
