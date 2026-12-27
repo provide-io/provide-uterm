@@ -18,6 +18,7 @@ use provide_uterm::tunnelclient::{encode_frame, CHANNEL_DATA, CHANNEL_TCP, FLAG_
 use serde_json::json;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_tungstenite::tungstenite::Message;
 use tunnelclient_support::*;
@@ -37,23 +38,53 @@ enum How {
     Lost,
 }
 
-/// Starts `command` with what it is about, for a tunnel server.
+struct Server {
+    url: String,
+    peers: mpsc::UnboundedReceiver<Peer>,
+}
+
+impl Server {
+    async fn new() -> Self {
+        let (endpoint, peers) = tunnel_server(0).await;
+        let info = json!({
+            "tunnel_id": "t1", "ws_endpoint": endpoint, "worker_token": "worker",
+            "share_url": "https://h/s/t1", "control_url": "https://h/c/t1",
+        });
+        let info = info.to_string();
+        let length = info.len();
+        let answer = format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\n\r\n{info}");
+        let (port, _requests) = origin(answer).await;
+        Self {
+            url: format!("http://127.0.0.1:{port}"),
+            peers,
+        }
+    }
+
+    async fn launch(mut self, command: &str, subject: &[&str]) -> (Running, Peer) {
+        let args = [command, "-s", &self.url, "--token", "x"];
+        let running = start(&[&args[..], subject].concat());
+        // A bind failure ends the command before the server can get a peer.
+        within(running.shows(&running.out, "Press Ctrl+C")).await;
+        let peer = within(self.peers.recv()).await.expect("a tunnel");
+        (running, peer)
+    }
+}
+
 async fn tunnel(command: &str, subject: &[&str]) -> (Running, Peer) {
-    let (endpoint, mut peers) = tunnel_server(0).await;
-    let info = json!({
-        "tunnel_id": "t1", "ws_endpoint": endpoint, "worker_token": "worker",
-        "share_url": "https://h/s/t1", "control_url": "https://h/c/t1",
-    });
-    let info = info.to_string();
-    let length = info.len();
-    let answer = format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\n\r\n{info}");
-    let (port, _requests) = origin(answer).await;
-    let server = format!("http://127.0.0.1:{port}");
-    let args = [command, "-s", &server, "--token", "x"];
-    let running = start(&[&args[..], subject].concat());
-    let peer = within(peers.recv()).await.expect("a tunnel");
-    running.shows(&running.out, "Press Ctrl+C").await;
-    (running, peer)
+    Server::new().await.launch(command, subject).await
+}
+
+async fn tcp_tunnel() -> (Running, Peer, TcpStream) {
+    // Keep the port reserved while the two server listeners choose their own.
+    let (reservation, port) = listener().await;
+    let server = Server::new().await;
+    let number = port.to_string();
+    drop(reservation);
+    let (running, peer) = server.launch("tunnel", &[&number]).await;
+    let local = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connected");
+    (running, peer, local)
 }
 
 /// Ends a command whose server is `peer`, and says how long that took.
@@ -164,10 +195,8 @@ mod share {
 #[tokio::test(flavor = "multi_thread")]
 async fn nobody_takes_what_comes_from_a_port() {
     for how in [How::Stopped, How::Lost] {
-        let port = listener().await.1.to_string();
-        let (running, peer) = tunnel("tunnel", &[&port]).await;
-        let local = TcpStream::connect(format!("127.0.0.1:{port}")).await;
-        fill(&mut local.expect("connected")).await;
+        let (running, peer, mut local) = tcp_tunnel().await;
+        fill(&mut local).await;
         end(running, peer, how).await;
     }
 }
@@ -175,10 +204,7 @@ async fn nobody_takes_what_comes_from_a_port() {
 #[tokio::test(flavor = "multi_thread")]
 async fn nobody_takes_what_goes_to_a_port() {
     for how in [How::Stopped, How::Lost] {
-        let port = listener().await.1.to_string();
-        let (running, mut peer) = tunnel("tunnel", &[&port]).await;
-        let local = TcpStream::connect(format!("127.0.0.1:{port}")).await;
-        let mut local = local.expect("connected");
+        let (running, mut peer, mut local) = tcp_tunnel().await;
         // Its turn has come once something of it arrives.
         local.write_all(b"x").await.expect("sent");
         while peer.frame().await.channel != CHANNEL_TCP {}
