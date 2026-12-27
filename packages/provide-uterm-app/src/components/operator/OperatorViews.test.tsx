@@ -66,7 +66,7 @@ describe("operator workflow", () => {
     expect(screen.getByText("ssh")).toBeInTheDocument();
     expect(screen.getByText("alice")).toBeInTheDocument();
     expect(screen.getByText("production")).toBeInTheDocument();
-    expect(screen.getByText("yes")).toHaveStyle({ color: "var(--text-success)" });
+    expect(screen.getByText("yes").style.color).toBe("var(--text-success)");
   });
 
   it("dispatches mode, analysis, clear, replay, and restart operations", async () => {

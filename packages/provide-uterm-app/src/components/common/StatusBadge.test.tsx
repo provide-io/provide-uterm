@@ -49,7 +49,7 @@ describe("StatusBadge", () => {
   it("applies neutral tone with transparent bg", () => {
     render(<StatusBadge tone="neutral">N/A</StatusBadge>);
     const el = screen.getByText("N/A");
-    expect(el.style.background).toBe("transparent");
+    expect(el.style.backgroundColor).toBe("transparent");
     expect(el.style.color).toBe("var(--text-tertiary)");
   });
 

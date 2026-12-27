@@ -66,6 +66,7 @@ export function exactRatio(value: number): [bigint, bigint] {
   // Reduce so the denominator stays the smallest power of two that works.
   const shared = trailingZeros(numerator < 0n ? -numerator : numerator);
   const available = trailingZeros(denominator);
+  // biome-ignore lint/complexity/useMathMinMax: Math.min rejects bigint operands.
   const reduce = shared < available ? shared : available;
   return [numerator >> reduce, denominator >> reduce];
 }

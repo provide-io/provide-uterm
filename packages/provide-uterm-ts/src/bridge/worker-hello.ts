@@ -72,7 +72,7 @@ export function readClientProtocolRange(hello: Record<string, unknown>): Protoco
     // the negotiated floor below anything the hub ever spoke. The fallback of
     // zero is the reference's; any value below the floor is raised to it, so
     // the two steps together admit nothing lower whatever the fallback was.
-    const version = legacy >= LOWEST_VERSION ? legacy : LOWEST_VERSION;
+    const version = Math.max(legacy, LOWEST_VERSION);
     return { min: version, max: version };
   }
   return { min: LOWEST_VERSION, max: LOWEST_VERSION };
