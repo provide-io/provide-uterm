@@ -197,6 +197,15 @@ class TestCleanedApplicationData:
         n.feed(bytes([TTYPE, SUB_IS]) + b"XTERM" + bytes([IAC, SE]))
         assert n.term == "xterm"
 
+    def test_split_escapes_and_terminator_preserve_the_payload_and_following_input(self) -> None:
+        stream = bytes([IAC, SB, TTYPE, SUB_IS, ord("X"), IAC, IAC, SE, IAC, IAC, IAC, SE]) + b"typed"
+        for split in range(1, len(stream)):
+            n = IacNegotiator()
+            _, first = n.feed(stream[:split])
+            _, second = n.feed(stream[split:])
+            assert first + second == b"typed", split
+            assert n.term == "x\xff\xf0\xff", split
+
     def test_iac_sb_escaped_iac_in_subnegotiation_body(self) -> None:
         """IAC IAC inside an SB body is a literal 0xFF — not end-of-SB."""
         # Craft a NEW-ENVIRON IS with a literal 0xFF byte in the value.

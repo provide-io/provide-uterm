@@ -228,12 +228,16 @@ class IacNegotiator:
         while i < n:
             # Inside a subnegotiation? Buffer everything up to IAC SE.
             if self._sb_option is not None:
-                if data[i] == _IAC and i + 1 < n and data[i + 1] == _SE:
+                if data[i] == _IAC and i + 1 == n:
+                    # The next byte decides between a literal IAC and the end of the answer.
+                    self._pending.append(_IAC)
+                    break
+                if data[i] == _IAC and data[i + 1] == _SE:
                     self._finish_sb()
                     i += 2
                     continue
                 # Literal IAC inside SB is escaped as IAC IAC.
-                if data[i] == _IAC and i + 1 < n and data[i + 1] == _IAC:
+                if data[i] == _IAC and data[i + 1] == _IAC:
                     self._append_sb(_IAC)
                     i += 2
                     continue
