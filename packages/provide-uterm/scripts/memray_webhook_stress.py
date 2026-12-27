@@ -16,45 +16,42 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import httpx2
 
 from provide.uterm.server import _http
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
 
-# Silence per-request HTTP logging — measurable allocations otherwise.
-logging.getLogger("httpx2").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
+if TYPE_CHECKING:
+    from provide.uterm.server._net import EgressRoute
 
 NUM_WEBHOOKS = 10
 NUM_EVENTS = 5_000
 
 
-def _install_mock_transport() -> None:
-    """Replace the package's async HTTP client factory with one that answers
-    ``200 OK`` immediately. Avoids real DNS / sockets / TLS so the measured
-    allocations isolate the dispatcher's own work.
+async def main() -> None:
+    """Measure complete dispatches and require every request to reach the in-memory receiver."""
+    delivered = 0
 
-    The patch goes on ``_http.async_client``, which is what ``_deliver`` calls.
-    It used to patch ``webhooks.httpx2.AsyncClient``, but b07da1ca routed
-    outbound HTTP through the one factory and webhooks stopped importing httpx2
-    at all, so the patch started raising AttributeError -- and because this
-    profile only runs on the nightly schedule, that went unnoticed.
-    """
-
-    def _handler(_request: httpx2.Request) -> httpx2.Response:
+    def receive(_request: httpx2.Request) -> httpx2.Response:
+        nonlocal delivered
+        delivered += 1
         return httpx2.Response(200, content=b"")
 
-    transport = httpx2.MockTransport(_handler)
+    transport = httpx2.MockTransport(receive)
 
-    def _stub_async_client(*, timeout: float | None = None, **kwargs: Any) -> httpx2.AsyncClient:
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-        kwargs["transport"] = transport
-        return httpx2.AsyncClient(**kwargs)
+    def client(*, timeout: float, route: EgressRoute) -> httpx2.AsyncClient:
+        # The route belongs to the package factory. The HTTP client only takes the transport.
+        return httpx2.AsyncClient(timeout=timeout, transport=transport, trust_env=False)
 
-    _http.async_client = _stub_async_client  # type: ignore[assignment]
+    with patch.object(_http, "async_client", new=client):
+        await _dispatch()
+
+    expected = NUM_EVENTS * NUM_WEBHOOKS
+    if delivered != expected:
+        raise RuntimeError(f"Expected {expected} mock deliveries, received {delivered}")
 
 
 async def _fake_resolver(_hostname: str) -> tuple[str, ...]:
@@ -78,9 +75,7 @@ def _make_config(idx: int, signed: bool) -> WebhookConfig:
     )
 
 
-async def main() -> None:
-    _install_mock_transport()
-
+async def _dispatch() -> None:
     manager = WebhookManager(resolver=_fake_resolver, allow_loopback_destinations=False)
     configs = [_make_config(i, signed=(i % 2 == 0)) for i in range(NUM_WEBHOOKS)]
 
@@ -105,4 +100,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     asyncio.run(main())

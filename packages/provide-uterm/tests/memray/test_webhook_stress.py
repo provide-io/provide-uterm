@@ -6,24 +6,53 @@
 
 from __future__ import annotations
 
+import asyncio
+import importlib.util
 import re
 import subprocess
 from pathlib import Path
 
+import httpx2
 import pytest
 
+from provide.uterm.server import _http
+
 from .conftest import assert_allocation_within_threshold
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "memray_webhook_stress.py"
+
+
+@pytest.mark.asyncio
+async def test_each_profiled_delivery_reaches_the_mock_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location("webhook_profile", SCRIPT)
+    assert spec and spec.loader
+    profile = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(profile)
+    profile.NUM_EVENTS = 2
+    profile.NUM_WEBHOOKS = 2
+    sent: list[str] = []
+    handle = httpx2.MockTransport.handle_async_request
+
+    async def record(_transport: httpx2.MockTransport, request: httpx2.Request) -> httpx2.Response:
+        sent.append(request.method)
+        return await handle(_transport, request)
+
+    factory = _http.async_client
+    monkeypatch.setattr(httpx2.MockTransport, "handle_async_request", record)
+    async with asyncio.timeout(3):
+        await profile.main()
+    assert sent == ["POST"] * 4
+    assert _http.async_client is factory
 
 
 @pytest.mark.memray
 @pytest.mark.slow
 def test_webhook_stress(memray_output_dir: Path, memray_baseline: dict[str, int]) -> None:
     """Stress test WebhookManager._deliver: 10 webhooks x 5k events with mock transport."""
-    script_path = Path(__file__).parent.parent.parent / "scripts" / "memray_webhook_stress.py"
     output_bin = memray_output_dir / "webhook_stress.bin"
 
     result = subprocess.run(
-        ["python", "-m", "memray", "run", "--force", "-o", str(output_bin), str(script_path)],
+        ["python", "-m", "memray", "run", "--force", "-o", str(output_bin), str(SCRIPT)],
         cwd=str(Path(__file__).parent.parent.parent),
         capture_output=True,
         text=True,
