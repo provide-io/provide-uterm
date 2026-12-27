@@ -384,66 +384,27 @@ learn about another implementation:
 | `ci/quality_checks.sh` | golden-corpus drift gate | **done** |
 | `.github/workflows/ci.yml` | typecheck, emit build, lint and coverage in `npm-quality` | **done** |
 
-## Telemetry: fixed upstream, waiting on a release
+## Telemetry
 
-The port must log through `provide.telemetry`, never through OpenTelemetry
-directly — the same rule the Python reference and the Go port follow. The
-TypeScript sibling is the right dependency: `@provide-io/telemetry`, which
-exports `getLogger` / `Logger` (the analogue of Go's `ptel.GetLogger`) and
-keeps OpenTelemetry as an optional peer dependency with a browser no-op.
+The TypeScript package, the standalone frontend and the React app use
+`@provide-io/telemetry` 0.12.0. The library exports the SDK's `getLogger`
+and keeps a small injectable `Logger` interface and `noopLogger`. Embedders
+configure the SDK directly. The public `setLogSink`, `LogSink` and
+`LogRecord` APIs have been retired. SDK JSON records use `message`,
+uppercase levels and top-level structured fields.
 
-`@provide-io/telemetry@0.5.2` — still what npm serves — cannot be imported
-from Node at all. It declares `"type": "module"` but its `dist/` contains 115
-extensionless relative imports (`from './config'`), which Node's ESM resolver
-rejects:
+Both command-line entry points reserve stdout for program output. They set
+a minimum level of WARN across modules so SDK diagnostics go to stderr,
+enable sanitization and disable window capture. The standalone browser
+entry points also disable window capture. Browser diagnostics use fixed
+event labels and omit raw exceptions, socket frames and URLs. SDK consent
+and sampling apply before emission.
 
-```
-$ node --input-type=module -e "import('@provide-io/telemetry')"
-ERR_MODULE_NOT_FOUND: Cannot find module '.../dist/config'
-    imported from .../dist/index.js
-```
-
-Root cause was in `provide-telemetry/typescript/tsconfig.json`: it built with
-`"moduleResolution": "bundler"` and emitted with plain `tsc`. Bundler
-resolution allows extensionless specifiers in source, `tsc` does not rewrite
-them on emit, and the result loads only under a bundler.
-
-**Fixed upstream** in `provide-telemetry` (`292d306c`, not yet published):
-`nodenext` resolution with explicit `.js` specifiers across source, tests and
-scripts. Nothing already in that repo's pipeline could have caught this —
-lint, typecheck and its 1666-test vitest suite all resolve like a bundler and
-were green the whole time it was broken — so the fix also adds
-`ci/verify-npm-consumer-package.sh`, which packs the tarball and imports every
-entry point from a real Node process. It was verified to exit 1 against a
-`dist/` with the extensions stripped back off.
-
-**Remaining step: publish.** This port picks the dependency up when a release
-carrying that fix reaches npm.
-
-**What is unblocked meanwhile.** The layering the Go port uses — library
-packages take an injectable logger, only transports and above call
-`ptel.GetLogger` — does not need the concrete implementation. `src/telemetry/`
-declares the `Logger` interface structurally, matching the one
-`@provide-io/telemetry` exports, plus a `noopLogger` default. Library modules
-depend on that and stay decoupled and testable today.
-
-`src/telemetry/get-logger.ts` is a **deliberate stand-in** for the concrete
-`getLogger`, so the layers above the libraries are not held up. It emits the
-same structured record shape (name, level, field object, optional message)
-behind the same `Logger` interface, which makes it a re-export away from the
-real thing: when the release lands, that module collapses to an export line
-and no caller changes.
-
-What it deliberately does **not** do, because faking it would be worse than
-its absence: trace and span correlation, sampling, PII redaction, and OTLP
-export. Those are precisely why the real package is the target rather than
-this being treated as sufficient. Deleting it is the definition of done for
-this section.
-
-When the release lands, `src/telemetry/` re-exports the real `getLogger` and
-swaps its interface for the imported one — a type-level no-op for every
-caller — and becomes the only place the package name appears, with a CI check
-forbidding direct `@opentelemetry/*` imports.
+The Node HTTP server uses SDK request context for the matched route template
+or `unmatched`. A single valid W3C version 00 `traceparent` adds `trace_id`,
+`parent_span_id` and `trace_flags` to that request. The server ignores
+baggage and tracestate. HTTP diagnostics omit query strings, raw path
+parameters and exception details.
 
 ## Recorded divergences
 
