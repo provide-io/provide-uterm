@@ -2,26 +2,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Surgical mutmut-killer tests for ``PromptDetector._compile_patterns``.
-
-The default :func:`test_compile_patterns_*` tests in ``test_detector.py``
-exercise success / fail paths but don't assert on the logger calls or the
-exact shape of the internal ``failed_patterns`` diagnostic dict — both of
-which carry a high density of mutmut mutations (logger arg reordering,
-dict key renaming, sentinel-value swaps, ``re.MULTILINE`` flag drops, etc.).
-
-Tests here observe those internals via ``caplog`` and via patching the
-detector's bound ``failed_patterns`` capture point. Tests are intentionally
-focused on observable consequences of each mutation rather than reading
-implementation lines, so they stay valid through reasonable refactors.
-"""
+"""Check detector compilation, public failure details and emitted log events."""
 
 from __future__ import annotations
 
 import logging
 import re
-from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -118,49 +104,28 @@ class TestCompilePatternsLogging:
 
 
 class TestCompilePatternsFailedShape:
-    """The ``failed_patterns`` list is a private diagnostic; assert its shape.
-
-    Patch the module-level ``logger.error`` to capture the structured payload
-    passed to the summary log, then inspect the dict shape directly.
-    """
-
-    @staticmethod
-    def _capture_failed(patterns: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        captured: list[list[dict[str, Any]]] = []
-        original_error = logging.getLogger("provide.uterm.detection.detector").error
-
-        def tap(msg: str, *args: Any, **kwargs: Any) -> None:
-            # pattern_compile_failures count=N failed=[{...}, {...}]
-            # args[1] is the failed-patterns list when the format string is
-            # "count=%d failed=%s"
-            if "pattern_compile_failures" in msg and args and len(args) >= 2 and isinstance(args[1], list):
-                captured.append(args[1])
-            original_error(msg, *args, **kwargs)
-
-        with patch.object(logging.getLogger("provide.uterm.detection.detector"), "error", side_effect=tap):
-            PromptDetector(patterns)
-        return captured[0] if captured else []
+    """Read failure details from the detector independently of the logging backend."""
 
     def test_bad_regex_entry_uses_id_key(self) -> None:
-        failed = self._capture_failed([{"id": "rx.bad", "regex": "[broken"}])
+        failed = PromptDetector([{"id": "rx.bad", "regex": "[broken"}]).compile_failures
         assert failed and "id" in failed[0]
         assert failed[0]["id"] == "rx.bad"
 
     def test_bad_regex_entry_uses_error_key(self) -> None:
-        failed = self._capture_failed([{"id": "rx.bad", "regex": "[broken"}])
+        failed = PromptDetector([{"id": "rx.bad", "regex": "[broken"}]).compile_failures
         assert failed and "error" in failed[0]
         # Real re.error message; just confirm it's non-empty.
         assert failed[0]["error"]
 
     def test_bad_regex_entry_default_id_is_unknown(self) -> None:
         """Pattern lacking an ``id`` field gets id='unknown' in the failed entry."""
-        failed = self._capture_failed([{"regex": "[broken"}])  # no "id"
+        failed = PromptDetector([{"regex": "[broken"}]).compile_failures  # no "id"
         assert failed
         assert failed[0]["id"] == "unknown"
 
     def test_missing_regex_key_default_error_describes_key(self) -> None:
         """Missing-regex-key entry surfaces the missing key in its error string."""
-        failed = self._capture_failed([{"id": "n.regex"}])
+        failed = PromptDetector([{"id": "n.regex"}]).compile_failures
         assert failed
         # The error string is f"Missing key: {e}" where e is the KeyError on 'regex'.
         assert "regex" in failed[0]["error"]
