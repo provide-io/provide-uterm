@@ -50,7 +50,11 @@ public static class ServerFactory
         string? frontendDir = null)
     {
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
-        SettingSupport.Require(cfg.Unserved, (message, fields) => log.Warn(message, fields));
+        SettingSupport.Require(cfg.Unserved, (message, fields) =>
+        {
+            fields.Remove("session_id");
+            log.Warn(message, fields);
+        });
         var devToken = StartupAuth.Prepare(cfg);
         StartupProfile.Require(cfg);
         GatewayLogins.Require(cfg);
@@ -66,8 +70,8 @@ public static class ServerFactory
 
         var audit = new Audit.AuditTrail { Now = serverClock.Wall };
         IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
-            ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message), Audit = audit }
-            : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message), Audit = audit };
+            ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(ServerDiagnostics.Category(message)), Audit = audit }
+            : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(ServerDiagnostics.Category(message)), Audit = audit };
         var telemetryLog = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.telemetry");
         var hub = new TermHub(new TermHubConfig
         {
@@ -82,21 +86,11 @@ public static class ServerFactory
             RestAcquireRateLimitPerSec = cfg.RestAcquireRateLimitPerSec,
             RestSendRateLimitPerSec = cfg.RestSendRateLimitPerSec,
             OnMetric = metrics.Increment,
-            OnTelemetryEvent = (eventType, workerId, principal, role, metadata) =>
-            {
-                var attrs = new Dictionary<string, object?> { ["worker_id"] = workerId };
-                if (principal != null) attrs["principal"] = principal;
-                if (role != null) attrs["role"] = role;
-                if (metadata != null)
-                {
-                    foreach (var kv in metadata) attrs[kv.Key] = kv.Value;
-                }
-                telemetryLog.Info(eventType, attrs);
-            },
+            OnTelemetryEvent = (eventType, _, _, _, metadata) => ServerDiagnostics.Event(telemetryLog, eventType, metadata),
             // The same one-parser mapping the webhook manager's OnLog uses below:
             // Levels.Parse reads debug/warn/warning/error and falls back to Info.
             OnLog = (level, message) =>
-                log.Log(Provide.Telemetry.Levels.Parse(level), message),
+                log.Log(Provide.Telemetry.Levels.Parse(level), ServerDiagnostics.Category(message)),
         });
         var registry = new InMemorySessionRegistry(cfg.Sessions, cfg.Recording.EnabledByDefault);
         graphicalTargets ??= SeedGraphicalTargets(cfg);
@@ -131,7 +125,7 @@ public static class ServerFactory
                 // back to Info for anything unrecognised, which is what the
                 // chain's final else did.
                 OnLog = (level, message) =>
-                    log.Log(Provide.Telemetry.Levels.Parse(level), message),
+                    log.Log(Provide.Telemetry.Levels.Parse(level), ServerDiagnostics.Category(message)),
             },
             cfg.Security.EgressProxyUrl);
         var profiles = new FileProfileStore(cfg.Profiles.Directory);

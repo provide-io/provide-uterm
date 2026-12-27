@@ -87,7 +87,7 @@ public static class FileIo
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Warn("others_may_use_private_file", new Dictionary<string, object?> { ["path"] = path, ["error"] = ex.Message });
+            Log.Warn("others_may_use_private_file", new Dictionary<string, object?> { ["error"] = ex.GetType().Name });
         }
     }
 

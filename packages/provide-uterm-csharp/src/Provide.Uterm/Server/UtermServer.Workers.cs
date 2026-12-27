@@ -35,7 +35,6 @@ public sealed partial class UtermServer
         string sessionId, SessionDefinition def, CancellationToken cancellationToken = default)
     {
         using var span = Provide.Telemetry.Tracing.GetTracer("provide.uterm.server").StartSpan("ActivateSession");
-        span.SetAttribute("session_id", sessionId);
         span.SetAttribute("connector_type", def.ConnectorType);
 
         var made = HostedSessionFor(sessionId, def);

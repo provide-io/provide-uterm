@@ -317,7 +317,6 @@ public sealed partial class UtermServer
         FanoutLog.Error("fanout_create_group_failed", new Dictionary<string, object?>
         {
             ["error_type"] = ex.GetType().Name,
-            ["error"] = ex.Message,
         });
         return Results.Text("Internal Server Error", "text/plain", statusCode: 500);
     }

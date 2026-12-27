@@ -121,7 +121,6 @@ public sealed partial class UtermServer
         {
             RecordingLog.Error("session_recording_failed", new Dictionary<string, object?>
             {
-                ["session_id"] = sessionId,
                 ["entries"] = entries.Count,
                 ["error"] = error.GetType().Name,
             });

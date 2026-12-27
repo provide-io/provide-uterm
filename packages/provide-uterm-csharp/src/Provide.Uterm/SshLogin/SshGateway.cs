@@ -14,7 +14,6 @@ using Microsoft.DevTunnels.Ssh.Events;
 using Microsoft.DevTunnels.Ssh.IO;
 using Microsoft.DevTunnels.Ssh.Messages;
 using Microsoft.DevTunnels.Ssh.Services;
-using Provide.Uterm.Audit;
 
 namespace Provide.Uterm.SshLogin;
 
@@ -108,7 +107,7 @@ internal sealed class SshGateway(ServerClient server, GatewayKeys keys, GatewayT
 
             if (!_doorway.Come(address))
             {
-                ServerClient.Warn("gateway_too_many_connections", "address", address);
+                Log.Warn("gateway_too_many_connections");
                 return;
             }
 
@@ -235,7 +234,7 @@ internal sealed class GatewayConnection
     private void CloseUnlessLoggedIn()
     {
         if (IsLoggedIn) return;
-        SshGateway.Log.Info("gateway_not_logged_in", new Dictionary<string, object?> { ["address"] = _address });
+        SshGateway.Log.Info("gateway_not_logged_in");
         _client.Close();
     }
 
@@ -263,9 +262,7 @@ internal sealed class GatewayConnection
             _userName = offered.Username ?? "";
             _fingerprint = fingerprint;
             _loggedIn();
-            SshGateway.Log.Info(
-                "gateway_logged_in",
-                new Dictionary<string, object?> { ["fingerprint"] = AuditTrail.LegibleFingerprints(fingerprint), ["address"] = _address });
+            SshGateway.Log.Info("gateway_logged_in");
         }
 
         return Somebody;

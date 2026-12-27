@@ -128,8 +128,6 @@ public sealed partial class UtermServer
         {
             GuiLog.Info("gui_vnc_denied", new Dictionary<string, object?>
             {
-                ["worker_id"] = workerId,
-                ["hijack_id"] = hijackId,
                 ["reason"] = refusal,
             });
             // The viewer has to process the upgrade and the close together.
@@ -163,9 +161,7 @@ public sealed partial class UtermServer
                 // The caller named a target id, not a host: what is wrong with it is logged.
                 GuiLog.Info("gui_vnc_upstream_unavailable", new Dictionary<string, object?>
                 {
-                    ["worker_id"] = workerId,
-                    ["target"] = ctx.Request.Query["target_id"].ToString(),
-                    ["error"] = unavailable.Message,
+                    ["error"] = unavailable.GetType().Name,
                 });
                 await WebSocketCloseHandler.CloseAndTerminateAsync(ws, UpstreamUnavailable, "upstream unavailable", ViewerCloseGrace)
                     .ConfigureAwait(false);

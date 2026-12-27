@@ -283,7 +283,6 @@ public sealed partial class UtermServer
 
         RecordingLog.Warn("session_recording_full", new Dictionary<string, object?>
         {
-            ["session_id"] = sessionId,
             ["max_bytes"] = most,
         });
         return false;
@@ -307,10 +306,7 @@ public sealed partial class UtermServer
     /// <summary>A write outlived its session: retire whatever it left under the id.</summary>
     private async Task DiscardStaleWriteAsync(string sessionId)
     {
-        RecordingLog.Error("session_recording_stale_write_discarded", new Dictionary<string, object?>
-        {
-            ["session_id"] = sessionId,
-        });
+        RecordingLog.Error("session_recording_stale_write_discarded");
         lock (_recordingInstances)
         {
             if (_recordingInstances.TryGetValue(sessionId, out var entry)
@@ -345,13 +341,13 @@ public sealed partial class UtermServer
                 var end = _recording.EndSessionAsync(sessionId);
                 if (!await CompletesWithinAsync(end, RemovalStopTimeout).ConfigureAwait(false))
                 {
-                    LogStopTimedOut(sessionId, "end_session");
+                    LogStopTimedOut("end_session");
                 }
             }
 
             if (!gated)
             {
-                LogStopTimedOut(sessionId, "recording_gate");
+                LogStopTimedOut("recording_gate");
             }
 
             await _recording.RetireSessionAsync(sessionId).ConfigureAwait(false);
@@ -378,10 +374,9 @@ public sealed partial class UtermServer
         return first == task;
     }
 
-    private static void LogStopTimedOut(string sessionId, string waitingOn) =>
+    private static void LogStopTimedOut(string waitingOn) =>
         RecordingLog.Error("session_removal_stop_timed_out", new Dictionary<string, object?>
         {
-            ["session_id"] = sessionId,
             ["waiting_on"] = waitingOn,
             ["timeout_s"] = RemovalStopTimeout.TotalSeconds,
         });
