@@ -146,14 +146,14 @@ class HijackableMixin:
                     if on_stuck is not None:
                         try:
                             await on_stuck()
-                        except Exception as exc:  # pragma: no cover
-                            logger.warning("watchdog on_stuck callback raised: %s", exc, exc_info=True)
+                        except Exception:
+                            logger.warning("watchdog_callback_failed")
                     # Reset so we don't spam if reconnect is slow
                     self.note_progress()
                 except asyncio.CancelledError:  # pragma: no cover
                     raise
-                except Exception:  # pragma: no cover
-                    logger.warning("watchdog loop error", exc_info=True)
+                except Exception:
+                    logger.warning("watchdog_loop_failed")
                     continue
 
         self._watchdog_task = asyncio.create_task(_loop())

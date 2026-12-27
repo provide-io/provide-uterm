@@ -366,6 +366,25 @@ class TestHijackableMixinBranches:
         await worker.stop_watchdog()
         on_stuck.assert_awaited()
 
+    @pytest.mark.usefixtures("capture_telemetry_events")
+    async def test_watchdog_reports_failures_without_callback_details(self, caplog: pytest.LogCaptureFixture) -> None:
+        worker = self._worker()
+        called = asyncio.Event()
+
+        async def failed() -> None:
+            called.set()
+            raise RuntimeError("private-callback-detail")
+
+        with patch.object(worker, "note_progress", side_effect=ValueError("private-progress-detail")):
+            worker.start_watchdog(stuck_timeout_s=0, check_interval_s=0, on_stuck=failed)
+            try:
+                await asyncio.wait_for(called.wait(), timeout=5)
+            finally:
+                await worker.stop_watchdog()
+        records = [r for r in caplog.records if r.name == "provide.uterm.bridge.base"]
+        assert [r.getMessage() for r in records] == ["watchdog_callback_failed", "watchdog_loop_failed"]
+        assert all(r.exc_info is None for r in records)
+
     async def test_watchdog_continues_when_within_timeout(self) -> None:
         """Line 143-145: idle is below the timeout → the loop continues, no fire."""
         worker = self._worker()

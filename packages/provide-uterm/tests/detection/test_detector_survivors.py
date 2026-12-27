@@ -18,7 +18,9 @@ mutations whose only observability is the structured-log payload.
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -103,87 +105,41 @@ class TestCompileFailuresShape:
         assert failures[0]["id"] == "unknown"
 
 
-class TestCompileFailuresLogPayload:
-    """The structured-log payload for compile failures.
+def test_compile_details_stay_in_the_detector(caplog: pytest.LogCaptureFixture) -> None:
+    corpus = Path(__file__).resolve().parents[3] / "provide-uterm-ts/testdata/detector_golden.json"
+    failures = json.loads(corpus.read_text())["compile"]["lenient_failures"]
+    patterns = [
+        {"id": "good", "regex": "Command"},
+        {"id": "bad", "regex": "unclosed ("},
+        {"id": "missing", "input_type": "line"},
+        {"regex": "[unclosed"},
+    ]
+    with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
+        detector = PromptDetector(patterns)
+    assert list(detector.compile_failures) == failures
+    records = [r for r in caplog.records if r.getMessage().startswith("pattern_compile_")]
+    assert [r.getMessage() for r in records] == [
+        "pattern_compile_start count=4",
+        "pattern_compile_ok index=0",
+        "pattern_compile_failed index=1",
+        "pattern_compile_invalid_structure index=2",
+        "pattern_compile_failed index=3",
+        "pattern_compile_complete succeeded=1 failed=3",
+        "pattern_compile_failures count=3",
+    ]
+    assert all(r.exc_info is None for r in records)
 
-    The ``pattern_compile_failures`` ERROR log emits a list of
-    ``{"id", "error"}`` dicts. Mutants 135/137 rename the ``error``
-    default to None / drop kwarg; 140/141 do case folds.
-    """
 
-    def test_failures_log_uses_error_field_from_entry(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets _compile_patterns mutants 135/137/140/141."""
-        with caplog.at_level(logging.ERROR, logger="provide.uterm.detection.detector"):
-            PromptDetector([{"id": "x", "regex": "[bad"}])
-        records = [r for r in caplog.records if "pattern_compile_failures" in r.getMessage()]
-        assert records
-        # The log uses %s formatting; the rendered list of dicts must
-        # contain the real error string, not "unknown error" / "None" /
-        # case-folded variants.
-        rendered = records[0].getMessage()
-        # The real re.error message includes "unclosed" or similar — never the
-        # mutant defaults.
-        assert "unknown error" not in rendered
-        assert "UNKNOWN ERROR" not in rendered
-
-
-class TestCompilePatternsDebugLogIdDefault:
-    """Compile-time DEBUG log uses ``pattern.get("id", "unknown")``.
-
-    When a pattern omits its ``id`` key, the log emits the literal
-    "unknown" sentinel. Mutants 24/26 swap the default to None / drop
-    kwarg; 29/30 change the sentinel string (XX-wrap / case fold).
-
-    Same family also lives on the failed-path (mutants 65/67/70/71) and
-    KeyError-path (mutants 90/92/95/96) logs.
-    """
-
-    def test_success_log_id_default_is_lowercase_unknown(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets _compile_patterns mutants 24/26/29/30."""
-        with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
-            PromptDetector([{"regex": r"x"}])  # valid regex, no id
-        ok_logs = [r for r in caplog.records if "pattern_compile_ok" in r.getMessage()]
-        assert ok_logs
-        msg = ok_logs[0].getMessage()
-        assert "pattern_id=unknown" in msg
-
-    def test_failed_log_id_default_is_lowercase_unknown(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets _compile_patterns mutants 65/67/70/71. Also kills
-        mutants 57/79 — ``str(e) → None`` / ``str(None)`` for the
-        ``error=%s`` arg.
-        """
-        with caplog.at_level(logging.ERROR, logger="provide.uterm.detection.detector"):
-            PromptDetector([{"regex": "[bad"}])  # bad regex, no id
-        failed_logs = [r for r in caplog.records if "pattern_compile_failed" in r.getMessage()]
-        assert failed_logs
-        msg = failed_logs[0].getMessage()
-        assert "pattern_id=unknown" in msg
-        # The error=%s arg renders the real re.error message — not "None".
-        assert "error=None" not in msg
-
-    def test_keyerror_log_id_default_is_lowercase_unknown(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets _compile_patterns mutants 90/92/95/96. Also kills
-        mutants 83/97 — ``str(e) → None`` / ``str(None)`` for the
-        ``missing_key=%s`` arg.
-        """
-        with caplog.at_level(logging.ERROR, logger="provide.uterm.detection.detector"):
-            PromptDetector([{}])  # no regex, no id
-        invalid_logs = [r for r in caplog.records if "pattern_compile_invalid_structure" in r.getMessage()]
-        assert invalid_logs
-        msg = invalid_logs[0].getMessage()
-        assert "pattern_id=unknown" in msg
-        # The missing_key=%s arg renders the real KeyError repr — not "None".
-        assert "missing_key=None" not in msg
-
-    def test_failed_log_regex_default_is_empty_string(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets _compile_patterns mutants 73/75/78 — the failed-path
-        log's ``regex=%s`` arg with ``pattern.get("regex", "")`` default.
-
-        ONLY reachable when the pattern has a regex key (so the re.error
-        branch fires) — but the original default is unobservable here
-        because the key is always present. EQUIV. Documented for
-        completeness."""
-        pytest.skip("regex default unreachable on the re.error branch — EQUIV")
+@pytest.mark.parametrize(
+    ("pattern", "event"),
+    [({"regex": "x"}, "ok"), ({"regex": "[bad"}, "failed"), ({}, "invalid_structure")],
+)
+def test_rules_without_ids_are_located_by_index(
+    pattern: dict[str, str], event: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
+        PromptDetector([pattern])
+    assert f"pattern_compile_{event} index=0" in caplog.messages
 
 
 class TestStrictModeErrorSummary:

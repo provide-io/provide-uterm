@@ -58,11 +58,13 @@ def compile_patterns(detector: PatternDetector) -> list[tuple[re.Pattern[str], d
 
     logger.info("pattern_compile_start count=%d", len(detector._patterns))
 
-    for pattern in detector._patterns:
+    # Configuration and compiler exceptions can contain private text. Keep
+    # the details in compile_failures and identify the rule by position here.
+    for index, pattern in enumerate(detector._patterns):
         try:
             regex = re.compile(pattern["regex"], re.MULTILINE)
             compiled.append((regex, pattern))
-            logger.debug("pattern_compile_ok pattern_id=%s", pattern.get("id", "unknown"))
+            logger.debug("pattern_compile_ok index=%d", index)
         except re.error as e:
             # Pattern compilation failed - emit diagnostic.
             # Reaching ``re.error`` means ``pattern["regex"]`` was successfully
@@ -76,20 +78,11 @@ def compile_patterns(detector: PatternDetector) -> list[tuple[re.Pattern[str], d
                     "error": str(e),
                 }
             )
-            logger.exception(
-                "pattern_compile_failed pattern_id=%s regex=%s error=%s",
-                pattern.get("id", "unknown"),
-                regex_value,
-                str(e),
-            )
+            logger.error("pattern_compile_failed index=%d", index)
             continue
         except KeyError as e:
             # Pattern missing required 'regex' key
-            logger.exception(
-                "pattern_compile_invalid_structure pattern_id=%s missing_key=%s",
-                pattern.get("id", "unknown"),
-                str(e),
-            )
+            logger.error("pattern_compile_invalid_structure index=%d", index)
             failed_patterns.append(
                 {
                     "id": pattern.get("id", "unknown"),
@@ -101,14 +94,7 @@ def compile_patterns(detector: PatternDetector) -> list[tuple[re.Pattern[str], d
     logger.info("pattern_compile_complete succeeded=%d failed=%d", len(compiled), len(failed_patterns))
 
     if failed_patterns:
-        # Every entry appended above carries both ``id`` and ``error`` keys
-        # (set on both the ``re.error`` and ``KeyError`` branches), so direct
-        # indexing is correct and leaves no dead ``.get`` default to mutate.
-        logger.error(
-            "pattern_compile_failures count=%d failed=%s",
-            len(failed_patterns),
-            [{"id": p["id"], "error": p["error"]} for p in failed_patterns],
-        )
+        logger.error("pattern_compile_failures count=%d", len(failed_patterns))
         detector._compile_failures = failed_patterns
         if detector._strict:
             summary = ", ".join(f"{p['id']}: {p['error']}" for p in failed_patterns)

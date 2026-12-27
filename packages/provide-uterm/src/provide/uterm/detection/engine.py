@@ -140,7 +140,7 @@ class DetectionEngine:
                 prompt_id = detection.prompt_id if detection else None
                 self._screen_saver.save_screen(snapshot, prompt_id=prompt_id)
             except Exception:
-                logger.warning("Screen saver failed; detection continues", exc_info=True)
+                logger.warning("screen_saver_failed")
 
         if detection is not None:
             detection.is_idle = is_idle
@@ -150,7 +150,7 @@ class DetectionEngine:
             try:
                 await hook(snapshot, detection, buffer, is_idle)
             except Exception:
-                logger.warning("Hook %r raised; continuing", hook, exc_info=True)
+                logger.warning("detection_hook_failed")
 
         return detection
 

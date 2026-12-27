@@ -60,27 +60,23 @@ class TestCompilePatternsLogging:
             PromptDetector(patterns)
         ok_logs = [r for r in caplog.records if "pattern_compile_ok" in r.getMessage()]
         assert len(ok_logs) == 2, f"expected 2 pattern_compile_ok records, got {len(ok_logs)}"
-        ok_msgs = "\n".join(r.getMessage() for r in ok_logs)
-        assert "pA" in ok_msgs
-        assert "pB" in ok_msgs
+        assert [r.getMessage() for r in ok_logs] == ["pattern_compile_ok index=0", "pattern_compile_ok index=1"]
 
-    def test_failed_log_carries_pattern_id_and_regex(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_failed_log_identifies_the_rule_by_position(self, caplog: pytest.LogCaptureFixture) -> None:
         patterns = [{"id": "broken.x", "regex": "[unclosed"}]
         with caplog.at_level(logging.ERROR, logger="provide.uterm.detection.detector"):
             PromptDetector(patterns)
         failures = [r for r in caplog.records if "pattern_compile_failed" in r.getMessage()]
         assert failures, "expected a pattern_compile_failed log"
-        msg = failures[0].getMessage()
-        assert "broken.x" in msg, f"failed log did not include pattern id 'broken.x': {msg!r}"
-        assert "[unclosed" in msg, f"failed log did not include the regex string: {msg!r}"
+        assert failures[0].getMessage() == "pattern_compile_failed index=0"
 
-    def test_invalid_structure_log_carries_missing_key(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_invalid_structure_log_carries_the_index(self, caplog: pytest.LogCaptureFixture) -> None:
         patterns = [{"id": "no.regex"}]  # KeyError on pattern["regex"]
         with caplog.at_level(logging.ERROR, logger="provide.uterm.detection.detector"):
             PromptDetector(patterns)
         invalid = [r for r in caplog.records if "pattern_compile_invalid_structure" in r.getMessage()]
         assert invalid, "expected pattern_compile_invalid_structure log"
-        assert "no.regex" in invalid[0].getMessage()
+        assert invalid[0].getMessage() == "pattern_compile_invalid_structure index=0"
 
     def test_failures_summary_log_only_on_failures(self, caplog: pytest.LogCaptureFixture) -> None:
         """``pattern_compile_failures`` ERROR is only emitted when at least one pattern failed."""
