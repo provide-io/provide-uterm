@@ -535,12 +535,15 @@ async def test_a_webhook_is_listed_without_the_credentials_in_its_url() -> None:
 
 
 @pytest.mark.parametrize("error", [TimeoutError, RuntimeError])
-async def test_a_failed_delivery_is_logged_without_the_credentials(
+async def test_a_failed_delivery_is_logged_without_the_destination(
     error: type[Exception], caplog: pytest.LogCaptureFixture
 ) -> None:
     async def fetch(url: str, **_options: Any) -> None:
         raise error(f"cannot load: {url}")
 
     await _deliver_webhook(_HOOK, {}, None, _fetch=fetch)
-    assert f"url={_SHOWN}" in caplog.text
+    event = "webhook_delivery_timeout" if error is TimeoutError else "webhook_delivery_error"
+    assert event in caplog.text
+    assert "url=" not in caplog.text
+    assert "example.com" not in caplog.text
     assert _PASSWORD not in caplog.text
