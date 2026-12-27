@@ -62,12 +62,17 @@ def test_a_refused_database_url_is_repeated_nowhere(scheme: str, caplog: pytest.
     assert PASSWORD not in _everything_said_by(refused.value) + caplog.text
 
 
-def test_startup_names_the_file_the_database_is_in(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_startup_uses_the_decoded_database_path_without_logging_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     config = default_server_config()
     config.control_plane.backend = "sqlite"
     config.control_plane.database_url = f"sqlite://{tmp_path}/control%20plane.db?key={PASSWORD}"
-    create_server_app(config, api_only=True)
-    assert f"persisted to {tmp_path}/control plane.db. " in caplog.text
+    with TestClient(create_server_app(config, api_only=True)):
+        assert (tmp_path / "control plane.db").is_file()
+    assert "server.durability.sqlite" in caplog.text
+    assert "control plane.db" not in caplog.text
+    assert "control%20plane.db" not in caplog.text
     assert PASSWORD not in caplog.text
 
 
