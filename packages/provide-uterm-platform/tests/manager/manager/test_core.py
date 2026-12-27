@@ -194,6 +194,18 @@ class TestStatePersistence:
         # Parent dir doesn't exist - should not raise
         manager._write_state({"test": True})
 
+    def test_failed_serialization_preserves_last_save_and_removes_partial_file(self, manager, tmp_path):
+        state = Path(manager.state_file)
+        manager._write_state({"desired_agents": 3})
+        saved = state.read_bytes()
+        before = set(tmp_path.iterdir())
+
+        # The encoder fails after the temporary file has received part of the update.
+        manager._write_state({"desired_agents": 4, "agents": {"bad": object()}})
+
+        assert state.read_bytes() == saved
+        assert set(tmp_path.iterdir()) == before
+
 
 class TestDelegation:
     @pytest.mark.asyncio
