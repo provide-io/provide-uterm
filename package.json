@@ -31,7 +31,10 @@
     "fix:app": "npm run fix --workspace=packages/provide-uterm-app"
   },
   "devDependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-web-links": "0.11.0",
     "json-schema-to-typescript": "^16.0.0",
+    "playwright-xterm": "npm:@xterm/xterm@6.0.0",
     "wrangler": "4.177.0"
   },
   "overrides": {
