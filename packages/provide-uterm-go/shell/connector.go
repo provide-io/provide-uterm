@@ -16,8 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -185,7 +184,7 @@ func (c *UshellConnector) run(ctx context.Context, data string, show func(text s
 	}
 	c.mu.Unlock()
 
-	logger := ptel.GetLogger(ctx, "provide.uterm.shell")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.shell")
 	for _, line := range completed {
 		logger.Debug("dispatch")
 		if line == string(ctrlC) {

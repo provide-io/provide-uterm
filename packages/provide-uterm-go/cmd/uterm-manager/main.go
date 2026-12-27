@@ -19,8 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/manager"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
@@ -50,7 +49,7 @@ func main() {
 	parseArgs(&cfg, os.Args[1:])
 
 	if err := run(cfg); err != nil {
-		ptel.GetLogger(context.Background(), "provide.uterm.manager").Error("swarm_manager_failed")
+		diagnostics.GetLogger(context.Background(), "provide.uterm.manager").Error("swarm_manager_failed")
 		os.Exit(1)
 	}
 }
@@ -59,7 +58,7 @@ func main() {
 // auto-shutdown) ends it, mirroring AgentManager.run. The workers end with it, and the
 // fleet is written down for the next start.
 func run(cfg manager.ManagerConfig) error {
-	logger := ptel.GetLogger(context.Background(), "provide.uterm.manager")
+	logger := diagnostics.GetLogger(context.Background(), "provide.uterm.manager")
 	s, handler, err := manager.CreateManagerApp(cfg, manager.AppOptions{})
 	if err != nil {
 		return err

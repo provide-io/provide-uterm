@@ -209,7 +209,10 @@ func TestATrailOutlivesItsChain(t *testing.T) {
 	trail.Record(Event{Action: "session.create"})
 	store.err = errors.New("the disk is gone")
 	trail.KeepHead(store, time.Hour)()
-	for _, want := range []string{"action=session.create principal", "audit_chain_append_failed action=session.create", "the disk is gone"} {
+	if strings.Contains(log.String(), "the disk is gone") {
+		t.Error("logged a checkpoint error verbatim")
+	}
+	for _, want := range []string{"action=session.create principal", "audit_chain_append_failed failed=true", "audit_head_checkpoint_error failed=true"} {
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("no %q in\n%s", want, log.String())
 		}

@@ -19,7 +19,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // Capture frame channel identifiers. Port of capture.py CHANNEL_* constants.
@@ -302,7 +302,7 @@ func (s *CaptureSocket) handleConn(r io.Reader, peerPid int) {
 			// Hostile/corrupt producer: refuse to allocate for one frame. Drop
 			// the connection rather than read the body — checking BEFORE the
 			// body read is what prevents the OOM.
-			ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+			diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 				"capture_frame_too_large", "length", length, "cap", maxFrameBytes)
 			return
 		}
@@ -330,7 +330,7 @@ func (s *CaptureSocket) enqueue(frame CaptureFrame) {
 	default:
 	}
 	s.queue <- frame
-	ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+	diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 		"capture_backpressure_drop_oldest", "maxsize", s.queueCap)
 }
 

@@ -17,12 +17,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"golang.org/x/crypto/ssh"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gateway"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sshkeytext"
 )
 
@@ -82,7 +81,7 @@ func (g *Gateway) Serve(ctx context.Context, listener net.Listener) error {
 			return err
 		case err != nil:
 			// Too many open files, say, which passes.
-			ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_accept_failed")
+			diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_accept_failed")
 			select {
 			case <-ctx.Done():
 			case <-time.After(acceptAgain):
@@ -98,7 +97,7 @@ func (g *Gateway) receive(ctx context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	address := addressOf(conn.RemoteAddr())
 	if !g.doorway.come(address) {
-		ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_too_many_connections")
+		diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_too_many_connections")
 		return
 	}
 	waiting := true
@@ -110,14 +109,14 @@ func (g *Gateway) receive(ctx context.Context, conn net.Conn) {
 	_ = conn.SetDeadline(time.Now().Add(g.login))
 	client, channels, requests, err := ssh.NewServerConn(conn, g.config(ctx, conn, address))
 	if err != nil {
-		ptel.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_not_logged_in")
+		diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_not_logged_in")
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
 	g.doorway.loggedIn(address)
 	waiting = false
 	visitor := Visitor{Fingerprint: client.Permissions.Extensions[fingerprintOf], Address: address.String()}
-	ptel.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_logged_in")
+	diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_logged_in")
 
 	go ssh.DiscardRequests(requests) // which refuses all of them: no forwarding
 	go g.keepAlive(ctx, client)
@@ -265,7 +264,7 @@ func (c *connection) shell(ctx context.Context, offered ssh.NewChannel) {
 			var one variable
 			done = ssh.Unmarshal(request.Payload, &one) == nil
 			if !c.takes(one.Name, one.Value) {
-				ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_too_much_environment")
+				diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_too_much_environment")
 				_ = c.client.Close()
 				return
 			}

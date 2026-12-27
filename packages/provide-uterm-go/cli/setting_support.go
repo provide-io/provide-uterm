@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"reflect"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -48,10 +49,10 @@ func eachSetting(config, byDefault reflect.Value, prefix, of string, visit func(
 // of these settings are credentials.
 func tellOfUnservedSettings(cfg *serverconfig.UtermServerConfig, logger *slog.Logger) {
 	eachSetting(reflect.ValueOf(*cfg), reflect.ValueOf(*serverconfig.DefaultServerConfig()), "", "",
-		func(name, of string, value, usual reflect.Value) {
+		func(name, _ string, value, usual reflect.Value) {
 			support := settingSupports[name]
 			if support.handling == settingWarned && !reflect.DeepEqual(value.Interface(), usual.Interface()) {
-				logger.Warn("setting_without_effect", "name", name, "reason", support.reason, "entry", of)
+				diagnostics.Protect(logger).Warn("setting_without_effect", "name", diagnostics.Setting(name), "reason", diagnostics.Setting(support.reason))
 			}
 		})
 }

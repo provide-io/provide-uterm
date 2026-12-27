@@ -126,11 +126,7 @@ func TestASettingWithoutEffectIsTold(t *testing.T) {
 			continue
 		}
 		log := said(configured(t, document))
-		entry := `""`
-		if section, _, _ := strings.Cut(name, "."); section == "sessions" || section == "graphical_targets" {
-			entry = "one"
-		}
-		want := []string{"msg=setting_without_effect name=" + name + ` reason="` + support.reason + `" entry=` + entry}
+		want := []string{"msg=setting_without_effect name=" + name + ` reason="` + support.reason + `"`}
 		if !slices.Equal(log, want) {
 			t.Errorf("%s: %q, want %q", name, log, want)
 		}

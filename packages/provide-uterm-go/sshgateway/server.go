@@ -22,12 +22,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gatewaypass"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 const (
@@ -102,7 +101,7 @@ func HTTPClient(caFile string) (*http.Client, error) {
 func Ask(ctx context.Context, client *http.Client, method, address, authorization string, body any) (int, any, error) {
 	status, answer, err := ask(ctx, client, method, address, authorization, body)
 	if err != nil {
-		ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_no_answer")
+		diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_no_answer")
 		return 0, nil, ErrNoAnswer
 	}
 	return status, answer, nil
@@ -221,7 +220,7 @@ func (s *Server) Person(ctx context.Context, visitor Visitor) (*Person, error) {
 }
 
 func noAnswer(event string, status int) error {
-	ptel.GetLogger(context.Background(), "provide.uterm.sshgateway").Warn(event, "status", status)
+	diagnostics.GetLogger(context.Background(), "provide.uterm.sshgateway").Warn(event, "status", status)
 	if status == http.StatusNotFound {
 		return ErrNoSSHLogin
 	}
@@ -272,6 +271,6 @@ func (s *Server) openTerminal(ctx context.Context, visitor Visitor, sessionID st
 			return nil, errNotOpened
 		}
 	}
-	ptel.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_no_terminal")
+	diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Warn("gateway_no_terminal")
 	return nil, ErrNoAnswer
 }

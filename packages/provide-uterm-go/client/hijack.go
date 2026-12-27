@@ -19,10 +19,9 @@ import (
 	"strings"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // DefaultTimeout is the per-request timeout used when none is configured, in
@@ -161,7 +160,7 @@ func (c *HijackClient) doRequest(
 	params url.Values,
 	timeout time.Duration,
 ) (int, any, error) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.client.hijack")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.client.hijack")
 
 	if timeout <= 0 {
 		timeout = c.timeout
@@ -171,21 +170,21 @@ func (c *HijackClient) doRequest(
 
 	fullURL, err := c.buildURL(path, params)
 	if err != nil {
-		return 0, nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 
 	var reader io.Reader
 	if body != nil {
 		encoded, mErr := json.Marshal(body)
 		if mErr != nil {
-			return 0, nil, c.transportError(logger, method, path, mErr)
+			return 0, nil, c.transportError(logger, mErr)
 		}
 		reader = bytes.NewReader(encoded)
 	}
 
 	req, err := http.NewRequestWithContext(reqCtx, method, fullURL, reader)
 	if err != nil {
-		return 0, nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -197,13 +196,13 @@ func (c *HijackClient) doRequest(
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 
 	decoded := decodeBody(raw)
@@ -215,9 +214,7 @@ func (c *HijackClient) doRequest(
 		return resp.StatusCode, decoded, nil
 	}
 
-	logger.Warn("HijackClient request failed",
-		"method", method, "path", path,
-		"status", resp.StatusCode, "body", sanitize(decoded))
+	logger.Warn("HijackClient request failed", "status", resp.StatusCode)
 	return resp.StatusCode, nil, &APIError{
 		StatusCode: resp.StatusCode,
 		Body:       decoded,
@@ -240,9 +237,9 @@ func (c *HijackClient) buildURL(path string, params url.Values) (string, error) 
 // transportError logs and wraps a transport-level failure, matching the
 // Python client's (False, {"error": str(exc)}) fallback. No error repeats the URL, which may
 // hold a password.
-func (c *HijackClient) transportError(logger *slog.Logger, method, path string, err error) *APIError {
+func (c *HijackClient) transportError(logger *slog.Logger, err error) *APIError {
 	said := egress.ErrorText(err)
-	logger.Warn("HijackClient request failed", "method", method, "path", path, "error", said)
+	logger.Warn("HijackClient request failed", "error", err)
 	return &APIError{
 		StatusCode: 0,
 		Transport:  true,

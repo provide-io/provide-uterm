@@ -14,9 +14,8 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // ErrRetriesExhausted is returned when a lost connection could not be made again.
@@ -169,7 +168,7 @@ func (r *ReconnectingTransport) connectWithRetries(ctx context.Context, exhauste
 	host, port, opts := r.host, r.port, r.opts
 	r.mu.Unlock()
 
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.reconnect")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.reconnect")
 	retries := 0
 	for {
 		inner := r.factory()

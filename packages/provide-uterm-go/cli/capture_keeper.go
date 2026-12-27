@@ -10,12 +10,11 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 )
 
@@ -271,7 +270,7 @@ func (r *SessionRegistryImpl) RestoreCaptureSessions(ctx context.Context, socket
 	if !store.Persist() {
 		return
 	}
-	logger := ptel.GetLogger(ctx, "provide.uterm.server.capture_state")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.server.capture_state")
 	for _, rec := range store.LoadLive() {
 		id := rec.SessionID()
 		socket, _ := rec.Definition.ConnectorConfig["socket_path"].(string)

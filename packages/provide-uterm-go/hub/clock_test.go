@@ -53,6 +53,7 @@ func TestOrDefaultClock(t *testing.T) {
 
 func TestLoggerOrDefault(t *testing.T) {
 	l := discardLogger()
-	mustTrue(t, loggerOrDefault(l) == l, "passthrough")
+	protected := loggerOrDefault(l)
+	mustTrue(t, protected != l && loggerOrDefault(protected) == protected, "protect the supplied handler once")
 	mustTrue(t, loggerOrDefault(nil) != nil, "nil -> default")
 }

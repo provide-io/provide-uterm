@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // maxRxBufBytes bounds the unconsumed telnet receive buffer. An upstream that
@@ -79,7 +79,7 @@ func (t *TelnetTransport) resetNegotiation() {
 // Connect opens a telnet connection to host:port and offers WILL BINARY /
 // WILL SGA.
 func (t *TelnetTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.telnet")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.telnet")
 	opts = opts.withDefaults()
 
 	t.mu.Lock()
@@ -137,7 +137,7 @@ func (t *TelnetTransport) hangUp(ctx context.Context, conn net.Conn) {
 	t.mu.Unlock()
 
 	_ = conn.Close()
-	ptel.GetLogger(ctx, "provide.uterm.transports.telnet").Debug("telnet_transport disconnected")
+	diagnostics.GetLogger(ctx, "provide.uterm.transports.telnet").Debug("telnet_transport disconnected")
 }
 
 // Send transmits data after remapping DEL(0x7f)→BS(0x08) and IAC-escaping 0xFF. After one
@@ -279,7 +279,7 @@ func (t *TelnetTransport) SetSize(ctx context.Context, cols, rows int) error {
 // respondToEventsLocked answers negotiation/subnegotiation events. Caller holds
 // t.mu. This is the synchronous-negotiation deviation from Python.
 func (t *TelnetTransport) respondToEventsLocked(ctx context.Context, events []telnetEvent) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.telnet")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.telnet")
 	for _, ev := range events {
 		if ev.kind == evSubneg {
 			t.handleSubnegotiationLocked(ev.payload)

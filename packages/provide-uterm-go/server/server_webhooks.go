@@ -18,10 +18,9 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
@@ -166,7 +165,9 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 		m.now = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
 	if m.logger == nil {
-		m.logger = ptel.GetLogger(context.Background(), "provide.uterm.server.webhooks")
+		m.logger = diagnostics.GetLogger(context.Background(), "provide.uterm.server.webhooks")
+	} else {
+		m.logger = diagnostics.Protect(m.logger)
 	}
 	if m.retryDelays == nil {
 		m.retryDelays = webhookRetryDelays

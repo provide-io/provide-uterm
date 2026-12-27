@@ -15,12 +15,11 @@ import (
 	"strings"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sshkeytext"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
@@ -223,7 +222,7 @@ func (v *visit) stay(ctx context.Context, keys *keyboard, session string) (int, 
 		if attempts > maxReconnects {
 			return 0, ErrNoAnswer
 		}
-		ptel.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_reconnect", "code", int(end.code), "attempt", attempts)
+		diagnostics.GetLogger(ctx, "provide.uterm.sshgateway").Info("gateway_reconnect", "code", int(end.code), "attempt", attempts)
 		if err := v.terminal.say("\r\n" + lost); err != nil {
 			return 0, errLeft
 		}

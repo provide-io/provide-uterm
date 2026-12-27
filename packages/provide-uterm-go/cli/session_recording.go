@@ -18,11 +18,10 @@ import (
 	"time"
 	"unicode"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/redaction"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
@@ -244,10 +243,10 @@ func newSessionRecorder(
 	logger *slog.Logger,
 ) *sessionRecorder {
 	if logger == nil {
-		logger = ptel.GetLogger(context.Background(), "provide.uterm.server.runtime")
+		logger = diagnostics.GetLogger(context.Background(), "provide.uterm.server.runtime")
 	}
 	s := &sessionRecorder{
-		sessionID: sessionID, instance: newRecordingInstance(), store: store, cfg: cfg, detector: detector, logger: logger,
+		sessionID: sessionID, instance: newRecordingInstance(), store: store, cfg: cfg, detector: detector, logger: diagnostics.Protect(logger),
 		readAnnotationKeys: map[string]struct{}{}, snapshotOnlyKeys: map[string]struct{}{},
 		now: time.Now,
 	}

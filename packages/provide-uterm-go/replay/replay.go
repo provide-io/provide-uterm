@@ -18,9 +18,8 @@ import (
 	"strings"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // RebuildRawStream concatenates all "read" event raw bytes from a JSONL log
@@ -89,7 +88,7 @@ func ReplayLog(logPath string, opts ReplayOptions) error {
 		opts.Input = os.Stdin
 	}
 	if opts.Logger == nil {
-		opts.Logger = ptel.GetLogger(context.Background(), "provide.uterm.replay")
+		opts.Logger = diagnostics.GetLogger(context.Background(), "provide.uterm.replay")
 	}
 	if opts.Sleep == nil {
 		opts.Sleep = time.Sleep
@@ -123,7 +122,7 @@ func ReplayLog(logPath string, opts ReplayOptions) error {
 		}
 		var record map[string]any
 		if err := boundedjson.Unmarshal([]byte(line), &record); err != nil {
-			opts.Logger.Warn("replay_log corrupt line skipped", "line", lineno)
+			diagnostics.Protect(opts.Logger).Warn("replay_log corrupt line skipped", "line", lineno)
 			continue
 		}
 		event, _ := record["event"].(string)

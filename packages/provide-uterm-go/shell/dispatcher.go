@@ -12,8 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/render"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
@@ -60,7 +59,7 @@ func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) (result R
 	// server with it.
 	defer func() {
 		if fault := recover(); fault != nil {
-			ptel.GetLogger(ctx, "provide.uterm.shell").Warn(
+			diagnostics.GetLogger(ctx, "provide.uterm.shell").Warn(
 				"ushell_command_failed", "command", cmd, "error", fmt.Sprintf("%T", fault))
 			result = textResult(ErrorMsg(fmt.Sprintf("%s failed: %v", cmd, fault)) + Prompt)
 		}

@@ -19,8 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/redaction"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
@@ -100,7 +99,7 @@ func New(store recording.Store, opts Options) *SessionLogger {
 		opts.BatchSize = 100
 	}
 	if opts.Logger == nil {
-		opts.Logger = ptel.GetLogger(context.Background(), "provide.uterm.sessionlogger")
+		opts.Logger = diagnostics.GetLogger(context.Background(), "provide.uterm.sessionlogger")
 	}
 	return &SessionLogger{
 		store:              store,
@@ -109,7 +108,7 @@ func New(store recording.Store, opts Options) *SessionLogger {
 		redactor:           opts.Redactor,
 		flushInterval:      opts.FlushInterval,
 		batchSize:          opts.BatchSize,
-		logger:             opts.Logger,
+		logger:             diagnostics.Protect(opts.Logger),
 		instance:           opts.Instance,
 	}
 }

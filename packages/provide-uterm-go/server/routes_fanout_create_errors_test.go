@@ -67,7 +67,7 @@ func TestFanoutCreateGroupErrorEchoesOnlyTheRefusal(t *testing.T) {
 			t.Fatalf("fault body leaks %q: %s", leaked, rec.Body.String())
 		}
 	}
-	if !strings.Contains(logs.String(), "fanout_create_group_failed") || !strings.Contains(logs.String(), "db.internal") {
+	if !strings.Contains(logs.String(), "fanout_create_group_failed") || strings.Contains(logs.String(), "db.internal") || !strings.Contains(logs.String(), "failed=true") {
 		t.Fatalf("fault not logged: %s", logs.String())
 	}
 }

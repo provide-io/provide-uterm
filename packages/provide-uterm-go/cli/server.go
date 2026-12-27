@@ -24,6 +24,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/bootstrap"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -167,7 +168,7 @@ func buildServerFromConfig(
 	if err := setupTelemetry(); err != nil {
 		return nil, err
 	}
-	logger := ptel.GetLogger(ctx, "provide.uterm")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm")
 	tellOfUnservedSettings(cfg, logger)
 
 	apiKeys := serverauth.NewApiKeyStore()
@@ -283,7 +284,7 @@ func buildServerFromConfig(
 	// PAM capture sessions kept across a restart ([session_persistence]):
 	// re-created now, after the migration and before the auto_start sessions
 	// come up with them, each socket confined as PAM confines it.
-	captureState, err := capturestate.Build(cfg, ptel.GetLogger(ctx, "provide.uterm.server.capture_state"))
+	captureState, err := capturestate.Build(cfg, diagnostics.GetLogger(ctx, "provide.uterm.server.capture_state"))
 	if err != nil {
 		_ = engine.Close(ctx)
 		return nil, err

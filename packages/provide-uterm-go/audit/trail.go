@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // HeadStore keeps the head of the chain where whoever can write to the log
@@ -68,7 +69,7 @@ func (t *Trail) Record(e Event) {
 		return
 	}
 	if err := t.chain.Append(e); err != nil {
-		t.logger.Warn("audit_chain_append_failed", "action", e.Action, "error", err)
+		diagnostics.Protect(t.logger).Warn("audit_chain_append_failed", "action", e.Action, "error", err)
 	}
 }
 
@@ -99,15 +100,15 @@ func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Cl
 	if err == nil {
 		var failed error
 		if torn, failed = mend(path, tornRecord(checkpoint)); failed != nil {
-			t.logger.Warn("audit_chain_not_mended", "error", failed)
+			diagnostics.Protect(t.logger).Warn("audit_chain_not_mended", "error", failed)
 		}
 	}
 	if torn != nil {
-		t.logger.Warn("audit_chain_torn_record_cut", "bytes", len(torn), "reason", "the last run did not shut down cleanly")
+		diagnostics.Protect(t.logger).Warn("audit_chain_torn_record_cut", "bytes", len(torn), "reason", "the last run did not shut down cleanly")
 		result = VerifyThrough(path, checkpoint)
 	}
 	if !result.OK && (checkpoint != nil || err == nil) {
-		t.logger.Error("audit_chain_integrity_alarm", "reason", result.Reason, "first_bad_seq", number(result.FirstBadSeq))
+		diagnostics.Protect(t.logger).Error("audit_chain_integrity_alarm", "reason", result.Reason, "first_bad_seq", number(result.FirstBadSeq))
 		t.Record(Event{Action: "audit.chain_integrity_alarm", Detail: map[string]any{
 			"reason": result.Reason, "first_bad_seq": number(result.FirstBadSeq),
 		}})
@@ -118,7 +119,7 @@ func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Cl
 	}
 	if result.OK && checkpoint != nil && head.Seq > checkpoint.Seq {
 		// No proof of a crash: whoever can write the file can append to it too.
-		t.logger.Warn("audit_chain_ahead_of_checkpoint", "checkpoint_seq", checkpoint.Seq, "head_seq", head.Seq,
+		diagnostics.Protect(t.logger).Warn("audit_chain_ahead_of_checkpoint", "checkpoint_seq", checkpoint.Seq, "head_seq", head.Seq,
 			"reason", "the last run did not shut down cleanly")
 	}
 	t.chain = NewChain(path, head, clock)
@@ -147,7 +148,7 @@ func (t *Trail) keep(ctx context.Context, heads HeadStore) error {
 func (t *Trail) KeepHead(heads HeadStore, interval time.Duration) (stop func()) {
 	keep := func() {
 		if err := t.keep(context.Background(), heads); err != nil {
-			t.logger.Error("audit_head_checkpoint_error", "error", err)
+			diagnostics.Protect(t.logger).Error("audit_head_checkpoint_error", "error", err)
 		}
 	}
 	ending, ended := make(chan struct{}), make(chan struct{})

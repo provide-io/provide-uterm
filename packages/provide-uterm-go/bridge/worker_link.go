@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -222,7 +222,7 @@ func (b *TermBridge) SetInputMode(mode string) {
 func New(cfg Config) *TermBridge {
 	logger := cfg.Logger
 	if logger == nil {
-		logger = ptel.GetLogger(context.Background(), "provide.uterm.bridge.worker_link")
+		logger = diagnostics.GetLogger(context.Background(), "provide.uterm.bridge.worker_link")
 	}
 	maxBytes := cfg.MaxWSMessageBytes
 	if maxBytes < 1024 {
@@ -255,7 +255,7 @@ func New(cfg Config) *TermBridge {
 		heartbeatInterval: cfg.HeartbeatInterval,
 		dialTimeout:       dialTimeout,
 		bearerToken:       cfg.BearerToken,
-		logger:            logger,
+		logger:            diagnostics.Protect(logger),
 		observer:          observer,
 		recordScreens:     cfg.RecordScreens && cfg.Observer != nil,
 		screensOnRequest:  cfg.ScreensOnRequest,

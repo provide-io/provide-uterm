@@ -10,10 +10,9 @@ import (
 	"io"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/coder/websocket"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
@@ -138,7 +137,7 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 	case <-late: // It hangs in a write: nothing more gets through.
 	}
 	if err != nil && err != io.EOF {
-		ptel.GetLogger(ctx, "provide.uterm.vnc").Error("human_relay_error")
+		diagnostics.GetLogger(ctx, "provide.uterm.vnc").Error("human_relay_error")
 	}
 }
 

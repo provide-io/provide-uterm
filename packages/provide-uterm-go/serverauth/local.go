@@ -19,11 +19,11 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
-	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -55,7 +55,7 @@ func NewLocalIdentityProvider(auth *serverconfig.AuthConfig, store *ApiKeyStore,
 	p := &LocalIdentityProvider{
 		Auth:        auth,
 		APIKeyStore: store,
-		logger:      ptel.GetLogger(context.Background(), "provide.uterm.server.auth"),
+		logger:      diagnostics.GetLogger(context.Background(), "provide.uterm.server.auth"),
 		now:         time.Now,
 	}
 	if url := value(auth.JWTJWKSURL); strings.TrimSpace(url) != "" {

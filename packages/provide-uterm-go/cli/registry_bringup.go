@@ -13,9 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
@@ -85,7 +84,7 @@ func (r *SessionRegistryImpl) startLocked(ctx context.Context, e *sessionEntry) 
 // keepTrying makes one attempt after another, until one succeeds, no other can, or up is
 // not what brings the session up any more: it was stopped, deleted or started anew.
 func (r *SessionRegistryImpl) keepTrying(ctx context.Context, e *sessionEntry, up *bringUp) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.server.runtime")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.server.runtime")
 	for {
 		wait, err := r.tryOnce(ctx, e, up)
 		if err == nil {

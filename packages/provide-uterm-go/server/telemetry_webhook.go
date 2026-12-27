@@ -15,6 +15,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -56,7 +57,7 @@ func NewTelemetryWebhook(
 	stopped, stop := context.WithCancel(context.Background())
 	return &TelemetryWebhook{
 		webhook: governanceWebhook(*g.TelemetryWebhookURL, g.TelemetryWebhookSecret, g.TelemetryWebhookTimeoutS, guard, now),
-		logger:  logger,
+		logger:  diagnostics.Protect(logger),
 		stopped: stopped,
 		stop:    stop,
 	}

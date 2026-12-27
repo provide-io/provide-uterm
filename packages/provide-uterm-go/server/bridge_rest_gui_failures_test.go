@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // emptyImage has zero-sized bounds, which png.Encode rejects. It models a
@@ -91,7 +93,7 @@ func guiOpsFailing(t *testing.T, sess *flakyGUISession) (*testServer, string, ma
 	ts, hid := guiOpsServer(t)
 	installGUISession(t, ts, "w1", sess)
 	var logs bytes.Buffer
-	ts.srv.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	ts.srv.logger = diagnostics.Protect(slog.New(slog.NewTextHandler(&logs, nil)))
 	return ts, hid, tenantHeaders("admin", "acme"), &logs
 }
 
@@ -110,8 +112,8 @@ func assertGUIOpFailure(t *testing.T, rec *httptest.ResponseRecorder, logs *byte
 	if strings.Contains(rec.Body.String(), errGUIConsole.Error()) {
 		t.Fatalf("%s: body leaks the console error: %s", event, rec.Body.String())
 	}
-	if !strings.Contains(logs.String(), event) || !strings.Contains(logs.String(), errGUIConsole.Error()) {
-		t.Fatalf("%s: console error not logged: %s", event, logs.String())
+	if !strings.Contains(logs.String(), event) || strings.Contains(logs.String(), errGUIConsole.Error()) || !strings.Contains(logs.String(), "failed=true") {
+		t.Fatalf("%s: unsafe or missing console failure: %s", event, logs.String())
 	}
 }
 
