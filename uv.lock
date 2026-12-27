@@ -2040,14 +2040,14 @@ wheels = [
 
 [[package]]
 name = "provide-telemetry"
-version = "0.11.0"
+version = "0.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ad/f9/1b644cab161454696114e74189b94005abab59b6763bb50bbd5284de6314/provide_telemetry-0.11.0.tar.gz", hash = "sha256:559e9fd7d5b8216cdcc2a249719d8cfc9c157c9f8877349458c8056cd29d0702", size = 180005, upload-time = "2026-10-13T18:49:05.015Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/7f/86dc4041a887357873b98fd3ffb6f2083471117b8e11a37f8bf11340e264/provide_telemetry-0.12.0.tar.gz", hash = "sha256:46ebfb4563fedf9dc547f8a4d0de3da10da32bbb93149d4293da06be5b2d605d", size = 186117, upload-time = "2026-12-26T23:38:46.182Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/d3/f1ffd783a6efefd1ce47ef027e05fc0b98c60a664465975f516afe96b58a/provide_telemetry-0.11.0-py3-none-any.whl", hash = "sha256:950d5665ff2bd512da910aaf8cf0dd16358d0f203969c1abdf35642bb1040fe3", size = 183577, upload-time = "2026-10-13T18:49:03.308Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/0f/c34e12ab35b000a7f1dacdd91cdea7ee8e5462c6e9c732f619e59193c95e/provide_telemetry-0.12.0-py3-none-any.whl", hash = "sha256:bea49047fabb7b4b0f3b76554a87420d09adbe5b98565a7c6afde0242972740d", size = 192179, upload-time = "2026-12-26T23:38:44.785Z" },
 ]
 
 [[package]]
@@ -2125,7 +2125,7 @@ requires-dist = [
     { name = "asyncssh", marker = "extra == 'ssh'", specifier = ">=2.24.1" },
     { name = "httpx2", marker = "extra == 'all'", specifier = ">=2.10" },
     { name = "httpx2", marker = "extra == 'client'", specifier = ">=2.10" },
-    { name = "provide-telemetry", specifier = ">=0.11.0" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pyte", marker = "extra == 'all'", specifier = ">=0.8" },
     { name = "pyte", marker = "extra == 'emulator'", specifier = ">=0.8" },
@@ -2179,6 +2179,7 @@ dev = [
 name = "provide-uterm-annotation"
 source = { editable = "packages/provide-uterm-annotation" }
 dependencies = [
+    { name = "provide-telemetry" },
     { name = "provide-uterm" },
 ]
 
@@ -2198,6 +2199,7 @@ dev = [
 requires-dist = [
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.9" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.4.0" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "provide-uterm", editable = "packages/provide-uterm" },
     { name = "provide-uterm", marker = "extra == 'dev'", editable = "packages/provide-uterm" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0" },
@@ -2213,6 +2215,7 @@ name = "provide-uterm-client"
 source = { editable = "packages/provide-uterm-client" }
 dependencies = [
     { name = "mcp" },
+    { name = "provide-telemetry" },
     { name = "provide-uterm" },
 ]
 
@@ -2253,6 +2256,7 @@ requires-dist = [
     { name = "httpx2", marker = "extra == 'http'", specifier = ">=2.13.1" },
     { name = "mcp", specifier = ">=2.0.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "provide-uterm", editable = "packages/provide-uterm" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.3" },
@@ -2269,6 +2273,7 @@ provides-extras = ["http", "websocket", "ssh", "all", "dev"]
 name = "provide-uterm-cloudflare"
 source = { editable = "packages/provide-uterm-cloudflare" }
 dependencies = [
+    { name = "provide-telemetry" },
     { name = "provide-uterm" },
     { name = "provide-uterm-server" },
     { name = "pyjwt" },
@@ -2295,6 +2300,7 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'dev'", specifier = ">=44.0" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = ">=2.13.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "provide-uterm", editable = "packages/provide-uterm" },
     { name = "provide-uterm-server", editable = "packages/provide-uterm-server" },
     { name = "provide-uterm-server", extras = ["annotation", "server"], marker = "extra == 'dev'", editable = "packages/provide-uterm-server" },
@@ -2314,6 +2320,7 @@ provides-extras = ["dev"]
 name = "provide-uterm-platform"
 source = { editable = "packages/provide-uterm-platform" }
 dependencies = [
+    { name = "provide-telemetry" },
     { name = "provide-uterm" },
 ]
 
@@ -2376,6 +2383,7 @@ requires-dist = [
     { name = "httpx2", marker = "extra == 'manager'", specifier = ">=2.10" },
     { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.0.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "provide-uterm", editable = "packages/provide-uterm" },
     { name = "provide-uterm", marker = "extra == 'all'", editable = "packages/provide-uterm" },
     { name = "provide-uterm", marker = "extra == 'dev'", editable = "packages/provide-uterm" },
@@ -2405,6 +2413,7 @@ provides-extras = ["pty", "manager", "litevirt", "all", "dev"]
 name = "provide-uterm-server"
 source = { editable = "packages/provide-uterm-server" }
 dependencies = [
+    { name = "provide-telemetry" },
     { name = "provide-uterm" },
     { name = "provide-uterm-client" },
     { name = "pydantic" },
@@ -2500,6 +2509,7 @@ requires-dist = [
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.151.9" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },
     { name = "pillow", marker = "extra == 'dev'", specifier = ">=10.0" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "provide-uterm", editable = "packages/provide-uterm" },
     { name = "provide-uterm-annotation", marker = "extra == 'all'", editable = "packages/provide-uterm-annotation" },
     { name = "provide-uterm-annotation", marker = "extra == 'annotation'", editable = "packages/provide-uterm-annotation" },
@@ -2595,7 +2605,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "provide-telemetry", specifier = ">=0.11.0" },
+    { name = "provide-telemetry", specifier = ">=0.12.0" },
     { name = "provide-uterm", extras = ["emulator", "ssh"], editable = "packages/provide-uterm" },
     { name = "provide-uterm-annotation", editable = "packages/provide-uterm-annotation" },
     { name = "provide-uterm-platform", extras = ["all"], editable = "packages/provide-uterm-platform" },

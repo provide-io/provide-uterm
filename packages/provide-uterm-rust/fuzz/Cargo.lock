@@ -2356,9 +2356,9 @@ dependencies = [
 
 [[package]]
 name = "provide-telemetry"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1eaccc17024117b6bee503af7d026bb8a382d7c67db446272f0ae1f7babaabe"
+checksum = "2453595ab589b0be22f5d365815b90722729547f901dff55259e724b76cc058d"
 dependencies = [
  "hmac 0.13.0",
  "log",
