@@ -32,13 +32,13 @@ SERVER_BUILTIN_CONNECTOR_TYPES = frozenset({"shell", "ssh", "telnet", "websocket
 # Bounds on [session_persistence]: ten years of previous sessions, and ten
 # times a terminal's usual scrollback, which keeps a previous session's file
 # well inside the size it may be read back at.
-MAX_PREVIOUS_KEEP_DAYS = 3650
-MAX_PREVIOUS_SCROLLBACK_LINES = 10000
+MAX_PREVIOUS_KEEP_DAYS = TerminalDefaults.MAX_PREVIOUS_KEEP_DAYS
+MAX_PREVIOUS_SCROLLBACK_LINES = TerminalDefaults.MAX_PREVIOUS_SCROLLBACK_LINES
 # The modes pam.capture_socket_mode may name: owner-only (the default), or
 # owner and group. The platform's CaptureSocket accepts the same two; this
 # package cannot import it, since the platform package is optional.
-OWNER_ONLY_CAPTURE_SOCKET_MODE = 0o600
-OWNER_AND_GROUP_CAPTURE_SOCKET_MODE = 0o660
+OWNER_ONLY_CAPTURE_SOCKET_MODE = TerminalDefaults.OWNER_ONLY_CAPTURE_SOCKET_MODE
+OWNER_AND_GROUP_CAPTURE_SOCKET_MODE = TerminalDefaults.OWNER_AND_GROUP_CAPTURE_SOCKET_MODE
 CAPTURE_SOCKET_MODES = (OWNER_ONLY_CAPTURE_SOCKET_MODE, OWNER_AND_GROUP_CAPTURE_SOCKET_MODE)
 
 
@@ -411,9 +411,9 @@ class SessionPersistenceConfig(ServerBaseModel):
     persist_capture: bool = False
     # Keep an ended capture session's last screen, read-only, for this many
     # days (0 keeps none).
-    previous_keep_days: int = 0
+    previous_keep_days: int = TerminalDefaults.PREVIOUS_KEEP_DAYS
     # The most rows of scrollback a previous session keeps.
-    previous_scrollback_lines: int = 1000
+    previous_scrollback_lines: int = TerminalDefaults.PREVIOUS_SCROLLBACK_LINES
     # Where the files go: an absolute path to a directory this server's user
     # owns, mode 0700 (created so if it is missing). Named outright rather
     # than derived from another setting, so two servers never share one by
@@ -503,9 +503,9 @@ class PamConfig(ServerBaseModel):
     """PAM session bridge settings (requires provide-uterm-platform)."""
 
     notify_socket: str | None = None
-    mode: Literal["notify", "capture"] = "notify"
+    mode: Literal["notify", "capture"] = TerminalDefaults.PAM_MODE
     auto_session: bool = False
-    auto_session_command: str = "/bin/bash"
+    auto_session_command: str = TerminalDefaults.PAM_AUTO_SESSION_COMMAND
     relay_url: str | None = None
     relay_token: str | None = None
     # Confine capture sockets to this dir (None → derive from notify_socket's parent dir)
@@ -515,7 +515,7 @@ class PamConfig(ServerBaseModel):
     # already sets it; visibility stays "operator". "hook": uterm asks a
     # configured URL who owns the login and uses the answer. "none": today's
     # behaviour, no owner.
-    capture_owner: Literal["pam_user", "hook", "none"] = "pam_user"
+    capture_owner: Literal["pam_user", "hook", "none"] = TerminalDefaults.PAM_CAPTURE_OWNER
     # The URL uterm POSTs to under capture_owner = "hook". Required when
     # capture_owner is "hook". Held to https:// or http:// to a loopback host.
     capture_owner_hook_url: str | None = None
@@ -526,7 +526,7 @@ class PamConfig(ServerBaseModel):
     # (0.1 .. 5.0 seconds). A failure is anything else: refused connection,
     # timeout, non-200, bad or missing signature, stale timestamp, nonce
     # mismatch, replay, unparseable body, owner or visibility refused.
-    capture_owner_hook_timeout_s: float = 1.0
+    capture_owner_hook_timeout_s: float = TerminalDefaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S
     # Opt-in: only these peer euids may send notify events (None → don't enforce, log only)
     require_peer_uids: list[int] | None = None
     # The permissions of every capture socket this server binds for a

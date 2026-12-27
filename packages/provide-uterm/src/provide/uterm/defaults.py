@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 
 class TerminalDefaults:
@@ -49,6 +50,18 @@ class TerminalDefaults:
     # screen, when recording.screen_interval_s asks for its screens. A repaint
     # arrives as many chunks; a screen taken mid-burst is half of one.
     RECORDED_SCREEN_SETTLE_S: float = 0.25
+
+    # PAM logins and retained capture screens.
+    PAM_MODE: Literal["notify"] = "notify"
+    PAM_AUTO_SESSION_COMMAND: str = "/bin/bash"
+    PAM_CAPTURE_OWNER: Literal["pam_user"] = "pam_user"
+    PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S: float = 1.0
+    OWNER_ONLY_CAPTURE_SOCKET_MODE: int = 0o600
+    OWNER_AND_GROUP_CAPTURE_SOCKET_MODE: int = 0o660
+    PREVIOUS_KEEP_DAYS: int = 0
+    PREVIOUS_SCROLLBACK_LINES: int = 1000
+    MAX_PREVIOUS_KEEP_DAYS: int = 3650
+    MAX_PREVIOUS_SCROLLBACK_LINES: int = 10000
 
     @classmethod
     def token_file(cls) -> Path:

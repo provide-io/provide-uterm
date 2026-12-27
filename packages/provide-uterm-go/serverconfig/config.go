@@ -14,6 +14,8 @@
 // deep-merge over DefaultServerConfig(), then per-model validators run.
 package serverconfig
 
+import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+
 // CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 // These mirror config_schema.py's module constants byte-for-byte.
 const (
@@ -248,8 +250,8 @@ type SessionPersistenceConfig struct {
 // MaxPreviousKeepDays and MaxPreviousScrollbackLines bound
 // [session_persistence], as the reference does.
 const (
-	MaxPreviousKeepDays        = 3650
-	MaxPreviousScrollbackLines = 10000
+	MaxPreviousKeepDays        = defaults.MaxPreviousKeepDays
+	MaxPreviousScrollbackLines = defaults.MaxPreviousScrollbackLines
 )
 
 // ProfileStoreConfig ports config_schema.ProfileStoreConfig.
@@ -308,11 +310,11 @@ type PamConfig struct {
 
 func defaultPamConfig() PamConfig {
 	return PamConfig{
-		Mode:                     "notify",
-		AutoSessionCommand:       "/bin/bash",
+		Mode:                     defaults.PamMode,
+		AutoSessionCommand:       defaults.PamAutoSessionCommand,
 		CaptureSocketMode:        OwnerOnlyCaptureSocketMode,
-		CaptureOwner:             "pam_user",
-		CaptureOwnerHookTimeoutS: 1.0,
+		CaptureOwner:             defaults.PamCaptureOwner,
+		CaptureOwnerHookTimeoutS: defaults.PamCaptureOwnerHookTimeoutS,
 	}
 }
 
@@ -420,17 +422,20 @@ type UtermServerConfig struct {
 // config.default_server_config() / UtermServerConfig() field defaults.
 func DefaultServerConfig() *UtermServerConfig {
 	return &UtermServerConfig{
-		Environment:                "production",
-		Server:                     defaultServerBindConfigDerived(),
-		Auth:                       defaultAuthConfigForApp(),
-		ControlPlane:               defaultControlPlaneConfig(),
-		UI:                         defaultUiConfig(),
-		Recording:                  defaultRecordingConfig(),
-		Profiles:                   defaultProfileStoreConfig(),
-		Security:                   defaultSecurityConfig(),
-		Tunnel:                     defaultTunnelConfig(),
-		Webhooks:                   WebhooksConfig{},
-		SessionPersistence:         SessionPersistenceConfig{PreviousScrollbackLines: 1000},
+		Environment:  "production",
+		Server:       defaultServerBindConfigDerived(),
+		Auth:         defaultAuthConfigForApp(),
+		ControlPlane: defaultControlPlaneConfig(),
+		UI:           defaultUiConfig(),
+		Recording:    defaultRecordingConfig(),
+		Profiles:     defaultProfileStoreConfig(),
+		Security:     defaultSecurityConfig(),
+		Tunnel:       defaultTunnelConfig(),
+		Webhooks:     WebhooksConfig{},
+		SessionPersistence: SessionPersistenceConfig{
+			PreviousKeepDays:        defaults.PreviousKeepDays,
+			PreviousScrollbackLines: defaults.PreviousScrollbackLines,
+		},
 		Pam:                        defaultPamConfig(),
 		Governance:                 defaultGovernanceConfig(),
 		Audit:                      AuditConfig{},

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
 // Capture frame channel identifiers. Port of capture.py CHANNEL_* constants.
@@ -120,8 +121,8 @@ const (
 // since a world bit would hand the terminal to every local user. Port of
 // capture.py OWNER_ONLY_SOCKET_MODE / OWNER_AND_GROUP_SOCKET_MODE.
 const (
-	OwnerOnlySocketMode     = 0o600
-	OwnerAndGroupSocketMode = 0o660
+	OwnerOnlySocketMode     = defaults.OwnerOnlyCaptureSocketMode
+	OwnerAndGroupSocketMode = defaults.OwnerAndGroupCaptureSocketMode
 )
 
 // CheckSocketMode is mode as an int, if it is one a capture socket may be

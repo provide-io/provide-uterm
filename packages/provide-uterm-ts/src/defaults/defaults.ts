@@ -15,6 +15,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+export * from "./capture.ts";
+
 /** Default telnet host. */
 export const TELNET_HOST = "127.0.0.1";
 /** Default telnet port. */
