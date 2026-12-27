@@ -22,6 +22,7 @@ import {
 } from "../egress/index.ts";
 import type { OutboundPost } from "../egress/send.ts";
 import { buildWebhookSignature } from "../serverauth/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { EventSubscription } from "./event-subscription.ts";
 
@@ -106,7 +107,7 @@ export class Courier {
       return typeof next === "string" ? undefined : next.event;
     } catch (error) {
       // What must be hidden is not known, so nothing is sent.
-      this.#options.logger.warn({ ...said(target), error }, "webhook_output_policy_failed");
+      this.#options.logger.warn({ ...said(target), error: diagnosticCode(error) }, "webhook_output_policy_failed");
       return undefined;
     }
   }
@@ -174,7 +175,7 @@ export class Courier {
         logger.warn({ ...said(target), status, attempt }, "webhook_delivery_failed");
       } catch (error) {
         signal.throwIfAborted();
-        logger.warn({ ...said(target), error, attempt }, "webhook_delivery_error");
+        logger.warn({ ...said(target), error: diagnosticCode(error), attempt }, "webhook_delivery_error");
       }
       if (delay !== undefined) {
         await pause(delay, signal);

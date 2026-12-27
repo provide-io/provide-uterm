@@ -122,6 +122,7 @@ describe("the telemetry webhook", () => {
     answer(["10.0.0.1"]);
     // Once it catches up it takes more, until it is behind again.
     await vi.waitUntil(() => tried() > 1, { interval: 1 });
+    expect(JSON.stringify(log.lines)).not.toContain("nobody");
     for (let count = 0; count < 1100; count += 1) {
       sink.emit(event("again"));
     }

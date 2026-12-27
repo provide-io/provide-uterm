@@ -239,6 +239,7 @@ describe("a delivery that fails", () => {
     await happen(() => wire.arrived.length === 1);
     expect(events()).toEqual([]);
     expect(spoken(said, "webhook_delivery_error").map(({ fields }) => fields.attempt)).toEqual([1, 2, 3]);
+    expect(spoken(said, "webhook_delivery_error").map(({ fields }) => fields.error)).toEqual(Array(3).fill("Error"));
   });
 
   it("waits by the clock unless a test says otherwise", async () => {

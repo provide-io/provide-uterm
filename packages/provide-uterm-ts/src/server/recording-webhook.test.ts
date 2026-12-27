@@ -190,7 +190,7 @@ describe("what is recorded", () => {
       expect(closed).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await closing;
-      expect(log.events("recording_webhook_write_failed").map(({ error }) => error)).toEqual(["given up", "given up"]);
+      expect(log.events("recording_webhook_write_failed").map(({ error }) => error)).toEqual(["Error", "Error"]);
       expect(lost).toHaveLength(2);
       expect(vi.getTimerCount()).toBe(0);
     } finally {

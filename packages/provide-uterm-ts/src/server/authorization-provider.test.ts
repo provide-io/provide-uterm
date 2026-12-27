@@ -141,7 +141,8 @@ describe("the policy engine", () => {
       wire.answer = answer;
       const { authorization, log } = engine(more);
       expect(await authorization.isAdmin(ADA)).toBe(false);
-      expect(log.events("webhook_authz_failed")).toEqual([{ action: "admin", error }]);
+      expect(log.events("webhook_authz_failed")).toEqual([{ action: "admin", error: "Error" }]);
+      expect(log.events("webhook_authz_failed")[0]?.error).not.toEqual(error);
       expect(JSON.stringify(log.lines)).not.toContain("hunter2");
     }
   });
