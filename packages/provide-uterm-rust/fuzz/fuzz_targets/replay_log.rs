@@ -10,11 +10,10 @@ use libfuzzer_sys::fuzz_target;
 use provide_uterm::replay::{rebuild_raw_stream, replay_log, ReplayOptions, MAX_FRAME_DELAY};
 
 fuzz_target!(|data: &[u8]| {
-    let base = std::env::temp_dir().join(format!("uterm-fuzz-replay-{}", std::process::id()));
-    let (log, raw) = (base.with_extension("jsonl"), base.with_extension("raw"));
-    if std::fs::write(&log, data).is_err() {
-        return;
-    }
+    let dir = provide_uterm_fuzz::scratch();
+    let log = dir.path().join("input.jsonl");
+    let raw = dir.path().join("output.raw");
+    std::fs::write(&log, data).expect("write replay fixture");
     let options = ReplayOptions {
         sleep: Box::new(|delay| assert!(delay <= MAX_FRAME_DELAY)),
         on_corrupt_line: Box::new(|_, _| {}),

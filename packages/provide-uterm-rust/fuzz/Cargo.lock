@@ -2449,6 +2449,7 @@ dependencies = [
  "provide-uterm",
  "russh",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
  "tower",

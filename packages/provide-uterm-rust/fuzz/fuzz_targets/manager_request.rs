@@ -11,9 +11,7 @@ use std::sync::LazyLock;
 use axum::body::Body;
 use axum::http::Request;
 use libfuzzer_sys::fuzz_target;
-use provide_uterm::manager::{
-    create_manager_app, Environment, ManagerApp, ManagerConfig, ManagerOptions,
-};
+use provide_uterm::manager::{create_manager_app, Environment, ManagerConfig, ManagerOptions};
 use tokio::runtime::{Builder, Runtime};
 use tower::ServiceExt;
 
@@ -40,26 +38,27 @@ const PATHS: [&str; 18] = [
     "/agent/",
 ];
 
-static APP: LazyLock<(Runtime, ManagerApp)> = LazyLock::new(|| {
-    let metrics = std::env::temp_dir().join("uterm-manager-fuzz");
+static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+});
+
+fuzz_target!(|requests: Vec<(u8, u8, &str, &[u8])>| {
+    let metrics = provide_uterm_fuzz::scratch();
     let config = ManagerConfig {
         max_agents: MAX_AGENTS,
         state_file: String::new(),
-        timeseries_dir: metrics.display().to_string(),
+        timeseries_dir: metrics.path().display().to_string(),
         ..ManagerConfig::default()
     };
     let options = ManagerOptions {
         environment: Environment::Fixed(std::collections::BTreeMap::new()),
         ..ManagerOptions::default()
     };
-    let runtime = Builder::new_current_thread().enable_all().build();
-    let app = create_manager_app(config, options);
-    (runtime.expect("a runtime"), app.expect("a manager"))
-});
-
-fuzz_target!(|requests: Vec<(u8, u8, &str, &[u8])>| {
-    let (runtime, app) = &*APP;
-    runtime.block_on(async {
+    let app = create_manager_app(config, options).expect("a manager");
+    RUNTIME.block_on(async {
         for (method, path, suffix, body) in requests {
             let method = METHODS[usize::from(method) % METHODS.len()];
             let path = PATHS[usize::from(path) % PATHS.len()];

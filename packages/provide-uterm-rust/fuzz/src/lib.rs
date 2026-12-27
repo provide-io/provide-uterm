@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Controls for fuzz targets that create real loopback connections.
+//! Isolation and pacing for fuzz targets that use local resources.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -29,6 +29,17 @@ pub fn pace_connection() {
     }
 }
 
+/// A fresh workspace per input, including when the runner overrides TMPDIR.
+pub fn scratch() -> tempfile::TempDir {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir().expect("create private fuzz directory")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,5 +52,26 @@ mod tests {
         for value in ["", "0", "-1", "1001", "1.5", " 20", "18446744073709551616"] {
             assert_eq!(delay(Some(value)), None);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inputs_have_private_directories_that_are_removed_on_drop() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let first = scratch();
+        let second = scratch();
+        assert_eq!(first.path().parent(), Some(std::env::temp_dir().as_path()));
+        assert_ne!(first.path(), second.path());
+        assert_eq!(
+            first.path().metadata().unwrap().permissions().mode() & 0o077,
+            0
+        );
+        let output = first.path().join("out");
+        std::fs::write(&output, b"test").unwrap();
+        assert!(!second.path().join("out").exists());
+        drop(first);
+        assert!(!output.exists());
+        assert!(second.path().is_dir());
     }
 }
