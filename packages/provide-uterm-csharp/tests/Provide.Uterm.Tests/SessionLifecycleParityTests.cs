@@ -191,9 +191,8 @@ public sealed class SessionLifecycleParityTests
 
         public SessionStatus? SetMode(string sessionId, string inputMode) => _inner.SetMode(sessionId, inputMode);
 
-        public SessionStatus? PatchSession(
-            string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
-            _inner.PatchSession(sessionId, displayName, visibility, tags);
+        public SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change) =>
+            _inner.PatchSession(expected, change);
 
     }
 
