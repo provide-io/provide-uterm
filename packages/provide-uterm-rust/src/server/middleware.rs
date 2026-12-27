@@ -10,29 +10,30 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::extract::Request;
+use axum::extract::{MatchedPath, Request};
 use axum::http::header::{HeaderName, ALLOW, CONTENT_TYPE, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{from_fn, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use futures_util::FutureExt as _;
 use hyper::service::Service as _;
 use hyper_util::service::TowerToHyperService;
-use provide_telemetry::{bind_propagation_context, extract_w3c_context, PropagationContext};
+use provide_telemetry::{bind_propagation_context, PropagationContext};
 
 use super::auth::is_websocket;
 use super::body::with_whole_body;
 use super::cors::Origins;
 use super::error::{ApiError, SERVER_FAILED};
 use super::state::AppState;
-use crate::serverauth::resolve_security_headers;
+use crate::serverauth::{resolve_security_headers, Trace};
 use crate::serverconfig::mount_prefix;
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 /// Longest request id taken over from a client.
 const MAX_REQUEST_ID_BYTES: usize = 128;
 
-/// The id a request is logged under and answered with. HTTP handlers find it
+/// The id a request is answered with. HTTP handlers find it
 /// in the request's extensions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestId(pub String);
@@ -62,7 +63,7 @@ impl Site {
         let assets = mount_prefix(&state.config.ui.assets_path);
         Arc::new(Self {
             origins: Origins::new(&state.config.server.allowed_origins),
-            router: TowerToHyperService::new(router),
+            router: TowerToHyperService::new(router.layer(from_fn(carry_route))),
             security: headers,
             assets: format!("{assets}/"),
             state,
@@ -102,7 +103,11 @@ impl Site {
 
     async fn logged(&self, mut request: Request) -> Response {
         let id = request_id(request.headers());
-        let (method, path) = (request.method().clone(), request.uri().path().to_owned());
+        let method = request.method().clone();
+        let method = match method.as_str() {
+            name @ ("GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD" | "OPTIONS") => name,
+            _ => "OTHER",
+        };
         request.extensions_mut().insert(RequestId(id.clone()));
         let started = Instant::now();
         let metrics = &self.state.metrics;
@@ -122,9 +127,12 @@ impl Site {
         if let Ok(id) = HeaderValue::from_str(&id) {
             response.headers_mut().insert(REQUEST_ID, id);
         }
-        // The path is as sent, percent-encoded, so it cannot forge a log line.
+        let route = response
+            .extensions()
+            .get::<MatchedPath>()
+            .map_or("unmatched", MatchedPath::as_str);
         super::log_info(&format!(
-            "http_request request_id={id} method={method} path={path} status={} duration_ms={:.2}",
+            "http_request method={method} route={route} status={} duration_ms={:.2}",
             status.as_u16(),
             started.elapsed().as_secs_f64() * 1000.0,
         ));
@@ -181,17 +189,55 @@ fn refuse_method(mut response: Response) -> Response {
     }
 }
 
-/// The W3C trace context of a request. What is malformed is left out.
-fn caller_context(headers: &HeaderMap) -> PropagationContext {
-    let read = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-    extract_w3c_context(read("traceparent"), read("tracestate"), read("baggage"))
+/// Keep the router's template for logging without retaining the caller's path.
+async fn carry_route(request: Request, next: Next) -> Response {
+    let route = request.extensions().get::<MatchedPath>().cloned();
+    let mut response = next.run(request).await;
+    if let Some(route) = route {
+        response.extensions_mut().insert(route);
+    }
+    response
 }
 
-/// The client's request id if it can be logged and echoed as it is, else a new
-/// one.
+/// Only one version-00 parent may supply correlation IDs. The caller cannot
+/// supply arbitrary log fields via baggage or vendor state.
+fn caller_context(headers: &HeaderMap) -> PropagationContext {
+    let mut values = headers.get_all("traceparent").iter();
+    let parent = values.next().and_then(|value| value.to_str().ok());
+    Trace::extract(parent.filter(|_| values.next().is_none()))
+}
+
+/// Echo printable request IDs within the length limit.
 fn request_id(headers: &HeaderMap) -> String {
     let sent = headers.get(REQUEST_ID).and_then(|id| id.to_str().ok());
     sent.filter(|id| !id.is_empty() && id.len() <= MAX_REQUEST_ID_BYTES)
         .filter(|id| id.bytes().all(|byte| byte.is_ascii_graphic()))
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_valid_traceparent_is_bound_without_caller_fields() {
+        let corpus = std::fs::read_to_string("../../spec/telemetry_trace.json").unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&corpus).unwrap();
+        assert_eq!(rows.len(), 25);
+        for row in rows {
+            let mut headers = HeaderMap::new();
+            for trace in row["headers"].as_array().unwrap() {
+                headers.append("traceparent", trace.as_str().unwrap().parse().unwrap());
+            }
+            let context = caller_context(&headers);
+            assert_eq!(context.traceparent.is_some(), row["accepted"], "{row}");
+            if let Some(value) = context.traceparent {
+                assert_eq!(value, row["headers"][0]);
+            }
+            headers.insert("baggage", HeaderValue::from_static("test=private"));
+            headers.insert("tracestate", HeaderValue::from_static("test=private"));
+            let context = caller_context(&headers);
+            assert!(context.tracestate.is_none() && context.baggage.is_none());
+        }
+    }
 }

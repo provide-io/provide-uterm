@@ -92,7 +92,7 @@ repos:
           - asyncssh>=2.22.0
           - pyte>=0.8.2
           - pyjwt>=2.9
-          - provide-telemetry>=0.3
+          - provide-telemetry>=0.12.0
           - structlog>=24.0
           - textual>=0.50
         pass_filenames: false
@@ -116,7 +116,7 @@ repos:
           - asyncssh>=2.22.0
           - pyte>=0.8.2
           - pyjwt>=2.9
-          - provide-telemetry>=0.3
+          - provide-telemetry>=0.12.0
           - textual>=0.50
           - structlog>=24.0
         pass_filenames: false
