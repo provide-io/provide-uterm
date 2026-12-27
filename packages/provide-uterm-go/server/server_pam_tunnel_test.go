@@ -551,7 +551,7 @@ func TestTheRelaysTunnelEndpointIsGuarded(t *testing.T) {
 	}, newFakeRegistry(), h, NewEgressGuard(fixedResolver("169.254.169.254"), nil), slog.New(slog.NewTextHandler(&log, nil)))
 	pi.provisionTunnel(context.Background(), pty.PamEvent{Username: "a"}, "s1")
 	if pi.bridgeCount() != 0 || !strings.Contains(log.String(), "pam_tunnel_start_failed") ||
-		!strings.Contains(log.String(), "blocked metadata address") {
+		strings.Contains(log.String(), "blocked metadata address") || !strings.Contains(log.String(), "failed=true") {
 		t.Errorf("%d bridges, %s", pi.bridgeCount(), log.String())
 	}
 }

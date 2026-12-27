@@ -18,11 +18,10 @@ import (
 	"strings"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // WebhookIDPOptions configures a WebhookIdentityProvider; zero values take the
@@ -93,7 +92,7 @@ func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) *WebhookIden
 		now:       wallClock,
 		nonceGen:  func() string { return tokenURLSafe(16) },
 		auditHook: opts.AuditHook,
-		logger:    ptel.GetLogger(context.Background(), "provide.uterm.server.auth_webhook"),
+		logger:    diagnostics.GetLogger(context.Background(), "provide.uterm.server.auth_webhook"),
 	}
 }
 

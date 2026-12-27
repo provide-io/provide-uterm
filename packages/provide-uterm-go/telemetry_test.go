@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/replay"
@@ -26,17 +28,30 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/shell"
 )
 
+type privateResponse struct{}
+
+func (privateResponse) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
+	return &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader(`{"error":"privateBody"}`))}, nil
+}
+
 // Default loggers must respect the host's telemetry preferences even when
 // an embedding application never calls SetupTelemetry.
 func TestLibraryTelemetry(t *testing.T) {
 	const probe = "UTERM_TEST_TELEMETRY_LOG"
 	if path := os.Getenv(probe); path != "" {
 		before := slog.Default()
+		hc := client.NewHijackClient("https://privateHost.invalid", client.WithHTTPClient(&http.Client{Transport: privateResponse{}}))
+		if _, err := hc.GUIType(t.Context(), "privateWorker", "privateLease", "privateInput"); err == nil || !strings.Contains(err.Error(), "privateBody") {
+			t.Fatal("caller did not get the API error")
+		}
 		if err := replay.ReplayLog(path, replay.ReplayOptions{Output: io.Discard}); err != nil {
 			t.Fatal(err)
 		}
 		h := hub.NewTermHub(hub.TermHubConfig{})
-		if _, err := h.RegisterBrowser(t.Context(), "example", "viewer", "viewer", false); err != nil {
+		if _, err := h.RegisterBrowser(t.Context(), "privateWorker", "viewer", "viewer", false); err != nil {
 			t.Fatal(err)
 		}
 		h.Shutdown()
@@ -85,7 +100,7 @@ func TestLibraryTelemetry(t *testing.T) {
 			if strings.Contains(logs.String(), "private") {
 				t.Error("private input reached the log")
 			}
-			for _, msg := range []string{"replay_log", "terminal.session.registered", "session_logger_quota_reached", "dispatch"} {
+			for _, msg := range []string{"HijackClient request failed", "replay_log", "terminal.session.registered", "session_logger_quota_reached", "dispatch"} {
 				if strings.Contains(logs.String(), msg) != tc.admitted {
 					t.Errorf("admission for %s should be %v", msg, tc.admitted)
 				}
@@ -143,5 +158,22 @@ func TestNoProcessDefaultLogging(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInjectedLoggerPrivacy(t *testing.T) {
+	var got bytes.Buffer
+	raw := slog.New(slog.NewTextHandler(&got, nil))
+	h := hub.NewTermHub(hub.TermHubConfig{Logger: raw})
+	defer h.Shutdown()
+	if _, err := h.RegisterBrowser(t.Context(), "privateWorker", "privateClient", "viewer", false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(got.String(), "terminal.session.registered") != 1 || strings.Contains(got.String(), "private") {
+		t.Fatalf("unsafe host diagnostics: %s", got.String())
+	}
+	raw.Info("host_message", "owner", "privateOwner")
+	if !strings.Contains(got.String(), "privateOwner") {
+		t.Fatal("altered the host logger")
 	}
 }

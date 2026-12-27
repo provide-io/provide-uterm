@@ -14,10 +14,10 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
-	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
@@ -159,7 +159,7 @@ type DialOptions struct {
 // returned client owns the connection and closes it in Close. Port of
 // connect_async_ws in control_ws.py.
 func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient, error) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.client.control_ws")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.client.control_ws")
 
 	limit := wsalive.DefaultMaxMessageBytes
 	role := inferRole(url)

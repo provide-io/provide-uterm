@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"strings"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // allowUnauthEnvVar is the explicit opt-out that re-enables the legacy
@@ -185,7 +185,7 @@ func truthyEnv(v string) bool {
 // (mw, nil) when configured, or (nil, err) when a non-loopback bind lacks a
 // token. getenv is injectable for testing.
 func SetupAuth(cfg *ManagerConfig, envVar string, getenv func(string) string) (*AuthMiddleware, error) {
-	logger := ptel.GetLogger(context.Background(), "provide.uterm.manager.auth")
+	logger := diagnostics.GetLogger(context.Background(), "provide.uterm.manager.auth")
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}

@@ -74,7 +74,7 @@ type PamTunnelBridge struct {
 // Start.
 func NewPamTunnelBridge(h *hub.TermHub, sessionID string, writable bool, tunnel tunnelConn, logger loggerLike) *PamTunnelBridge {
 	return &PamTunnelBridge{
-		hub: h, sessionID: sessionID, writable: writable, tunnel: tunnel, logger: logger,
+		hub: h, sessionID: sessionID, writable: writable, tunnel: tunnel, logger: privatePamLogger(logger),
 		frames: controlchannel.NewDecoder(controlchannel.DecoderOptions{MaxControlPayloadBytes: h.MaxWSMessageBytes()}),
 		typing: make(chan struct{}),
 	}

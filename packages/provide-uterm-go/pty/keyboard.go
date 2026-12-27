@@ -10,7 +10,7 @@ import (
 	"io"
 	"sync"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // maxWaitingInput is how much input may wait for a program that does not read, in
@@ -46,7 +46,7 @@ func (k *Keyboard) Write(data []byte) (int, error) {
 	case k.err != nil:
 		return 0, k.err
 	case len(k.waiting)+len(data) > maxWaitingInput:
-		ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+		diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 			"pty_input_dropped", "session_id", k.sessionID, "bytes", len(data))
 	case len(data) > 0:
 		k.waiting = append(k.waiting, data...)

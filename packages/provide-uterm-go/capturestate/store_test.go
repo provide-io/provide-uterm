@@ -141,7 +141,7 @@ func TestADirectoryLeftWithAWiderModeIsRefused(t *testing.T) {
 	_ = os.Chmod(privateDir(t, s.liveDir), 0o755)
 	s.Track(definition(sid, "alice"), "i")
 	save(s, definition(sid, "alice"))
-	if exists(liveFile(s, sid)) || !strings.Contains(logs.String(), "live: mode 0755, not 0700") {
+	if exists(liveFile(s, sid)) || !strings.Contains(logs.String(), "mode 0755, not 0700") {
 		t.Fatalf("written anyway: %s", logs.String())
 	}
 }
@@ -230,7 +230,7 @@ func TestADirectoryAnotherUserOwnsIsRefused(t *testing.T) {
 	geteuid = func() int { return os.Geteuid() + 1 }
 	defer func() { geteuid = os.Geteuid }()
 	save(s, definition(sid, "alice"))
-	if exists(liveFile(s, sid)) || !strings.Contains(logs.String(), "state: not a directory this user owns") {
+	if exists(liveFile(s, sid)) || !strings.Contains(logs.String(), "not a directory this user owns") {
 		t.Fatalf("written anyway: %s", logs.String())
 	}
 }
@@ -242,7 +242,7 @@ func TestADirectoryThatCannotBeMadeIsRefused(t *testing.T) {
 	}
 	s.Track(definition(sid, "alice"), "i")
 	save(s, definition(sid, "alice"))
-	if !strings.Contains(logs.String(), "state: not a directory this user owns") {
+	if !strings.Contains(logs.String(), "not a directory this user owns") {
 		t.Fatalf("logs: %s", logs.String())
 	}
 	missing := New(filepath.Join(t.TempDir(), "a", "b"), true, 0, 0, slog.New(slog.NewTextHandler(logs, nil)))
@@ -268,7 +268,7 @@ func TestAScreenTooLargeToReadBackIsNotWritten(t *testing.T) {
 	s, _, logs := newStore(t, true, 7, 10)
 	s.Track(definition(sid, "alice"), "i")
 	s.SaveScreen(sid, strings.Repeat("y", MaxRecordBytes), 80, 24, nil)
-	if exists(liveFile(s, sid)) || !strings.Contains(logs.String(), "is too large") {
+	if exists(liveFile(s, sid)) || !strings.Contains(logs.String(), "too large") {
 		t.Fatalf("written anyway: %s", logs.String())
 	}
 }

@@ -22,9 +22,8 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // ensureOwnerOnlyDir creates directory and any missing parents with mode.
@@ -126,7 +125,7 @@ var (
 	statFile  = func(f *os.File) (os.FileInfo, error) { return f.Stat() }
 	chmodFile = func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) }
 	chmodPath = os.Chmod
-	logger    = func() *slog.Logger { return ptel.GetLogger(context.Background(), "provide.uterm.file_io") }
+	logger    = func() *slog.Logger { return diagnostics.GetLogger(context.Background(), "provide.uterm.file_io") }
 )
 
 // LoadANS loads a .ans file (BBS ANSI art) as latin-1 text: every byte maps

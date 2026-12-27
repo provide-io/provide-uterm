@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
@@ -257,20 +257,20 @@ func (c *CaptureConnector) PollMessages() []Frame {
 			// replaced by .stdin.sock.
 			expected := expectedStdinSocketPath(c.socketPath)
 			if announced != expected {
-				ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+				diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 					"capture_input_refused", "reason", "path",
 					"announced", announced, "expected", expected)
 				continue
 			}
 			if frame.PeerPid == 0 {
 				// Platform without SO_PEERCRED (macOS) or getsockopt failed.
-				ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+				diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 					"capture_input_refused", "reason", "peer_unverifiable")
 				continue
 			}
 			loginPid, found := loginPidFromSessionID(c.sessionID)
 			if !found || !isDescendantOf(frame.PeerPid, loginPid) {
-				ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+				diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 					"capture_input_refused", "reason", "peer_mismatch",
 					"peer_pid", frame.PeerPid, "login_pid", loginPid)
 				continue

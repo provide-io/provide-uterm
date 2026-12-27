@@ -16,9 +16,10 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // SSHTransport is an SSH client implementing ConnectionTransport, using the
@@ -161,7 +162,7 @@ func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 // Connect dials SSH, authenticates, requests a PTY, and starts a shell, all of it within
 // opts.Timeout: a server that says nothing is given up on too.
 func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.ssh")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.ssh")
 	opts = opts.withDefaults()
 
 	hkcb, err := hostKeyCallback(opts.SSH)
@@ -329,7 +330,7 @@ func (t *SSHTransport) hangUp(ctx context.Context, quit chan struct{}) {
 	if client != nil {
 		_ = client.Close()
 	}
-	ptel.GetLogger(ctx, "provide.uterm.transports.ssh").Debug("ssh_transport disconnected")
+	diagnostics.GetLogger(ctx, "provide.uterm.transports.ssh").Debug("ssh_transport disconnected")
 }
 
 // Send writes data to the session stdin. A write failure is reported as a

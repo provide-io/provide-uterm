@@ -13,15 +13,14 @@ import (
 	"log/slog"
 	"net/http"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // getLogger returns a namespaced logger, matching the Python get_logger(name).
 func getLogger(name string) *slog.Logger {
-	return ptel.GetLogger(context.Background(), name)
+	return diagnostics.GetLogger(context.Background(), name)
 }
 
 // writeJSON is [webserver.WriteJSON], under the name that every route here uses.

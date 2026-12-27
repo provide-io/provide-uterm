@@ -16,6 +16,7 @@ import (
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -109,7 +110,7 @@ func (s *Server) requestLogging(next http.Handler) http.Handler {
 		if s.routes.Registered(r.Pattern) {
 			route = r.Pattern
 		}
-		fields := []any{"route", route, "status", rec.status, "duration_ms", time.Since(start).Milliseconds()}
+		fields := []any{"route", diagnostics.RegisteredRoute(route), "status", rec.status, "duration_ms", time.Since(start).Milliseconds()}
 		if flags != "" {
 			fields = append(fields, "trace_flags", flags)
 		}

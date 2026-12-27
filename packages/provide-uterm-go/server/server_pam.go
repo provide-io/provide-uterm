@@ -105,7 +105,7 @@ func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, h *
 		registry:  registry,
 		hub:       h,
 		client:    guard.WebhookClient(pamRelayTimeout),
-		logger:    logger,
+		logger:    privatePamLogger(logger),
 		bridges:   map[string]*PamTunnelBridge{},
 		instances: map[pamLoginKey]pamLoginEntry{},
 		newTunnel: func(wsURL, token string) tunnelConn {
@@ -312,18 +312,18 @@ func CaptureSocketConfined(cfg serverconfig.PamConfig, socket string, logger int
 	}
 	resolved, err := filepathAbs(socket)
 	if err != nil {
-		logger.Warn("pam_capture_socket_confined_resolve_failed", "socket", socket)
+		logger.Warn("pam_capture_socket_confined_resolve_failed")
 		return false
 	}
 	trusted, err := filepathAbs(base)
 	if err != nil {
-		logger.Warn("pam_capture_socket_confined_resolve_failed", "dir", base)
+		logger.Warn("pam_capture_socket_confined_resolve_failed")
 		return false
 	}
 	if resolved == trusted || strings.HasPrefix(resolved, trusted+string(filepath.Separator)) {
 		return true
 	}
-	logger.Warn("pam_capture_socket_confined", "socket", socket, "dir", base)
+	logger.Warn("pam_capture_socket_confined")
 	return false
 }
 

@@ -73,8 +73,8 @@ func TestGUIAttachRfbDialFailureDoesNotEchoTheSocketError(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "rfb connect failed: the console did not accept a session",
 		"127.0.0.1", ":1", "refused", "dial")
-	if !strings.Contains(logs.String(), "gui_attach_rfb_failed") || !strings.Contains(logs.String(), "gt-rfb") {
-		t.Fatalf("dial failure not logged with the target id: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_rfb_failed") || strings.Contains(logs.String(), "gt-rfb") {
+		t.Fatalf("dial failure missing or leaked a target id: %s", logs.String())
 	}
 }
 
@@ -90,8 +90,8 @@ func TestGUIAttachRfbMetadataRefusalIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "invalid endpoint: the target's host is not an allowed destination",
 		"169.254", "metadata")
-	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || !strings.Contains(logs.String(), "169.254.169.254") {
-		t.Fatalf("egress refusal not logged with the host: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || strings.Contains(logs.String(), "169.254.169.254") {
+		t.Fatalf("egress refusal missing or leaked a host: %s", logs.String())
 	}
 }
 
@@ -112,8 +112,8 @@ func TestGUIAttachRfbEgressErrorDoesNotEchoTheGuardReason(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "invalid endpoint: the target's host is not an allowed destination",
 		"console.internal", "resolv", "exploded")
-	if !strings.Contains(logs.String(), "console.internal.example") {
-		t.Fatalf("egress refusal not logged with the host: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || strings.Contains(logs.String(), "console.internal.example") {
+		t.Fatalf("egress refusal missing or leaked a host: %s", logs.String())
 	}
 }
 
@@ -132,8 +132,8 @@ func TestGUIAttachLitevirtMetadataRefusalIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "invalid endpoint: the target's host is not an allowed destination",
 		"169.254", "metadata")
-	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || !strings.Contains(logs.String(), "gt-meta") {
-		t.Fatalf("egress refusal not logged with the target id: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || strings.Contains(logs.String(), "gt-meta") {
+		t.Fatalf("egress refusal missing or leaked a target id: %s", logs.String())
 	}
 }
 
@@ -169,7 +169,7 @@ func TestGUIAttachLitevirtStreamFailureIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "litevirt connect failed: the console did not accept a session",
 		"127.0.0.1", "Unavailable", "refused", "rpc error")
-	if !strings.Contains(logs.String(), "gui_attach_litevirt_failed") || !strings.Contains(logs.String(), "gt-lv") {
+	if !strings.Contains(logs.String(), "gui_attach_litevirt_failed") || strings.Contains(logs.String(), "gt-lv") {
 		t.Fatalf("litevirt failure not logged: %s", logs.String())
 	}
 }
@@ -191,7 +191,7 @@ func TestGUIAttachLitevirtHandshakeFailureIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "gui handshake failed: the console did not complete the handshake",
 		"HTTP", "10.9.8.7", "RFB")
-	if !strings.Contains(logs.String(), "gui_attach_handshake_failed") || !strings.Contains(logs.String(), "gt-lv") {
+	if !strings.Contains(logs.String(), "gui_attach_handshake_failed") || strings.Contains(logs.String(), "gt-lv") {
 		t.Fatalf("handshake failure not logged: %s", logs.String())
 	}
 }

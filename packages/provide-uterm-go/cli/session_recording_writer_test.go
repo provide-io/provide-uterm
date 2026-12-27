@@ -316,7 +316,7 @@ func TestAnUnwritableRecordingIsDroppedNotInterleaved(t *testing.T) {
 	must(t, rec.InputReceived("old"))
 	rec.AttemptEnded(nil) // drain fails: runtime_started and send stay queued
 	rec.AttemptStarted()  // the retried close fails too: dropped
-	if !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped session_id=s1 unwritten_entries=2") {
+	if strings.Contains(logs.String(), "session_id=") || !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped unwritten_entries=2") {
 		t.Fatalf("the dropped recording was not reported: %s", logs)
 	}
 	store.allow(100)
@@ -602,7 +602,7 @@ func TestSettleDropsWhatStillCannotBeWritten(t *testing.T) {
 	rec.settle()
 	store.allow(100)
 	rec.settle()
-	if !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped session_id=s1 unwritten_entries=1") ||
+	if strings.Contains(logs.String(), "session_id=") || !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped unwritten_entries=1") ||
 		strings.Count(logs.String(), "hosted_session_recording_dropped") != 1 {
 		t.Fatalf("the drop was not reported exactly once: %s", logs)
 	}

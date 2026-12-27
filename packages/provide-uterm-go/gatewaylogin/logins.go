@@ -19,6 +19,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gatewaypass"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -320,7 +321,7 @@ func (l *Logins) KeepRechecking(ctx context.Context) {
 			continue
 		}
 		left, ok := patience.Pause(time.Now())
-		l.config.Logger.Error("gateway_recheck_failed", "again_in_s", left.Seconds(), "error", err)
+		diagnostics.Protect(l.config.Logger).Error("gateway_recheck_failed", "again_in_s", left.Seconds(), "error", err)
 		if ok {
 			pause = left
 			continue

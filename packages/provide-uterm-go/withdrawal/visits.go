@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // Visits is everything that is open.
@@ -177,7 +179,7 @@ func (vs *Visits) look(visit *Visit) {
 	end, err := vs.Judge.Judge(visit)
 	if err != nil {
 		again, ok := visit.patience.Pause(time.Now())
-		vs.Logger.Warn("withdrawal_no_answer", "session_id", visit.SessionID, "door", visit.Door,
+		diagnostics.Protect(vs.Logger).Warn("withdrawal_no_answer", "session_id", visit.SessionID, "door", visit.Door,
 			"error", err.Error(), "again_in_s", again.Seconds())
 		if ok {
 			pause = again
@@ -187,7 +189,7 @@ func (vs *Visits) look(visit *Visit) {
 	} else {
 		visit.patience.Answered()
 		if end != nil && visit.Finish(*end) {
-			vs.Logger.Info("withdrawal_ended", "session_id", visit.SessionID, "door", visit.Door, "code", end.Code)
+			diagnostics.Protect(vs.Logger).Info("withdrawal_ended", "session_id", visit.SessionID, "door", visit.Door, "code", end.Code)
 		}
 	}
 	visit.next = vs.next(visit, pause)

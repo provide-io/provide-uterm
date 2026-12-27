@@ -15,13 +15,12 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -400,7 +399,7 @@ func defaultRemovalStopTimeout() time.Duration { return 10 * time.Second }
 
 // registryLogger is where stopRemoved logs; swappable in tests.
 var registryLogger = func(ctx context.Context) *slog.Logger {
-	return ptel.GetLogger(ctx, "provide.uterm.server.registry")
+	return diagnostics.GetLogger(ctx, "provide.uterm.server.registry")
 }
 
 // reserveForCreate reserves id for a create, waiting out a teardown (or

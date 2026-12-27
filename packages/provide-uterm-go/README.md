@@ -131,10 +131,14 @@ signed with one is refused.
 Deliberately small, preferring maintained libraries over 1:1 ports where the
 wire format is not at stake:
 
-- `github.com/provide-io/provide-telemetry/go` — logging/tracing. Library
-  packages accept an injectable `*slog.Logger` (what `ptel.GetLogger`
-  returns); transports and higher layers call `ptel.GetLogger` directly.
-  Never import OpenTelemetry directly.
+- `github.com/provide-io/provide-telemetry/go` provides logging and tracing.
+  Use `internal/diagnostics.GetLogger` for SDK defaults and
+  `diagnostics.Protect` for host-supplied `*slog.Logger` values. The handler
+  allows reviewed event names and fields before delegating to one sink.
+  The SDK controls consent and sampling for its loggers. A host that
+  supplies its own logger controls admission for that sink. Library code
+  leaves process defaults alone. Audit records use the separate audit
+  trail and retain their attribution. Never import OpenTelemetry directly.
 - `github.com/coder/websocket` — WebSocket client (maintained successor of
   nhooyr/websocket, context-first).
 - `golang.org/x/crypto/ssh` — SSH client.

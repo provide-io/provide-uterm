@@ -19,10 +19,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
@@ -123,7 +122,7 @@ func NewWebSocketTransport() *WebSocketTransport {
 // transport builds wss://host:port. Origin and additional headers are threaded
 // into the handshake so a worker gating cross-origin upgrades accepts it.
 func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.websocket")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.websocket")
 	timeout := cmp.Or(opts.Timeout, time.Duration(defaults.WSOpenTimeout*float64(time.Second)))
 
 	target := opts.WS.URL
@@ -301,7 +300,7 @@ func (t *WebSocketTransport) hangUp(ctx context.Context, conn *websocket.Conn) {
 		case <-time.After(limit):
 		}
 		cancel() // the reader took the peer's answer; this cuts the connection
-		ptel.GetLogger(ctx, "provide.uterm.transports.websocket").Debug("WebSocketTransport disconnected")
+		diagnostics.GetLogger(ctx, "provide.uterm.transports.websocket").Debug("WebSocketTransport disconnected")
 	}
 }
 

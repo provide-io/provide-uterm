@@ -32,8 +32,8 @@ import (
 )
 
 const (
-	origin    = "https://uterm.example.com"
-	person    = "192.0.2.7"
+	origin = "https://uterm.example.com"
+	person = "192.0.2.7"
 	begins = 1_800_000_000
 )
 
@@ -540,7 +540,7 @@ func TestLookingAgain(t *testing.T) {
 		if end := visit.End(); end == nil || end.Reason != "this SSH key cannot be checked at the moment" || r.wrote() != "gateway.closed unchecked" {
 			t.Errorf("ended with %+v", end)
 		}
-		if !strings.Contains(r.log.String(), "gateway_recheck_failed again_in_s=1 error=disk") {
+		if !strings.Contains(r.log.String(), "gateway_recheck_failed again_in_s=1 failed=true") || strings.Contains(r.log.String(), "error=disk") {
 			t.Errorf("logged %s", &r.log)
 		}
 		cancel()

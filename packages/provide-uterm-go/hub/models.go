@@ -10,9 +10,8 @@ import (
 	"log/slog"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // Input modes for a worker. Mirrors provide.uterm.bridge.contracts.InputMode.
@@ -254,9 +253,9 @@ func (st *WorkerTermState) clearDashboardOwner() {
 // loggerOrDefault returns l, or the SDK logger when l is nil.
 func loggerOrDefault(l *slog.Logger) *slog.Logger {
 	if l == nil {
-		return ptel.GetLogger(context.Background(), "provide.uterm.hub")
+		return diagnostics.GetLogger(context.Background(), "provide.uterm.hub")
 	}
-	return l
+	return diagnostics.Protect(l)
 }
 
 // f64p returns a pointer to v — a convenience for optional float fields.

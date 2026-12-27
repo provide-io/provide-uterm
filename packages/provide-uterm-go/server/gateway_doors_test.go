@@ -209,7 +209,7 @@ func TestAPassOpensItsDoorAlone(t *testing.T) {
 	if rec := o.do("POST", "/api/gateway/key", "", o.pass("key", "laptop", "")); rec.Code != http.StatusInternalServerError {
 		t.Errorf("without a store: %d %s", rec.Code, rec.Body)
 	}
-	if text := o.logged.String(); !strings.Contains(text, "gateway_login_failed error=disk") || strings.Contains(text, "eyJ") {
+	if text := o.logged.String(); !strings.Contains(text, "gateway_login_failed failed=true") || strings.Contains(text, "error=disk") || strings.Contains(text, "eyJ") {
 		t.Errorf("logged %s", text)
 	}
 }

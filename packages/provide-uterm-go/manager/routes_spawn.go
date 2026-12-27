@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
@@ -18,9 +19,7 @@ import (
 )
 
 // spawnFailedMessage is what a failed single spawn tells the caller, mirroring
-// SPAWN_FAILED_MESSAGE. The cause — max agents, a missing config, or the
-// process launch's error (with its paths and errno) — goes to the manager log,
-// not the response.
+// SPAWN_FAILED_MESSAGE. Only a fixed classification goes to diagnostics.
 const spawnFailedMessage = "agent spawn failed; the manager log has the cause"
 
 // handleSpawn serves POST /swarm/spawn, mirroring spawn.
@@ -40,7 +39,14 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 	spawned, err := s.M.SpawnAgent(r.Context(), checked, agentID)
 	if err != nil {
-		s.M.logger.Warn("swarm_spawn_failed", "config_path", configPath, "agent_id", agentID, "error", err.Error())
+		reason := "launch_failed"
+		switch {
+		case strings.HasPrefix(err.Error(), "Max agents ("):
+			reason = "max_agents"
+		case strings.HasPrefix(err.Error(), "Config not found:"):
+			reason = "config_missing"
+		}
+		s.M.logger.Warn("swarm_spawn_failed", "reason", reason)
 		jsonError(w, http.StatusBadRequest, spawnFailedMessage)
 		return
 	}

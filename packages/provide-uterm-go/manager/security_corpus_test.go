@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // securityCorpus decodes one section of a security_*_golden.json corpus,
@@ -135,12 +137,12 @@ func TestSignedSpawnPolicyCorpus(t *testing.T) {
 func TestAFailedSpawnPolicyIsLogged(t *testing.T) {
 	var log bytes.Buffer
 	gate := NewWebhookAgentSpawnPolicyGate("http://ops:hunter2@169.254.169.254/spawn?key=hunter2", "", 2, nil)
-	gate.logger = slog.New(slog.NewTextHandler(&log, nil))
+	gate.logger = diagnostics.Protect(slog.New(slog.NewTextHandler(&log, nil)))
 	if gate.InterceptSpawn(context.Background(), "a", "c", nil) {
 		t.Error("a webhook that cannot be asked allowed a spawn")
 	}
 	if text := log.String(); !strings.Contains(text, "spawn_policy_webhook_failed") ||
-		!strings.Contains(text, "169.254.169.254/spawn") || strings.Contains(text, "hunter2") {
+		strings.Contains(text, "169.254.169.254") || !strings.Contains(text, "url=[redacted]") || strings.Contains(text, "hunter2") {
 		t.Error(text)
 	}
 }

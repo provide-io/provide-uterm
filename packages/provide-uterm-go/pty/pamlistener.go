@@ -15,9 +15,8 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 const (
@@ -112,7 +111,7 @@ func (l *PamNotifyListener) Start(ctx context.Context, handler PamEventHandler) 
 
 	l.wg.Add(1)
 	go l.acceptLoop(ctx, ln)
-	ptel.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener started", "socket", l.path)
+	diagnostics.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener started", "socket", l.path)
 	return nil
 }
 
@@ -166,7 +165,7 @@ var peerUID = peerEUID
 // handleConn authenticates the peer (SO_PEERCRED) then reads newline-delimited
 // events. Port of PamNotifyListener._handle_connection.
 func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
-	log := ptel.GetLogger(ctx, "provide.uterm.pty")
+	log := diagnostics.GetLogger(ctx, "provide.uterm.pty")
 	euid, ok := peerUID(conn)
 	if !ok {
 		log.Warn("pam_notify peer auth unavailable on this platform; relying on socket permissions")
@@ -208,7 +207,7 @@ func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
 func (l *PamNotifyListener) dispatch(ctx context.Context, ev PamEvent) {
 	defer func() {
 		if r := recover(); r != nil {
-			ptel.GetLogger(ctx, "provide.uterm.pty").Error(
+			diagnostics.GetLogger(ctx, "provide.uterm.pty").Error(
 				"pam_notify_listener handler error", "event", ev.Event, "username", ev.Username, "panic", r)
 		}
 	}()
@@ -254,14 +253,14 @@ func (l *PamNotifyListener) Stop(ctx context.Context) error {
 	if err := os.Remove(l.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	ptel.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener stopped", "socket", l.path)
+	diagnostics.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener stopped", "socket", l.path)
 	return nil
 }
 
 // ParsePamEvent parses one JSON line into a PamEvent, returning ok=false on any
 // error. Port of pam_listener._parse_event.
 func ParsePamEvent(ctx context.Context, line []byte) (PamEvent, bool) {
-	log := ptel.GetLogger(ctx, "provide.uterm.pty")
+	log := diagnostics.GetLogger(ctx, "provide.uterm.pty")
 	var data map[string]any
 	if err := boundedjson.Unmarshal(line, &data); err != nil {
 		log.Warn("pam_notify_listener bad_json")

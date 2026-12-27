@@ -31,6 +31,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gatewaylogin"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -260,6 +261,7 @@ func New(deps Deps) (*Server, error) {
 	if deps.Audit == nil {
 		deps.Audit = audit.NewTrail(deps.Logger)
 	}
+	deps.Logger = diagnostics.Protect(deps.Logger)
 	if deps.TunnelStore == nil {
 		deps.TunnelStore = tunnel.NewMemStore()
 	}

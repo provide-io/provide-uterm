@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -76,7 +77,7 @@ func New(dir string, persist bool, keepDays, scrollbackLines int, logger *slog.L
 	}
 	return &Store{
 		dir: dir, liveDir: filepath.Join(dir, "live"), previousDir: filepath.Join(dir, "previous"),
-		persist: persist, keepDays: keepDays, scrollbackLines: scrollbackLines, logger: logger,
+		persist: persist, keepDays: keepDays, scrollbackLines: scrollbackLines, logger: diagnostics.Protect(logger),
 		now:     time.Now,
 		records: map[string]*Record{}, previous: map[string]*Record{}, restoring: map[string]bool{},
 		writers: map[string]*sync.Mutex{},
@@ -311,7 +312,12 @@ func (s *Store) write(dir string, rec *Record) bool {
 		}
 	}
 	if err != nil {
-		s.logger.Warn("capture_state_write_failed", "session_id", rec.SessionID(), "error", err)
+		// A refusal may prefix the reason with the configured directory.
+		reason := strings.TrimPrefix(strings.TrimPrefix(err.Error(), s.dir+": "), dir+": ")
+		if strings.HasSuffix(reason, " bytes is too large") {
+			reason = "too large"
+		}
+		s.logger.Warn("capture_state_write_failed", "reason", reason)
 		return false
 	}
 	return true
@@ -469,7 +475,7 @@ func (s *Store) load(dir, kind string) []*Record {
 		}
 	}
 	if problem != "" {
-		s.logger.Warn("capture_state_dir_ignored", "path", dir, "error", problem)
+		s.logger.Warn("capture_state_dir_ignored", "reason", problem)
 		return nil
 	}
 	var out []*Record
@@ -486,13 +492,13 @@ func (s *Store) load(dir, kind string) []*Record {
 		}
 		rec, err := parseFile(path, id, kind)
 		if err != nil {
-			s.logger.Warn("capture_state_file_ignored", "path", path, "error", err)
+			s.logger.Warn("capture_state_file_ignored", "reason", err.Error())
 			continue
 		}
 		if len(rec.IgnoredKeys) > 0 {
 			// A newer build of the same format wrote it: expected on a
 			// downgrade, so not a warning. Once a file, at load.
-			s.logger.Info("capture_state_keys_ignored", "path", path, "keys", strings.Join(rec.IgnoredKeys, ","))
+			s.logger.Info("capture_state_keys_ignored", "count", len(rec.IgnoredKeys))
 		}
 		out = append(out, rec)
 	}
@@ -622,7 +628,7 @@ func (s *Store) PreviousSession(id string) (*Record, bool) {
 	path := filepath.Join(s.previousDir, id+".json")
 	rec, err := parseFile(path, id, "previous")
 	if err != nil {
-		s.logger.Warn("capture_state_file_ignored", "path", path, "error", err)
+		s.logger.Warn("capture_state_file_ignored", "reason", err.Error())
 		return nil, false
 	}
 	return rec, true

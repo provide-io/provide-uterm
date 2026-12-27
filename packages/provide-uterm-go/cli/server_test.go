@@ -218,12 +218,12 @@ func TestRunServerLifecycle(t *testing.T) {
 	}
 }
 
-// The dev token signs its holder in as an admin, so the log says where it was
-// written and not what it is.
+// The dev token signs its holder in as an admin. Report only the setting
+// that locates its file, keeping both the path and the token private.
 func TestRunServerDoesNotLogTheDevToken(t *testing.T) {
-	// A short path: the logging library masks a long one, which could be a secret.
+	// Use a short path that SDK redaction would leave intact.
 	t.Chdir(t.TempDir())
-	const tokenPath = "dev_token"
+	const tokenPath = "private-token"
 	t.Setenv("UTERM_DEV_TOKEN_PATH", tokenPath)
 	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
 	if err != nil {
@@ -248,9 +248,9 @@ func TestRunServerDoesNotLogTheDevToken(t *testing.T) {
 	}
 	// The logging library masks a "token" field, but only while its own
 	// sanitizing is on: the field must not be there to mask.
-	if !strings.Contains(string(logged), tokenPath) || strings.Contains(string(logged), string(token)) ||
+	if !strings.Contains(string(logged), "UTERM_DEV_TOKEN_PATH") || strings.Contains(string(logged), tokenPath) || strings.Contains(string(logged), string(token)) ||
 		strings.Contains(string(logged), " token=") {
-		t.Errorf("logged:\n%s", logged)
+		t.Error("expected the setting name without the private path or token")
 	}
 }
 
