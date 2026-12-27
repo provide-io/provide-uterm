@@ -7,6 +7,7 @@
 
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { every } from "./background.ts";
 import { type AppServices, type ServerFeature, settingsOf } from "./feature.ts";
 import { disconnectWorker } from "./worker-presence.ts";
@@ -30,7 +31,7 @@ async function eachOf<T>(
       await clear(one);
       hub.logger.info(about(one), name);
     } catch (error) {
-      hub.logger.error({ ...about(one), error }, `${name}_error`);
+      hub.logger.error({ ...about(one), error: diagnosticCode(error) }, `${name}_error`);
     }
   }
 }

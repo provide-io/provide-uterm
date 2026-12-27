@@ -4,6 +4,8 @@
 //
 
 const NETWORK_ERRORS = new Set([
+  "EISDIR",
+  "EADDRINUSE",
   "ECONNRESET",
   "ECONNREFUSED",
   "ECONNABORTED",

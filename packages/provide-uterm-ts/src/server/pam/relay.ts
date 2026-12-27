@@ -22,9 +22,9 @@ import {
 import { connectAlongRoute } from "../../egress/send.ts";
 import type { PamEvent } from "../../pty/index.ts";
 import { anonymousPrincipal } from "../../serverauth/index.ts";
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import { CHANNEL_DATA, isEof } from "../../tunnel/index.ts";
 import { connectTunnelSocket, TunnelClient } from "../../tunnelclient/index.ts";
-import { errorText } from "../error-text.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { BrowserOutbox, SessionPace } from "../ws/browser-outbox.ts";
 import { BrowserPeer } from "../ws/browser-peer.ts";
@@ -89,7 +89,7 @@ export class Relay {
     try {
       await this.#post("/api/pam-events", told, true);
     } catch (error) {
-      this.#hub.logger.warn({ error: errorText(error) }, "pam_relay_forward_failed");
+      this.#hub.logger.warn({ error: diagnosticCode(error) }, "pam_relay_forward_failed");
     }
   }
 

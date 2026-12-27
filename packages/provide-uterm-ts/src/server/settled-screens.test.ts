@@ -150,7 +150,7 @@ it("is tried again an interval on when it cannot be taken, and says why without 
     {
       level: "warn",
       event: "hosted_session_settled_screen_failed",
-      fields: { session_id: "s1", error: expect.stringContaining("refused with") },
+      fields: { session_id: "s1", error: "Error" },
     },
   ]);
   expect(JSON.stringify(log.lines)).not.toContain("hunter2");

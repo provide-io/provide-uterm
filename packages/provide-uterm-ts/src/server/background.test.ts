@@ -69,10 +69,7 @@ describe("a background service", () => {
     const stop = every("faulty", 1, run)(app);
     await vi.advanceTimersByTimeAsync(2000);
     expect(run).toHaveBeenCalledTimes(2);
-    expect(error).toHaveBeenCalledExactlyOnceWith(
-      { error: new Error("fault"), name: "faulty" },
-      "background_service_failed",
-    );
+    expect(error).toHaveBeenCalledExactlyOnceWith({ error: "Error", name: "faulty" }, "background_service_failed");
     await stop();
   });
 });

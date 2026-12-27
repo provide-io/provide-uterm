@@ -244,6 +244,6 @@ describe("the audit of how browsers type", () => {
     });
     vi.advanceTimersByTime(30_000);
     await aMoment();
-    expect(log.events("background_service_failed")).toEqual([{ error, name: "behavioral_audit" }]);
+    expect(log.events("background_service_failed")).toEqual([{ error: "Error", name: "behavioral_audit" }]);
   });
 });

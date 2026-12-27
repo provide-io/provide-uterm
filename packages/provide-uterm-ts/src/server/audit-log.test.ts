@@ -104,13 +104,22 @@ describe("what is written down", () => {
     expect(records()[0]?.detail).toEqual(detail);
   });
 
+  it("keeps error detail in the audit chain and out of diagnostics", async () => {
+    const { log, said } = listening();
+    await log.resume(settings(new MemoryControlPlane()));
+    const detail = { error: "private-message", method: "jwt" };
+    log.record({ action: "auth.failure", detail });
+    expect(said[0]?.[2].detail).toEqual({ method: "jwt" });
+    expect(records()[0]?.detail).toEqual(detail);
+  });
+
   it("does not fail what somebody did when it cannot be kept", async () => {
     const { log, heard, said } = listening();
     await log.resume(settings(new MemoryControlPlane()));
     mkdirSync(path);
     log.record({ action: "session.create" });
     expect(heard()).toEqual(["info audit_event", "warn audit_chain_append_failed"]);
-    expect(said[1]?.[2]).toMatchObject({ action: "session.create", error: { code: "EISDIR" } });
+    expect(said[1]?.[2]).toMatchObject({ action: "session.create", error: "EISDIR" });
   });
 });
 
@@ -163,6 +172,7 @@ describe("the chain the last run left", () => {
     await next.log.resume(settings(new MemoryControlPlane()));
     expect(next.heard()).toEqual(["warn audit_chain_torn_record_cut", "info audit_event"]);
     expect(next.said[0]?.[2]).toEqual({ bytes: 16 });
+    expect(next.said[1]?.[2].detail).toEqual({});
     expect(records()).toMatchObject([
       { action: "first" },
       { action: "audit.torn_record_cut", detail: { text: '{"seq":2,"ts":17' } },
@@ -217,10 +227,7 @@ describe("a server with a chain", () => {
     const kept = vi.spyOn(MemoryControlPlane.prototype, "setAuditHead").mockRejectedValueOnce(new Error("full"));
     await vi.advanceTimersByTimeAsync(5000);
     kept.mockRestore();
-    expect(said).toHaveBeenCalledWith(
-      { error: new Error("full"), name: "audit_head_checkpoint" },
-      "background_service_failed",
-    );
+    expect(said).toHaveBeenCalledWith({ error: "Error", name: "audit_head_checkpoint" }, "background_service_failed");
     await stop();
   });
 

@@ -17,6 +17,7 @@
 import { pyJsonSize, RECORDING_INSTANCE_KEY, type RecordingEvent, type RecordingStore } from "../recording/index.ts";
 import { type Redactor, redactStructure, redactText } from "../redaction/index.ts";
 import { decodeCp437, encodeCp437 } from "../screen/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 
 /** Whether control-channel traffic is recorded. */
@@ -122,7 +123,7 @@ export class SessionLogger {
         // batch stays buffered, so the next tick retries it. Logged at warn
         // rather than error because it is expected and retried.
         this.#logger.warn(
-          { event: "session_logger_periodic_flush_failed", session_id: this.#sessionId, error: String(error) },
+          { event: "session_logger_periodic_flush_failed", session_id: this.#sessionId, error: diagnosticCode(error) },
           "periodic flush failed",
         );
       });

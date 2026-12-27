@@ -37,8 +37,9 @@ import { WORKER_REPLACED_CLOSE_CODE, WorkerLink, type WorkerLinkTarget } from ".
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import type { InputMode, WorkerSocket } from "../hub/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { errorText, rawErrorText } from "./error-text.ts";
+import { rawErrorText } from "./error-text.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRecording } from "./session-recording.ts";
 import { acceptWorkerFrame, acceptWorkerOutput } from "./worker-inbound.ts";
@@ -272,12 +273,12 @@ export async function attachConnector(
   async function report(error: unknown): Promise<void> {
     // As it is, for whoever is told of it and for the recording, which both take the secrets out of it.
     const text = rawErrorText(error);
-    logger.warn({ session_id: sessionId, error: errorText(error) }, "hosted_session_runtime_failed");
+    logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "hosted_session_runtime_failed");
     options.onError?.(text);
     try {
       await recording?.logEvent("runtime_error", { error: text });
     } catch (recordError) {
-      logger.warn({ session_id: sessionId, error: errorText(recordError) }, "hosted_session_recording_failed");
+      logger.warn({ session_id: sessionId, error: diagnosticCode(recordError) }, "hosted_session_recording_failed");
     }
   }
 

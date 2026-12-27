@@ -14,8 +14,8 @@
 import { userInfo } from "node:os";
 import { startTicksOf } from "../../capturestate/index.ts";
 import type { PamEvent } from "../../pty/index.ts";
+import { diagnosticCode } from "../../telemetry/error-code.ts";
 import { captureDirectory, isCaptureSocketAllowed } from "../capture-state.ts";
-import { errorText } from "../error-text.ts";
 import { type AppServices, outboundWay, type ServerFeature, type Stop, settingsOf } from "../feature.ts";
 import { recordedLogins, trustedOwners } from "./adopt.ts";
 import { listenForLogins } from "./listener.ts";
@@ -171,7 +171,7 @@ export class LoginSessions {
         tenant_id: this.#pam.tenant_id,
       });
     } catch (error) {
-      logger.warn({ session_id: sessionId, error: errorText(error) }, "pam_session_create_failed");
+      logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "pam_session_create_failed");
       return false;
     }
     logger.info({ session_id: sessionId }, "pam_session_created");
@@ -229,7 +229,7 @@ export class LoginSessions {
       await sessions.update(sessionId, { ...answer }, { allowOwnerChange: true });
     } catch (error) {
       // What else goes wrong is most likely that the login has ended meanwhile.
-      const reason = error instanceof HookError ? error.reason : `not_changed ${errorText(error)}`;
+      const reason = error instanceof HookError ? error.reason : "not_changed";
       hub.logger.warn({ session_id: sessionId, reason }, "pam_capture_owner_hook_failed");
       hub.store.metric(HOOK_FAILED);
       return;
@@ -243,7 +243,7 @@ export class LoginSessions {
     try {
       bridge = await relay.bridge(sessionId, name, writable);
     } catch (error) {
-      this.#app.hub.logger.warn({ session_id: sessionId, error: errorText(error) }, "pam_tunnel_start_failed");
+      this.#app.hub.logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "pam_tunnel_start_failed");
       return;
     }
     if (this.#over.signal.aborted || !this.#logins.has(event, sessionId)) {
@@ -270,7 +270,7 @@ export async function serveLogins(app: AppServices): Promise<Stop> {
   try {
     deaf = await listenForLogins(path, (event) => logins.handle(event), logger);
   } catch (error) {
-    logger.error({ socket: path, error: errorText(error) }, "pam_integration_failed");
+    logger.error({ socket: path, error: diagnosticCode(error) }, "pam_integration_failed");
     return nothing;
   }
   logger.info({ socket: path }, "pam_integration_started");

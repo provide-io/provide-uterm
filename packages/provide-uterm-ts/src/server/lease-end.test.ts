@@ -105,7 +105,7 @@ describe("a lease", () => {
     vi.spyOn(server.hub.lease, "releaseRest").mockRejectedValueOnce(error);
     await revoke();
     await pass(0);
-    expect(log.events("lease_end_failed")).toEqual([{ error, worker_id: "s1" }]);
+    expect(log.events("lease_end_failed")).toEqual([{ error: "Error", worker_id: "s1" }]);
     expect(visitsOf(app).all()).toEqual([]);
   });
 });

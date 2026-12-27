@@ -13,6 +13,7 @@
 
 import { AuditChain, type AuditEvent, type AuditHead } from "../audit/index.ts";
 import { legibleFingerprints } from "../sshlogin/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { every } from "./background.ts";
 import type { BackgroundService, ServerFeature } from "./feature.ts";
@@ -48,10 +49,10 @@ export class AuditLog {
   record(event: AuditEvent): void {
     const { action, principal = "", tenantId = null, sourceIp = "", detail = {} } = event;
     const session = { session_id: event.sessionId ?? "", session_tenant_id: event.sessionTenantId ?? null };
-    const said = Object.entries(detail).map(([name, value]) => [
-      name,
-      typeof value === "string" ? legibleFingerprints(value) : value,
-    ]);
+    // Keep the original record in the chain. Exception messages and torn records can quote user data.
+    const said = Object.entries(detail)
+      .filter(([name]) => name !== "error" && name !== "text")
+      .map(([name, value]) => [name, typeof value === "string" ? legibleFingerprints(value) : value]);
     this.#logger.info(
       { action, principal, tenant_id: tenantId, ...session, source_ip: sourceIp, detail: Object.fromEntries(said) },
       "audit_event",
@@ -59,7 +60,7 @@ export class AuditLog {
     try {
       this.#chain?.append(event);
     } catch (error) {
-      this.#logger.warn({ action, error }, "audit_chain_append_failed");
+      this.#logger.warn({ action, error: diagnosticCode(error) }, "audit_chain_append_failed");
     }
   }
 
