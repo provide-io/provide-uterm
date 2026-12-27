@@ -33,7 +33,7 @@ var consoleRoots *x509.CertPool
 func (s *Server) dialRfbTarget(ctx context.Context, target *graphical.Definition) (rfbConn, *consoleRefusal) {
 	dial, err := graphical.RfbDialOf(target)
 	if err != nil {
-		return nil, &consoleRefusal{http.StatusForbidden, "invalid endpoint: " + err.Error()}
+		return nil, &consoleRefusal{http.StatusForbidden, attachEgressRefused}
 	}
 	addresses, refused := s.checkedConsoleAddresses(ctx, target, dial.Host)
 	if refused != nil {

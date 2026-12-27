@@ -87,7 +87,7 @@ func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS boo
 func TestDialLitevirtTargetEndpointWithoutPort(t *testing.T) {
 	ts := newTestServer(t, nil)
 	rec, cc := dialTarget(t, ts, "127.0.0.1", true)
-	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "invalid endpoint port") {
+	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), attachEgressRefused) {
 		t.Fatalf("endpoint without a port = %d %s; want 403", rec.Code, rec.Body.String())
 	}
 }
@@ -204,7 +204,7 @@ func TestBuildRfbSessionInvalidEndpoint(t *testing.T) {
 	if refused == nil || sess != nil || closer != nil || cancel != nil {
 		t.Fatal("missing endpoint accepted")
 	}
-	if refused.status != http.StatusForbidden || !strings.Contains(refused.detail, "invalid endpoint: ") {
+	if refused.status != http.StatusForbidden || refused.detail != attachEgressRefused {
 		t.Fatalf("invalid endpoint = %+v", refused)
 	}
 }

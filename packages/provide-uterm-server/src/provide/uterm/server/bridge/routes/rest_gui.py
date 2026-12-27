@@ -48,7 +48,13 @@ from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes.lease_end import carry_over
-from provide.uterm.server.graphical_targets import PROTOCOL_LITEVIRT, PROTOCOL_MEMORY, PROTOCOL_RFB, scope_for_tenant
+from provide.uterm.server.graphical_targets import (
+    PROTOCOL_LITEVIRT,
+    PROTOCOL_MEMORY,
+    PROTOCOL_RFB,
+    GraphicalTargetError,
+    scope_for_tenant,
+)
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
 from provide.uterm.server.json_bodies import json_object
 from provide.uterm.server.vnc_upstream import ConsoleUnsupportedError, checked_addresses, dial_config_from_target
@@ -178,7 +184,14 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         session: GraphicalSession
         if protocol == PROTOCOL_MEMORY:
             session = MemoryGraphicalSession(max(1, target.width), max(1, target.height))
-        elif (dial := dial_config_from_target(target)) is not None:
+        else:
+            try:
+                dial = dial_config_from_target(target)
+            except GraphicalTargetError:
+                return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
+            if dial is None:
+                return JSONResponse({"error": f"graphical protocol not supported: {protocol}"}, status_code=501)
+
             from provide.uterm.server.rfb_session import HandshakeError, RfbGraphicalSession
 
             deadline = time.monotonic() + TerminalDefaults.CONSOLE_HANDSHAKE_S
@@ -219,8 +232,6 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                 console.close()
                 return JSONResponse({"error": "session not found"}, status_code=404)
             session = console
-        else:
-            return JSONResponse({"error": f"graphical protocol not supported: {protocol}"}, status_code=501)
 
         st = hub.registry.get(worker_id)
         if st is None:

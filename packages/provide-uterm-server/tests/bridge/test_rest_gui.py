@@ -19,6 +19,7 @@ import json
 import socket
 import struct
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -42,6 +43,8 @@ from provide.uterm.server.rfb_session import RfbGraphicalSession
 
 WID = "gui-worker"
 HID = "00000000-0000-0000-0000-000000000000"
+_ATTACH_CASES = Path(__file__).resolve().parents[4] / "spec/gui_attach.json"
+_INVALID_ENDPOINT = json.loads(_ATTACH_CASES.read_text())["invalid_endpoint"]
 
 
 # ---------------------------------------------------------------------------
@@ -177,6 +180,20 @@ class TestAttach:
         resp = await ep(req, WID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "target not found"
+
+    @pytest.mark.parametrize("protocol", _INVALID_ENDPOINT["protocols"])
+    @pytest.mark.parametrize("endpoint", _INVALID_ENDPOINT["endpoints"])
+    async def test_invalid_stored_endpoint(self, protocol: str, endpoint: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        target = GraphicalTargetDefinition(target_id="gt", tenant_id="acme", protocol=protocol, endpoint=endpoint)
+        registry = MagicMock(spec=InMemoryGraphicalTargetRegistry)
+        registry.get.return_value = target
+        resolve = AsyncMock()
+        monkeypatch.setattr(rest_gui, "checked_addresses", resolve)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=registry, body={"target_id": "gt"})
+        resp = await _endpoint(_hub(), ATTACH)(req, WID)
+        resolve.assert_not_called()
+        assert _status(resp) == _INVALID_ENDPOINT["status"]
+        assert _body(resp) == {"error": _INVALID_ENDPOINT["error"]}
 
     async def test_rfb_console_that_is_not_listening_is_a_bad_gateway(self) -> None:
         """rfb attaches for real now; an unreachable console is 502, not 501.

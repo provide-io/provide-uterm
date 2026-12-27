@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryGraphicalTargetRegistry, makeGraphicalTarget } from "../graphical/index.ts";
 import type { Logger } from "../telemetry/index.ts";
-import { loadGolden, must } from "../testing/golden.ts";
+import { loadGolden, loadSpec, must } from "../testing/golden.ts";
 import { sdkLogs } from "../testing/sdk-logs.ts";
 import {
   CAP_GRAPHICAL_ATTACH,
@@ -568,8 +568,8 @@ describe("attaching an rfb console", () => {
     return logger;
   }
 
-  function rfbDeps(endpoint: string): { deps: GuiDeps; request: GuiRequest } {
-    const stored = makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol: "rfb", endpoint });
+  function rfbDeps(endpoint: string, protocol = "rfb"): { deps: GuiDeps; request: GuiRequest } {
+    const stored = makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol, endpoint });
     const { deps } = depsFor({} as Case);
     deps.targets = { get: () => stored };
     return { deps, request: { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-rfb" } } };
@@ -590,11 +590,32 @@ describe("attaching an rfb console", () => {
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
   });
 
-  it("refuses an endpoint the registry cannot parse", async () => {
+  const { invalid_endpoint: refusal } = loadSpec<{
+    invalid_endpoint: { protocols: string[]; endpoints: string[]; status: number; error: string };
+  }>("gui_attach.json");
+  for (const protocol of refusal.protocols) {
+    it.each(refusal.endpoints)(`refuses an incomplete stored ${protocol} endpoint %j`, async (endpoint) => {
+      const { deps, request } = rfbDeps(endpoint, protocol);
+      const answer = await guiAttach(deps, request, WORKER);
+      expect(answer.status).toBe(refusal.status);
+      expect(answer.body).toEqual({ error: refusal.error });
+    });
+  }
+
+  it("keeps unexpected registry errors out of the attach response", async () => {
     const { deps, request } = rfbDeps("");
+    const target = makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol: "rfb" });
+    deps.targets = {
+      get: () => ({
+        ...target,
+        get endpoint(): string {
+          throw new Error("private registry detail");
+        },
+      }),
+    };
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(403);
-    expect(String((answer.body as { error: string }).error)).toContain("invalid endpoint:");
+    expect(answer.body).toEqual({ error: refusal.error });
   });
 
   it("refuses a cloud-metadata console before dialling it", async () => {

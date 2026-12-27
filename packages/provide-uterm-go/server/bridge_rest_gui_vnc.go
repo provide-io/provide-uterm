@@ -264,7 +264,7 @@ func (s *Server) dialLitevirtTarget(ctx context.Context, target *graphical.Defin
 	vmName, _ := target.Config["vm_name"].(string)
 	host, port, err := graphical.ParseLitevirtEndpoint(target.Endpoint)
 	if err != nil {
-		return nil, "", &consoleRefusal{http.StatusForbidden, "invalid endpoint: " + err.Error()}
+		return nil, "", &consoleRefusal{http.StatusForbidden, attachEgressRefused}
 	}
 	addresses, refused := s.checkedConsoleAddresses(ctx, target, host)
 	if refused != nil {

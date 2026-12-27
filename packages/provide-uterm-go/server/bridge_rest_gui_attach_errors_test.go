@@ -8,10 +8,13 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +23,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 )
@@ -55,6 +59,60 @@ func assertAttachBody(t *testing.T, body string, want string, leaked ...string) 
 	for _, s := range leaked {
 		if strings.Contains(body, s) {
 			t.Fatalf("body leaks %q: %s", s, body)
+		}
+	}
+}
+
+// A stored target can come from a registry other than the validating in-memory one.
+type storedConsole struct {
+	graphical.Registry
+	target graphical.Definition
+}
+
+func (s storedConsole) Get(scope graphical.Scope, id string) (*graphical.Definition, error) {
+	if id != s.target.TargetID || !scope.Permits(s.target.TenantID) {
+		return nil, nil
+	}
+	return s.target.Clone(), nil
+}
+
+func TestGUIAttachInvalidStoredEndpoint(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "gui_attach.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		InvalidEndpoint struct {
+			Protocols []string
+			Endpoints []string
+			Status    int
+			Error     string
+		} `json:"invalid_endpoint"`
+	}
+	if err := json.Unmarshal(data, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	want := corpus.InvalidEndpoint
+	if len(want.Protocols) == 0 || len(want.Endpoints) == 0 {
+		t.Fatal("empty GUI attach corpus")
+	}
+	for _, protocol := range want.Protocols {
+		for _, endpoint := range want.Endpoints {
+			t.Run(protocol+"/"+endpoint, func(t *testing.T) {
+				ts, _ := attachErrorServer(t)
+				ts.srv.deps.GraphicalTargets = storedConsole{
+					Registry: ts.srv.deps.GraphicalTargets,
+					target: graphical.Definition{
+						TargetID: "gt", TenantID: "acme", Protocol: protocol, Endpoint: &endpoint,
+						Width: 64, Height: 48, Config: map[string]any{"vm_name": "vm1"},
+					},
+				}
+				rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt"}`, tenantHeaders("admin", "acme"))
+				if rec.Code != want.Status {
+					t.Fatalf("status = %d, want %d", rec.Code, want.Status)
+				}
+				assertAttachBody(t, rec.Body.String(), want.Error)
+			})
 		}
 	}
 }

@@ -220,6 +220,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_incomplete_console_address_is_refused_before_resolution() {
+        let raw = std::fs::read_to_string("../../spec/gui_attach.json").unwrap();
+        let corpus: Value = serde_json::from_str(&raw).unwrap();
+        let case = &corpus["invalid_endpoint"];
+        let resolver = Recorded(json!({}), Mutex::default());
+        let expected = ApiError::error(StatusCode::FORBIDDEN, case["error"].as_str().unwrap());
+        assert_eq!(case["status"], StatusCode::FORBIDDEN.as_u16());
+        let mut checked = 0;
+        for protocol in case["protocols"].as_array().unwrap() {
+            for endpoint in case["endpoints"].as_array().unwrap() {
+                let target = definition(&json!({"protocol": protocol, "endpoint": endpoint}));
+                let result = open(&target, false, &resolver).await;
+                assert_eq!(
+                    result.err().as_ref(),
+                    Some(&expected),
+                    "{protocol} {endpoint}"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 4);
+        assert!(resolver.1.into_inner().unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_console_is_dialled_at_the_addresses_that_were_checked() {
         let corpus = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),

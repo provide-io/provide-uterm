@@ -89,7 +89,7 @@ public sealed partial class UtermServer
                 {
                     return NotInTime();
                 }
-                catch (Exception ex) when (ex is not GraphicalTargetException)
+                catch (Exception ex)
                 {
                     GuiLog.Info("gui_attach_egress_blocked", new Dictionary<string, object?>
                     {

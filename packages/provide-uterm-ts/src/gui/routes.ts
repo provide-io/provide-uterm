@@ -191,11 +191,6 @@ function attachLogger(deps: GuiDeps): Logger {
   return deps.logger ?? getLogger("provide.uterm.server.gui");
 }
 
-/** The message from a thrown value, without assuming it is an Error. */
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** The console `target` describes, or the refusal, which it is too when that takes too long. */
 async function consoleInTime(deps: GuiDeps, target: GraphicalTarget): Promise<GraphicalSession | RouteResponse> {
   const limit = new AbortController();
@@ -231,8 +226,8 @@ async function openConsole(
   let dial: ConsoleDial | undefined;
   try {
     dial = consoleDialOf(target);
-  } catch (error) {
-    return { status: 403, body: { error: `invalid endpoint: ${errorText(error)}` } };
+  } catch {
+    return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
   }
   if (dial === undefined) {
     return { status: 501, body: { error: `graphical protocol not supported: ${protocol}` } };
