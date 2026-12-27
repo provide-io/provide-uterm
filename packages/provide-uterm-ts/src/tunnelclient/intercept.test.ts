@@ -182,6 +182,11 @@ describe("reading a decision", () => {
     }
   });
 
+  it("accepts a logger that only reports omitted headers", () => {
+    const decision = parseActionMessage({ action: "modify", body_b64: "a" }, { headersDenied: () => {} });
+    expect(decision.body).toBeUndefined();
+  });
+
   it("says when it could not read a body, naming the request", () => {
     const seen: unknown[] = [];
     parseActionMessage(

@@ -221,7 +221,6 @@ export class InspectProxy {
       const { id } = action;
       const decision = parseActionMessage(action, {
         headersDenied: (names) => logger.warn({ names }, "intercept_headers_denied"),
-        invalidBody: () => logger.warn({}, "intercept_invalid_body"),
       });
       if (!gate.resolve(id, decision)) {
         logger.warn({}, "intercept_unknown_id");

@@ -75,11 +75,12 @@ export type TimeoutAction = "forward" | "drop";
 /** Told what was dropped, so an operator can see why their edit did not take. */
 export interface InterceptLogger {
   headersDenied(names: readonly string[]): void;
-  invalidBody(id: unknown): void;
+  /** Optional for callers that have already validated the body. */
+  invalidBody?(id: unknown): void;
 }
 
 /** A logger that says nothing. */
-const SILENT: InterceptLogger = { headersDenied: () => {}, invalidBody: () => {} };
+const SILENT: InterceptLogger = { headersDenied: () => {} };
 
 /** Strip everything denied from an operator-supplied header set. */
 export function sanitizeHeaders(
@@ -149,7 +150,7 @@ export function parseActionMessage(
   if (typeof message.body_b64 === "string") {
     body = decodeStrictBase64(message.body_b64);
     if (body === undefined) {
-      logger.invalidBody(message.id);
+      logger.invalidBody?.(message.id);
     }
   }
 
