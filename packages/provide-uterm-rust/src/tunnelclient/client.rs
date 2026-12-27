@@ -608,8 +608,8 @@ impl Client {
             tokio::time::sleep(delay).await;
             match self.connect().await {
                 Ok(()) => return Ok(()),
-                Err(e) => provide_telemetry::get_logger(Some("uterm.tunnelclient"))
-                    .warn(&format!("reconnect attempt failed: {e}")),
+                Err(_e) => provide_telemetry::get_logger(Some("uterm.tunnelclient"))
+                    .warn("reconnect_failed"),
             }
         }
         Err(ClientError::NotConnected)

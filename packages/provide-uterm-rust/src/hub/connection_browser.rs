@@ -210,7 +210,7 @@ impl TermHub {
         };
         rollback.confirmed = true;
         Self::log().info(&format!(
-            "session.registered worker_id={worker_id} session_type=browser role={}",
+            "session.registered session_type=browser role={}",
             role.as_str()
         ));
         self.emit_telemetry(
@@ -278,9 +278,7 @@ impl TermHub {
             let Err(untold) = self.tell_backlog(worker_id, ws, backlog).await else {
                 continue;
             };
-            Self::log().warn(&format!(
-                "startup_backlog_not_told worker_id={worker_id} error={untold}"
-            ));
+            Self::log().warn("startup_backlog_not_told");
             // It is held for from here on too, so that no broadcast is sent to
             // it; its disconnect clears that.
             if let Some(record) = self.registry.lock().browsers.get_mut(ws) {
@@ -445,9 +443,7 @@ impl TermHub {
                 self.spawn_background(on_empty(worker_id.to_owned()));
             }
         }
-        Self::log().info(&format!(
-            "session.disconnected worker_id={worker_id} session_type=browser"
-        ));
+        Self::log().info("session.disconnected session_type=browser");
         self.emit_telemetry(
             "session.disconnected",
             worker_id,

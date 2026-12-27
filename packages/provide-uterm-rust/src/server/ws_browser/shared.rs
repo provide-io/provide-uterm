@@ -6,7 +6,7 @@
 use serde_json::{Map, Value};
 
 use super::socket::{Browser, Gone};
-use crate::deckmux::{self, DeckMuxError, Message};
+use crate::deckmux::{self, Message};
 use crate::hub::Event;
 use crate::server::audit::record_fanout;
 use crate::server::log_warn;
@@ -18,15 +18,6 @@ impl Browser {
     fn present_as(&self) -> Option<&dyn deckmux::Principal> {
         let principal: &dyn deckmux::Principal = self.principal.0.as_ref();
         (!self.state.test_mode).then_some(principal)
-    }
-
-    fn check(&self, outcome: Result<(), DeckMuxError>) {
-        if let Err(error) = outcome {
-            log_warn(&format!(
-                "presence_failed worker_id={} error={error}",
-                self.worker_id
-            ));
-        }
     }
 
     /// Whether it is there with the others of the session, and not for watching
@@ -65,13 +56,7 @@ impl Browser {
             self.present_as(),
             config,
         );
-        match roster {
-            Ok(roster) => Some(roster),
-            Err(error) => {
-                self.check(Err(error));
-                None
-            }
-        }
+        roster.inspect_err(|_| log_warn("presence_failed")).ok()
     }
 
     pub(super) async fn presence(&self, frame: &Event) {
@@ -93,7 +78,12 @@ impl Browser {
             self.state.hub.turn_activity(&self.worker_id, self.conn());
         }
         let anonymous = self.anonymous();
-        self.check(deckmux.handle_message(&self.worker_id, anonymous, frame, self.present_as()));
+        if deckmux
+            .handle_message(&self.worker_id, anonymous, frame, self.present_as())
+            .is_err()
+        {
+            log_warn("presence_failed");
+        }
     }
 
     /// Sends a command to every session of a group. Only for admins of the

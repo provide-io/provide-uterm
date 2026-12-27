@@ -226,8 +226,8 @@ fn frame_text<'a>(frame: &'a Map<String, Value>, key: &str) -> &'a str {
 
 /// What a detector found. Text it refuses is recorded without annotations.
 fn found(annotations: Result<Vec<Annotation>, AnnotationError>) -> Vec<Annotation> {
-    annotations.unwrap_or_else(|error| {
-        warn(&format!("hosted_session_annotation_failed error={error}"));
+    annotations.unwrap_or_else(|_| {
+        warn("hosted_session_annotation_failed");
         Vec::new()
     })
 }
@@ -455,10 +455,7 @@ impl Observer for SessionRecorder {
                 self.queue.start(Arc::clone(&recording));
                 state.open = Some(recording);
             }
-            Err(error) => warn(&format!(
-                "hosted_session_recording_start_failed session_id={:?} error={error}",
-                self.session_id
-            )),
+            Err(_) => warn("hosted_session_recording_start_failed"),
         }
     }
 
@@ -558,11 +555,8 @@ impl Observer for SessionRecorder {
         if let Some(error) = error {
             let data = object(json!({"error": error.to_string()}));
             let logged = self.step(0, |_, _| vec![Entry::Event("runtime_error", data)]);
-            if let Err(error) = logged {
-                warn(&format!(
-                    "hosted_session_recording_write_failed session_id={:?} error={error}",
-                    self.session_id
-                ));
+            if logged.is_err() {
+                warn("hosted_session_recording_write_failed");
             }
         }
         let mut state = lock(&self.state);

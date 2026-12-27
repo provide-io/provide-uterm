@@ -103,8 +103,8 @@ impl WebhookPolicyGate {
     async fn decide(&self, question: &Value) -> PolicyDecision {
         let answer = self.0.ask(question).await;
         let decided = answer.and_then(|answer| decision(&answer).ok_or(NO_DECISION));
-        decided.unwrap_or_else(|error| {
-            super::warn(&format!("policy_webhook_failed error={error}"));
+        decided.unwrap_or_else(|_| {
+            super::warn("policy_webhook_failed");
             PolicyDecision::new(PolicyAction::Deny)
         })
     }

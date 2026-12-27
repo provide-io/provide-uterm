@@ -79,7 +79,7 @@ impl TermHub {
             return;
         };
         if catch_unwind(AssertUnwindSafe(|| callback(name, value))).is_err() {
-            Self::log().warn(&format!("metric_callback_failed metric={name}"));
+            Self::log().warn("metric_callback_failed");
         }
     }
 
@@ -88,13 +88,9 @@ impl TermHub {
         let Some(callback) = &self.config().on_hijack_changed else {
             return;
         };
-        let error = match catch_unwind(AssertUnwindSafe(|| callback(worker_id, enabled, owner))) {
-            Ok(Ok(())) => return,
-            Ok(Err(error)) => error.to_string(),
-            Err(_) => "panicked".to_owned(),
-        };
-        Self::log().warn(&format!(
-            "on_hijack_changed_failed worker_id={worker_id} error={error}"
-        ));
+        let outcome = catch_unwind(AssertUnwindSafe(|| callback(worker_id, enabled, owner)));
+        if !matches!(outcome, Ok(Ok(()))) {
+            Self::log().warn("on_hijack_changed_failed");
+        }
     }
 }

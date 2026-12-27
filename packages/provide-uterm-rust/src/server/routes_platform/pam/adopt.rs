@@ -88,11 +88,8 @@ pub(super) fn scan(path: &Path, owners: Owners, start_ticks: StartTicks) -> Vec<
     };
     let directory = match opened.and_then(|directory| judged(directory, owners)) {
         Ok(directory) => directory,
-        Err(reason) => {
-            log_warn(&format!(
-                "pam_capture_adopt_skipped dir={} reason={reason}",
-                path.display()
-            ));
+        Err(_reason) => {
+            log_warn("pam_capture_adopt_skipped");
             return Vec::new();
         }
     };
@@ -105,12 +102,8 @@ pub(super) fn scan(path: &Path, owners: Owners, start_ticks: StartTicks) -> Vec<
             .and_then(|record| login_of(&record, path, pid, start_ticks));
         match login {
             Ok(Some(event)) => found.push(event),
-            Ok(None) => log_info(&format!(
-                "pam_capture_adopt_skipped pid={pid} reason=login_ended"
-            )),
-            Err(reason) => log_warn(&format!(
-                "pam_capture_adopt_skipped pid={pid} reason={reason}"
-            )),
+            Ok(None) => log_info("pam_capture_adopt_skipped reason=login_ended"),
+            Err(_reason) => log_warn("pam_capture_adopt_skipped"),
         }
     }
     found

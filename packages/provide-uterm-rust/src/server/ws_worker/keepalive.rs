@@ -68,13 +68,11 @@ pub(in crate::server) async fn housekeeping(state: &AppState, worker_id: &str, p
     let limit = state.hub.config().ws_idle_timeout_s;
     loop {
         tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
-        if let Err(error) = state.hub.cleanup_expired_hijack(worker_id).await {
-            log_warn(&format!(
-                "hijack_cleanup_failed worker_id={worker_id} error={error}"
-            ));
+        if state.hub.cleanup_expired_hijack(worker_id).await.is_err() {
+            log_warn("hijack_cleanup_failed");
         }
         if peer.idle_s() >= limit {
-            log_info(&format!("ws_idle_timeout worker_id={worker_id}"));
+            log_info("ws_idle_timeout");
             return;
         }
     }

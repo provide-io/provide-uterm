@@ -58,8 +58,8 @@ impl Broadcaster for PresenceBroadcaster {
         let worker_id = worker_id.to_owned();
         self.hub.spawn_background(async move {
             while let Some(message) = next(&queues, &worker_id) {
-                if let Err(error) = hub.broadcast(&worker_id, &message).await {
-                    super::log_warn(&format!("presence_broadcast_failed error={error}"));
+                if hub.broadcast(&worker_id, &message).await.is_err() {
+                    super::log_warn("presence_broadcast_failed");
                 }
             }
         });

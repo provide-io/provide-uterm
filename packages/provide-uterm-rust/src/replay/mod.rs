@@ -184,11 +184,11 @@ impl Default for ReplayOptions {
     }
 }
 
-fn warn_corrupt_line(path: &Path, line: usize) {
-    provide_telemetry::get_logger(Some(module_path!())).warn(&format!(
-        "replay_log corrupt line skipped path={} line={line}",
-        path.display()
-    ));
+fn warn_corrupt_line(_path: &Path, line: usize) {
+    provide_telemetry::get_logger(Some(module_path!())).warn_fields(
+        "replay_log_corrupt_line",
+        &std::collections::BTreeMap::from([("line".to_owned(), line.into())]),
+    );
 }
 
 /// Replay a JSONL session log, writing each frame's screen to `out`.

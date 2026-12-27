@@ -307,10 +307,8 @@ pub(super) async fn create_tunnel(
     let (invites, expires_at) = match published {
         Ok(published) => published,
         Err(refusal) => {
-            if let Err(error) = state.remove_session(&id).await {
-                crate::server::log_warn(&format!(
-                    "tunnel_session_leaked session_id={id} error={error}"
-                ));
+            if state.remove_session(&id).await.is_err() {
+                crate::server::log_warn("tunnel_session_leaked");
             }
             return Err(refusal);
         }

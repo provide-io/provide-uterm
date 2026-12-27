@@ -192,8 +192,8 @@ impl FanOutController {
             .collect(),
         };
         let judged = gate.intercept_fanout(command, &context, group_id).await;
-        Some(judged.unwrap_or_else(|error| {
-            Self::log().error(&format!("fanout_policy_failed error={error}"));
+        Some(judged.unwrap_or_else(|_| {
+            Self::log().error("fanout_policy_failed");
             let mut decision = PolicyDecision::new(PolicyAction::Deny);
             decision.reason = Some("fan-out policy check failed".to_owned());
             decision
@@ -302,10 +302,11 @@ impl FanOutController {
         resolver: &str,
     ) -> Option<FanOutResolution> {
         let (controller, id) = (self.clone(), request_id.to_owned());
-        let resolver = resolver.to_owned();
-        let decided = tokio::spawn(async move { controller.decide(&id, approve, &resolver).await });
-        decided.await.unwrap_or_else(|error| {
-            Self::log().error(&format!("fanout_release_failed error={error}"));
+        let resolved_by_user = !resolver.is_empty();
+        let decided =
+            tokio::spawn(async move { controller.decide(&id, approve, resolved_by_user).await });
+        decided.await.unwrap_or_else(|_| {
+            Self::log().error("fanout_release_failed");
             None
         })
     }
@@ -314,7 +315,7 @@ impl FanOutController {
         &self,
         request_id: &str,
         approve: bool,
-        resolver: &str,
+        resolved_by_user: bool,
     ) -> Option<FanOutResolution> {
         let approvals = self.hub.approvals();
         let found = approvals.get(request_id).filter(|r| r.is_fanout)?;
@@ -328,7 +329,7 @@ impl FanOutController {
         let held = self.take_held(&request);
         if !approve {
             Self::log().info(&format!(
-                "fanout_approval_rejected request_id={request_id} by={resolver}"
+                "fanout_approval_rejected resolved_by_user={resolved_by_user}"
             ));
             let status = ApprovalStatus::Rejected;
             self.hub.announce_outcome(&request, status, None).await;
@@ -357,7 +358,7 @@ impl FanOutController {
             .announce_outcome(&request, status, detail.as_deref())
             .await;
         Self::log().info(&format!(
-            "fanout_approval_released request_id={request_id} by={resolver} status={}",
+            "fanout_approval_released status={} resolved_by_user={resolved_by_user}",
             status.as_str()
         ));
         Some(FanOutResolution {

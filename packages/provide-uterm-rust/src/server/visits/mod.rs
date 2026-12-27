@@ -532,12 +532,9 @@ impl Visits {
         let unjudged = Unjudged(Some(visit));
         let verdict = self.judge.judge(visit).await;
         unjudged.done();
-        let (session_id, door) = (&visit.session_id, visit.door);
         let Ok(end) = verdict else {
             let pause = patience.pause(self.clock.monotonic());
-            log_warn(&format!(
-                "withdrawal_no_answer session_id={session_id} door={door:?} again_in_s={pause:?}"
-            ));
+            log_warn("withdrawal_no_answer");
             if pause.is_none() {
                 visit.finish(End::new(Cause::Unanswered));
             }
@@ -547,9 +544,7 @@ impl Visits {
         if let Some(end) = end {
             let (code, _) = end.cause.close();
             if visit.finish(end) {
-                log_info(&format!(
-                    "withdrawal_ended session_id={session_id} door={door:?} code={code}"
-                ));
+                log_info(&format!("withdrawal_ended code={code}"));
             }
         }
         self.until_next(visit, RECHECK_EVERY)

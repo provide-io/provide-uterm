@@ -47,8 +47,8 @@ impl Service {
             let Item::Event(headers, body) = item else {
                 continue;
             };
-            if let Err(error) = self.deliver(headers, body).await {
-                super::debug(&format!("telemetry_webhook_failed error={error}"));
+            if self.deliver(headers, body).await.is_err() {
+                super::debug("telemetry_webhook_failed");
             }
         }
     }
@@ -145,12 +145,9 @@ impl TelemetrySink for WebhookTelemetrySink {
             return Ok(());
         }
         // Made here: the trace is that of whatever caused the event.
-        let headers = match signed_headers(self.secret.as_ref(), &body, &self.clock) {
-            Ok(headers) => headers,
-            Err(error) => {
-                super::debug(&format!("telemetry_webhook_failed error={error}"));
-                return Ok(());
-            }
+        let Ok(headers) = signed_headers(self.secret.as_ref(), &body, &self.clock) else {
+            super::debug("telemetry_webhook_failed");
+            return Ok(());
         };
         let is_behind = self.queue().try_send(Item::Event(headers, body)).is_err();
         // Said once each time it falls behind, not for every event.

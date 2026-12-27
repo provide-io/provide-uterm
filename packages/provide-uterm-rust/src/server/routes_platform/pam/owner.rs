@@ -176,10 +176,8 @@ async fn ask(
 pub(super) async fn resolve(state: AppState, event: PamEvent, session_id: String, adopted: bool) {
     let changes = match ask(&state, &event, &session_id, adopted).await {
         Ok(changes) => changes,
-        Err(reason) => {
-            log_warn(&format!(
-                "pam_capture_owner_hook_failed session_id={session_id} reason={reason}"
-            ));
+        Err(_reason) => {
+            log_warn("pam_capture_owner_hook_failed");
             state.metrics.inc(FAILED, 1);
             return;
         }
@@ -188,20 +186,12 @@ pub(super) async fn resolve(state: AppState, event: PamEvent, session_id: String
         // Nobody owns it, and that is the service's word.
         return;
     }
-    match state.registry.update(&session_id, changes).await {
-        Ok(_) => {
-            log_info(&format!(
-                "pam_capture_owner_hook_resolved session_id={session_id}"
-            ));
-            state.metrics.inc(SUCCEEDED, 1);
-        }
-        // Most likely the login has ended meanwhile.
-        Err(error) => {
-            log_warn(&format!(
-                "pam_capture_owner_hook_patch_failed session_id={session_id} error={error}"
-            ));
-            state.metrics.inc(FAILED, 1);
-        }
+    if state.registry.update(&session_id, changes).await.is_ok() {
+        log_info("pam_capture_owner_hook_resolved");
+        state.metrics.inc(SUCCEEDED, 1);
+    } else {
+        log_warn("pam_capture_owner_hook_patch_failed");
+        state.metrics.inc(FAILED, 1);
     }
 }
 

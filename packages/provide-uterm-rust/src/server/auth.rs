@@ -146,8 +146,8 @@ fn knocks(state: &AppState, request: &Request) -> Option<(Arc<GatewayLogins>, Kn
 /// of whoever signs in follow them.
 async fn configured(state: &AppState, request: &AuthRequest) -> Option<Principal> {
     let answer = state.identity.authenticate(request).await;
-    let principal = answer.unwrap_or_else(|error| {
-        super::log_error(&format!("identity_provider_failed error={error}"));
+    let principal = answer.unwrap_or_else(|_| {
+        super::log_error("identity_provider_failed");
         None
     });
     let principal = principal.filter(|principal| principal.subject_id != ANONYMOUS)?;

@@ -396,7 +396,7 @@ impl ConnectionTransport for TelnetTransport {
             let stream = within(options.timeout, &target, dial(host, port, &target)).await?;
             let peer_ip = stream.peer_addr().ok().map(|addr| addr.ip());
             self.attach(stream, peer_ip, options).await?;
-            get_logger(Some(LOGGER)).debug(&format!("telnet_transport connected to {target}"));
+            get_logger(Some(LOGGER)).debug("telnet_transport_connected");
             Ok(())
         })
     }

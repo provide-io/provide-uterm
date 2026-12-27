@@ -129,8 +129,8 @@ impl Server {
                 .body(body.to_string());
         }
         let answer = tokio::time::timeout(self.timeout, read(request)).await;
-        answer.unwrap_or(Err("timeout")).map_err(|error| {
-            get_logger(Some(LOGGER)).warn(&format!("gateway_no_answer error={error}"));
+        answer.unwrap_or(Err("timeout")).map_err(|_| {
+            get_logger(Some(LOGGER)).warn("gateway_no_answer");
             NoAnswer
         })
     }

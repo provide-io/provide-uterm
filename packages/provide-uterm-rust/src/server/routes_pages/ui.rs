@@ -58,8 +58,8 @@ pub(super) fn manifest(dir: &Path, names: &[&str]) -> Option<Value> {
         serde_json::from_str(&text).map_err(|error| error.to_string())
     };
     read()
-        .inspect_err(|error| {
-            crate::server::log_warn(&format!("frontend_manifest_unreadable error={error}"));
+        .inspect_err(|_| {
+            crate::server::log_warn("frontend_manifest_unreadable");
         })
         .ok()
 }

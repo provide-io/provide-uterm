@@ -80,12 +80,9 @@ impl Courier {
             let event = match events.show(event).await {
                 Ok(Some(event)) => event,
                 Ok(None) => continue,
-                Err(error) => {
+                Err(_) => {
                     // What must be hidden is not known, so nothing is sent.
-                    super::webhook_registry::log().warn(&format!(
-                        "webhook_output_policy_failed webhook_id={} error={error}",
-                        address.webhook_id
-                    ));
+                    super::webhook_registry::log().warn("webhook_output_policy_failed");
                     continue;
                 }
             };
@@ -96,8 +93,7 @@ impl Courier {
             if blocked >= MAX_BLOCKED {
                 self.metric("webhook_auto_unregistered_total");
                 super::webhook_registry::log().error(&format!(
-                    "webhook_auto_unregistered webhook_id={} reason=ssrf_guard_threshold count={blocked}",
-                    address.webhook_id
+                    "webhook_auto_unregistered reason=ssrf_guard_threshold count={blocked}"
                 ));
                 return Ended::Blocked;
             }
@@ -115,10 +111,8 @@ impl Courier {
         let held = is_here && shared.is_some_and(|live| live(&address.session_id));
         if held {
             self.metric("webhook_delivery_blocked_tunnel_total");
-            super::webhook_registry::log().warn(&format!(
-                "webhook_delivery_blocked webhook_id={} reason=loopback_destination_while_tunnel_shared",
-                address.webhook_id
-            ));
+            super::webhook_registry::log()
+                .warn("webhook_delivery_blocked reason=loopback_destination_while_tunnel_shared");
         }
         held
     }
@@ -129,11 +123,10 @@ impl Courier {
         // than when it was registered.
         let destination = match self.guard.route(&address.url, ATTEMPT_TIMEOUT).await {
             Ok(destination) => destination,
-            Err(refused) => {
+            Err(_refused) => {
                 self.metric("webhook_delivery_blocked_total");
-                super::webhook_registry::log().warn(&format!(
-                    "webhook_delivery_blocked webhook_id={id} reason=unsafe_destination error={refused}"
-                ));
+                super::webhook_registry::log()
+                    .warn("webhook_delivery_blocked reason=unsafe_destination");
                 return Outcome::Refused;
             }
         };
@@ -146,9 +139,7 @@ impl Courier {
         });
         let body = dumps(&payload, &DumpsOptions::PYTHON_DEFAULT);
         let Some(headers) = headers(address.secret.as_ref(), body.as_bytes(), now) else {
-            super::webhook_registry::log().error(&format!(
-                "webhook_delivery_error webhook_id={id} error=the clock gives no usable time"
-            ));
+            super::webhook_registry::log().error("webhook_delivery_error reason=clock");
             return Outcome::Done;
         };
         let mut delays = RETRY_DELAYS_S.iter();
@@ -163,19 +154,17 @@ impl Courier {
                 Ok(status) => {
                     self.metric("webhook_delivery_failed_total");
                     super::webhook_registry::log().warn(&format!(
-                        "webhook_delivery_failed webhook_id={id} status={status} attempt={attempt}"
+                        "webhook_delivery_failed status={status} attempt={attempt}"
                     ));
                 }
-                Err(error) => super::webhook_registry::log().warn(&format!(
-                    "webhook_delivery_error webhook_id={id} error={error} attempt={attempt}"
-                )),
+                Err(_) => super::webhook_registry::log()
+                    .warn(&format!("webhook_delivery_error attempt={attempt}")),
             }
             let Some(delay) = delays.next() else { break };
             self.clock.sleep(*delay).await;
         }
         self.metric("webhook_delivery_giving_up_total");
-        super::webhook_registry::log()
-            .error(&format!("webhook_delivery_giving_up webhook_id={id}"));
+        super::webhook_registry::log().error("webhook_delivery_giving_up");
         Outcome::Done
     }
 }

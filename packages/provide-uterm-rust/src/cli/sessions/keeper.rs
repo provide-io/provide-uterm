@@ -61,15 +61,13 @@ impl Inner {
         let socket = record.definition.connector_config.get("socket_path");
         let socket = socket.and_then(Value::as_str).unwrap_or_default();
         if !socket_confined(pam, socket) {
-            warn(&format!(
-                "capture_state_restore_refused session_id={id} reason=socket_not_confined"
-            ));
+            warn("capture_state_restore_refused reason=socket_not_confined");
             store.end_record(&record);
         } else if !login_identity(&id).is_some_and(login_alive) {
-            info(&format!("capture_state_login_gone session_id={id}"));
+            info("capture_state_login_gone");
             store.end_record(&record);
         } else if self.adopt(store, record) {
-            info(&format!("capture_state_restored session_id={id}"));
+            info("capture_state_restored");
         }
     }
 
@@ -82,24 +80,17 @@ impl Inner {
             return false;
         }
         if sessions.entries.len() >= self.max_sessions {
-            warn(&format!(
-                "capture_state_restore_skipped session_id={id} reason=session_limit"
-            ));
+            warn("capture_state_restore_skipped reason=session_limit");
             return false;
         }
         let definition = record.definition.clone();
         store.adopt(record);
-        match self.entry(definition) {
-            Ok(entry) => {
-                sessions.entries.insert(id, Arc::new(entry));
-                true
-            }
-            Err(error) => {
-                warn(&format!(
-                    "capture_state_restore_skipped session_id={id} reason={error}"
-                ));
-                false
-            }
+        if let Ok(entry) = self.entry(definition) {
+            sessions.entries.insert(id, Arc::new(entry));
+            true
+        } else {
+            warn("capture_state_restore_skipped");
+            false
         }
     }
 }
@@ -170,7 +161,7 @@ impl CaptureKeeper {
             // Painting it back changes nothing worth writing.
             lock(&self.state).last_saved = Some(restored.screen);
         } else {
-            super::warn(&format!("capture_state_screen_refused session_id={id}"));
+            super::warn("capture_state_screen_refused");
         }
     }
 

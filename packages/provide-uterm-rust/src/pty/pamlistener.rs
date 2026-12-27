@@ -121,7 +121,7 @@ pub(super) fn admit(peer_uid: Option<u32>, allowed: Option<&[u32]>) -> bool {
     };
     let admitted = allowed.is_none_or(|allowed| allowed.contains(&uid));
     if !admitted {
-        warn(&format!("pam_notify rejected connection euid={uid}"));
+        warn("pam_notify_peer_rejected");
     }
     admitted
 }

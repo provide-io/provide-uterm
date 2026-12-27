@@ -26,9 +26,7 @@ pub(super) async fn input_mode(
         .map_err(|error| ApiError::internal("input_mode", &error, HUB_FAILED))?;
     match state.hub.set_input_mode(&worker_id, parsed).await {
         Ok(()) => {
-            log_info(&format!(
-                "rest_input_mode_ok worker_id={worker_id} mode={mode}"
-            ));
+            log_info(&format!("rest_input_mode_ok mode={mode}"));
             Ok(json_response(
                 StatusCode::OK,
                 &json!({"ok": true, "input_mode": mode, "worker_id": worker_id}),
@@ -59,7 +57,7 @@ pub(super) async fn disconnect_worker(
             "No worker connected.",
         ));
     }
-    log_info(&format!("rest_disconnect_ok worker_id={worker_id}"));
+    log_info("rest_disconnect_ok");
     Ok(json_response(
         StatusCode::OK,
         &json!({"ok": true, "worker_id": worker_id}),

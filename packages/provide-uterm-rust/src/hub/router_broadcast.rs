@@ -308,10 +308,7 @@ impl TermHub {
         if dead.is_empty() {
             return Ok(());
         }
-        Self::log().debug(&format!(
-            "broadcast_send_failed worker_id={worker_id} dead={}",
-            dead.len()
-        ));
+        Self::log().debug(&format!("broadcast_send_failed dead={}", dead.len()));
         if self.remove_dead_browsers(worker_id, dead).await? {
             self.broadcast_hijack_state(worker_id).await;
         }
@@ -423,10 +420,8 @@ impl TermHub {
         if dead.is_empty() {
             return;
         }
-        if let Err(error) = self.remove_dead_browsers(worker_id, dead).await {
-            Self::log().debug(&format!(
-                "remove_dead_browsers_failed worker_id={worker_id} error={error}"
-            ));
+        if self.remove_dead_browsers(worker_id, dead).await.is_err() {
+            Self::log().debug("remove_dead_browsers_failed");
         }
         self.send_hijack_state(worker_id).await;
     }
@@ -481,15 +476,12 @@ impl TermHub {
                 _ => None,
             }
         };
-        let error = match timeout(SEND_TIMEOUT, send).await {
+        match timeout(SEND_TIMEOUT, send).await {
             Ok(None) => return WorkerSend::Unsupported,
             Ok(Some(Ok(()))) => return WorkerSend::Sent,
-            Ok(Some(Err(error))) => error.to_string(),
-            Err(_) => "timed out".to_owned(),
-        };
-        Self::log().debug(&format!(
-            "send_worker_failed worker_id={worker_id} error={error}"
-        ));
+            Ok(Some(Err(_))) => Self::log().debug("send_worker_failed"),
+            Err(_) => Self::log().debug("send_worker_timed_out"),
+        }
         if let Some(st) = self.registry.lock().workers.get_mut(worker_id) {
             st.detach_worker(worker);
         }

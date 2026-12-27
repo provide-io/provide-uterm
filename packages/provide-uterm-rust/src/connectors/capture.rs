@@ -162,9 +162,8 @@ fn session_over(
         let Some(session) = resizing.upgrade() else {
             return;
         };
-        if let Err(error) = session.resize(cols, rows, redraw) {
-            provide_telemetry::get_logger(Some(LOGGER))
-                .warn(&format!("capture_resize_refused {error}"));
+        if session.resize(cols, rows, redraw).is_err() {
+            provide_telemetry::get_logger(Some(LOGGER)).warn("capture_resize_refused");
         }
         // Only now: the redraw scrolls off rows that were handed over before.
         watch_scrollback(&session, &kept);

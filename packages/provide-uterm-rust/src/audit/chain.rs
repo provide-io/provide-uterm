@@ -165,7 +165,7 @@ impl AuditChain {
             cut,
         } = self.verified()?;
         if let Some(alarm) = alarm {
-            super::log().error(&format!("audit_chain_integrity_alarm {}", alarm.detail));
+            super::log().error("audit_chain_integrity_alarm");
             announce(&alarm, self.clock.wall());
         }
         if ahead > 0 {
@@ -184,8 +184,8 @@ impl AuditChain {
                 .warn("audit_chain_torn_record_cut: the last run did not shut down cleanly");
             announce(&cut, self.clock.wall());
             // The records to come matter more than this one.
-            if let Err(error) = self.add(written, &cut) {
-                super::log().warn(&format!("audit_torn_record_not_recorded error={error}"));
+            if self.add(written, &cut).is_err() {
+                super::log().warn("audit_torn_record_not_recorded");
             }
         }
         Ok(())
@@ -195,9 +195,9 @@ impl AuditChain {
     fn verified(&self) -> Result<Found, AuditChainError> {
         let known = match self.engine.as_ref().map(|engine| engine.audit_head()) {
             Some(Ok(head)) => head,
-            Some(Err(error)) => {
+            Some(Err(_)) => {
                 // The records of today matter more than the check of the old.
-                super::log().error(&format!("audit_head_unavailable error={error}"));
+                super::log().error("audit_head_unavailable");
                 None
             }
             None => None,
@@ -212,8 +212,8 @@ impl AuditChain {
         // past that one, but has to have it: or records were cut off.
         let mut result = verify_audit_log_through(&self.path, known.clone())?;
         let cut = if self.path.is_file() {
-            torn::mend(&self.path, known.clone()).unwrap_or_else(|error| {
-                super::log().warn(&format!("audit_chain_not_mended error={error}"));
+            torn::mend(&self.path, known.clone()).unwrap_or_else(|_| {
+                super::log().warn("audit_chain_not_mended");
                 None
             })
         } else {

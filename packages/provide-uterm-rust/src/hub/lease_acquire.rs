@@ -183,7 +183,7 @@ impl TermHub {
             })
             .await?;
         Self::log().info(&format!(
-            "terminal.hijack.acquired worker_id={worker_id} hijack_type=rest lease_s={lease_s}"
+            "terminal.hijack.acquired hijack_type=rest lease_s={lease_s}"
         ));
         self.emit_telemetry(
             "hijack.acquired",
@@ -234,7 +234,7 @@ impl TermHub {
     async fn announce_ws_acquired(&self, worker_id: &str) {
         let lease_s = self.dashboard_hijack_lease_s();
         Self::log().info(&format!(
-            "terminal.hijack.acquired worker_id={worker_id} hijack_type=dashboard lease_s={lease_s}"
+            "terminal.hijack.acquired hijack_type=dashboard lease_s={lease_s}"
         ));
         self.emit_telemetry(
             "hijack.acquired",
@@ -385,9 +385,7 @@ impl TermHub {
                 )
                 .await?;
             if release.released {
-                Self::log().info(&format!(
-                    "terminal.hijack.released worker_id={id} hijack_type=dashboard"
-                ));
+                Self::log().info("terminal.hijack.released hijack_type=dashboard");
                 hub.emit_telemetry(
                     "hijack.released",
                     &id,

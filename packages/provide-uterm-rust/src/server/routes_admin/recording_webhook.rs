@@ -212,9 +212,8 @@ async fn serve_writes(
 ) {
     while let Some(Write(body)) = writes.recv().await {
         let size = body.len();
-        if let Err(error) = endpoint.post(body).await {
-            let message = format!("recording_webhook_write_failed error={error}");
-            lost(on_metric, &message);
+        if endpoint.post(body).await.is_err() {
+            lost(on_metric, "recording_webhook_write_failed");
         }
         queued_bytes.fetch_sub(size, Ordering::SeqCst);
     }
@@ -224,8 +223,8 @@ async fn serve_reads(endpoint: Arc<Endpoint>, mut reads: mpsc::Receiver<Read>) {
     while let Some(Read { url, reply }) = reads.recv().await {
         let endpoint = Arc::clone(&endpoint);
         tokio::spawn(async move {
-            let answer = endpoint.get(&url).await.unwrap_or_else(|error| {
-                warn(&format!("recording_webhook_read_failed error={error}"));
+            let answer = endpoint.get(&url).await.unwrap_or_else(|_| {
+                warn("recording_webhook_read_failed");
                 None
             });
             // The caller may have given up.

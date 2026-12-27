@@ -229,18 +229,17 @@ async fn a_failing_webhook_is_logged_without_its_credentials() {
     drop(dead);
     for host in [format!("127.0.0.1:{port}"), "169.254.169.254".to_owned()] {
         for kind in KINDS {
-            let url = format!("http://ops:hunter7@{host}/in?key=hunter7#hunter7"); // pragma: allowlist secret
+            let url =
+                format!("http://ops:hunter7@{host}/private-webhook-place?key=hunter7#hunter7"); // pragma: allowlist secret
             let here = Egress::direct(Arc::new(Fixed(None)));
             ask(kind, &url, here).await;
         }
     }
     assert_eq!(logged("hunter7"), Vec::<String>::new());
     let failed = logged("webhook_authz_failed");
-    let refused = "webhook target 'http://***@169.254.169.254/in?***#***'";
-    assert!(
-        failed.iter().any(|line| line.contains(refused)),
-        "{failed:?}"
-    );
+    assert!(!failed.is_empty());
+    assert!(logged("private-webhook-place").is_empty());
+    assert!(failed.iter().all(|line| !line.contains("http://")));
 }
 
 #[tokio::test]

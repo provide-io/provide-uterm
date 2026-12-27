@@ -43,8 +43,8 @@ impl FarEnd {
         let started = std::thread::Builder::new()
             .name("uterm-pty".into())
             .spawn(move || self.wait_until_read());
-        if let Err(err) = started {
-            super::warn(&format!("pty output may be cut off at its end: {err}"));
+        if let Err(_err) = started {
+            super::warn("pty_output_truncated");
         }
     }
 }

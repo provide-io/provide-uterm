@@ -280,10 +280,10 @@ impl WritingTask {
     }
 
     async fn start(&mut self, recording: Arc<Recording>) {
-        if let Err(error) = recording.log.start(&self.session_id).await {
+        if recording.log.start(&self.session_id).await.is_err() {
             // The session runs either way; it just goes unrecorded.
             recording.abandoned.store(true, Ordering::Release);
-            self.warn("start_failed", &error);
+            warn("hosted_session_recording_start_failed");
             return;
         }
         self.open = Some(recording);
@@ -291,10 +291,10 @@ impl WritingTask {
 
     async fn write(&self, recording: &Recording, entries: Vec<Entry>) {
         for entry in entries {
-            if let Err(error) = recording.write(entry).await {
+            if recording.write(entry).await.is_err() {
                 // A refused batch is told of at the session's next step; an
                 // entry no store could hold is only missing.
-                self.warn("write_failed", &error);
+                warn("hosted_session_recording_write_failed");
             }
         }
     }
@@ -304,8 +304,8 @@ impl WritingTask {
         if recording.abandoned() {
             return;
         }
-        if let Err(error) = recording.log.stop().await {
-            self.warn("write_failed", &error);
+        if recording.log.stop().await.is_err() {
+            warn("hosted_session_recording_write_failed");
             self.unclosed = Some(recording);
         }
     }
@@ -314,16 +314,11 @@ impl WritingTask {
         let Some(recording) = self.unclosed.take() else {
             return;
         };
-        if let Err(error) = recording.log.stop().await {
+        if recording.log.stop().await.is_err() {
             let unwritten = recording.writer.unwritten();
-            self.warn(&format!("dropped unwritten_entries={unwritten}"), &error);
+            warn(&format!(
+                "hosted_session_recording_dropped unwritten_entries={unwritten}"
+            ));
         }
-    }
-
-    fn warn(&self, what: &str, error: &SessionLogError) {
-        let session_id = &self.session_id;
-        warn(&format!(
-            "hosted_session_recording_{what} session_id={session_id:?} error={error}"
-        ));
     }
 }

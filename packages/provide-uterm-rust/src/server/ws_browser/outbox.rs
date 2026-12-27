@@ -351,8 +351,8 @@ impl Outbox {
             queue.broken = matches!(stop, Stop::Broken);
             queue.closing
         });
-        if let (Stop::Close(why), false) = (stop, closing) {
-            log_warn(&format!("browser_outbox_ended reason={why}"));
+        if let (Stop::Close(_why), false) = (stop, closing) {
+            log_warn("browser_outbox_ended");
             // It is dropped after this in any case.
             let _ = self.0.under.close(TOO_SLOW, TOO_SLOW_REASON).await;
         }

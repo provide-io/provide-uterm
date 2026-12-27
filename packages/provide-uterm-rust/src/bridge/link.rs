@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
-use serde_json::{Map, Value};
+use serde_json::Map;
 use thiserror::Error;
 use tokio::sync::{mpsc, watch, Mutex};
 use tokio::time::{interval_at, timeout, Instant, MissedTickBehavior};
@@ -129,12 +129,7 @@ async fn finishing(stop: &mut watch::Receiver<Stop>) {
 pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<Stop>) {
     // Held for the whole run: only one connection ever drains the queues.
     let mut queues = bridge.queues.lock().await;
-    let address = format!(
-        "{}://{}",
-        bridge.uri.scheme_str().unwrap_or_default(),
-        bridge.uri.authority().map_or("", |a| a.as_str())
-    );
-    bridge.info("term_bridge_connecting", [("url", address.into())]);
+    bridge.info("term_bridge_connecting", []);
     let mut attempt = 0usize;
     loop {
         bridge.observer.attempt_started();
@@ -152,11 +147,7 @@ pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<Stop>) {
             }
             return;
         }
-        let text = Value::from(error.to_string());
-        bridge.warn(
-            "term_bridge_disconnected",
-            [("error", text), ("attempt", attempt.into())],
-        );
+        bridge.warn("term_bridge_disconnected", [("attempt", attempt.into())]);
         let delay = bridge.backoff.get(attempt).or(bridge.backoff.last());
         attempt = attempt.saturating_add(1);
         tokio::select! {

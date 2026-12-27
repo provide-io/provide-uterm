@@ -123,8 +123,8 @@ impl Server {
 
         let places = Places::new(MAX_CONNECTIONS);
         if !stopped {
-            if let Ok(address) = listener.local_addr() {
-                super::log_info(&format!("uterm_server_listening address={address}"));
+            if let Ok(_address) = listener.local_addr() {
+                super::log_info("uterm_server_listening");
             }
             self.accept(&listener, &places, stop).await;
         }
@@ -160,13 +160,10 @@ impl Server {
             let (slot, stream, peer) = tokio::select! {
                 biased;
                 () = &mut stop => return,
-                (slot, accepted) = accepted => match accepted {
-                    Ok((stream, peer)) => (slot, stream, peer),
-                    Err(error) => {
-                        super::log_warn(&format!("accept_failed error={error}"));
-                        tokio::time::sleep(ACCEPT_RETRY).await;
-                        continue;
-                    }
+                (slot, accepted) = accepted => if let Ok((stream, peer)) = accepted { (slot, stream, peer) } else {
+                    super::log_warn("accept_failed");
+                    tokio::time::sleep(ACCEPT_RETRY).await;
+                    continue;
                 }
             };
             // Terminal output is many small writes; do not hold them back.

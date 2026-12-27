@@ -345,8 +345,8 @@ impl HostedSessions {
                 inner.restore(&store, &pam, record);
             }
         });
-        if let Err(error) = restored.await {
-            warn(&format!("capture_state_restore_failed error={error}"));
+        if restored.await.is_err() {
+            warn("capture_state_restore_failed");
         }
     }
 }
@@ -573,27 +573,24 @@ impl Inner {
     /// the session's connection, so that a hijack right after sees it.
     async fn apply_mode(&self, entry: &Entry, mode: SessionInputMode) {
         let hub = &self.parts.hub;
-        let failed = |error: &dyn std::fmt::Display| {
-            warn(&format!(
-                "session_mode_not_applied session_id={} error={error}",
-                entry.id
-            ));
+        let failed = || {
+            warn("session_mode_not_applied");
         };
         if mode == SessionInputMode::Open {
             // Where everybody may type nobody holds the session.
-            if let Err(error) = hub.force_release_hijack(&entry.id).await {
-                failed(&error);
+            if hub.force_release_hijack(&entry.id).await.is_err() {
+                failed();
             }
         }
         if let Some(connector) = entry.connector() {
-            if let Err(error) = connector.set_mode(mode.as_str()) {
-                failed(&error);
+            if connector.set_mode(mode.as_str()).is_err() {
+                failed();
             }
         }
         match hub.set_input_mode(&entry.id, bridge_mode(mode)).await {
             // A session that is not attached says its mode when it is.
             Ok(()) | Err(crate::hub::InputModeDenied::NotFound) => {}
-            Err(error) => failed(&error),
+            Err(_) => failed(),
         }
     }
 

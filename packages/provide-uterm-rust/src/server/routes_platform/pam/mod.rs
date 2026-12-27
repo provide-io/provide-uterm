@@ -37,12 +37,10 @@ pub(super) fn integration() -> BackgroundLoop {
             let Some(socket) = pam.notify_socket.clone().filter(|path| !path.is_empty()) else {
                 return;
             };
-            let listener = match PamNotifyListener::new(&socket, pam.require_peer_uids.clone()) {
-                Ok(listener) => listener,
-                Err(error) => {
-                    log_error(&format!("pam_integration_failed error={error}"));
-                    return;
-                }
+            let Ok(listener) = PamNotifyListener::new(&socket, pam.require_peer_uids.clone())
+            else {
+                log_error("pam_integration_failed");
+                return;
             };
             let owners = Owners::of(rustix::process::geteuid().as_raw());
             let integration = Arc::new(Integration::new(state, start_ticks, owners));
@@ -53,19 +51,19 @@ pub(super) fn integration() -> BackgroundLoop {
                     Box::pin(async move { integration.handle(event).await })
                 })
             };
-            if let Err(error) = listener.start(handler).await {
-                log_error(&format!("pam_integration_failed error={error}"));
+            if listener.start(handler).await.is_err() {
+                log_error("pam_integration_failed");
                 return;
             }
-            log_info(&format!("pam_integration_started socket={socket}"));
+            log_info("pam_integration_started");
             // After the listener, so that no login falls between the two.
             let adopt = integration.adopt();
             tokio::select! {
                 _ = stop.wait_for(|stop| *stop) => {}
                 () = async { adopt.await; std::future::pending().await } => {}
             }
-            if let Err(error) = listener.stop().await {
-                log_warn(&format!("pam_integration_stop_failed error={error}"));
+            if listener.stop().await.is_err() {
+                log_warn("pam_integration_stop_failed");
             }
             integration.end();
             log_info("pam_integration_stopped");
@@ -120,10 +118,7 @@ impl Integration {
     async fn handle(&self, event: PamEvent) {
         let opened = event.event == PamEventKind::Open;
         // The names are the sender's words, so they are escaped.
-        log_info(&format!(
-            "pam_event opened={opened} username={:?} tty={:?} pid={}",
-            event.username, event.tty, event.pid
-        ));
+        log_info(&format!("pam_event opened={opened}"));
         if opened {
             self.open(event, false).await;
         } else {
@@ -170,7 +165,7 @@ impl Integration {
                 None => None,
             };
             let created = match session {
-                Some(session) => self.create(&id, session).await,
+                Some(session) => self.create(session).await,
                 None => false,
             };
             if adopted && !created {
@@ -201,9 +196,7 @@ impl Integration {
                     lock(&self.bridges).insert(id, bridge);
                 }
             }
-            Err(error) => log_warn(&format!(
-                "pam_tunnel_start_failed session_id={id} error={error}"
-            )),
+            Err(_) => log_warn("pam_tunnel_start_failed"),
         }
     }
 
@@ -223,28 +216,21 @@ impl Integration {
         let id = logins.close(event, self.now());
         lock(&self.bridges).remove(&id);
         match self.state.remove_session(&id).await {
-            Ok(()) => log_info(&format!("pam_session_deleted session_id={id:?}")),
+            Ok(()) => log_info("pam_session_deleted"),
             // Its open may never have made one.
             Err(RegistryError::NotFound) => {}
-            Err(error) => log_warn(&format!(
-                "pam_session_delete_failed session_id={id:?} error={error}"
-            )),
+            Err(_) => log_warn("pam_session_delete_failed"),
         }
     }
 
-    async fn create(&self, id: &str, session: Value) -> bool {
+    async fn create(&self, session: Value) -> bool {
         let session = session.as_object().cloned().unwrap_or_default();
-        match self.state.registry.create(session).await {
-            Ok(_) => {
-                log_info(&format!("pam_session_created session_id={id}"));
-                true
-            }
-            Err(error) => {
-                log_warn(&format!(
-                    "pam_session_create_failed session_id={id:?} error={error}"
-                ));
-                false
-            }
+        if self.state.registry.create(session).await.is_ok() {
+            log_info("pam_session_created");
+            true
+        } else {
+            log_warn("pam_session_create_failed");
+            false
         }
     }
 }
@@ -281,7 +267,7 @@ fn capture_session(
     socket: &str,
 ) -> Option<Value> {
     if !is_confined(socket, pam) {
-        log_warn(&format!("pam_capture_socket_confined socket={socket:?}"));
+        log_warn("pam_capture_socket_confined");
         return None;
     }
     let mut session = json!({

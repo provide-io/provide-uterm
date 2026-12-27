@@ -82,10 +82,8 @@ impl TermHub {
                 .collect()
         };
         for (worker_id, ws) in browsers {
-            if let Err(error) = self.audit_browser(&worker_id, &ws).await {
-                Self::log().warn(&format!(
-                    "behavioral_audit_failed worker_id={worker_id} error={error}"
-                ));
+            if self.audit_browser(&worker_id, &ws).await.is_err() {
+                Self::log().warn("behavioral_audit_failed");
             }
         }
     }
@@ -108,9 +106,7 @@ impl TermHub {
         if decision.action == PolicyAction::Deny {
             let reason = decision.reason.as_deref().filter(|given| !given.is_empty());
             let reason = reason.unwrap_or("Behavioral anomaly");
-            Self::log().warn(&format!(
-                "behavioral_audit_denied worker_id={worker_id} reason={reason}"
-            ));
+            Self::log().warn("behavioral_audit_denied");
             self.close_browser(ws, POLICY_VIOLATION, reason).await;
         }
         Ok(())

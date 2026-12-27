@@ -326,7 +326,8 @@ async fn an_unreadable_config_runs_as_the_default_type_without_logging_it() {
 
     let config = fixture.config_with("big.yaml", &format!("a: {}", "b".repeat(1024 * 1024)));
     fixture.spawn_agent(&config, "agent_002").await.unwrap();
-    assert!(crate::manager::log::capture::take().contains("too large"));
+    let log = crate::manager::log::capture::take();
+    assert!(log.contains("worker_type_read_failed") && !log.contains("big.yaml"));
 }
 
 fn argv(program: &str) -> Vec<String> {

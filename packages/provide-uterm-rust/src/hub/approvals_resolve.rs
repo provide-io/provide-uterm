@@ -83,10 +83,13 @@ impl TermHub {
     ) -> Option<ApprovalResolution> {
         let (hub, id) = (self.clone(), request_id.to_owned());
         let reason = reason.map(str::to_owned);
-        let resolver = resolver.unwrap_or("unknown").to_owned();
-        self.shielded(async move { hub.decide(&id, approve, reason.as_deref(), &resolver).await })
-            .await
-            .unwrap_or(None)
+        let resolved_by_user = resolver.is_some_and(|name| !name.is_empty());
+        self.shielded(async move {
+            hub.decide(&id, approve, reason.as_deref(), resolved_by_user)
+                .await
+        })
+        .await
+        .unwrap_or(None)
     }
 
     async fn decide(
@@ -94,7 +97,7 @@ impl TermHub {
         request_id: &str,
         approve: bool,
         reason: Option<&str>,
-        resolver: &str,
+        resolved_by_user: bool,
     ) -> Option<ApprovalResolution> {
         let found = self.approvals().get(request_id).filter(|r| !r.is_fanout)?;
         let claimed_as = if approve {
@@ -126,8 +129,8 @@ impl TermHub {
             let banner = rejection_banner(&command, reason);
             let msg = object(json!({"type": "term", "data": banner}));
             let told = self.broadcast_to_the_people(&request.worker_id, &msg);
-            if let Err(error) = told.await {
-                Self::log().warn(&format!("approval_banner_failed error={error}"));
+            if told.await.is_err() {
+                Self::log().warn("approval_banner_failed");
             }
             ApprovalResolution {
                 status: ApprovalStatus::Rejected,
@@ -138,7 +141,7 @@ impl TermHub {
         self.announce_outcome(&request, resolution.status, resolution.detail)
             .await;
         Self::log().info(&format!(
-            "approval_resolved request_id={request_id} outcome={} resolver={resolver}",
+            "approval_resolved outcome={} resolved_by_user={resolved_by_user}",
             resolution.status.as_str()
         ));
         Some(resolution)

@@ -107,16 +107,21 @@ impl FanOutController {
 
     fn open(&self, worker_id: &str) -> Option<Capture> {
         Capture::open(self.hub.event_bus(), worker_id)
-            .inspect_err(|error| {
-                Self::log().warn(&format!("fanout_capture_failed error={error}"));
+            .inspect_err(|_| {
+                Self::log().warn("fanout_capture_failed");
             })
             .ok()
     }
 
     /// Tells a member's browsers that the input is not a local hijack.
     async fn notify(&self, worker_id: &str, dispatch: &Dispatch<'_>) {
-        if let Err(error) = self.hub.broadcast(worker_id, &dispatch.notice).await {
-            Self::log().warn(&format!("fanout_notice_failed error={error}"));
+        if self
+            .hub
+            .broadcast(worker_id, &dispatch.notice)
+            .await
+            .is_err()
+        {
+            Self::log().warn("fanout_notice_failed");
         }
     }
 
@@ -139,12 +144,11 @@ impl FanOutController {
         let shown = self
             .hub
             .output_for(worker_id, collected.output, dispatch.sender);
-        match shown.await {
-            Ok(output) => collected.output = output,
-            Err(error) => {
-                Self::log().error(&format!("fanout_output_withheld error={error}"));
-                return SessionFanOutResult::failed(worker_id);
-            }
+        if let Ok(output) = shown.await {
+            collected.output = output;
+        } else {
+            Self::log().error("fanout_output_withheld");
+            return SessionFanOutResult::failed(worker_id);
         }
         answered(worker_id, collected)
     }
@@ -215,8 +219,8 @@ async fn flag_divergent(results: &mut [SessionFanOutResult], threshold: f64) {
         return;
     }
     let compared = tokio::task::spawn_blocking(move || compute_divergence(&complete, threshold));
-    let flags = compared.await.unwrap_or_else(|error| {
-        FanOutController::log().error(&format!("fanout_divergence_failed error={error}"));
+    let flags = compared.await.unwrap_or_else(|_| {
+        FanOutController::log().error("fanout_divergence_failed");
         Vec::new()
     });
     for (result, divergent) in results.iter_mut().filter(|r| r.ok).zip(flags) {

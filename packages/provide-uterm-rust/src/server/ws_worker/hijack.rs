@@ -95,9 +95,7 @@ pub(super) async fn limit(
     }
     let hub = &state.hub;
     hub.metric(&format!("{kind}_rate_limited_total"), 1);
-    log_warn(&format!(
-        "{kind}_rate_limited client={client} worker_id={worker_id}"
-    ));
+    log_warn(&format!("{kind}_rate_limited"));
     let metadata = object(json!({"client_id": client, "limit_type": kind}));
     hub.emit_telemetry("rate_limit.triggered", worker_id, None, None, metadata)
         .await;
@@ -156,7 +154,7 @@ pub(super) async fn acquire(
                 .watch_lease(&state, &worker_id, &hijack_id, came);
         }
         if matches!(answer.send(outcome), Err(Ok(_))) || gone {
-            log_warn(&format!("rest_acquire_abandoned worker_id={worker_id}"));
+            log_warn("rest_acquire_abandoned");
             let _ = give_back(&state, &worker_id, &hijack_id).await;
         }
     });
@@ -172,17 +170,13 @@ async fn take(
     lease_s: i64,
 ) -> Result<Response, ApiError> {
     let hub = &state.hub;
-    if let Err(error) = hub.cleanup_expired_hijack(worker_id).await {
-        log_warn(&format!(
-            "hijack_cleanup_failed worker_id={worker_id} error={error}"
-        ));
+    if hub.cleanup_expired_hijack(worker_id).await.is_err() {
+        log_warn("hijack_cleanup_failed");
     }
     let session = match hub.try_acquire_rest_hijack(worker_id, request).await {
         Ok(session) => session,
         Err(denied) => {
-            log_warn(&format!(
-                "rest_acquire_refused worker_id={worker_id} reason={denied}"
-            ));
+            log_warn("rest_acquire_refused");
             return Err(match denied {
                 HijackDenied::NoWorker => no_worker(),
                 HijackDenied::AlreadyHijacked => {
@@ -203,9 +197,7 @@ async fn take(
     let HijackSession {
         hijack_id, owner, ..
     } = &session;
-    log_info(&format!(
-        "rest_acquire_ok worker_id={worker_id} hijack_id={hijack_id}"
-    ));
+    log_info("rest_acquire_ok");
     hub.notify_hijack_changed(worker_id, true, Some(owner));
     let event = json!({"hijack_id": hijack_id, "owner": owner, "lease_s": lease_s});
     hub.append_event(worker_id, "hijack_acquired", object(event));
@@ -248,9 +240,7 @@ async fn release_lease(
     }
     let hub = &state.hub;
     hub.metric("hijack_releases_total", 1);
-    log_info(&format!(
-        "rest_release_ok worker_id={worker_id} hijack_id={hijack_id}"
-    ));
+    log_info("rest_release_ok");
     let event = json!({"hijack_id": hijack_id, "owner": owner});
     hub.append_event(worker_id, "hijack_released", object(event));
     hub.prune_if_idle(worker_id);
@@ -522,15 +512,11 @@ pub(super) async fn send(
     let sent = match delivered(outcome) {
         Ok(sent) => sent,
         Err(answer) => {
-            log_info(&format!(
-                "rest_send_withheld worker_id={worker_id} hijack_id={hijack_id} keys_len={length}"
-            ));
+            log_info("rest_send_withheld");
             return answer;
         }
     };
-    log_info(&format!(
-        "rest_send_ok worker_id={worker_id} hijack_id={hijack_id} keys_len={length}"
-    ));
+    log_info("rest_send_ok");
     // Redacted whole: a cut could leave part of a secret that no rule knows.
     let kept = redact_credentials(&sent);
     let kept: String = kept.chars().take(EVENT_KEYS_CHARS).collect();

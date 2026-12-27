@@ -249,16 +249,7 @@ impl ControlWsClient {
             options.max_message_bytes,
         )
         .await
-        .inspect_err(|error| {
-            warn(
-                LOGGER,
-                "ControlWsClient dial failed",
-                [
-                    ("path", uri.path().into()),
-                    ("error", error.to_string().into()),
-                ],
-            );
-        })?;
+        .inspect_err(|_| warn(LOGGER, "ControlWsClient dial failed", []))?;
         let role = options.role.unwrap_or_else(|| WsRole::infer(uri.path()));
         Ok(Self::from_stream(stream, role))
     }

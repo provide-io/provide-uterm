@@ -133,7 +133,10 @@ fn warn(message: &str) {
 pub(super) fn parse_action_headers(raw: &Map<String, Value>) -> BTreeMap<String, String> {
     let (cleaned, dropped) = sanitize_headers(raw.iter().map(|(k, v)| (k.clone(), str_value(v))));
     if !dropped.is_empty() {
-        warn(&format!("intercept_headers_denylisted dropped={dropped:?}"));
+        warn(&format!(
+            "intercept_headers_denylisted count={}",
+            dropped.len()
+        ));
     }
     cleaned
 }

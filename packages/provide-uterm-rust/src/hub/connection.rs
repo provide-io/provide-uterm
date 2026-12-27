@@ -126,9 +126,7 @@ impl TermHub {
                 let _ = timeout(CLOSE_TIMEOUT, replaced.socket().close(code, reason)).await;
             });
         }
-        Self::log().info(&format!(
-            "session.registered worker_id={worker_id} session_type=worker"
-        ));
+        Self::log().info("session.registered session_type=worker");
         self.emit_telemetry(
             "session.registered",
             worker_id,
@@ -191,13 +189,9 @@ impl TermHub {
         protocol_version: Option<i64>,
     ) -> Result<bool, HubError> {
         if let Some(version) = protocol_version {
-            Self::log().info(&format!(
-                "worker_hello_protocol worker_id={worker_id} version={version}"
-            ));
+            Self::log().info(&format!("worker_hello_protocol version={version}"));
             if version < 1 {
-                Self::log().warn(&format!(
-                    "worker_hello_legacy_protocol worker_id={worker_id} version={version}"
-                ));
+                Self::log().warn(&format!("worker_hello_legacy_protocol version={version}"));
             }
         }
         let (applied, _) = self
@@ -225,7 +219,7 @@ impl TermHub {
             })
             .await?;
         if applied == Some(false) {
-            Self::log().warn(&format!("worker_hello_mode_blocked worker_id={worker_id}"));
+            Self::log().warn("worker_hello_mode_blocked");
         }
         Ok(applied == Some(true))
     }
@@ -336,9 +330,7 @@ impl TermHub {
             timeout(CLOSE_TIMEOUT, ws.socket().close(1000, "")).await,
             Ok(Ok(()))
         ) {
-            Self::log().debug(&format!(
-                "disconnect_worker_close_failed worker_id={worker_id}"
-            ));
+            Self::log().debug("disconnect_worker_close_failed");
         }
         let frame = make_worker_disconnected_frame(worker_id, Some(self.wall()));
         // Not terminal content, so no policy is asked and nothing can fail.
@@ -359,7 +351,7 @@ impl TermHub {
     /// Forgets `worker_id` when nothing is connected and nobody holds it.
     pub fn prune_if_idle(&self, worker_id: &str) {
         if self.registry.pop_if_idle(worker_id) {
-            Self::log().debug(&format!("pruned_idle_worker worker_id={worker_id}"));
+            Self::log().debug("pruned_idle_worker");
         }
     }
 

@@ -91,14 +91,9 @@ impl Browser {
         let state = self.state.clone();
         let (hub, worker_id) = (&state.hub, self.worker_id.clone());
         hub.touch_activity(&worker_id);
-        let release = match hub.release_ws_hijack(&worker_id, self.conn()).await {
-            Ok(release) => release,
-            Err(error) => {
-                log_warn(&format!(
-                    "hijack_release_failed worker_id={worker_id} error={error}"
-                ));
-                return Ok(());
-            }
+        let Ok(release) = hub.release_ws_hijack(&worker_id, self.conn()).await else {
+            log_warn("hijack_release_failed");
+            return Ok(());
         };
         if !release.released {
             return Ok(());

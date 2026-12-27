@@ -158,8 +158,8 @@ async fn accept_loop(
                     connections.spawn(serve(stream, connection_stop.clone()));
                 }
                 Ok(_) => warn(&format!("pty socket over {max_connections} connections — refused")),
-                Err(err) => {
-                    warn(&format!("pty socket accept failed: {err}"));
+                Err(_err) => {
+                    warn("pty_accept_failed");
                     tokio::time::sleep(ACCEPT_RETRY).await;
                 }
             },

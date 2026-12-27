@@ -458,7 +458,7 @@ impl ConnectionTransport for WebSocketTransport {
             if let Some(previous) = previous {
                 previous.quit.send_replace(true);
             }
-            get_logger(Some(LOGGER)).debug(&format!("WebSocketTransport connected to {target}"));
+            get_logger(Some(LOGGER)).debug("websocket_transport_connected");
             Ok(())
         })
     }

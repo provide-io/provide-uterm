@@ -80,7 +80,7 @@ where
     let (mut reader, mut writer) = match open_proxy_vnc(channel, vm_name).await {
         Ok(upstream) => upstream,
         Err(err) => {
-            log.error(&format!("proxyvnc dial failed error={err}"));
+            log.error("proxyvnc_dial_failed");
             close(&mut ws, CloseCode::Error, "upstream unavailable").await;
             return Err(err);
         }
@@ -107,8 +107,8 @@ where
     let _ = timeout(FAREWELL, async { tokio::join!(letting_go, drawing) }).await;
     match &result {
         Ok(()) => close(&mut ws, CloseCode::Normal, "eof").await,
-        Err(err) => {
-            log.error(&format!("human relay error={err}"));
+        Err(_err) => {
+            log.error("human_relay_failed");
             close(&mut ws, CloseCode::Error, "relay closed").await;
         }
     }

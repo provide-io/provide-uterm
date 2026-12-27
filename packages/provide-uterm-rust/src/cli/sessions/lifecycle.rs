@@ -65,10 +65,7 @@ impl Inner {
         else {
             return;
         };
-        info(&format!(
-            "hosted_session_ended session_id={} reason={reason}",
-            entry.id
-        ));
+        info("hosted_session_ended");
         if let Some(link) = &runtime.link {
             // Its viewers see what it said last.
             link.bridge.finish(LAST_WORDS_TIMEOUT).await;
@@ -153,10 +150,7 @@ impl Inner {
         }
         match self.link(entry, &connector).await {
             Ok(link) => put(link),
-            Err(error) => warn(&format!(
-                "session_link_failed session_id={} error={error}",
-                entry.id
-            )),
+            Err(_) => warn("session_link_failed"),
         }
     }
 
@@ -199,11 +193,7 @@ impl Inner {
         {
             return true;
         }
-        warn(&format!(
-            "session_removal_stop_timed_out session_id={} timeout_s={}",
-            entry.id,
-            REMOVAL_STOP_TIMEOUT.as_secs()
-        ));
+        warn("session_removal_stop_timed_out");
         if let Some(recorder) = &entry.recorder {
             recorder.retire();
         }
@@ -297,15 +287,9 @@ impl Inner {
             if !current || inner.parts.hub.browser_count(&entry.id) > 0 {
                 return;
             }
-            info(&format!(
-                "ephemeral_session_removed session_id={}",
-                entry.id
-            ));
-            if let Err(error) = inner.delete(&entry.id, Some(&entry)).await {
-                warn(&format!(
-                    "ephemeral_session_not_removed session_id={} error={error}",
-                    entry.id
-                ));
+            info("ephemeral_session_removed");
+            if inner.delete(&entry.id, Some(&entry)).await.is_err() {
+                warn("ephemeral_session_not_removed");
             }
         });
     }

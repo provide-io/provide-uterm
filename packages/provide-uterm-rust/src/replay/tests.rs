@@ -208,3 +208,14 @@ fn missing_file_and_write_errors() {
     let corrupt = write_log(&dir, &["{"]);
     assert_eq!(run(&corrupt, ReplayOptions::default()), "");
 }
+
+#[test]
+fn corrupt_record_diagnostics_keep_the_line_but_not_the_filename() {
+    use crate::testlog::logged;
+
+    logged("");
+    super::warn_corrupt_line(std::path::Path::new("private-replay-location"), 68907);
+    let lines = logged("replay_log");
+    assert!(lines.iter().any(|line| line.contains("68907")));
+    assert!(logged("private-replay-location").is_empty());
+}

@@ -71,11 +71,9 @@ pub(super) async fn idle_sessions(state: AppState) {
         return;
     }
     for (worker_id, _) in state.hub.get_idle_candidates(seconds(timeout_s)) {
-        log_info(&format!("session_idle_timeout worker_id={worker_id}"));
-        if let Err(error) = state.hub.disconnect_worker(&worker_id).await {
-            log_error(&format!(
-                "session_idle_timeout_error worker_id={worker_id} error={error}"
-            ));
+        log_info("session_idle_timeout");
+        if state.hub.disconnect_worker(&worker_id).await.is_err() {
+            log_error("session_idle_timeout_error");
         }
     }
 }
@@ -99,10 +97,8 @@ pub(super) async fn expired_sessions(state: AppState) {
         }
         let id = &item.status.session_id;
         match state.registry.delete(id).await {
-            Ok(()) => log_info(&format!("session_retention_sweep session_id={id}")),
-            Err(error) => log_error(&format!(
-                "session_retention_sweep_error session_id={id} error={error}"
-            )),
+            Ok(()) => log_info("session_retention_sweep"),
+            Err(_) => log_error("session_retention_sweep_error"),
         }
     }
 }
@@ -140,14 +136,8 @@ pub(super) fn delete_recordings(
             continue;
         }
         match fs::remove_file(&path) {
-            Ok(()) => log_info(&format!(
-                "recording_retention_sweep path={}",
-                path.display()
-            )),
-            Err(error) => log_error(&format!(
-                "recording_retention_sweep_error path={} error={error}",
-                path.display()
-            )),
+            Ok(()) => log_info("recording_retention_sweep"),
+            Err(_) => log_error("recording_retention_sweep_error"),
         }
     }
 }
@@ -169,8 +159,8 @@ pub(super) async fn recordings(state: AppState) {
         .map(|item| format!("{}.jsonl", item.status.session_id))
         .collect();
     let sweep = move || delete_recordings(&directory, retention_s, SystemTime::now(), &kept);
-    if let Err(error) = tokio::task::spawn_blocking(sweep).await {
-        log_error(&format!("recording_retention_sweep_error error={error}"));
+    if tokio::task::spawn_blocking(sweep).await.is_err() {
+        log_error("recording_retention_sweep_error");
     }
 }
 
@@ -181,8 +171,11 @@ pub(super) async fn previous_sessions(state: AppState) {
     if !store.keeps_previous() {
         return;
     }
-    if let Err(error) = tokio::task::spawn_blocking(move || store.prune()).await {
-        log_error(&format!("previous_session_prune_error error={error}"));
+    if tokio::task::spawn_blocking(move || store.prune())
+        .await
+        .is_err()
+    {
+        log_error("previous_session_prune_error");
     }
 }
 
@@ -197,8 +190,7 @@ pub(super) async fn reap(state: AppState) {
     match reaped.await {
         Ok(Ok(0)) => {}
         Ok(Ok(rows)) => log_info(&format!("control_plane_reap deleted_rows={rows}")),
-        Ok(Err(error)) => log_error(&format!("control_plane_reap_error error={error}")),
-        Err(error) => log_error(&format!("control_plane_reap_error error={error}")),
+        Ok(Err(_)) | Err(_) => log_error("control_plane_reap_error"),
     }
 }
 

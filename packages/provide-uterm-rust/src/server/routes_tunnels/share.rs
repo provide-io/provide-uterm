@@ -87,13 +87,13 @@ fn live_record(state: &AppState, id: &str, request: &AuthRequest) -> Option<Toke
         .partial_cmp(&record.expires_at)
         .is_some_and(std::cmp::Ordering::is_le);
     if !live {
-        log_info(&format!("tunnel_token_expired session_id={id}"));
+        log_info("tunnel_token_expired");
         return None;
     }
     let bound = state.config.tunnel.ip_binding;
     let issued = record.issued_ip.as_deref().filter(|ip| !ip.is_empty());
     if bound && issued.is_some_and(|ip| ip != source_ip(request)) {
-        log_info(&format!("tunnel_token_ip_mismatch session_id={id}"));
+        log_info("tunnel_token_ip_mismatch");
         return None;
     }
     Some(record)
@@ -134,7 +134,7 @@ pub(in crate::server) fn resolve_share_principal(
         principal.tunnel_share = true;
         (principal, "viewer", "session.read")
     } else {
-        log_info(&format!("tunnel_token_validation_failed session_id={id}"));
+        log_info("tunnel_token_validation_failed");
         return None;
     };
     principal.scopes.insert(scope.to_owned());

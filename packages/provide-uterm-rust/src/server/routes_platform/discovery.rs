@@ -37,8 +37,8 @@ pub(super) fn heartbeat() -> BackgroundLoop {
             let client = HttpClient::new(TIMEOUT, state.egress.clone());
             let announce = async {
                 loop {
-                    if let Err(error) = announce(&state, &client, url).await {
-                        log_warn(&format!("node_registry_heartbeat_failed error={error}"));
+                    if announce(&state, &client, url).await.is_err() {
+                        log_warn("node_registry_heartbeat_failed");
                     }
                     tokio::time::sleep(interval).await;
                 }
