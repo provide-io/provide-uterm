@@ -21,13 +21,7 @@ struct Dir(tempfile::TempDir);
 
 impl Dir {
     fn new() -> Self {
-        let dir = tempfile::Builder::new()
-            .prefix("ut")
-            .tempdir_in("/tmp")
-            .expect("a directory");
-        let private = std::fs::Permissions::from_mode(0o700);
-        std::fs::set_permissions(dir.path(), private).expect("private");
-        Self(dir)
+        Self(crate::socket_test_dir().expect("private directory"))
     }
 
     fn state(&self) -> PathBuf {

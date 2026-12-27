@@ -21,10 +21,7 @@ use crate::termsession::{Options, TransportSession, WatchEvent};
 
 /// A directory for sockets. Short, as a socket's path may be 104 bytes.
 fn sockets() -> tempfile::TempDir {
-    tempfile::Builder::new()
-        .prefix("utcc")
-        .tempdir_in("/tmp")
-        .expect("tempdir")
+    crate::socket_test_dir().expect("tempdir")
 }
 
 fn frame(channel: u8, payload: &[u8]) -> Vec<u8> {

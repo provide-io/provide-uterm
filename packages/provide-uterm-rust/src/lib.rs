@@ -127,3 +127,15 @@ pub mod vnc;
 pub mod vt;
 #[cfg(not(mutation_core))]
 mod wsalive;
+
+/// Keep Unix socket fixtures inside the test runner's temporary directory.
+/// The prefix stays short because socket paths on macOS have only 104 bytes.
+#[cfg(all(test, unix, any(not(mutation_slice), mutation_server)))]
+fn socket_test_dir() -> std::io::Result<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    tempfile::Builder::new()
+        .prefix("ut")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+}

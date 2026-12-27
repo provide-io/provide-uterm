@@ -214,3 +214,86 @@ code = "false"
 original = "<body>"
 replacement = "true"
 reason = "The part for systems without process groups, which the gate does not build."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: bits(\" \\t\\n\\r\\x0b\\x0c\") | RARE_SPACES,"
+original = "|"
+replacement = "^"
+reason = "The six ordinary whitespace bytes are 9 through 13 and 32. RARE_SPACES contains only bytes 28 through 31, so no bit occurs in both operands."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: digits | bits(\"_\") | UPPER | UPPER << 32,"
+original = "|"
+replacement = "^"
+reason = "Digits, underscore, uppercase letters and lowercase letters occupy pairwise disjoint ASCII positions. Each union adds only previously unset bits."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: digits | bits(\"_\") | UPPER | UPPER << 32,"
+original = "|"
+replacement = "^"
+occurrence = 2
+reason = "Digits, underscore, uppercase letters and lowercase letters occupy pairwise disjoint ASCII positions. Each union adds only previously unset bits."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: digits | bits(\"_\") | UPPER | UPPER << 32,"
+original = "|"
+replacement = "^"
+occurrence = 3
+reason = "Digits, underscore, uppercase letters and lowercase letters occupy pairwise disjoint ASCII positions. Each union adds only previously unset bits."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "kinds: DIGITS | LETTERS | LIKE_ASCII,"
+original = "|"
+replacement = "^"
+reason = "DIGITS sets bit 0, LETTERS bit 1 and LIKE_ASCII bits 4 through 6. No two masks share a bit."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "kinds: DIGITS | LETTERS | LIKE_ASCII,"
+original = "|"
+replacement = "^"
+occurrence = 2
+reason = "DIGITS sets bit 0, LETTERS bit 1 and LIKE_ASCII bits 4 through 6. No two masks share a bit."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::between"
+code = "let ascii = (first..=last.min(127)).fold(0, |set, one| set | 1 << one);"
+original = "|"
+replacement = "^"
+reason = "The inclusive range visits each ASCII index at most once. Each shift sets a bit absent from the accumulator."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_any_case"
+code = "self.ascii |= (self.ascii & UPPER) << 32 | self.ascii >> 32 & UPPER;"
+original = "|"
+replacement = "^"
+reason = "The left shift produces only lowercase ASCII positions and the right operand is masked to uppercase positions. These sets are disjoint."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_any_case"
+code = "if self.kinds & (LETTERS | OTHERS) != 0 {"
+original = "|"
+replacement = "^"
+reason = "LETTERS is bit 1 and OTHERS is bit 3. Their union and exclusive union both give the mask 10."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_any_case"
+code = "self.kinds |= LETTERS | OTHERS;"
+original = "|"
+replacement = "^"
+reason = "LETTERS is bit 1 and OTHERS is bit 3. Their union and exclusive union both give the mask 10."
