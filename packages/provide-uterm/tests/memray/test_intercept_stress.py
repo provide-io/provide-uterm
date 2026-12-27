@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -25,6 +26,9 @@ def test_intercept_stress(memray_output_dir: Path, memray_baseline: dict[str, in
     result = subprocess.run(
         ["python", "-m", "memray", "run", "--force", "-o", str(output_bin), str(script_path)],
         cwd=str(Path(__file__).parent.parent.parent),
+        # Configure the SDK before import in this benchmark child only. Formatting
+        # 5,000 identical warning events would dominate the parser allocation count.
+        env={**os.environ, "PROVIDE_LOG_MODULE_LEVELS": "provide.uterm.tunnel.intercept=ERROR"},
         capture_output=True,
         text=True,
         timeout=300,
