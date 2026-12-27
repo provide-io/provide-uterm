@@ -86,30 +86,35 @@ the same commit. The gaps below are the ones that are not yet settled either way
   that matrix use the labels defined in
   [`docs/parity-labels.md`](../../docs/parity-labels.md).
 
-## Commands
+## Local development
+
+For a local health check, create a private `.dev.vars` in the Cloudflare package
+directory with separate disposable values for `WORKER_BEARER_TOKEN` and
+`WEBHOOK_SECRET_KEY`. Use your own JWT issuer, audience and JWKS URL for login.
+Keep this file out of version control.
+
+From the repository root, with the workspace dependencies installed, run
 
 ```bash
-uv run pywrangler dev        # local dev server (sync deps + wrangler dev)
-uv run pywrangler deploy     # deploy to Cloudflare
-uterm-cf build               # build only
-uterm-cf deploy --env production
+npm run build:frontend
+uv run bash .ci/vendor_cf_worker.sh
+cd packages/provide-uterm-cloudflare
+npx wrangler dev
 ```
 
 ### Docker alternative
 
-```bash
-# Build and run from repo root
-docker build -f docker/Dockerfile.cf -t provide-uterm-cf .
-docker run --rm -p 27788:27788 provide-uterm-cf
+The image builds the frontend and Python vendor tree at build time. Run these
+commands from the repository root to mount the local bindings at startup.
 
-# JWT auth test
-docker run --rm -p 27788:27788 \
-  -e AUTH_MODE=jwt \
-  -e JWT_JWKS_URL=https://<team>.cloudflareaccess.com/cdn-cgi/access/certs \
-  -e JWT_ISSUER=https://<team>.cloudflareaccess.com \
-  -e JWT_AUDIENCE=<aud-tag> \
+```bash
+docker build -f docker/Dockerfile.cf -t provide-uterm-cf .
+docker run --rm -p 127.0.0.1:27788:27788 \
+  -v "$PWD/packages/provide-uterm-cloudflare/.dev.vars:/app/packages/provide-uterm-cloudflare/.dev.vars:ro" \
   provide-uterm-cf
 ```
+
+Once Wrangler is ready, run `curl --fail http://127.0.0.1:27788/api/health`.
 
 ## Tests
 
