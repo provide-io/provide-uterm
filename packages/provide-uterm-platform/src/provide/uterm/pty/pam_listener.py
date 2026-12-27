@@ -209,11 +209,7 @@ class PamNotifyListener:
                     try:
                         await self._handler(event)
                     except Exception:
-                        logger.exception(
-                            "pam_notify_listener handler error event=%s username=%s",
-                            event.event,
-                            event.username,
-                        )
+                        logger.error("pam_notify_listener handler error", login_event=event.event)
         finally:
             writer.close()
             with contextlib.suppress(Exception):
@@ -227,15 +223,15 @@ def _parse_event(line: bytes) -> PamEvent | None:
     try:
         data = loads(line.decode("utf-8", errors="replace").strip())
     except Exception:
-        logger.warning("pam_notify_listener bad_json line=%r", line[:80])
+        logger.warning("pam_notify_listener bad_json")
         return None
     if not isinstance(data, dict):
-        logger.warning("pam_notify_listener non_object_json line=%r", line[:80])
+        logger.warning("pam_notify_listener non_object_json")
         return None
 
     ev = data.get("event")
     if ev not in ("open", "close"):
-        logger.warning("pam_notify_listener unknown_event event=%r", ev)
+        logger.warning("pam_notify_listener unknown_event")
         return None
 
     username = str(data.get("username") or "")

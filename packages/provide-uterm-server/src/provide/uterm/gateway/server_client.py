@@ -23,6 +23,7 @@ import websockets
 from websockets.exceptions import InvalidStatus, WebSocketException
 
 from provide.telemetry import get_logger
+from provide.uterm._http_logging import private_http_request
 from provide.uterm.server._http import HTTPError, async_client
 from provide.uterm.server.gateway_pass import (
     ACT_KEY,
@@ -125,6 +126,7 @@ async def ask(http: AsyncClient, method: str, url: str, authorization: str, **bo
     content = bytearray()
     try:
         async with (
+            private_http_request(),
             asyncio.timeout(ANSWER_TIMEOUT_S),
             http.stream(method, url, headers=headers, **body) as response,
         ):

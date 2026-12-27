@@ -76,7 +76,7 @@ def replay_log(
             try:
                 record = loads(line)
             except json.JSONDecodeError:
-                logger.warning("replay_log corrupt line skipped path=%s line=%d", log_path, lineno)
+                logger.warning("replay_log_corrupt_line", line=lineno)
                 continue
             if record.get("event") not in wanted:
                 continue

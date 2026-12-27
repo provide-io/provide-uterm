@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from provide.uterm._http_logging import private_http_request
 from provide.uterm.server import _http
 from provide.uterm.server.webhooks import route_to_public
 from provide.uterm.shell._http import USER_AGENT, Answer, RequestError
@@ -37,6 +38,7 @@ def ushell_send(security: SecurityConfig) -> Send | None:
         content = None if body is None else body.encode("utf-8")
         try:
             async with (
+                private_http_request(),
                 _http.async_client(timeout=timeout_s, route=route) as client,
                 client.stream(method, url, headers=headers, content=content, follow_redirects=False) as response,
             ):

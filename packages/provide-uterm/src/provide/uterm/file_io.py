@@ -103,7 +103,7 @@ def keep_to_owner(path: Path) -> None:
     except FileNotFoundError:
         return
     except OSError as exc:
-        logger.warning("others_may_use_private_file", path=str(path), error=str(exc))
+        logger.warning("others_may_use_private_file", error_type=type(exc).__name__)
 
 
 def load_ans(path: Path | str, encoding: str = "latin-1") -> str:
