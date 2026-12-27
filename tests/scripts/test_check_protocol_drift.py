@@ -295,3 +295,17 @@ def test_tunnel_security_changes_require_the_protocol_matrix(monkeypatch) -> Non
         monkeypatch.setattr(check_protocol_drift, "_changed_files", lambda _ref, path=path: [path])
         errors = check_protocol_drift.check_docs_followed("base")
         assert errors and path in errors[0]
+
+
+def test_contract_pages_are_linked_and_count_as_protocol_docs(monkeypatch) -> None:
+    index = (_ROOT / "docs/protocol-matrix.md").read_text(encoding="utf-8")
+    for topic in ("sessions", "tunnels", "capture", "operations", "typescript"):
+        page = f"protocol/{topic}.md"
+        assert f"]({page})" in index
+        assert (_ROOT / "docs" / page).is_file()
+        monkeypatch.setattr(
+            check_protocol_drift,
+            "_changed_files",
+            lambda ref, page=page: ["spec/behavior.json", f"docs/{page}"],
+        )
+        assert check_protocol_drift.check_docs_followed("origin/main") == []

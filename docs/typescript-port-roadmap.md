@@ -17,7 +17,7 @@ Last updated: 2026-12-26.
 
 The Python reference generates differential corpora. For security limits
 the ports also share reviewed acceptance and rejection cases in `spec/`.
-The [tunnel checks](./protocol-matrix.md#input-limits-and-failure-behavior)
+The [tunnel checks](./protocol/tunnels.md#input-limits-and-failure-behavior)
 exercise registration, gateway redirects, inspection and watch controls. See `packages/provide-uterm-ts/README.md` for the
 workflow and `.ci/check_goldens.sh` for the drift gate that keeps the
 corpora honest. That gate covers every port, not just this one.
@@ -47,7 +47,7 @@ Definition of done for a module:
 
 `uterm-ts server` serves what the reference serves, but for what the runtime
 cannot do, which is below;
-[`protocol-matrix.md`](./protocol-matrix.md#typescript-runtime-status) enumerates
+[TypeScript route reference](./protocol/typescript.md#typescript-runtime-status) enumerates
 its routes and sockets, and the package README says how to run it. `uterm-ts` has
 every command of `uterm`. Every setting of the shared configuration is applied,
 refused at startup, or warned about there (`src/server/setting-support-table.ts`);
@@ -393,7 +393,7 @@ learn about another implementation:
 | `spec/behavior_vectors.json` | `policy_cases` consumed directly by the TS suite | **done** |
 | `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | **done** |
 | `docs/security-language-parity.md` | add a TypeScript column | **done** |
-| `docs/protocol-matrix.md` | add a TypeScript column | **done** — the fan-out table carries one, and a section enumerates what the server mounts |
+| `docs/protocol-matrix.md` | add a TypeScript column | **done** — the comparison links to the Node route reference, and a section enumerates what the server mounts |
 | `conformance/live` | run the live scenarios against the TS server | **done** — a leg of the `live-matrix` CI job |
 | `scripts/check_max_loc.py` | 777-line cap covers `.ts` | **done** |
 | `ci/quality_checks.sh` | golden-corpus drift gate | **done** |

@@ -1,30 +1,27 @@
-# Security surface parity — Python / Go / C# / Rust / Cloudflare / TypeScript
+# Security controls by deployment
 
-Last updated: 2026-12-25.
+[Documentation](README.md) / [Compare servers](protocol-matrix.md) / [Worker differences](cloudflare-divergence-matrix.md)
 
-This matrix is the **authoritative product-scope statement** for security
-controls that are not automatically identical across languages. Wire
-goldens and `spec/behavior.json` cover framing/policy strings; this doc
-covers **identity, authorization webhooks, SPA asset integrity, graphical
-human-relay, and fan-out authorization/governance**.
+The hosted column covers Rust, Python, Go, C# and Node. Both Workers share
+the edge behavior below unless a row distinguishes them.
 
-**Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
-and the `Y`/`N` qualifiers are defined once in
-[`docs/parity-labels.md`](./parity-labels.md). The served server backends are
-Python (FastAPI), Go, C#, Rust, TypeScript, and Cloudflare.
+## Identity and access
 
-| Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | TypeScript | Notes |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|---|
-| App JWT / dev_token / API key | Y | JWT only | Y | Y | Y | Y | Shared model |
-| **CF Access email header as identity** | N (not used on FastAPI) | **Y, JWT-only** (unsigned email header **rejected**) | **N by design** | **N by design** | **N by design** | **N by design** | Never trust spoofable Access email headers |
-| **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | **Y** (same order as Go) | **Y** (same order as Go) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
-| Local RBAC authz | Y | Y | Y | Y | Y | Y | viewer/operator/admin |
-| **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`authorization-provider.ts`) | Wired via `governance.authz_webhook_url` |
-| IdP webhook + signed response | Y | N/A | Y | Y | Y | Y | Distinct from authz webhook |
-| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
-| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route, litevirt or RFB TCP) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
-| GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Y | Cross-language |
-| Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Y | Cross-language |
+| Control | Hosted servers | Workers |
+|---|---|---|
+| Sign-in | App JWT, development token, API key, trusted header or identity webhook | JWT only |
+| Cloudflare Access | Go, C#, Rust and Node verify Access JWTs. FastAPI uses app JWTs. | Verified Access JWT |
+| Roles | Viewer, operator, admin | Same |
+| Identity and authorization webhooks | Separate providers, signed responses when configured | Durable Object policy |
+| Fan-out | Per-session authorization on every send | Unavailable |
+| Human VNC relay | WebSocket with RFB input filtering and principal-bound injection | Unavailable |
+| Pending hijack | Blocks WebSocket acquisition | See [lease behavior](protocol/sessions.md#hijack-control) |
+| CDN integrity | Configurable xterm integrity on CDN tags | Worker SPA shell |
+
+An unsigned Access email header never establishes identity. For verified
+Access on Go, C#, Rust and Node, the lookup order is `CF-Access-JWT-Assertion`,
+the `CF_Authorization` cookie, bearer token, then app cookie.
+See [configuration examples](#how-to-enable-optional-surfaces).
 
 A setting for a protection that the TypeScript server does not implement stops it
 at startup, rather than being ignored; the
@@ -39,21 +36,10 @@ global-admin-only. Session-scoped admins and all other authenticated
 principals are rejected before request parsing or group lookup. Group access
 never substitutes for current authorization to each target session.
 
-Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
-
-| Control | Python FastAPI | Go | C# | Rust | TypeScript |
-|---|:---:|:---:|:---:|:---:|:---:|
-| REST routes served by a running server | Y | Y | Y | Y | Y |
-| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y |
-| Browser-WS fan-out send served | Y | Y | Y | Y | Y |
-| Unknown members rejected by default | Y | Y | Y | Y | Y |
-| Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` |
-| Current session authz checked on every send | Y | Y | Y | Y | Y |
-| Current session authz checked on approval release | Y | Y | Y | Y | Y |
-| Group grantee without session access receives input | N | N | N | N | N |
-| Configured policy may be silently bypassed | N | N | N | N | N |
-| Policy deny / hold / release surface | served | served | served | served | served |
-| Policy transport/error failure | fail closed | fail closed | fail closed | fail closed | fail closed |
+By default a group can contain only known sessions. To allow dormant IDs
+when creating a group, set `fanout_allow_unknown_members` to `true`. A group
+grant never bypasses session authorization. Both REST and browser requests
+fail closed on policy errors.
 
 Go, C#, Rust, and TypeScript ask the webhook of `governance.policy_webhook_url` as
 Python does, for REST and browser-WS sends alike (Go: `server/policy_webhook.go`; C#:
@@ -96,19 +82,15 @@ observe the documented refusal through a public authenticated HTTP route; it
 is not a synthetic skipped result. Label definitions:
 [`docs/parity-labels.md`](./parity-labels.md).
 
-| Scenario | Python | Go | C# | Rust | Cloudflare (Python) | Cloudflare (TypeScript) | TypeScript |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| Fragmented browser WebSocket message | served | served | served | served | served | served | served |
-| Fragmented worker WebSocket message | served | served | served | served | served | served | served |
-| Fragmented tunnel WebSocket message | served | served | served | served | unserved | served | served |
-| Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | unsupported (501) | served |
-| Signed governance allow | served | served | served | served | unsupported (501) | unsupported (501) | served |
-| Signed governance deny | served | served | served | served | unsupported (501) | unsupported (501) | served |
-| Signed governance unavailable, fail closed | served | served | served | served | unsupported (501) | unsupported (501) | served |
-| Resume current owner and reject replay | served | served | served | served | served | served | served |
-| Reject stale owner after competing acquisition | served | served | served | served | served | served | served |
-| Reject non-owner browser step | served | served | served | served | served | served | served |
-| Refuse an approval whose time is up | served | served | served | served | unserved | unserved | served |
+| Scenario | Hosted servers | Python Worker | TypeScript Worker |
+|---|---|---|---|
+| Fragmented browser and worker messages | served | served | served |
+| Fragmented tunnel messages | served | unserved | served |
+| Browser quota rejection, rollback and recovery | served | unsupported (501) | unsupported (501) |
+| Signed governance allow, deny and unavailable cases | served | unsupported (501) | unsupported (501) |
+| Resume current owner and reject replay | served | served | served |
+| Reject a stale owner or non-owner step | served | served | served |
+| Refuse expired approvals | served | unserved | unserved |
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
@@ -137,7 +119,7 @@ HTTP-inspect (`0x03`) channels but folds every remaining channel into the
 terminal channel, so TCP (`0x02`) is not demultiplexed. The transport the
 fragmentation scenario drives is therefore `unserved` there even though the
 agent endpoint is served — see
-[`protocol-matrix.md`](./protocol-matrix.md#tunnel-endpoints) for the endpoint
+[Tunnel endpoints](./protocol/tunnels.md#tunnel-endpoints) for the endpoint
 side and row 11 of
 [`cloudflare-divergence-matrix.md`](./cloudflare-divergence-matrix.md) for the
 pinned divergence.

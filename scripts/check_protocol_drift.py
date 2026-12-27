@@ -264,7 +264,14 @@ PROTOCOL_SOURCES: tuple[str, ...] = (
 )
 
 # A protocol source may not move without the matrix that documents it moving too.
-PROTOCOL_DOCS: tuple[str, ...] = ("docs/protocol-matrix.md",)
+PROTOCOL_DOCS: tuple[str, ...] = (
+    "docs/protocol-matrix.md",
+    "docs/protocol/sessions.md",
+    "docs/protocol/tunnels.md",
+    "docs/protocol/capture.md",
+    "docs/protocol/operations.md",
+    "docs/protocol/typescript.md",
+)
 
 
 def check_versions() -> list[str]:

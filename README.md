@@ -14,76 +14,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg" alt="License: AGPL-3.0"></a>
 </p>
 
-A terminal access and control platform. Creates, transports, secures, shares, records, replays, and arbitrates terminal sessions across browsers, WebSockets, telnet, SSH, local PTYs, and remote workers.
+Run terminal sessions in a browser, share control with other people, record
+and replay sessions, or automate them from a client library. Hosted servers
+and SDKs are available in Rust, Python, Go, C# and TypeScript.
 
-> xterm.js is the screen. Provide Terminal is the whole system around the screen.
-
-```
-Terminal UI         Session Control       Collaborative Presence
-HTTP Inspection     AI/MCP Tools          Tunnel Sharing
-Session Replay      Multi-Backend         Agent Management
-```
-
----
-
-## Architecture
-
-```mermaid
-graph TB
-    subgraph Browser
-        UI["Terminal UI<br/>Operator Dashboard<br/>Inspect View"]
-    end
-
-    subgraph Server ["Server (FastAPI or CF Worker)"]
-        Hub["TermHub Bridge<br/><i>roles, leases, presence</i>"]
-        Runtime["Session Host<br/><i>lifecycle, recording, policy</i>"]
-        Connectors["Connectors<br/><i>shell, telnet, ssh, pty, ushell</i>"]
-    end
-
-    subgraph Workers
-        Agent["Worker / Agent"]
-        AI["AI Tools (MCP)<br/><i>28 session control tools</i>"]
-    end
-
-    subgraph CLI
-        Proxy["uterm proxy / listen"]
-        Inspect["uterm inspect"]
-        Share["uterm share / tunnel"]
-    end
-
-    UI <-->|"WebSocket<br/>(control + terminal)"| Hub
-    Hub <--> Runtime
-    Runtime <--> Connectors
-    Agent <-->|"Bridge WS"| Hub
-    AI -.->|"tool calls"| Agent
-    Inspect <-->|"CHANNEL_HTTP<br/>(tunnel)"| Hub
-    Share <-->|"binary tunnel"| Hub
-    Proxy <-->|"gateway"| Hub
-```
-
-**Control channel** — JSON control frames (snapshots, hijack state, presence, analysis, browser-originated HTTP-inspect actions) are DLE/STX-framed and mixed inline with raw terminal bytes in the same WebSocket stream. Non-terminal WebSocket payloads must use the public framing helpers; CI rejects bare JSON sends on terminal/control WebSocket paths.
-
-**Session model** — Named sessions with pluggable connectors, lifecycle management, JSONL recording, and policy enforcement.
-
-**Bridge** — TermHub coordinates workers and browsers, enforces viewer/operator/admin roles, manages hijack ownership leases, and supports reconnect/resume tokens.
-
----
+[Documentation](docs/README.md) · [Compare servers and SDKs](docs/protocol-matrix.md) · [Operations](docs/operations/runbook.md) · [Testing](docs/TESTING.md)
 
 ## Quick Start
-
-### Embed a terminal in FastAPI
-
-```python
-from provide.uterm.fastapi_utils import mount_terminal_ui
-
-app = FastAPI()
-mount_terminal_ui(app)  # serves at /terminal
-```
-
-> FastAPI `mount_terminal_ui` / `WsTerminalProxy` is a **Python embedding helper**.
-> Go, C# and Rust ship the same wire path via `uterm proxy` (permanent de-scope of the
-> FastAPI mount in those ports — not the multi-backend hub), and the terminal page with
-> its `--frontend-dir`.
 
 ### Run the reference server
 
@@ -92,6 +29,19 @@ pip install 'provide-uterm-server[server]'
 uterm server --config server.toml
 # Dashboard: http://localhost:27780/app/
 ```
+
+### Embed a terminal in FastAPI
+
+```python
+from fastapi import FastAPI
+from provide.uterm.fastapi_utils import mount_terminal_ui
+
+app = FastAPI()
+mount_terminal_ui(app)  # serves at /terminal
+```
+
+`mount_terminal_ui` and `WsTerminalProxy` are Python helpers. For the other
+runtimes, see the [server and SDK comparison](docs/protocol-matrix.md).
 
 ### Extend the browser application
 
@@ -139,6 +89,49 @@ that exact installation, typecheck, JavaScript, and CSS build path.
 pip install 'provide-uterm-server[cli]'
 uterm inspect 3000 --server https://your-server.example.com --intercept
 ```
+
+---
+
+## Architecture
+
+```mermaid
+graph TB
+    subgraph Browser
+        UI["Terminal UI<br/>Operator Dashboard<br/>Inspect View"]
+    end
+
+    subgraph Server ["Hosted server"]
+        Hub["TermHub Bridge<br/><i>roles, leases, presence</i>"]
+        Runtime["Session Host<br/><i>lifecycle, recording, policy</i>"]
+        Connectors["Connectors<br/><i>shell, ushell, Telnet, SSH, WebSocket, PTY, capture</i>"]
+    end
+
+    subgraph Workers
+        Agent["Worker / Agent"]
+        AI["AI Tools (MCP)<br/><i>28 session control tools</i>"]
+    end
+
+    subgraph CLI
+        Proxy["uterm proxy / listen"]
+        Inspect["uterm inspect"]
+        Share["uterm share / tunnel"]
+    end
+
+    UI <-->|"WebSocket<br/>(control + terminal)"| Hub
+    Hub <--> Runtime
+    Runtime <--> Connectors
+    Agent <-->|"Bridge WS"| Hub
+    AI -.->|"tool calls"| Agent
+    Inspect <-->|"CHANNEL_HTTP<br/>(tunnel)"| Hub
+    Share <-->|"binary tunnel"| Hub
+    Proxy <-->|"gateway"| Hub
+```
+
+**Control channel** — JSON control frames (snapshots, hijack state, presence, analysis, browser-originated HTTP-inspect actions) are DLE/STX-framed and mixed inline with raw terminal bytes in the same WebSocket stream. Non-terminal WebSocket payloads must use the public framing helpers; CI rejects bare JSON sends on terminal/control WebSocket paths.
+
+**Session model** — Named sessions with pluggable connectors, lifecycle management, JSONL recording, and policy enforcement.
+
+**Bridge** — TermHub coordinates workers and browsers, enforces viewer/operator/admin roles, manages hijack ownership leases, and supports reconnect/resume tokens.
 
 ---
 
@@ -318,29 +311,9 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 ## Deployment
 
-**Served server backends** — Python (FastAPI), Go, C#, Rust, TypeScript, and
-Cloudflare Workers/Durable Objects. `served`, `unserved`, `unsupported`,
-`partial`, and `N/A` mean one thing each across every parity table — see
-[Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md).
-
-```mermaid
-graph LR
-    subgraph "Self-Hosted"
-        FA["FastAPI Server<br/><code>uterm server</code>"]
-    end
-
-    subgraph "Edge"
-        CF["Cloudflare Workers<br/>Durable Objects"]
-    end
-
-    subgraph "Local"
-        Docker["Docker Compose<br/>both backends"]
-    end
-
-    Browser["Browser"] --> FA & CF
-    FA --- Docker
-    CF --- Docker
-```
+Choose a [hosted server](docs/protocol-matrix.md) for direct access to
+local processes and connectors. For an edge deployment, review the
+[Worker feature differences](docs/cloudflare-divergence-matrix.md).
 
 **FastAPI** — full control, named sessions, auth, recording, policy. Deploy anywhere Python runs.
 
@@ -359,18 +332,18 @@ docker compose -f docker/docker-compose.yml up
 
 ## Package Ecosystem
 
-| Package | Role | Tests |
-|---------|------|-------|
-| `provide-uterm` | Core: ansi, screen, emulator, protocols, detection, deckmux, shell, render, replay | ~3600 |
-| `provide-uterm-server` | Server: bridge hub, FastAPI, CLI, tunnel, gateway | ~2800 |
-| `provide-uterm-client` | Client: HTTP/WS client, transports, AI/MCP | ~690 |
-| `provide-uterm-platform` | Platform: PTY, PAM, capture, External Management Tier | ~780 |
-| `provide-uterm-cloudflare` | CF Worker + Durable Object | ~890 |
-| `provide-uterm-annotation` | Annotation layer | — |
-| `provide-uterm-frontend` | Browser UI (TypeScript, xterm.js) | — |
-| `provide-uterm-app` | App shell | — |
+[Rust crate](packages/provide-uterm-rust/README.md) · [Go module](packages/provide-uterm-go/README.md) · [C# library](packages/provide-uterm-csharp/README.md) · [TypeScript package](packages/provide-uterm-ts/README.md)
 
-All Python packages at 100% branch+line coverage. 8760+ tests total.
+| Python and browser packages | Use |
+|---|---|
+| [provide-uterm](packages/provide-uterm/README.md) | Terminal emulation, protocols, detection, rendering and replay |
+| [provide-uterm-server](packages/provide-uterm-server/) | FastAPI, CLI, tunnels and gateways |
+| [provide-uterm-client](packages/provide-uterm-client/README.md) | HTTP and WebSocket clients, transports and MCP |
+| [provide-uterm-platform](packages/provide-uterm-platform/) | PTY, PAM, login capture and fleet management |
+| [provide-uterm-cloudflare](packages/provide-uterm-cloudflare/README.md) | Python Worker and Durable Objects |
+| [provide-uterm-annotation](packages/provide-uterm-annotation/) | Session annotations |
+| [provide-uterm-frontend](packages/provide-uterm-frontend/README.md) | Browser UI and xterm.js |
+| [provide-uterm-app](packages/provide-uterm-app/) | Application shell |
 
 ## Control-channel parity benchmarks
 
@@ -416,16 +389,10 @@ CI execution:
 
 ## Docs
 
-- [HTTP Inspection & Interception](https://github.com/provide-io/provide-uterm/blob/main/docs/inspect.md)
-- [Protocol Matrix](https://github.com/provide-io/provide-uterm/blob/main/docs/protocol-matrix.md) — backend capability contract
-- [Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md) — what `served` / `unserved` / `unsupported` / `partial` / `N/A` mean
-- [Security Language Parity](https://github.com/provide-io/provide-uterm/blob/main/docs/security-language-parity.md) — per-language security scope
-- [Testing Guide](https://github.com/provide-io/provide-uterm/blob/main/docs/TESTING.md)
-- [Operations Runbook](https://github.com/provide-io/provide-uterm/blob/main/docs/operations/runbook.md)
-- [Service SLOs](https://github.com/provide-io/provide-uterm/blob/main/docs/operations/slo.md)
-- [Release Governance](https://github.com/provide-io/provide-uterm/blob/main/docs/release-governance.md)
-- [Architecture Diagrams](https://github.com/provide-io/provide-uterm/tree/main/docs/diagrams) (PlantUML)
-- [Cloudflare Workers](https://github.com/provide-io/provide-uterm/blob/main/packages/provide-uterm-cloudflare/README.md)
+The [documentation index](docs/README.md) groups guides by task.
+Start with [server differences](docs/protocol-matrix.md),
+[session control](docs/protocol/sessions.md), [HTTP inspection](docs/inspect.md)
+or the [operations runbook](docs/operations/runbook.md).
 
 ---
 

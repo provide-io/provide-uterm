@@ -1,0 +1,44 @@
+# uTerm documentation
+
+[Start a server](../README.md#quick-start) · [Compare languages](protocol-matrix.md) · [Troubleshoot a server](operations/runbook.md)
+
+## Choose a runtime
+
+The [feature comparison](protocol-matrix.md) covers the five hosted servers,
+their client libraries and the separate edge Workers. For installation and
+code examples, open the package for your language.
+
+[Rust](../packages/provide-uterm-rust/README.md) · [Python](../packages/provide-uterm/README.md) · [Go](../packages/provide-uterm-go/README.md) · [C#](../packages/provide-uterm-csharp/README.md) · [TypeScript](../packages/provide-uterm-ts/README.md)
+
+## Build an integration
+
+| I want to… | Start here | Details |
+|---|---|---|
+| Embed a terminal | [FastAPI](../README.md#embed-a-terminal-in-fastapi) | [Browser components](../packages/provide-uterm-frontend/README.md) |
+| Connect a client | [Client library](../packages/provide-uterm-client/README.md) | [Handshake and resume](protocol/sessions.md#client-behavior-contract) |
+| Share control | [Presence and turns](protocol/sessions.md#deckmux-collaborative-presence) | [Leases](protocol/sessions.md#hijack-control) · [Group sends](protocol/sessions.md#multi-session-fan-out) |
+| Connect over SSH | [Gateway login](protocol/sessions.md#logging-in-through-an-ssh-gateway) | [Encoding](protocol/sessions.md#hosted-ssh-terminal-encoding) · [Login capture](protocol/capture.md) |
+| Inspect HTTP traffic | [Inspection guide](inspect.md) | [Tunnel frames](protocol/tunnels.md) · [Message limits](protocol/tunnels.md#input-limits-and-failure-behavior) |
+| Automate terminal work | [CLI commands](../README.md#cli-tools) | [MCP tools](protocol/sessions.md#mcp-tools) · [Agent management](../README.md#agent-management) |
+
+## Operate a deployment
+
+- **Access and policy** — [Security guide](security-considerations.md), [language differences](security-language-parity.md) and [program API keys](operations/runbook.md#logging-a-program-in-api-keys).
+- **Observability** — [Health and telemetry](protocol/operations.md), [service objectives](operations/slo.md) and [incident response](operations/runbook.md).
+- **Recording** — [Data handling](operations/recording-data-handling.md), [storage options](operations/recording-store-parity.md) and [audit integrity](worm-audit.md).
+- **Edge Workers** — [Python and TypeScript differences](cloudflare-divergence-matrix.md), [security](cloudflare-security.md) and [hibernation](operations/cf-hibernate-resume-ux.md).
+
+## Develop and verify
+
+- [Architecture](ARCHITECTURE.md) · [Diagrams](diagrams/) · [Extensions](EXTENSIBILITY.md)
+- [Testing guide](TESTING.md) · [Live interoperability](../conformance/live/README.md) · [Parity terminology](parity-labels.md)
+- [Release governance](release-governance.md) · [Security reporting](../SECURITY.md)
+
+## Design history
+
+Read the decision records for [SSH login](ard-ssh-gateway-login.md),
+[approval workflows](ard-command-approval-workflows.md),
+[fan-out](ard-multi-session-fanout.md) and
+[conformance testing](ard-cross-backend-conformance-testing.md).
+The [archive](archive/) and [roadmaps](roadmap/) document earlier decisions
+and proposals. Use the [comparison](protocol-matrix.md) for implemented features.

@@ -77,7 +77,7 @@ Cloudflare**. Node says neither who is at the other end of a Unix socket nor
 starts a terminal as another account, so the TypeScript server refuses to start
 with `pam.require_peer_uids`, believes no keystroke socket that a capture library
 names, and runs sessions as its own account only (`unsupported`).
-[`protocol-matrix.md`](./protocol-matrix.md#typescript-runtime-status) enumerates
+[TypeScript route reference](./protocol/typescript.md#typescript-runtime-status) enumerates
 what it mounts.
 
 | Implementation | Server backend status | Where the claim is enforced |
@@ -85,7 +85,7 @@ what it mounts.
 | Python (FastAPI) | `served` — the reference | `live-matrix` and `multi-backend-playwright` CI jobs (`python`); the default pytest testpaths |
 | Go | `served` | `live-matrix` and `multi-backend-playwright` (`go`); `go-quality`; `ci/docker_language_smoke.sh` |
 | C# | `served` | `live-matrix` and `multi-backend-playwright` (`csharp`); `csharp-quality`; `ci/docker_language_smoke.sh` |
-| Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`); `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios; `ci/docker_language_smoke.sh`. Not in `multi-backend-playwright` |
+| Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`), `multi-backend-playwright` (`rust`), `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios; `ci/docker_language_smoke.sh` |
 | Cloudflare, Python (Worker + Durable Object) | `served` | `packages/provide-uterm-cloudflare/tests` in the default pytest testpaths; `.ci/check_cf_vendor_tree.sh`; the `cf` service in `docker/docker-compose.yml` |
 | Cloudflare, TypeScript (`packages/provide-uterm-ts/src/cloudflare`) | `served` | `typescript-worker`: scenarios, the session-lifecycle contract and the end-to-end tests of the Python Worker in a local workerd; `npm-quality` and `ts-mutation-gate` |
 | TypeScript (`packages/provide-uterm-ts`) | `served` | `live-matrix` and `multi-backend-playwright` (`typescript`); `npm-quality` and `ts-mutation-gate`; `ci/docker_language_smoke.sh` |

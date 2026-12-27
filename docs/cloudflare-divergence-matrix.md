@@ -1,132 +1,81 @@
-# Cloudflare Divergence Matrix
+# Compare edge Workers
 
-Where the **Cloudflare Worker** backend deliberately behaves differently from the
-**FastAPI** backend, and the executable test that pins each difference.
+[Documentation](README.md) / [Hosted servers](protocol-matrix.md) / [Security controls](security-language-parity.md)
 
-This is a *divergence* table, not a capability table. Surfaces that behave
-identically on both backends are out of scope — see
-[`docs/protocol-matrix.md`](protocol-matrix.md) for the full capability contract
-and [`spec/session_lifecycle_security_scenarios.json`](../spec/session_lifecycle_security_scenarios.json)
-for the machine-readable per-backend scenario claims.
+Both Workers use a Durable Object per session. A Worker can hibernate while
+a WebSocket stays open, so clients must tolerate a fresh runtime on wake.
+Start with the hosted comparison, then check the differences between Python
+and TypeScript before moving a deployment.
 
-There are two implementations of the Worker, in Python
-(`packages/provide-uterm-cloudflare`) and in TypeScript
-(`packages/provide-uterm-ts/src/cloudflare`). The [matrix](#matrix) is about the
-backend, whichever of them serves it. Where the TypeScript Worker differs from
-the Python one is in [a table of its own](#the-typescript-worker).
+## Matrix
 
-Every row of the matrix is backed by a test in
-`packages/provide-uterm-cloudflare/tests/`. Run them with:
+| Feature | Hosted FastAPI | Edge Worker |
+|---|---|---|
+| Authentication | Multiple modes | JWT only |
+| SSH gateway login and VNC | Available | No routes |
+| Browser control | WebSocket leases | Same control frames |
+| Per-user browser quotas and signed governance | Configurable | Explicit 501 response |
+| Session creation | Session API | Use the Worker connection flow |
+| Resume | In-process or configured store | Durable Object storage |
+| Health | Version and feature details | Minimal service response |
+
+### Find a contract
+
+Select a case to see both behaviors, the rationale, implementation files and regression tests.
+
+**Identity and permissions**
+
+[1 Authentication modes](protocol/worker-cases.md#1-authentication-modes) · [2 Worker token requirements](protocol/worker-cases.md#2-worker-token-requirements) · [16 Guest API access](protocol/worker-cases.md#16-guest-api-access) · [19 Shell access](protocol/worker-cases.md#19-shell-access) · [22 Roles for session routes](protocol/worker-cases.md#22-roles-for-session-routes) · [23 Administrator email mapping](protocol/worker-cases.md#23-administrator-email-mapping) · [24 SSH gateway login](protocol/worker-cases.md#24-ssh-gateway-login) · [25 Revocation during use](protocol/worker-cases.md#25-revocation-during-use)
+
+**Control and transport**
+
+[3 WebSocket control](protocol/worker-cases.md#3-websocket-control) · [4 MCP and VNC flags](protocol/worker-cases.md#4-mcp-and-vnc-flags) · [5 Browser VNC relay](protocol/worker-cases.md#5-browser-vnc-relay) · [10 Hibernation and resume](protocol/worker-cases.md#10-hibernation-and-resume) · [11 Tunnel transport](protocol/worker-cases.md#11-tunnel-transport) · [21 Terminal socket refusal](protocol/worker-cases.md#21-terminal-socket-refusal)
+
+**Sessions and recordings**
+
+[12 Socket closure on deletion](protocol/worker-cases.md#12-socket-closure-on-deletion) · [13 Session creation](protocol/worker-cases.md#13-session-creation) · [14 Events and recordings after deletion](protocol/worker-cases.md#14-events-and-recordings-after-deletion) · [15 Bulk deletion filters](protocol/worker-cases.md#15-bulk-deletion-filters) · [17 Event watch timing](protocol/worker-cases.md#17-event-watch-timing) · [20 Missing session pages](protocol/worker-cases.md#20-missing-session-pages)
+
+**Operations and limits**
+
+[6 Browser quota](protocol/worker-cases.md#6-browser-quota) · [7 Governance](protocol/worker-cases.md#7-governance) · [8 Lifecycle capabilities](protocol/worker-cases.md#8-lifecycle-capabilities) · [9 Health response](protocol/worker-cases.md#9-health-response) · [18 Outbound hostname checks](protocol/worker-cases.md#18-outbound-hostname-checks) · [26 Request body limits](protocol/worker-cases.md#26-request-body-limits)
+
+## The TypeScript Worker
+
+| Behavior | Python Worker | TypeScript Worker |
+|---|---|---|
+| Default role in the bundled configuration | Operator | Viewer |
+| REST acquire in open mode | Allowed | Refused with 409 |
+| Registry unavailable during link resolution | 404 | 503 |
+| Guest snapshot access | Session record only | Session record and snapshot |
+| Fragmented multiplexed tunnel traffic | Unserved | Served |
+
+**Access and control**
+
+[T1 Lease ownership](protocol/worker-typescript.md#t1-lease-ownership) · [T3 Open mode](protocol/worker-typescript.md#t3-open-mode) · [T11 Default role](protocol/worker-typescript.md#t11-default-role) · [T33 Guest snapshots](protocol/worker-typescript.md#t33-guest-snapshots) · [T40 Cross-tenant session views](protocol/worker-typescript.md#t40-cross-tenant-session-views)
+
+**Tunnels and pages**
+
+[T27 Worker frame types](protocol/worker-typescript.md#t27-worker-frame-types) · [T28 Tunnel input mode](protocol/worker-typescript.md#t28-tunnel-input-mode) · [T29 Tunnel creation and token rotation](protocol/worker-typescript.md#t29-tunnel-creation-and-token-rotation) · [T31 Page methods and caching](protocol/worker-typescript.md#t31-page-methods-and-caching) · [T32 Link resolution during an outage](protocol/worker-typescript.md#t32-link-resolution-during-an-outage)
+
+**Limits and recovery**
+
+[T7 Browser message rate](protocol/worker-typescript.md#t7-browser-message-rate) · [T10 Unexpected errors](protocol/worker-typescript.md#t10-unexpected-errors) · [T12 Event page size](protocol/worker-typescript.md#t12-event-page-size) · [T25 Event patterns](protocol/worker-typescript.md#t25-event-patterns) · [T26 Invalid registry entries](protocol/worker-typescript.md#t26-invalid-registry-entries) · [T38 Image and recording limits](protocol/worker-typescript.md#t38-image-and-recording-limits)
+
+## How to change this
+
+Update the comparison, the relevant [Python](protocol/worker-cases.md) or
+[TypeScript](protocol/worker-typescript.md) case and
+corresponding test in the same commit. Preserve case identifiers so links
+from other guides continue to work. Explain the reason for each difference
+and keep regression coverage when two implementations converge.
+
+Run the local tests offline with in-memory SQLite and WebSocket stubs.
 
 ```bash
 uv run --frozen --package provide-uterm-cloudflare --extra dev \
   pytest -q packages/provide-uterm-cloudflare/tests/test_edge_divergence_matrix.py
 ```
 
-## The root cause of most rows
-
-A Cloudflare Worker is **always internet-facing** (there is no loopback bind, so
-no "local dev is safe" escape hatch) and a Durable Object is **per-session and
-evictable** (no process uptime, no cross-session registry, no long-lived
-in-memory state). Nearly every row below follows from one of those two facts.
-
-## Matrix
-
-| # | Divergence | FastAPI behavior | Cloudflare behavior | Why (intentional reason) | Code evidence | Regression test |
-|---|---|---|---|---|---|---|
-| 1 | **Auth modes** | `jwt`, `dev_token` (loopback-gated stub IdP), `header` (proxy-trust, loopback or `trusted_proxy_ips`), `api_key`, `webhook` | `jwt` **only**; any other `AUTH_MODE` raises `ValueError` at config load, so the Worker fails to boot | Every non-`jwt` mode is safe only because it can be pinned to a loopback bind or a trusted proxy hop. The Worker has neither, so those modes would be an unauthenticated admin bypass on the public internet. | CF: `packages/provide-uterm-cloudflare/src/provide/uterm/cloudflare/config.py:202-222`<br>FastAPI: `packages/provide-uterm-server/src/provide/uterm/server/app/auth.py:143-197` | `test_edge_divergence_matrix.py::test_edge_rejects_every_auth_mode_except_jwt`<br>`::test_edge_accepts_jwt_auth_mode_case_insensitively`<br>`::test_edge_defaults_to_jwt_when_auth_mode_is_unset`<br>(also `test_security_hardening.py::test_config_rejects_dev_mode_in_all_environments`) |
-| 2 | **Secret entropy floor** (worker bearer token) | 32-char + placeholder floor applied only on a *production-like* config (`require_jwt_in_production`, or a non-loopback bind) | Same floor applied **unconditionally** to `WORKER_BEARER_TOKEN`, in every `ENVIRONMENT` | The floor guards an edge auth boundary that is reachable from the internet the moment it is deployed. There is no `ENVIRONMENT` in which a weak Worker token is contained. | CF: `packages/provide-uterm-cloudflare/src/provide/uterm/cloudflare/config.py:289-298`<br>FastAPI: `packages/provide-uterm-server/src/provide/uterm/server/app/auth.py:103-99` | `test_edge_divergence_matrix.py::test_edge_bearer_token_floor_applies_in_every_environment`<br>`::test_edge_bearer_token_placeholder_rejected_in_every_environment`<br>(also `test_security_hardening.py::TestWorkerBearerTokenFloor`) |
-| 3 | **`hello.hijack_control`** — *no divergence; documented here because `protocol-matrix.md` claims one* | `"ws"`; WS `hijack_request` / `hijack_release` / `hijack_step` served | `"ws"`; the same three WS frames served, with the same admin/owner fencing | The Worker reached WS-hijack parity; the "Hijack control" table in `docs/protocol-matrix.md` still advertises `hijack_control=rest` and a `use_rest_hijack_api` refusal. **That refusal code exists nowhere in the tree.** The row is kept (with tests) so nobody "fixes" the drift by regressing the Worker to match the stale doc. | CF hello: `api/_hello.py:38`<br>CF WS handler: `api/ws_routes.py:147,226`<br>FastAPI: `server/bridge/routes/websockets_impl.py:335` | `test_edge_divergence_matrix.py::test_edge_hello_advertises_ws_hijack_control`<br>`::test_edge_never_emits_a_rest_hijack_refusal_code`<br>(WS hijack served end-to-end: `test_owned_input_fencing_hijack_tunnel.py::test_browser_hijack_control_is_public_and_owner_fenced`) |
-| 4 | **`hello.mcp_supported` / `hello.vnc_supported`** | Both default to `true` | Both keys **absent** from every `hello` the Worker emits | The Worker hosts no MCP server and no RFB relay. Omitting the key (rather than sending `false`) keeps the edge hello minimal; clients must read "absent" as "unsupported", which is what the frontend already does. Note the "Hijack control" table in `docs/protocol-matrix.md` records these as `false` on Cloudflare — the values are never sent at all, so a client that reads them as present-and-false is reading a doc, not the wire. | CF: `api/_hello.py:23`<br>FastAPI: `server/bridge/frames.py:279-280` | `test_edge_divergence_matrix.py::test_edge_hello_omits_mcp_and_vnc_capability_flags` |
-| 5 | **VNC / RFB browser relay** | `WS /worker/{id}/hijack/{hijack_id}/gui/vnc` — authz + RFB frame filter, optional upstream dial | No such route; the path 404s. No RFB implementation ships in the Worker at all | The relay proxies a long-lived binary stream to an operator-supplied upstream host. That is a Worker-outbound socket to an arbitrary address with no egress control — deliberately not offered at the edge. | CF: no route in `entry/registry.py:24-30`; DO dispatch falls through to 404 at `api/http_routes/_dispatch.py:86`<br>FastAPI: `server/bridge/routes/ws_gui_vnc.py:154` | `test_edge_divergence_matrix.py::test_edge_has_no_vnc_rfb_relay_route`<br>`::test_edge_ships_no_rfb_implementation` |
-| 6 | **`/api/lifecycle/browser-quota`** | Per-principal browser quota is enforced inside the hub on WS connect, with setup rollback | Route returns **501** `{"error": "per_principal_browser_quota_unsupported", "supported": false}` | Quota is *per principal across sessions*. A Durable Object is per session and cannot see another session's connection count, so the edge cannot enforce it — and silently accepting would be a false security guarantee. | CF: `entry/handlers.py:173-179`<br>FastAPI: `server/bridge/hub/connection.py:387,416` | `test_worker_route_defs.py::test_lifecycle_unsupported_capability_routes_return_501[/api/lifecycle/browser-quota-per_principal_browser_quota_unsupported]`<br>`test_edge_divergence_matrix.py::test_edge_lifecycle_refusals_match_the_shared_contract` |
-| 7 | **`/api/lifecycle/governance`** | Configured signed governance (policy / authz / audit webhooks) gates input, failing closed when the policy service is unavailable | Route returns **501** `{"error": "unsupported_governance", "supported": false}` | Governance requires a signed, synchronous outbound webhook on the input path. That is not wired at the edge, and a fail-*open* stand-in would defeat the control's purpose. | CF: `entry/handlers.py:173-179`<br>FastAPI: `server/config_schema.py:543` (`GovernanceConfig`) | `test_worker_route_defs.py::test_lifecycle_unsupported_capability_routes_return_501[/api/lifecycle/governance-unsupported_governance]`<br>`test_edge_divergence_matrix.py::test_edge_lifecycle_refusals_match_the_shared_contract` |
-| 8 | **`/api/lifecycle/capabilities`** | No such route (the FastAPI backend supports both capabilities, so it has nothing to refuse) | Returns 200 with `browser_quota.supported: false` and `governance.supported: false`, each naming its `refusal_route` | Clients must be able to *discover* rows 6 and 7 before attempting them, rather than probing for a 501. The document is the edge's machine-readable half of this table. | CF: `entry/handlers.py:158-172` | `test_worker_route_defs.py::test_lifecycle_capabilities_publish_explicit_edge_refusals` |
-| 9 | **`/api/health` payload** | `status`, `ok`, `ready`, `service`, `version`, `uptime_s`, `active_sessions`, `control_plane_backend`, `features`; 503 while starting | Worker entry: `{ok, service, environment}`. Durable Object: `{ok, service}`. Always 200 | A Worker isolate has no process start time (no `uptime_s`), no cross-session registry (no `active_sessions`), and no control-plane backend choice. There is also no "starting" state to report — the isolate either serves the request or does not exist. | CF: `entry/handlers.py:153-154`, `api/http_routes/_dispatch.py:48-93`<br>FastAPI: `server/routes/health.py:125-98` | `test_edge_divergence_matrix.py::test_edge_worker_health_payload_is_minimal`<br>`::test_edge_durable_object_health_payload_is_minimal`<br>(also `test_http_routes_coverage.py::test_health_endpoint`) |
-| 10 | **Hibernation + resume-token recovery** | No equivalent. The hub process holds sessions in memory for its lifetime; `hello.resume_supported` reflects whether a `resume_store` was configured | Cloudflare may evict a Durable Object with WebSockets still open. On wake, `browser_sockets` / `worker_ws` / the hijack session are empty and are rebuilt by the new runtime's constructor from DO SQLite plus per-socket `serializeAttachment`. Resume is on unless `RESUME_ENABLED` is false | This is a runtime property of Durable Objects, not a design choice — but the *recovery contract* is. Losing a hijack lease or a socket's role to an eviction the client never observed would be a silent authorization change, so both are made durable. | CF: `do/session_runtime/lifecycle.py:196`, `do/session_runtime/io.py:294`, `state/store.py:577`<br>UX contract: [`docs/operations/cf-hibernate-resume-ux.md`](operations/cf-hibernate-resume-ux.md)<br>FastAPI: `server/bridge/routes/websockets_impl.py:341` | `test_hibernate_wake_contract.py::test_hibernate_wake_restores_lease_and_broadcasts_via_get_websockets`<br>`::test_hibernate_wake_rebuilds_browser_owner_and_worker_generation`<br>`::test_socket_role_not_identity_after_hibernate`<br>`test_session_after_hibernation.py` |
-| 11 | **Tunnel transport (multiplexed WS)** | `WS /tunnel/{worker_id}` registers a *tunnel* worker (`is_tunnel_worker=True`) speaking the binary multiplexed channel framing. Of the control channel it takes the input mode of an `open` and a `snapshot` | `/tunnel/{worker_id}` is a worker's socket whose attachment says that a tunnel's agent is at the other end. The frames are the same both ways: what is typed goes out on channel `0x01`, the commands of the HTTP inspection on `0x03`, and nothing else (`api/tunnel_routes.py:45`). Of the control channel the input mode of an `open` and a `snapshot` are **not read**, and a message in fragments has no proof, so that scenario is `unserved` (`no_tunnel_websocket_route`) | The session keeps the screen from the terminal's own output, and its input mode is set over the API. Fragments are put together by the platform before the object sees a message, which nothing here can test. | CF: `entry/registry.py:28`, `do/session_runtime/fetch.py:359`, `do/session_runtime/ws_helpers.py:307`<br>FastAPI: `tunnel/fastapi_routes.py:66`<br>Contract: `spec/session_lifecycle_security_scenarios.json` (`fragmented_tunnel_websocket_message`) | `test_what_a_tunnel_agent_is_sent.py::test_what_is_typed_comes_on_the_terminals_channel`<br>`test_edge_divergence_matrix.py::test_edge_tunnel_control_channel_sets_no_mode_and_no_screen`<br>`::test_edge_tunnel_fragmentation_is_declared_unserved_in_the_shared_contract` |
-| 12 | **Open sockets of a deleted session** | `DELETE /api/sessions/{id}` stops the runtime and drops the session's tunnel tokens. Browsers are told `worker_disconnected`, and their sockets stay open | Every socket of the session, a guest's included, is closed with `1001` "session deleted", and the id answers 404 from then on. Revoking a tunnel's tokens (`DELETE /api/tunnels/{id}/tokens`) lets nobody new in and closes what they opened, on both (see row 25) | The Durable Object is the session. Once it is gone there is nothing left that an open socket could show, and it would keep the object from ever going away | CF: `api/http_routes/_session.py:186`, `do/session_runtime/runtime.py:174`<br>FastAPI: `server/routes/sessions.py:255`, `server/registry.py:544` | `test_what_a_session_leaves_behind.py::test_a_session_that_is_deleted_ends_for_everybody`<br>`::test_the_tokens_end_with_the_entry` |
-| 13 | **`POST /api/sessions`** | Creates a session from a connector definition and starts the connector | Returns **501** `{"error": "session_create_unsupported", "supported": false}` | A Durable Object can neither spawn a process nor hold an SSH or telnet connection, so there is no connector it could start. `POST /api/connect` describes a session whose worker comes from elsewhere | CF: `entry/route_defs.py:24`<br>FastAPI: `server/routes/sessions.py:171` | `test_edge_divergence_matrix.py::test_edge_refuses_to_create_a_session` |
-| 14 | **Events and recording of a deleted session** | The events were in memory only. The recording's file is moved aside: served to nobody, kept for the operator, and removed after `recording.retention_s` | Erased with the webhooks, their signing keys, the tokens and the description. What is left is when it was deleted | The recording is the list of events in the object's own database, which nobody but the deleted session could open, and which nothing would ever clear | CF: `state/store.py:239`<br>FastAPI: `packages/provide-uterm/src/provide/uterm/recording.py:306` | `test_what_deleting_erases.py` |
-| 15 | **`DELETE /api/sessions` with a filter** | `filter.state` and `filter.older_than_s`; `422` for any other field | `filter.state` only, which may be `waiting` too; `422` for any other field. Sessions whose object could not be asked stay listed, and are named in `failed` | The registry does not say since when a session has been stopped, and it lists a session before its worker comes | CF: `api/_delete_sessions.py:50`<br>FastAPI: `server/routes/sessions.py:128` | `test_delete_many_sessions.py` |
-| 16 | **What a guest may ask who did not sign in** | Every route under `/api/sessions/{id}` that his link's role allows | Of these `GET /api/sessions/{id}` only, and `401` for the others. The terminal, its hijack and its input mode are his on both backends | His link is for the terminal as it is now. The events and the recording reach back to before he had it | CF: `entry/route_defs.py:106`<br>FastAPI: `server/app/factory_tunnel_auth.py:37` | `test_nobody_wakes_an_object_unasked.py::test_a_guest_may_ask_how_the_session_is`<br>`::test_a_guest_who_did_not_sign_in_may_ask_nothing_else` |
-| 17 | **`GET /api/sessions/{id}/events/watch`** | Waits up to `timeout_ms` for events that happen from now on | Answers at once with the newest events that are wanted, oldest of them first. `timeout_ms` means nothing, and who asks again gets the same ones again: `events/stream?after_seq=` goes on from where it was | A request that waits keeps the object awake, which costs, and holds up its hibernation | CF: `api/http_routes/_session.py:109`<br>FastAPI: `server/registry.py:634` | `test_what_a_watch_shows.py` |
-| 18 | **A name that leads inside** (webhooks, and `fetch`, `render` and `cast` of a shell with `ushell_block_private_addresses`) | Resolved first. One that leads to an internal address is refused, and the request goes to an address that was looked at | Asked as it is. Refused are addresses in every spelling, `localhost`, the name of the metadata service and names of a single part, as on the hosted server when `security.egress_proxy_url` is set | A Worker cannot resolve a name or choose the address that `fetch` connects to. Cloudflare connects it to no private address | CF: `do/_outbound.py:30`<br>FastAPI: `server/webhooks.py:654` | `test_edge_divergence_matrix.py::test_edge_does_not_know_where_a_name_leads`<br>`test_where_the_shell_may_go.py` |
-| 19 | **Who gets a shell of the edge** (`ushell`) | An admin, one of a tenant included | An admin without a tenant only | The hosted server's shell runs beside the sessions. At the edge its commands reach every session and the registry, of whatever tenant, without asking who types them | CF: `do/session_runtime/auth.py:247`, `entry/handlers.py:106`<br>FastAPI: `server/authorization.py:468` | `test_edge_divergence_matrix.py::test_edge_has_a_shell_for_an_admin_of_everything_only`<br>`test_what_is_made_is_of_a_tenant.py::test_only_an_admin_without_a_tenant_has_a_shell` |
-| 20 | **A page of a session that is not there for the caller** (`/app/session/{id}` and the like) | `404`, as for an id that nobody has | The page, which is the same for every id. What it asks the API for is `404` | The page is a file with the id that was asked for in it. Asking the session's object first would wake it for every page | CF: `entry/spa.py:31`<br>FastAPI: `server/routes/pages.py` | `test_edge_divergence_matrix.py::test_edge_has_the_same_page_for_every_session_id` |
-| 21 | **A terminal socket that is refused** | `403`, whether the session is not for the caller or is not there | `404` where the session is not there for the caller, `403` where it is and is not for his role | The object says of a session that is not there what it says over HTTP | CF: `do/session_runtime/fetch.py:322`<br>FastAPI: `server/ws_denial.py` | `test_edge_divergence_matrix.py::test_edge_refuses_a_terminal_before_it_opens` |
-| 22 | **Which role a session's route takes** | Whoever may read the session gets the screen and the events of a hijack, and may `analyze`. `disconnect_worker` and `DELETE` are for an admin. `send` and `step` with the id of a hijack that ended are `404` | The screen and the events of a hijack take an admin of the session. `analyze`, `disconnect_worker` and `DELETE` are for its owner or an admin. `send` and `step` are then `403 not_hijack_owner` | The routes under `hijack/` are for whoever may make a hijack, and an owner may end what is his. | CF: `api/http_routes/_hijack.py:88`<br>FastAPI: `server/authorization.py` | `test_a_session_is_of_a_tenant.py::test_everybody_gets_at_a_door_what_the_hosted_server_gives_them` |
-| 23 | **An admin by address** | None. The role is in the token, or `auth.jwt_default_role` gives it to everybody | `JWT_ADMIN_EMAILS` lists who is an admin by the `email` of their token, unless `email_verified` is not true or the token is a service's | A token of Cloudflare Access says who somebody is, and has a role only if an identity provider was set up to pass one on. Without an admin nobody has a shell or sees what nobody described | CF: `auth/jwt.py:423`, `config.py:57`<br>FastAPI: `server/auth.py:198` | `test_an_admin_by_address.py` |
-| 24 | **Logging in through an SSH gateway** | With `[[auth.gateways]]`, a gateway asks `/api/gateway/*` whose key it was shown, and people register their keys at `/api/ssh-keys` and `/app/ssh-keys` | None of these routes: each answers like a path that there is not, whatever the caller shows | People sign in at the edge through Cloudflare Access. A key that lets somebody in beside it would be a second way in, which Access neither sees nor can end | CF: `entry/handlers.py:264`<br>FastAPI: `server/gateway_login.py:116`, `server/routes/ssh_keys.py:56` | `test_edge_divergence_matrix.py::test_edge_has_no_login_through_an_ssh_gateway` |
-| 25 | **What is open when the right to it goes** | Judged again when a link, a key, an owner, a role or the visibility changes, and when a sign-in ends (see [security considerations](./security-considerations.md#what-is-open-ends-with-the-right-to-it)). A policy engine is asked again, and waited for for up to 5 minutes | The same rule and the same close codes for a terminal, a lease and a tunnel's agent. No owner ever changes here, and there is no key and no policy engine to ask. Whatever comes to `/ws/worker` and `/ws/raw` with the tunnel's own token ends with it like an agent. While the registry does not answer, a link and an agent's token are taken to be as they were, a link until it expires. When the session's object cannot be reached, what was revoked ends after at most 60 s. A lease is renewed by whoever took it alone | The object goes by what it read last in the KV registry, for at most 60 s. It sleeps between two messages, so an alarm wakes it for the next end | CF: `do/session_runtime/withdrawal.py:115`, `auth/visitor.py`<br>FastAPI: `server/withdrawal.py`, `server/withdrawal_judge.py:89` | `test_what_is_open_ends_with_the_right_to_it.py`<br>`test_a_sign_in_ends_with_what_it_opened.py`<br>`test_what_a_session_leaves_behind.py::test_a_link_that_is_revoked_lets_nobody_in_any_more_also_when_the_object_was_not_told` |
-| 26 | **When a body is too long** | `413` past 2 MiB, whoever asks and for whatever | `413` past the same length, once it is known who asks and that they may, and only where the body is read. No more of it is read than that | The Worker reads a body where it needs one, and hands on one that is for a session's object | CF: `api/_body.py:47`<br>FastAPI: `server/body_limit.py:28` | `test_how_long_a_body_may_be.py` |
-
-Paths in the *Code evidence* column are relative to
-`packages/provide-uterm-cloudflare/src/provide/uterm/cloudflare/` for CF rows and
-`packages/provide-uterm-server/src/provide/uterm/` for FastAPI rows, unless a
-full path is given. Test ids are relative to
-`packages/provide-uterm-cloudflare/tests/`.
-
-## The TypeScript Worker
-
-Where the Worker in `packages/provide-uterm-ts/src/cloudflare` deliberately does
-something else than the one in `packages/provide-uterm-cloudflare`. Routes, wire
-format, bindings and tables are the same, so that it can take over a deployment.
-
-| # | Subject | Python Worker | TypeScript Worker | Why (intentional reason) | Code evidence | Regression test |
-|---|---|---|---|---|---|---|
-| T1 | **REST hijack: who sends and steps** | Whoever is an admin of the session and knows the id of the live hijack | Whoever acquired it: `409 owner_mismatch` for another caller. A hijack that a guest acquired goes by its id | A hijack id is in URLs, and so in logs. It does not say who is asking. | `hijack-routes.ts` (`requireOwn`) | `hijack-routes.test.ts`: *is nobody else, though they know the id* |
-| T3 | **REST acquire in the open mode** | Allowed | `409 hijack_unavailable_in_open_mode`, as FastAPI answers | In the open mode everybody types, so a hijack would lock out nobody. | `hijack-routes.ts` (`acquire`) | `hijack-routes.test.ts`: *is not for a session that everybody types in* |
-| T7 | **How much a browser may say** | Not limited | 300 frames of input and 300 others in a second, then `rate_limited` | One socket could otherwise keep the object of a session busy for everybody else in it. | `session-messages.ts` | `session-messages.test.ts`: *is refused past so many frames in a second* |
-| T10 | **Unexpected errors** | Not caught, so what the platform makes of them is the answer | `500 internal error` as JSON with the security headers, and the text in the log | A client can read it, and what went wrong inside is nobody's business outside. | `worker.ts` (`handleRequest`) | `worker.test.ts`: *does not say what went wrong inside* |
-| T11 | **A caller whose token names no role** | `JWT_DEFAULT_ROLE` is `operator` in the package's `wrangler.toml` | It is `viewer` in this one | Whoever was given no role should be able to do the least. | `packages/provide-uterm-ts/wrangler.toml` | `src/testing/workerd/worker.scenario.ts`, which runs with that file |
-| T12 | **Pages of events** | As many as were asked for, of any size | Also at most 8 MiB, with `has_more` where that cut something off | An object has 128 MiB, and an event may hold a whole screen. | `event-routes.ts` (`eventPage`) | `event-routes.test.ts`: *are no more at once than the object has room for* |
-| T25 | **Patterns to choose events by** | Read by Python's `re` | Written down again for ECMAScript, and searched for by that: a condition (`(?(1)…)`) is `422`, and a reference to a group that has not matched matches nothing | The Worker has no other engine. How long a search may take is counted the same way. | `src/patterns/source.ts` | `src/patterns/bounded.test.ts` |
-| T26 | **A registry entry that is no JSON object** | Counts as one that was deleted, so the tokens of its tunnel end | Counts as one that cannot be read, so what was known last stands | It says nothing of the session, and a deletion leaves no entry. | `registry.ts` (`readKvSession`) | `session-entry.test.ts`: *stays as it was when the entry is not an object, and is asked again soon* |
-| T27 | **What kind of message a worker may send** | Bytes from any worker are read as frames of a tunnel, and text from a tunnel's agent as an ordinary worker's | Bytes are for a tunnel's agent and text for any other worker; the other kind closes the socket with `1003` | A socket says at the start what is at its other end, and one that says something else is not that. | `session-runtime.ts` | `tunnel-socket.test.ts`: *speaks in bytes, and no other worker does* |
-| T28 | **The input mode that a tunnel's agent opens with** | Not read | Taken, as FastAPI does, but nobody loses the keyboard by it. A `snapshot` on the control channel is not read here either | `uterm share` asks for its session to be hijacked before somebody types. | `tunnel-socket.ts` (`obey`) | `tunnel-socket.test.ts`: *is everybody once it is open, unless the agent says otherwise* |
-| T29 | **Making a tunnel, and changing its tokens** | A name or type that is no text is taken as it is. Any session gets tokens by rotating | Such a name or type is `422`. A session that is no tunnel is `404` | A mistake is said, and only a tunnel has an agent and guests. | `tunnel-routes.ts` | `tunnel-routes.test.ts`: *to rotate takes a tunnel* |
-| T31 | **Asking for a page or a file** | Any method | `GET` and `HEAD`, anything else is `405`. Pages and redirects are not cached | A page is only read, and it is one person's. | `assets.ts` (`serveAsset`) | `pages.test.ts`: *is anybody's, under the headers of every answer*<br>*is only read* |
-| T32 | **Following a link** | `404` while the registry cannot be read | `503 registry_unavailable` | A link that is good should not look as if it were not. | `pages.ts` (`followLink`) | `pages.test.ts`: *is to be tried again while nobody can say* |
-| T33 | **What a guest may ask without signing in** | How the session is (`GET /api/sessions/{id}`) | That and its screen (`/snapshot`), which the session's page asks for. On FastAPI a link is good for all of the session's routes | Without it every guest is shown an error above the terminal. The screen is what the socket shows them anyway. | `worker.ts` (`GUEST_CAPABILITIES`) | `worker.test.ts`: *tells the guest of a session how it is and what it shows, and nothing else* |
-| T38 | **How large a picture or a recording may be** | What the hosted server allows: 32 MiB, 67,108,864 pixels a frame. `render` needs Pillow, which is not among what it is put up with | 8 MiB, 2,097,152 pixels a frame (1920x1080 is less), 67,108,864 in all, and 8,388,608 characters drawn. What is more is refused, a picture before it is decoded | A Worker has 128 MB for all that it does, in other sessions too. | `shell-media.ts` | `session-shell.test.ts`: *are as large as a Worker has room for*<br>`shell.scenario.ts`: *draws a photo, and none that a Worker has no room for* |
-| T40 | **What a public session shows from outside its tenant** | Its record with neither the owner nor the tenant, and every frame but those of presence, as on FastAPI | Of its record only what it is called, what it is and how it stands: neither what it connects to, nor the address that made it. Frames that a worker sends say no owner either, as its events do not | Whoever watches a terminal has no use for the rest. | `outsiders.ts` | `tenancy.test.ts`: *says to outsiders neither whose it is nor of which tenant*<br>*reaches an outsider's screen, and not who is there, also after a sleep*<br>`tenancy-edge.test.ts`: *has what is within reach, and what is for everybody without its people* |
-
-Files and tests are in `packages/provide-uterm-ts/src/cloudflare/` unless a path
-is given. Run the tests with:
-
 ```bash
 npm test --workspace packages/provide-uterm-ts -- src/cloudflare
 ```
-
-## How to change this
-
-**Any change to a shared protocol surface that touches edge-runtime behavior
-must update this table *and* the corresponding edge test, in the same commit.**
-
-Concretely:
-
-1. **Adding a divergence** — add a row here with all six columns filled in, then
-   add an executable test to
-   `packages/provide-uterm-cloudflare/tests/test_edge_divergence_matrix.py`
-   asserting the Cloudflare side of it. A row with an empty *Regression test*
-   cell is not an accepted divergence; it is an undocumented bug. A difference
-   of the TypeScript Worker from the Python one goes in its own table, with a
-   test in `packages/provide-uterm-ts/src/cloudflare/`.
-2. **Removing a divergence** (the edge reached parity) — delete the row and the
-   test in the same commit. If the divergence is still claimed elsewhere
-   (`docs/protocol-matrix.md`, `spec/*.json`), fix that too, or keep a
-   parity-pinning row like row 3 so the stale claim cannot be "resolved"
-   by regressing the code.
-3. **Changing a divergence** — the *Why* column is the load-bearing one. If the
-   reason no longer holds, the divergence is a bug, not a design choice.
-
-Rows must state a **reason**, not a status. "Not implemented yet" is a backlog
-item; it belongs in
-[`docs/roadmap/uterm-risk-ranked-action-plan.md`](roadmap/uterm-risk-ranked-action-plan.md),
-not here.
-
-Tests for these rows must stay deterministic and offline: no `REAL_CF=1`, no
-live Worker, no `pywrangler`. The Durable Object runtime is drivable directly
-with in-memory SQLite plus WebSocket stubs — see the helpers at the top of
-`test_edge_divergence_matrix.py`.

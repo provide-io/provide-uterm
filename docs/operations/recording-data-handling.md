@@ -127,7 +127,7 @@ to a synced temporary file renamed into place. One is read back only if it is
 a regular file this user owns, no larger than 16 MiB, of a format this build
 reads, and of the shape and JSON types the server writes, a definition key
 another build of the same format added or dropped aside
-(`docs/protocol-matrix.md`, "Capture sessions across a restart"); any other
+([Capture sessions across a restart](../protocol/capture.md#capture-sessions-across-a-restart)); any other
 file, or a directory that is not `0700` and this user's, is skipped with a
 warning.
 
