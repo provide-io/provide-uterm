@@ -19,6 +19,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
     "spec/telemetry_trace.json",
+    "spec/manager_diagnostics.json",
     "spec/gateway_redirects.json",
     "spec/inspect_actions.json",
     "spec/tunnel_registration.json",
@@ -57,10 +58,18 @@ def validate_trace(rows: list[dict]) -> None:
 
 def validate(root: Path) -> None:
     """Check the intent of the boundary examples independently of native parsers."""
-    trace, redirect, inspect, registration, watch = (
+    trace, manager, redirect, inspect, registration, watch = (
         json.loads((root / path).read_text(encoding="utf-8")) for path in FIXTURES
     )
     validate_trace(trace)
+    if not isinstance(manager, dict) or not (
+        isinstance(manager.get("marker"), str)
+        and re.fullmatch(r"[a-z-]{8,64}", manager["marker"])
+        and manager.get("path") == "/unknown/" + manager["marker"]
+        and manager.get("refusal_event") == "foreign_page_refused"
+        and manager.get("policy_event") == "spawn_policy_webhook_failed"
+    ):
+        raise ValueError("manager_diagnostics needs a marked path and both manager events")
     allowed, refused = set(redirect["accepted"]), set(redirect["rejected"])
     if (
         redirect["max_bytes"] != 8192
@@ -121,6 +130,7 @@ class Suite(NamedTuple):
 
 
 RUST_CASES = (
+    "a_refusal_event_keeps_the_requested_path_private",
     "only_one_valid_traceparent_is_bound_without_caller_fields",
     "a_delivery_belongs_to_the_trace_it_was_asked_for_in",
     "the_sdk_admits_request_logs_by_consent_and_sampling",
@@ -134,6 +144,8 @@ RUST_CASES = (
     "every_command_takes_what_it_takes_in_the_reference",
 )
 GO_CASES = (
+    "TestPolicyDiagnosticFields",
+    "TestForeignPageDiagnostics",
     "TestRequestTraceCorpus",
     "TestRequestTelemetryAdmission",
     "TestSharedRedirectPaths",
@@ -144,6 +156,7 @@ GO_CASES = (
     "TestWatchReadLimit",
 )
 CSHARP_CASES = (
+    "Manager_faults_log_the_exception_type_without_a_path_or_exception_message",
     "A_single_valid_traceparent_flows_only_within_its_request",
     "Http_logs_use_only_the_route_template_or_a_fixed_fallback",
     "Request_traces_respect_consent_and_never_bind_user_baggage",
@@ -235,6 +248,7 @@ SUITES = {
             "./cli",
             "./gateway",
             "./server",
+            "./manager",
             "-run",
             "^(" + "|".join(GO_CASES) + ")$",
         ),
@@ -250,6 +264,7 @@ SUITES = {
             "--maxWorkers=2",
             "--reporter=verbose",
             "src/telemetry/get-logger.test.ts",
+            "src/manager/spawn-policy.test.ts",
             "src/server/request-trace.test.ts",
             "src/gateway/upstream.test.ts",
             "src/tunnelclient/register.test.ts",
@@ -260,6 +275,7 @@ SUITES = {
         r"^\s*✓ ",
         (
             "checks all shared traceparent cases",
+            "keeps the policy destination out of diagnostics",
             "uses the host's logger and its consent and sampling decisions",
             "keeps CLI stdout for program output",
             "correlates overlapping requests",
@@ -302,7 +318,7 @@ def verify(suite: Suite, output: str) -> None:
         "test_sdk_policy_and_stderr": 3,
         "test_access_log_uses_only_route_templates": 3,
         "test_telemetry_release": 3,
-        "test_diagnostic_keeps_the_event_private_fields_stay_local": 4,
+        "test_diagnostic_keeps_the_event_private_fields_stay_local": 5,
         "test_python_distributions_declare_telemetry": 7,
         "Http_logs_use_only_the_route_template_or_a_fixed_fallback": 2,
         "Request_traces_respect_consent_and_never_bind_user_baggage": 3,

@@ -143,14 +143,19 @@ public sealed class TelemetryPrivacyTests
         Assert.DoesNotContain(Canary, record);
     }
 
+    private static async Task<System.Text.Json.JsonDocument> ReadSpecAsync(string name)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory.FullName, "spec", name)))
+            directory = directory.Parent ?? throw new FileNotFoundException($"Missing test fixture {name}");
+        return System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(directory.FullName, "spec", name)));
+    }
+
     [Fact]
     public async Task A_single_valid_traceparent_flows_only_within_its_request()
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(directory.FullName, "spec", "telemetry_trace.json")))
-            directory = directory.Parent ?? throw new FileNotFoundException("Missing telemetry trace cases");
-        using var rows = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(
-            Path.Combine(directory.FullName, "spec", "telemetry_trace.json")));
+        using var rows = await ReadSpecAsync("telemetry_trace.json");
         Assert.Equal(25, rows.RootElement.GetArrayLength());
         foreach (var row in rows.RootElement.EnumerateArray())
         {
@@ -204,20 +209,23 @@ public sealed class TelemetryPrivacyTests
     [Fact]
     public async Task Manager_faults_log_the_exception_type_without_a_path_or_exception_message()
     {
+        using var fixture = await ReadSpecAsync("manager_diagnostics.json");
+        var marker = fixture.RootElement.GetProperty("marker").GetString()!;
+        var path = fixture.RootElement.GetProperty("path").GetString()!;
         await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Port = 0 })) { Getenv = _ => null };
         var send = server.WriteResponse;
         server.WriteResponse = (context, code, body) => code == 500
-            ? send(context, code, body) : throw new IOException(Canary);
+            ? send(context, code, body) : throw new IOException(marker);
         await server.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
         var record = await CaptureAsync(async () =>
         {
-            using var response = await http.GetAsync($"/unknown/{Canary}");
+            using var response = await http.GetAsync(path);
             Assert.Equal(500, (int)response.StatusCode);
         });
         Assert.Contains("manager_request_failed", record);
         Assert.Contains(nameof(IOException), record);
-        Assert.DoesNotContain(Canary, record);
+        Assert.DoesNotContain(marker, record);
     }
 
     [Theory]

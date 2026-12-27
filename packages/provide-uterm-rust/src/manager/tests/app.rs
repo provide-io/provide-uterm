@@ -74,6 +74,24 @@ fn refuses_to_start_exposed() {
     );
 }
 
+#[tokio::test]
+async fn a_refusal_event_keeps_the_requested_path_private() {
+    use super::super::log::capture;
+    let data = std::fs::read_to_string("../../spec/manager_diagnostics.json").unwrap();
+    let fixture: Value = serde_json::from_str(&data).unwrap();
+    let router = app(&[], |_| {}).router;
+    let mut denied = request("GET", fixture["path"].as_str().unwrap(), "");
+    denied
+        .headers_mut()
+        .insert("origin", "null".parse().unwrap());
+    capture::take();
+    let (status, _, _) = respond(router, denied).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let logged = capture::take();
+    assert!(logged.contains(fixture["refusal_event"].as_str().unwrap()));
+    assert!(!logged.contains(fixture["marker"].as_str().unwrap()));
+}
+
 async fn cors(router: Router, method: &str, origin: &str) -> (u16, Object) {
     let mut request = request(method, "/health", "");
     request

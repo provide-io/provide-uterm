@@ -10,7 +10,7 @@
  */
 
 import { createHmac } from "node:crypto";
-import { displayUrl, type OutboundWay, sendChecked } from "../egress/index.ts";
+import { type OutboundWay, sendChecked } from "../egress/index.ts";
 import { pyJsonDumps } from "../pycompat/index.ts";
 import { responseSignatureOk, webhookAllows } from "../serverauth/index.ts";
 import { diagnosticCode } from "../telemetry/error-code.ts";
@@ -71,7 +71,7 @@ export function webhookPolicy({ url, secret, timeoutS, now, logger, ...way }: Sp
         webhookAllows(answer.body.toString())
       );
     } catch (error) {
-      logger.warn({ url: displayUrl(url), error: diagnosticCode(error) }, "spawn_policy_webhook_failed");
+      logger.warn({ error: diagnosticCode(error) }, "spawn_policy_webhook_failed");
       return false;
     }
   };

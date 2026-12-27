@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // securityCorpus decodes one section of a security_*_golden.json corpus,
@@ -142,7 +144,53 @@ func TestAFailedSpawnPolicyIsLogged(t *testing.T) {
 		t.Error("a webhook that cannot be asked allowed a spawn")
 	}
 	if text := log.String(); !strings.Contains(text, "spawn_policy_webhook_failed") ||
-		strings.Contains(text, "169.254.169.254") || !strings.Contains(text, "url=[redacted]") || strings.Contains(text, "hunter2") {
+		strings.Contains(text, "169.254.169.254") || strings.Contains(text, "hunter2") {
+		t.Error(text)
+	}
+}
+
+func diagnosticFixture(t *testing.T) map[string]string {
+	t.Helper()
+	var fixture map[string]string
+	raw, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "manager_diagnostics.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	return fixture
+}
+
+func TestForeignPageDiagnostics(t *testing.T) {
+	fixture := diagnosticFixture(t)
+	var log bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	handler := refuseForeignPages(nil, false, http.NotFoundHandler(), logger)
+	request := httptest.NewRequest(http.MethodGet, fixture["path"], nil)
+	request.Header.Set("Origin", "null")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden || !strings.Contains(log.String(), fixture["refusal_event"]) ||
+		!strings.Contains(log.String(), "origin not allowed") || strings.Contains(log.String(), fixture["marker"]) {
+		t.Error("unexpected refusal diagnostic", response.Code, log.String())
+	}
+}
+
+func TestPolicyDiagnosticFields(t *testing.T) {
+	fixture := diagnosticFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("incomplete"))
+	}))
+	defer srv.Close()
+	var log bytes.Buffer
+	gate := NewWebhookAgentSpawnPolicyGate(srv.URL+fixture["path"], "", 2, nil)
+	gate.logger = slog.New(slog.NewTextHandler(&log, nil))
+	if gate.InterceptSpawn(context.Background(), "a", "c", nil) {
+		t.Error("invalid policy reply allowed a spawn")
+	}
+	if text := log.String(); !strings.Contains(text, fixture["policy_event"]) ||
+		strings.Contains(text, fixture["marker"]) || strings.Contains(text, srv.URL) {
 		t.Error(text)
 	}
 }

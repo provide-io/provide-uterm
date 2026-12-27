@@ -11,7 +11,6 @@ from typing import Any, Protocol, runtime_checkable
 
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
-from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.webhook_signing import response_signature_ok
 
 logger = get_logger(__name__)
@@ -82,6 +81,6 @@ class WebhookAgentSpawnPolicyGate(AgentSpawnPolicyGate):
             if answer.status_code != 200 or not response_signature_ok(self.secret, answer):
                 return False
             return answer.json().get("allow") is True
-        except Exception as exc:
-            logger.warning("spawn_policy_webhook_failed url=%s error=%s", display_url(self.url), _http.error_text(exc))
+        except Exception:
+            logger.warning("spawn_policy_webhook_failed")
             return False
