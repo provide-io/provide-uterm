@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+import { setupTelemetry } from "@provide-io/telemetry";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -15,6 +16,7 @@ function Thrower({ shouldThrow }: { shouldThrow: boolean }) {
 }
 
 beforeEach(() => {
+  setupTelemetry({ captureToWindow: false, logFormat: "json" });
   // Suppress React's console.error for expected errors
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -87,6 +89,16 @@ describe("ErrorBoundary", () => {
     const button = screen.getByText("Reload Application");
     fireEvent.click(button);
     expect(reloadMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the failing component without logging the throwable or stack", () => {
+    const error = vi.mocked(console.error);
+    const boundary = new ErrorBoundary({ children: null });
+    boundary.componentDidCatch(new Error("private text"), { componentStack: "private path" });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("ui_render_failed"));
+    expect(error.mock.calls[0]?.[0]).not.toContain("private");
+    expect(window).not.toHaveProperty("__pinoLogs");
   });
 
   it("calls componentDidCatch (console.error) on error", () => {

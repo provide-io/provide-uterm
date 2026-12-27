@@ -13,8 +13,8 @@
  * the point of a port is that it refuses the same things.
  */
 
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { type LogRecord, setLogSink } from "../telemetry/index.ts";
+import { describe, expect, it, vi } from "vitest";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import {
   ByteReader,
   ENCODING_COPY_RECT,
@@ -437,17 +437,15 @@ describe("the session", () => {
     ],
     ["the end", Buffer.alloc(0), "RFB stream ended"],
   ])("says in the log what it stopped for: %s", async (_what, message, error) => {
-    const lines: LogRecord[] = [];
-    onTestFinished(setLogSink((line) => void lines.push(line)));
+    const lines = sdkLogs();
     await settled(message);
     expect(lines).toMatchObject([
-      { name: "provide.uterm.server.gui", level: "info", msg: "rfb_read_loop_ended", fields: { error } },
+      { name: "provide.uterm.server.gui", level: "INFO", message: "rfb_read_loop_ended", error },
     ]);
   });
 
   it("says nothing when it was told to stop", async () => {
-    const lines: LogRecord[] = [];
-    onTestFinished(setLogSink((line) => void lines.push(line)));
+    const lines = sdkLogs();
     const stream = new ScriptedStream();
     const session = new RfbGraphicalSession(stream, new ByteReader(stream), 4, 2);
     session.close();

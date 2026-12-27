@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { getLogger } from "@provide-io/telemetry";
 import { TurnInput } from "./turn-input.js";
 import { LitElement, html, css, } from "lit";
 import { property, query, state } from "lit/decorators.js";
@@ -506,8 +507,8 @@ export class UtermSessionElement extends LitElement {
       this._hijackState.ws = null;
       try {
         ws.close();
-      } catch (err) {
-        console.debug("ProvideHijack: ws.close() failed during disconnect (best-effort cleanup)", err);
+      } catch {
+        getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed during disconnect (best-effort cleanup)");
       }
     }
     this._events.dropped();
@@ -540,8 +541,8 @@ export class UtermSessionElement extends LitElement {
       this._fitAddon?.fit();
       const term = this._hijackState.term;
       if (term && term.cols > 0 && term.rows > 0) this._resolvedConfig.onResize?.(term.cols, term.rows);
-    } catch (err) {
-      console.debug("ProvideHijack: fit() failed (best-effort resize)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: fit() failed (best-effort resize)");
     }
   };
 
@@ -612,8 +613,8 @@ export class UtermSessionElement extends LitElement {
     if (webLinksAddonGlobal) {
       try {
         term.loadAddon(new webLinksAddonGlobal.WebLinksAddon());
-      } catch (err) {
-        console.warn("ProvideHijack: WebLinksAddon failed to load (optional addon, skipping)", err);
+      } catch {
+        getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: WebLinksAddon failed to load (optional addon, skipping)");
       }
     }
 
@@ -658,8 +659,8 @@ export class UtermSessionElement extends LitElement {
         if (msg.data) {
           try {
             this._ensureTerm().write(msg.data);
-          } catch (err) {
-            console.warn("ProvideHijack: term write failed for 'term' frame", err);
+          } catch {
+            getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: term write failed for 'term' frame");
           }
         }
         break;
@@ -701,8 +702,8 @@ export class UtermSessionElement extends LitElement {
           // wherever the painted rows ended; see snapshot-paint.ts.
           const restore = snapshotCursorRestore(screen, msg.cursor);
           if (restore) t.write(restore);
-        } catch (err) {
-          console.warn("ProvideHijack: snapshot write failed", err);
+        } catch {
+          getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: snapshot write failed");
         }
         break;
       }
@@ -901,8 +902,8 @@ export class UtermSessionElement extends LitElement {
       if (!resp.ok) {
         throw new Error(`Failed to ${action}: ${resp.statusText}`);
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      getLogger("provide.uterm.frontend").error({ event: "approval_request_failed" });
       if (btn) {
         btn.disabled = false;
         btn.textContent = action.charAt(0).toUpperCase() + action.slice(1);
@@ -988,8 +989,8 @@ export class UtermSessionElement extends LitElement {
     this.inputField.value = "";
     try {
       this._ensureTerm().focus();
-    } catch (err) {
-      console.debug("ProvideHijack: focus() failed after input send (best-effort UX)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: focus() failed after input send (best-effort UX)");
     }
   }
 

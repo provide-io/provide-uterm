@@ -35,9 +35,6 @@ describe("noopLogger", () => {
 
 describe("Logger contract", () => {
   it("is satisfied by a recording test double", () => {
-    // The shape library modules depend on. It matches the interface
-    // @provide-io/telemetry exports, so swapping in the real logger later is
-    // a type-level no-op for every caller.
     const records: Array<{ level: string; obj: Record<string, unknown>; msg?: string }> = [];
     const make = (bound: Record<string, unknown>): Logger => ({
       trace: (obj, msg) => records.push({ level: "trace", obj: { ...bound, ...obj }, ...(msg ? { msg } : {}) }),

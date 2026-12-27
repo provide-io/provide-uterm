@@ -10,6 +10,7 @@
  * out of the main class keeps hijack.ts focused on DOM/event wiring.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import { closeInfo, isFinalCloseCode } from "./connection-events.js";
 import { _RECONNECT_ANIM_FRAMES, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import type { HijackHandlers, HijackState } from "./hijack-state.js";
@@ -50,8 +51,8 @@ export function withAuthToken(_state: HijackState, path: string): string {
 export function saveResumeToken(state: HijackState, token: string): void {
   try {
     sessionStorage.setItem(`uterm_resume_${state.workerId}`, token);
-  } catch (err) {
-    console.debug("ProvideHijack: failed to persist resume token to sessionStorage (best-effort)", err);
+  } catch {
+    getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: failed to persist resume token to sessionStorage (best-effort)");
   }
 }
 
@@ -138,8 +139,8 @@ export function startReconnectAnim(state: HijackState): void {
     i++;
     try {
       state.term.write(`\x1b7\x1b[B\x1b[G\x1b[2;36m${ch}\x1b[0m\x1b8`);
-    } catch (err) {
-      console.debug("ProvideHijack: term.write failed during reconnect animation (best-effort)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: term.write failed during reconnect animation (best-effort)");
     }
   }, RECONNECT_ANIM_INTERVAL_MS);
 }
@@ -151,8 +152,8 @@ export function stopReconnectAnim(state: HijackState): void {
   if (state.term) {
     try {
       state.term.write("\x1b7\x1b[B\x1b[G \x1b8");
-    } catch (err) {
-      console.debug("ProvideHijack: term.write failed clearing reconnect animation (best-effort)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: term.write failed clearing reconnect animation (best-effort)");
     }
   }
 }
@@ -171,8 +172,8 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     state.ws = null;
     try {
       old.close();
-    } catch (err) {
-      console.debug("ProvideHijack: ws.close() failed replacing stale socket (best-effort cleanup)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed replacing stale socket (best-effort cleanup)");
     }
     handlers.onSocketReplaced?.();
   }
@@ -235,15 +236,15 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
           handlers.handleMessage(msg);
         }
       }
-    } catch (cause) {
+    } catch {
       // Either the stream is corrupt or this page failed to handle a good frame;
       // the status line cannot tell which, and the reconnect hides it.
-      console.error("ProvideHijack: closing the socket, a frame could not be handled", cause);
+      getLogger("provide.uterm.frontend").error({}, "ProvideHijack: closing the socket, a frame could not be handled");
       handlers.setStatus("bad", "Protocol error");
       try {
         ws.close();
-      } catch (err) {
-        console.debug("ProvideHijack: ws.close() failed after protocol error (best-effort cleanup)", err);
+      } catch {
+        getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed after protocol error (best-effort cleanup)");
       }
       return;
     }
@@ -293,8 +294,8 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
   ws.onerror = () => {
     try {
       ws.close();
-    } catch (err) {
-      console.debug("ProvideHijack: ws.close() failed in onerror handler (best-effort cleanup)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed in onerror handler (best-effort cleanup)");
     }
   };
 }

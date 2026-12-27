@@ -9,6 +9,7 @@
 //
 //   node bin/uterm-ts.mjs server --config server.toml
 
+import "./telemetry.mjs";
 import { runUterm } from "../src/cli/main.ts";
 import { shutdownSignal } from "../src/cli/shutdown.ts";
 

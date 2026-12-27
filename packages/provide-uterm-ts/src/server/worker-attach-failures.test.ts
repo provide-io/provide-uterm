@@ -21,7 +21,8 @@ import { encodeControlFrame } from "../control-channel/index.ts";
 import type { WorkerSocket } from "../hub/index.ts";
 import { InMemoryRecordingStore, type RecordingEvent } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
-import { type Logger, type LogRecord, setLogSink } from "../telemetry/index.ts";
+import type { Logger } from "../telemetry/index.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { SessionHub } from "./session-hub.ts";
 import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import {
@@ -216,36 +217,27 @@ describe("a recording store that fails under the poll loop", () => {
   });
 
   it("logs through the reference's runtime logger when nobody hands it one", async () => {
-    const records: LogRecord[] = [];
-    const restore = setLogSink((record) => {
-      if (record.level === "warn") {
-        records.push(record);
-      }
-    });
-    try {
-      const connector = new EmittingConnector();
-      connector.pollMessages = async () => {
-        throw new Error("read failed");
-      };
-      const waits: number[] = [];
-      // One failure is enough; the loop then waits on a sleep that never ends.
-      const sleep = (ms: number) => {
-        waits.push(ms);
-        return new Promise<void>(() => {});
-      };
-      const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", { now: () => 5, sleep });
-      await vi.waitFor(() => expect(waits).toStrictEqual([POLL_ERROR_BACKOFF_MS[0]]));
-      await attachment.detach();
-    } finally {
-      restore();
-    }
-    expect(records.map((record) => [record.name, record.level, record.msg, record.fields])).toStrictEqual([
-      [
-        "provide.uterm.server.runtime",
-        "warn",
-        "hosted_session_runtime_failed",
-        { session_id: "w1", error: "read failed" },
-      ],
+    const records = sdkLogs();
+    const connector = new EmittingConnector();
+    connector.pollMessages = async () => {
+      throw new Error("read failed");
+    };
+    const waits: number[] = [];
+    // One failure is enough; the loop then waits on a sleep that never ends.
+    const sleep = (ms: number) => {
+      waits.push(ms);
+      return new Promise<void>(() => {});
+    };
+    const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", { now: () => 5, sleep });
+    await vi.waitFor(() => expect(waits).toStrictEqual([POLL_ERROR_BACKOFF_MS[0]]));
+    await attachment.detach();
+    expect(records.filter(({ level }) => level === "WARN")).toMatchObject([
+      {
+        name: "provide.uterm.server.runtime",
+        message: "hosted_session_runtime_failed",
+        session_id: "w1",
+        error: "read failed",
+      },
     ]);
     expect(unhandled).toStrictEqual([]);
   });

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { getLogger } from "@provide-io/telemetry";
 import { useEffect, useRef, useCallback } from "react";
 import { SIGN_IN_ENDED_CLOSE_CODE } from "provide-uterm-frontend/connection-events";
 import { ControlFrameDecoder, encodeControlFrame } from "../../utils/controlFrames";
@@ -56,8 +57,8 @@ export function useInspectWs(sessionId: string) {
         let frames: Array<Record<string, unknown>>;
         try {
           frames = controlDecoder.feed(event.data);
-        } catch (err) {
-          console.warn(`[inspect-ws] malformed control frame: ${err instanceof Error ? err.message : String(err)}`);
+        } catch {
+          getLogger("provide.uterm.app.inspect").warn({}, "malformed control frame");
           return;
         }
         for (const frame of frames) {
@@ -73,7 +74,7 @@ export function useInspectWs(sessionId: string) {
             }
           } catch (err) {
             if (err instanceof ValidationError) {
-              console.warn(`[inspect-ws] rejected ${type} frame: ${err.message}`);
+              getLogger("provide.uterm.app.inspect").warn({ frame_type: type }, "rejected frame");
             } else {
               throw err;
             }
