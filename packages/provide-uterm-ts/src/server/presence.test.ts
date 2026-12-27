@@ -276,3 +276,105 @@ it("delivers keys to a lone sender, never to the next requester", async () => {
   await second.say({ type: "control_request" });
   expect(third.of("control_transfer").at(-1)?.queued_keys).toBe("");
 });
+
+it("announces the configured turn policy and honors disabling presence while connected", async () => {
+  const policy = { keystroke_queue: "replay", auto_transfer_idle_s: 18, keystroke_replay_confirm: false };
+  const { hub, registry } = serve([{ session_id: "w1", presence: true, ...policy }]);
+  const owner = await joinBrowser(hub);
+  sockets.push(owner);
+  expect(owner.of("presence_sync")[0]?.config).toEqual(policy);
+  registry.replace({ ...must(registry.definition("w1"), "a definition"), presence: false });
+  await owner.say({ type: "control_request" });
+  expect(owner.of("control_transfer")).toEqual([]);
+});
+
+it("allows ordinary input even when there is no presence to notify", async () => {
+  const { hub } = serve([{ session_id: "w1" }]);
+  const socket = await joinBrowser(hub);
+  sockets.push(socket);
+  await socket.type("a");
+  await socket.say({ type: "ping" });
+  expect(socket.of("pong")).toHaveLength(1);
+});
+
+it("resets idle time for owner input, but not a ping or a typing stop", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const { join } = build();
+    const owner = await join();
+    const waiter = await join(known("carol", ["admin"]));
+    await owner.say({ type: "control_request" });
+    await waiter.say({ type: "control_request" });
+    await vi.advanceTimersByTimeAsync(15000);
+    await owner.type("x");
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(owner.of("control_transfer")).toHaveLength(1);
+    await owner.say({ type: "presence_update", typing: false });
+    await owner.say({ type: "ping" });
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(owner.of("control_transfer").at(-1)).toMatchObject({ reason: "auto_idle", to_user_id: "/carol" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("clears ownership and queued input on a worker reset", async () => {
+  const { hub, join } = build();
+  const owner = await join();
+  const waiter = await join(known("carol", ["admin"]));
+  await owner.say({ type: "control_request" });
+  await waiter.say({ type: "queued_input", keys: "ls" });
+  hub.resetTurn?.("w1");
+  await waiter.say({ type: "control_request" });
+  expect(waiter.of("control_transfer").at(-1)).toMatchObject({
+    from_user_id: "",
+    to_user_id: "/carol",
+    queued_keys: "",
+  });
+});
+
+it("cancels the last wait as soon as that browser leaves", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const { join } = build();
+    const owner = await join();
+    const waiter = await join(known("carol", ["admin"]));
+    await owner.say({ type: "control_request" });
+    const before = vi.getTimerCount();
+    await waiter.say({ type: "control_request" });
+    expect(vi.getTimerCount()).toBe(before + 1);
+    await waiter.leave();
+    expect(vi.getTimerCount()).toBe(before);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("starts a fresh turn under the new policy after the last browser leaves", async () => {
+  const { hub, registry } = serve([{ session_id: "w1", presence: true }]);
+  const old = await joinBrowser(hub);
+  await old.leave();
+  registry.replace({ ...must(registry.definition("w1"), "a definition"), keystroke_queue: "replay" });
+  const next = await joinBrowser(hub);
+  sockets.push(next);
+  await next.say({ type: "queued_input", keys: "ls\r" });
+  await next.say({ type: "control_request" });
+  expect(next.of("control_transfer").at(-1)?.queued_keys).toBe("ls\r");
+});
+
+it("keeps the remaining sender's queue private when the owner leaves", async () => {
+  const { join } = build();
+  const owner = await join();
+  const sender = await join(known("carol", ["admin"]));
+  const viewer = await join(BOB);
+  await owner.say({ type: "control_request" });
+  await sender.say({ type: "queued_input", keys: "ls" });
+  await owner.leave();
+  await sender.say({ type: "control_request" });
+  expect(sender.of("control_transfer").at(-1)).toMatchObject({
+    from_user_id: "",
+    to_user_id: "/carol",
+    queued_keys: "ls",
+  });
+  expect(viewer.of("control_transfer").at(-1)?.queued_keys).toBe("");
+});
