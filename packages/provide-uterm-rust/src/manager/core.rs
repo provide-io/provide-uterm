@@ -10,15 +10,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::config::{Environment, ManagerConfig, SAVE_INTERVAL_S, TIMESERIES_INTERVAL_S};
 use super::gate::{AgentSpawnPolicyGate, NoOpSpawnPolicyGate};
 use super::handle::ProcessHandle;
-use super::models::{AgentStatus, Object, SwarmStatus, object, truncate};
-use super::process::{SpawnCommand, Supervisor, WorkerRegistryEntry, default_spawn_command};
+use super::models::{object, truncate, AgentStatus, Object, SwarmStatus};
+use super::process::{default_spawn_command, SpawnCommand, Supervisor, WorkerRegistryEntry};
 use super::timeseries::{TimeseriesManager, TimeseriesPlugin};
 use super::{lock, log, now_unix};
 
