@@ -14,7 +14,7 @@ from ._shared import _session_status_item
 try:
     from provide.uterm.cloudflare.cf_types import json_response
 except ImportError:  # pragma: no cover — CF flat-path fallback
-    from cf_types import json_response  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
+    from cf_types import json_response  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol

@@ -104,8 +104,8 @@ export function cleanPath(value: string | undefined, fallback: string): string {
  *
  * @throws {Error} Naming the field, so an operator knows which line to change.
  */
-export function requireSecureUrl(url: string | undefined, fieldName: string): void {
-  if (url === undefined || url === "") {
+export function requireSecureUrl(url: string | null | undefined, fieldName: string): void {
+  if (url == null || url === "") {
     return;
   }
   let parsed: URL;
@@ -255,7 +255,7 @@ export function validateControlPlaneConfig(input: Record<string, unknown>): void
  */
 export function validatePamConfig(input: Record<string, unknown>): void {
   requireSecureUrl(input.relay_url as string | undefined, "pam.relay_url");
-  requireSecureUrl(input.capture_owner_hook_url as string | undefined, "pam.capture_owner_hook_url");
+  requireSecureUrl(input.capture_owner_hook_url as string | null | undefined, "pam.capture_owner_hook_url");
   const owner = input.capture_owner ?? defaults.PAM_CAPTURE_OWNER;
   if (owner === "hook") {
     if (input.capture_owner_hook_url === undefined || input.capture_owner_hook_url === null) {

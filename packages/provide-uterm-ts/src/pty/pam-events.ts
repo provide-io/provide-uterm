@@ -53,7 +53,7 @@ export interface PamEvent {
  * A runaway sender is cut off at the line rather than at the connection: the
  * next line may be a real login.
  */
-export const MAX_PAM_LINE = 4096;
+export const MAX_PAM_LINE = 16384;
 
 /** The mode the notify socket is created with, and nothing wider. */
 export const PAM_SOCKET_MODE = 0o600;

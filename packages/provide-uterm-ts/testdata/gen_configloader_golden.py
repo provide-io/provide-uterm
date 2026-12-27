@@ -37,16 +37,16 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
 
 from provide.uterm.server.config import _deep_merge, config_from_mapping
 
-_DATETIME = datetime.datetime(1979, 5, 27, 7, 32, tzinfo=datetime.UTC)
-_DATE = datetime.date(1979, 5, 27)
-_TIME = datetime.time(7, 32)
+_DATETIME = dt.datetime(1979, 5, 27, 7, 32, tzinfo=dt.UTC)
+_DATE = dt.date(1979, 5, 27)
+_TIME = dt.time(7, 32)
 
 OUT = Path(__file__).with_name("configloader_golden.json")
 

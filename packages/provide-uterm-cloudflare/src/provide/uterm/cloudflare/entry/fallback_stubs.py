@@ -94,24 +94,24 @@ try:
     from provide.uterm.cloudflare.ui.assets import read_asset_text, serve_asset
 except ImportError:  # pragma: no cover — Pyodide flat-layout / validation phase only
     try:
-        from auth.jwt import (  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+        from auth.jwt import (  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
             JwtValidationError,
             decode_jwt,
             extract_bearer_or_cookie,
         )
-        from cf_types import (  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+        from cf_types import (  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
             Response,
             WorkerEntrypoint,
             json_response,
         )
-        from config import CloudflareConfig  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
-        from do.session_runtime import SessionRuntime  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
-        from state.registry import (  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+        from config import CloudflareConfig  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
+        from do.session_runtime import SessionRuntime  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
+        from state.registry import (  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
             delete_kv_session,
             get_kv_session,
             list_kv_sessions,
         )
-        from ui.assets import (  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+        from ui.assets import (  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
             read_asset_text,
             serve_asset,
         )
@@ -137,12 +137,12 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
             return Response.json(payload, status=status, headers=typed_headers)  # ty:ignore[invalid-argument-type]  # SDK types static .json() as Never; still supported at runtime
 
         try:
-            from config import CloudflareConfig  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            from config import CloudflareConfig  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
         except Exception:
             CloudflareConfig = object
 
         try:
-            from do.session_runtime import (  # ty:ignore[unresolved-import]
+            from do.session_runtime import (  # ty:ignore[import-not-found]
                 SessionRuntime,  # type: ignore[import-not-found]
             )
         except Exception:
@@ -151,7 +151,7 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
                 """Stub DO for validation phase — real impl loaded at runtime."""
 
                 async def fetch(self, _request):
-                    return Response.json({"error": "not initialized"}, status=503)  # ty:ignore[unresolved-attribute, invalid-argument-type]
+                    return Response.json({"error": "not initialized"}, status=503)  # ty:ignore[missing-union-attribute, invalid-argument-type]
 
         def get_kv_session(*_a: object, **_k: object) -> None:
             return None

@@ -39,6 +39,7 @@ Signing reuses ``webhook_signing.build_webhook_signature`` /
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 import logging
@@ -54,7 +55,7 @@ from provide.uterm.server.egress import EgressBlockedError, assert_webhook_targe
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from provide.uterm.server.config_schema import PamConfig
 
@@ -121,7 +122,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         blob_b64 = match.group(2)
         try:
             blob = base64.b64decode(blob_b64, validate=True)
-        except (ValueError, base64.binascii.Error):
+        except (ValueError, binascii.Error):
             continue
         # The blob starts with a 4-byte length prefix, then the key-type string.
         # Check that the embedded type matches the line's; a mismatch drops the key.
@@ -223,8 +224,9 @@ async def call_capture_owner_hook(
     start_ticks: int | None,
     ssh_keys: list[SshKey],
     adopted: bool = False,
-    http_post=None,
-    clock=time.time,
+    http_post: Callable[[str, Mapping[str, str], bytes, float], Awaitable[tuple[int, Mapping[str, str], bytes]]]
+    | None = None,
+    clock: Callable[[], float] = time.time,
 ) -> HookAnswer:
     """Ask the configured hook who owns a capture session's login.
 

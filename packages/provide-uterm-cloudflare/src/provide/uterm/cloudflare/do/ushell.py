@@ -144,7 +144,7 @@ async def on_browser_connected(runtime: Any) -> None:
     try:
         from provide.uterm.cloudflare.state.registry import update_kv_session
     except ImportError:  # pragma: no cover - CF flat bundle path
-        from state.registry import (  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
+        from state.registry import (  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
             update_kv_session,
         )
     await update_kv_session(

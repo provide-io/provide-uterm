@@ -103,7 +103,7 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
     try:
-        raw = await request.json()  # type: ignore[attr-defined]  # request is a Pyodide proxy  # ty:ignore[unresolved-attribute]
+        raw = await request.json()  # type: ignore[attr-defined]  # request is a Pyodide proxy  # ty:ignore[missing-attribute]
         body = raw.to_py() if hasattr(raw, "to_py") else raw
     except Exception as exc:
         logger.debug("connect_body_parse_failed: %s", exc)
@@ -145,11 +145,11 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
     """Route an incoming request to the appropriate handler."""
     from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
-    path = urlparse(str(request.url)).path  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    path = urlparse(str(request.url)).path  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     # Public routes (no auth).
     if path == "/api/health":
-        return json_response({"ok": True, "service": "provide-uterm-cloudflare", "environment": config.environment})  # ty:ignore[unresolved-attribute]
+        return json_response({"ok": True, "service": "provide-uterm-cloudflare", "environment": config.environment})  # ty:ignore[missing-attribute]
     if path.startswith("/api/lifecycle/"):
         auth_error = await _require_jwt(request, config)
         if auth_error is not None:
@@ -211,13 +211,13 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
                 cookie = _share_token_cookie_header(request, sid, token)
                 if cookie is not None:
                     headers["Set-Cookie"] = cookie
-                return Response(None, status=302, headers=headers)  # ty:ignore[call-non-callable]
+                return Response(None, status=302, headers=headers)  # ty:ignore[not-callable]
             share_context = await _resolve_share_context(request, env, sid, config)
             if share_context is None:
                 return json_response({"error": "not_found", "session_id": sid}, status=404)
             page, _share_role = share_context
             target = f"/app/{page}/{sid}"
-            return Response(None, status=302, headers={"location": target})  # ty:ignore[call-non-callable]
+            return Response(None, status=302, headers={"location": target})  # ty:ignore[not-callable]
 
         share_context = await _resolve_share_context(request, env, str(spa[1]["session_id"]), config)
         if share_context is not None:
@@ -300,14 +300,14 @@ async def _api_tunnel_rotate(request: object, env: object, config: CloudflareCon
             from api._tunnel_api import handle_tunnel_rotate_tokens
 
     principal = await _decode_jwt_principal(request, config)
-    return await handle_tunnel_rotate_tokens(request, env, tunnel_id, principal, ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[unresolved-attribute]
+    return await handle_tunnel_rotate_tokens(request, env, tunnel_id, principal, ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[missing-attribute]
 
 
 async def _api_pam_events(request: object, env: object, _config: CloudflareConfig) -> Response:
     try:
         from provide.uterm.cloudflare.api._pam import handle_pam_event
     except ImportError:  # pragma: no cover
-        from api._pam import handle_pam_event  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
+        from api._pam import handle_pam_event  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
 
     return await handle_pam_event(request, env)
 
@@ -318,7 +318,7 @@ async def _api_profiles(request: object, env: object, config: CloudflareConfig) 
     path = urlparse(str(getattr(request, "url", ""))).path
     method = str(getattr(request, "method", "GET")).upper()
     # In dev mode, use a fixed principal. In JWT mode, resolve from token.
-    principal_id = "dev-user" if config.jwt.mode == "dev" else await _resolve_principal_id(request, config)  # ty:ignore[unresolved-attribute]
+    principal_id = "dev-user" if config.jwt.mode == "dev" else await _resolve_principal_id(request, config)  # ty:ignore[missing-attribute]
     return await route_profiles(request, env, path, method, principal_id)
 
 

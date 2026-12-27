@@ -22,7 +22,7 @@ import (
 const (
 	// notifyMaxLine bounds a single notify line (runaway-sender guard). Port of
 	// pam_listener.py _MAX_LINE.
-	notifyMaxLine = 4096
+	notifyMaxLine = 16384
 	// notifyReadTimeout bounds a single readline. Port of the wait_for(5.0).
 	notifyReadTimeout = 5 * time.Second
 	// notifySocketMode / notifyBindUmask: owner-only notify socket.

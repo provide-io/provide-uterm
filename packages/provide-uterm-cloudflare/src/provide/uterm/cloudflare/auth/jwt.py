@@ -26,7 +26,7 @@ _js_crypto: Any = None
 _to_js: Any = None
 _js_object: Any = None
 try:
-    import js as _js_mod  # type: ignore[import-not-found]  # pragma: no cover  # ty:ignore[unresolved-import]
+    import js as _js_mod  # type: ignore[import-not-found]  # pragma: no cover  # ty:ignore[import-not-found]
 
     _js_crypto = _js_mod.crypto  # pragma: no cover
     _js_object = _js_mod.Object  # pragma: no cover
@@ -82,7 +82,7 @@ async def _request_jwks(url: str) -> dict[str, Any]:
     Outside CF (tests / local dev), falls back to ``urllib`` as a last resort.
     """
     try:
-        from js import (  # ty:ignore[unresolved-import]
+        from js import (  # ty:ignore[import-not-found]
             fetch as _js_fetch,  # CF Workers native async fetch  # pragma: no cover
         )
 
@@ -387,7 +387,7 @@ def extract_bearer_or_cookie(request: object) -> str | None:
     upgrade requests protected by Cloudflare Access.
     """
     try:
-        auth_header = str(request.headers.get("Authorization") or "")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        auth_header = str(request.headers.get("Authorization") or "")  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         if auth_header.lower().startswith("bearer "):
             token = auth_header[7:].strip()
             if token:
@@ -396,7 +396,7 @@ def extract_bearer_or_cookie(request: object) -> str | None:
         # Authorization header missing or malformed: fall through to the cookie lookup.
         pass
     try:
-        cookie_header = str(request.headers.get("Cookie") or "")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        cookie_header = str(request.headers.get("Cookie") or "")  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         for part in cookie_header.split(";"):
             name, _, value = part.strip().partition("=")
             if name.strip() == "CF_Authorization" and value.strip():
