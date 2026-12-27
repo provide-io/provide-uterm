@@ -24,7 +24,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from provide.uterm import recording
+from provide.uterm import file_io
 from provide.uterm.recording import (
     InMemoryRecordingStore,
     LocalFileRecordingStore,
@@ -68,9 +68,11 @@ def test_open_uses_nofollow_append_and_owner_only(monkeypatch: pytest.MonkeyPatc
     opener = MagicMock(wraps=os.open)
     chmoder = MagicMock(wraps=os.fchmod)
     fdopener = MagicMock(wraps=os.fdopen)
-    monkeypatch.setattr(recording.os, "open", opener)
-    monkeypatch.setattr(recording.os, "fchmod", chmoder)
-    monkeypatch.setattr(recording.os, "fdopen", fdopener)
+    sink_os = SimpleNamespace(**vars(os))
+    sink_os.open = opener
+    sink_os.fchmod = chmoder
+    sink_os.fdopen = fdopener
+    monkeypatch.setattr(file_io, "os", sink_os)
 
     f = _open_append_owner_only(path)
     try:
@@ -107,7 +109,10 @@ def test_open_refuses_non_regular_sink_naming_path(monkeypatch: pytest.MonkeyPat
     would not catch).
     """
     path = tmp_path / "s.jsonl"
-    monkeypatch.setattr(recording.os, "fstat", lambda _fd: SimpleNamespace(st_mode=stat.S_IFIFO))
+    # pytest's capture also calls os.fstat. Only the sink should look like a FIFO.
+    sink_os = SimpleNamespace(**vars(os))
+    sink_os.fstat = lambda _fd: SimpleNamespace(st_mode=stat.S_IFIFO)
+    monkeypatch.setattr(file_io, "os", sink_os)
     with pytest.raises(OSError) as excinfo:
         _open_append_owner_only(path)
     assert str(path) in str(excinfo.value)
