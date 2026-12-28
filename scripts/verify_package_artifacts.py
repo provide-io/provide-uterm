@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import configparser
 import subprocess  # nosec
 import sys
@@ -79,8 +80,9 @@ def _assert_wheel_metadata(wheel: Path, package: PackageSpec) -> None:
     metadata = Parser().parsestr(_read_wheel_text(wheel, "/METADATA"))
     if metadata.get("Name") != package.name:
         raise RuntimeError(f"{wheel.name} has wrong metadata Name: {metadata.get('Name')!r}")
-    if not metadata.get("Version"):
-        raise RuntimeError(f"{wheel.name} missing metadata Version")
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    if metadata.get("Version") != version:
+        raise RuntimeError(f"{wheel.name} expected version {version}, got {metadata.get('Version')!r}")
     for import_name in package.import_names:
         top_level = import_name.split(".", 1)[0]
         if top_level != "provide":
@@ -100,13 +102,20 @@ def _assert_entry_points(wheel: Path, package: PackageSpec) -> None:
 def _artifact_pair(package: PackageSpec) -> tuple[Path, Path]:
     wheels = sorted(DIST.glob(f"{package.wheel_prefix}-*.whl"))
     sdists = sorted(DIST.glob(f"{package.wheel_prefix}-*.tar.gz"))
-    if not wheels or not sdists:
-        raise RuntimeError(f"expected {package.name} wheel and sdist in dist/")
-    return wheels[-1], sdists[-1]
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    base = f"{package.wheel_prefix}-{version}"
+    current = [path for path in wheels if path.name.startswith(f"{base}-")]
+    source = DIST / f"{base}.tar.gz"
+    if len(current) != 1 or source not in sdists:
+        raise RuntimeError(f"expected one {package.name} {version} wheel and sdist in dist/")
+    return current[0], source
 
 
 def main() -> int:
-    _build()
+    parser = argparse.ArgumentParser(description="Verify workspace wheel and source archives")
+    parser.add_argument("--check-only", action="store_true", help="verify the downloaded artifacts without rebuilding")
+    if not parser.parse_args().check_only:
+        _build()
     checked = 0
     for package in PUBLISHED_PACKAGES:
         wheel, sdist = _artifact_pair(package)

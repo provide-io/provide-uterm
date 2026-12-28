@@ -48,7 +48,7 @@ jobs:
   build:
     name: Build ${{ matrix.package }}
     # Guard the whole pipeline: on a `release` event, only proceed for version
-    # tags (v*). Every other job needs: build, so a non-version release (e.g. an
+    # tags (v*). Every other job depends on build, so a non-version release (e.g. an
     # asset-hosting release like demo-assets) skips build and the entire publish
     # chain skips with it. push (v* tags) and workflow_dispatch are unaffected
     # (the first clause is true, and short-circuits the tag_name lookup).
@@ -78,6 +78,16 @@ jobs:
         run: |
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
+      # The server ships generated assets. A clean tag checkout has none.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        if: matrix.package == 'provide-uterm-server'
+        with:
+          node-version-file: ".nvmrc"
+      - if: matrix.package == 'provide-uterm-server'
+        run: npm ci --ignore-scripts
+      - if: matrix.package == 'provide-uterm-server'
+        run: npm run build:frontend
+
       # Build sdist + wheel for each package
       - name: Build sdist + wheel
         run: uv build --package ${{ matrix.package }}
@@ -89,10 +99,29 @@ jobs:
           name: dist-${{ matrix.package }}
           path: dist/*
 
+  verify-wheels:
+    name: Check archives and start the installed Python server
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: dist-provide-uterm*
+          path: dist/
+          merge-multiple: true
+      - run: python scripts/verify_package_artifacts.py --check-only
+      - run: bash ci/smoke_release_wheels.sh
+
   # ── Stage 1: provide-uterm (core, no workspace deps) ─────────────────
   testpypi-terminal:
     name: TestPyPI · provide-uterm
-    needs: build
+    needs: verify-wheels
     if: github.event_name != 'workflow_dispatch' || inputs.dry-run != true
     runs-on: ubuntu-latest
     environment: testpypi
@@ -324,7 +353,7 @@ jobs:
   # -- a NuGet outage must not hold up signing the Python artifacts.
   nuget-csharp:
     name: NuGet · Provide.Uterm
-    needs: [build]
+    needs: [verify-wheels]
     # Releases publish; a dispatch with dry-run unchecked republishes.
     #
     # The retry path exists because a release event runs the workflow at the
@@ -394,7 +423,7 @@ jobs:
   # like it, needs only `build` so it cannot hold up signing.
   go-module-tag:
     name: Go module tag
-    needs: [build]
+    needs: [verify-wheels]
     if: >-
       (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v'))
       || (github.event_name == 'workflow_dispatch' && inputs.dry-run != true)
@@ -425,7 +454,7 @@ jobs:
   # the crate's version. A failed publish is retried by re-running the job.
   crate-package:
     name: Package crate · provide-uterm
-    needs: [build]
+    needs: [verify-wheels]
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
@@ -568,7 +597,7 @@ jobs:
 
   dry-run:
     name: Dry run release artifacts
-    needs: build
+    needs: verify-wheels
     if: github.event_name == 'workflow_dispatch' && inputs.dry-run == true
     runs-on: ubuntu-latest
     permissions:
