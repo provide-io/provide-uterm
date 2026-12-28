@@ -12,14 +12,12 @@ Run the standard test suite (excludes slow/memory tests):
 uv run pytest
 ```
 
-> **Note:** The root suite includes Cloudflare Worker tests. The CF vendor tree
-> (`packages/provide-uterm-cloudflare/python_modules/`) is `.gitignore`d and
-> not present on a clean checkout — the vendor guard test skips automatically in
-> that case. To run the full CF suite including the vendor guard, initialise the
-> CF working directory first (`pywrangler sync` from
-> `packages/provide-uterm-cloudflare/`).
+The Cloudflare vendor guard needs a flat Python dependency tree. From the
+repository root, run `bash .ci/vendor_cf_worker.sh` before testing the Worker.
+The generated `python_modules/` directory is ignored by Git. See the
+[Worker setup guide](../packages/provide-uterm-cloudflare/README.md) for prerequisites.
 
-Or use the pytest gate script (recommended for local development):
+For the local pytest gate, run
 
 ```bash
 uv run python scripts/run_pytest_gate.py

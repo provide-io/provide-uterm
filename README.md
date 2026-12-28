@@ -21,6 +21,8 @@ you can rewind the session to see which command ran and what it printed.
 You can also open a remote desktop through uterm’s VNC relay when you need
 to click through a graphical app or check what an automation did on screen.
 
+[Documentation by task](docs/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
+
 ## How a session works
 
 Imagine a deployment stalls while a teammate is watching it over SSH.
@@ -488,6 +490,8 @@ CI execution:
 ---
 
 ## Docs
+
+Use the [documentation index](docs/README.md) to find setup instructions, protocol references, operations guides and design records.
 
 - [HTTP Inspection & Interception](https://github.com/provide-io/provide-uterm/blob/main/docs/inspect.md)
 - [Protocol Matrix](https://github.com/provide-io/provide-uterm/blob/main/docs/protocol-matrix.md) — backend capability contract

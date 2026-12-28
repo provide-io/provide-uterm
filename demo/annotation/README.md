@@ -11,8 +11,12 @@ timestamp, and any auto-detected pattern match.
 
 ## Files
 
+[Watch the edited walkthrough](https://uterm.io/demos/annotation/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [browser.mp4](browser.mp4) | Full browser recording |
-| [browser_trim.mp4](browser_trim.mp4) | Highlight clip |
+| `browser.mp4` | Full browser recording |
+| `browser_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |
