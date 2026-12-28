@@ -46,7 +46,16 @@ PUBLISHED_PACKAGES: tuple[PackageSpec, ...] = (
     PackageSpec(
         name="provide-uterm-server",
         import_names=("provide.uterm.server", "provide.uterm.tunnel", "provide.uterm.gateway"),
-        required_members=("provide/uterm/py.typed", "provide/uterm/server/frontend/"),
+        required_members=(
+            "provide/uterm/py.typed",
+            "provide/uterm/server/frontend/terminal.html",
+            "provide/uterm/server/frontend/hijack.html",
+            "provide/uterm/server/frontend/panels.html",
+            "provide/uterm/server/frontend/vnc.html",
+            "provide/uterm/server/frontend/vite-manifest.json",
+            "provide/uterm/server/frontend/vanilla-manifest.json",
+            "provide/uterm/server/frontend/assets/",
+        ),
         entry_points={"uterm": "provide.uterm.cli:main"},
     ),
     PackageSpec(

@@ -80,3 +80,55 @@ def test_release_workflow_installed_package_verification_uses_package_metadata()
     for job_name, command in expected_commands.items():
         runs = [step.get("run") for step in jobs[job_name]["steps"] if isinstance(step, dict)]
         assert command in runs
+
+
+def test_release_builds_the_server_ui_before_the_wheel() -> None:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    steps = jobs["build"]["steps"]
+    node = next(step for step in steps if step.get("uses", "").startswith("actions/setup-node@"))
+    assert node["with"]["node-version-file"] == ".nvmrc"
+    install = next(step for step in steps if step.get("run") == "npm ci --ignore-scripts")
+    frontend = next(step for step in steps if step.get("run") == "npm run build:frontend")
+    build = next(step for step in steps if step.get("run", "").startswith("uv build --package"))
+    assert steps.index(node) < steps.index(install) < steps.index(frontend) < steps.index(build)
+    assert all(step["if"] == "matrix.package == 'provide-uterm-server'" for step in (node, install, frontend))
+
+
+def test_release_checks_the_downloaded_build_before_publishing_or_signing() -> None:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    check = jobs["verify-wheels"]
+    assert check["needs"] == "build"
+    assert jobs["testpypi-terminal"]["needs"] == "verify-wheels"
+    assert jobs["dry-run"]["needs"] == "verify-wheels"
+    for job_name in ("nuget-csharp", "go-module-tag", "crate-package"):
+        assert jobs[job_name]["needs"] == ["verify-wheels"]
+    commands = [step.get("run", "") for step in check["steps"]]
+    assert "python scripts/verify_package_artifacts.py --check-only" in commands
+    assert "bash ci/smoke_release_wheels.sh" in commands
+    assert not any("uv build" in command for command in commands)
+
+
+def test_clean_checkout_requires_built_frontend_in_each_server_archive(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(artifacts, "ROOT", tmp_path)
+    server = next(pkg for pkg in PUBLISHED_PACKAGES if pkg.name == "provide-uterm-server")
+    required = artifacts._required_members(server)
+    for name in (
+        "terminal.html",
+        "hijack.html",
+        "panels.html",
+        "vnc.html",
+        "vite-manifest.json",
+        "vanilla-manifest.json",
+    ):
+        assert f"provide/uterm/server/frontend/{name}" in required
+
+
+def test_wrong_version_cannot_pass_verification(tmp_path, monkeypatch) -> None:
+    import pytest
+
+    (tmp_path / "VERSION").write_text("1.0.1\n")
+    monkeypatch.setattr(artifacts, "ROOT", tmp_path)
+    metadata = "Name: provide-uterm\nVersion: 1.0.0\n"
+    monkeypatch.setattr(artifacts, "_read_wheel_text", lambda *_: metadata)
+    with pytest.raises(RuntimeError, match="1.0.1"):
+        artifacts._assert_wheel_metadata(Path("core.whl"), PUBLISHED_PACKAGES[0])
