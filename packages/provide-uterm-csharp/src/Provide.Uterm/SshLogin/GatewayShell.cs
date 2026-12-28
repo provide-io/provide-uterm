@@ -101,7 +101,7 @@ internal sealed class GatewayShell : ITerminal
         var fields = asked.Request.ConvertTo<AnyRequest>().Fields;
         switch (asked.RequestType)
         {
-            case "env":
+            case "env" when Visit == Task.CompletedTask:
                 var (name, value) = (fields.ReadBinary(), fields.ReadBinary());
                 if (!_allowance.Take(name.Count, value.Count))
                 {

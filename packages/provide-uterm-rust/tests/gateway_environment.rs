@@ -26,15 +26,51 @@ async fn visitor(live: &Live) -> Visitor {
 
 /// Whether the server goes on after it was sent a variable.
 async fn takes(channel: &mut Channel<Msg>, name: &str, value: &str) -> bool {
-    if channel.set_env(true, name, value).await.is_err() {
-        return false;
-    }
+    channel.set_env(true, name, value).await.is_ok() && answer(channel).await.is_some()
+}
+
+async fn answer(channel: &mut Channel<Msg>) -> Option<bool> {
     loop {
-        match within(channel.wait()).await {
-            Some(ChannelMsg::Success | ChannelMsg::Failure) => return true,
-            Some(_) => {}
-            None => return false,
+        match within(channel.wait()).await? {
+            ChannelMsg::Success => return Some(true),
+            ChannelMsg::Failure => return Some(false),
+            _ => {}
         }
+    }
+}
+
+#[tokio::test]
+async fn late_variables_leave_room_for_the_next_shell() {
+    let corpus = golden("gatewaylogin");
+    let rows = corpus["environment_timing"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    for row in rows {
+        let live = Live::start().await;
+        let visitor = visitor(&live).await;
+        let mut first = within(visitor.handle.channel_open_session()).await.unwrap();
+        for _ in 0..row["first"].as_u64().unwrap() {
+            assert!(takes(&mut first, "LANG", "C").await);
+        }
+        first.request_shell(true).await.unwrap();
+        assert_eq!(answer(&mut first).await, Some(true));
+        first
+            .set_env(
+                true,
+                row["late_name"].as_str().unwrap(),
+                row["late_value"].as_str().unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            answer(&mut first).await,
+            Some(row["accepted"].as_bool().unwrap())
+        );
+        let mut next = within(visitor.handle.channel_open_session()).await.unwrap();
+        for _ in 0..row["next"].as_u64().unwrap() {
+            assert!(takes(&mut next, "COLORTERM", "truecolor").await);
+        }
+        next.request_shell(true).await.unwrap();
+        assert_eq!(answer(&mut next).await, Some(true));
     }
 }
 

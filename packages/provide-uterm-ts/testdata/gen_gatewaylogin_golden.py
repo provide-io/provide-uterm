@@ -30,8 +30,9 @@ The design is ``docs/decisions/ard-ssh-gateway-login.md``.
   when it asks for one and again when its window changes, and the ``taken`` size that
   the gateway goes by. ``scrolled`` is how many empty lines it writes before the first
   screen of a session, so that what it has written itself moves out of sight.
-* ``environments``: the ``variables`` that a connection sends, in all its shells
-  together, and how many are ``taken`` before the one that ends it, if one ``ends`` it.
+* ``environments`` counts startup variables across shells on one connection.
+  ``environment_timing`` checks that a late update leaves the remaining allowance
+  available for the next shell.
 
 # uv-package: provide-uterm-server
 
@@ -709,6 +710,9 @@ def main() -> None:
         "sign_ins": sign_ins(),
         "terminals": terminals(),
         "environments": environments(),
+        "environment_timing": [
+            {"first": 31, "late_name": "COLORTERM", "late_value": "truecolor", "accepted": False, "next": 1},
+        ],
         "scenarios": scenarios(),
     }
     OUT.write_text(json.dumps(corpus, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")

@@ -85,6 +85,13 @@ func TestGatewayLoginLimitsCorpus(t *testing.T) {
 			Taken    size
 			Scrolled int
 		}
+		Timing []struct {
+			First     int
+			LateName  string `json:"late_name"`
+			LateValue string `json:"late_value"`
+			Accepted  bool
+			Next      int
+		} `json:"environment_timing"`
 		Environments []struct {
 			Name      string
 			Variables []struct {
@@ -100,6 +107,19 @@ func TestGatewayLoginLimitsCorpus(t *testing.T) {
 	}
 	if len(corpus.Terminals) == 0 || len(corpus.Environments) == 0 {
 		t.Fatal("the corpus has no rows")
+	}
+	if len(corpus.Timing) != 1 {
+		t.Fatal("missing environment timing case")
+	}
+	for _, row := range corpus.Timing {
+		f := newFront(t, nil)
+		client := f.in(t, "", newKey(t))
+		first := withStartupVariables(t, client, row.First)
+		if err := first.Setenv(row.LateName, row.LateValue); (err == nil) != row.Accepted {
+			t.Fatalf("late environment result: %v", err)
+		}
+		withStartupVariables(t, client, row.Next).shows(t, asked)
+		first.shows(t, asked)
 	}
 	for _, row := range corpus.Terminals {
 		columns, rows := window(row.Columns, row.Rows)

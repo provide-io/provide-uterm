@@ -34,7 +34,7 @@ using SshBuffer = Microsoft.DevTunnels.Ssh.Buffer;
 namespace Provide.Uterm.Tests.SshLogin;
 
 /// <summary>A gateway on a port of its own, and three SSH clients at it: SSH.NET, that of the system, and one that says what a test wants.</summary>
-public sealed class SshGatewayTests : IAsyncLifetime
+public sealed partial class SshGatewayTests : IAsyncLifetime
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
     private static readonly GatewayTimes Quick = new(TimeSpan.FromSeconds(20), 30, new(TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(60)));

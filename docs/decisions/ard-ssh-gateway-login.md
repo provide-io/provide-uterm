@@ -328,9 +328,13 @@ no longer the person's to see (`docs/security-considerations.md`).
   pixels is not used.
 - Nothing is compressed: one packet of a compressed stream can be a thousand times
   as long as it came. A client that insists on compression does not get in.
-- A connection sends at most 32 variables of its environment and 1,024 bytes of
-  their names and values, in all its shells together and whenever it sends them;
-  a name that comes again counts again. More ends the connection.
+- Set environment variables before starting each shell. Across all shells on
+  one connection, the gateway allows 32 startup variables and 1,024 bytes
+  of names and values. Repeated names count each time. Exceeding either
+  limit during startup closes the connection.
+- Once a shell starts, the gateway rejects changes to its environment. The
+  shell stays open with its original terminal settings. A later shell can
+  still use the remaining allowance on the same connection.
 - A log line has no whole fingerprint, only its first 32 characters.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the

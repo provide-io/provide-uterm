@@ -596,6 +596,17 @@ func TestAConnectionHasSoManyShells(t *testing.T) {
 	}
 }
 
+func withStartupVariables(t *testing.T, client *ssh.Client, count int) *shell {
+	t.Helper()
+	return openShell(t, client, func(session *ssh.Session) {
+		for range count {
+			if err := session.Setenv("LANG", "C"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
 func TestAConnectionTakesSoMuchOfAnEnvironment(t *testing.T) {
 	f := newFront(t, nil)
 	for _, tc := range []struct {
@@ -607,12 +618,30 @@ func TestAConnectionTakesSoMuchOfAnEnvironment(t *testing.T) {
 		{0, 16, 2, false}, {0, 17, 2, true},
 	} {
 		client, shells := f.in(t, "", newKey(t)), []*shell{}
-		for range tc.shells {
-			s := openShell(t, client, nil)
+		send := func(session *ssh.Session) error {
 			for range tc.times {
-				// As a client may at any time, and as often as it likes.
-				_, _ = s.SendRequest("env", false, ssh.Marshal(variable{"A", strings.Repeat("x", tc.bytes)}))
+				if err := session.Setenv("A", strings.Repeat("x", tc.bytes)); err != nil {
+					return err
+				}
 			}
+			return nil
+		}
+		for i := range tc.shells {
+			if tc.ends && i == tc.shells-1 {
+				session, err := client.NewSession()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if send(session) == nil {
+					t.Fatalf("accepted too many startup variables: %+v", tc)
+				}
+				break
+			}
+			s := openShell(t, client, func(session *ssh.Session) {
+				if err := send(session); err != nil {
+					t.Fatal(err)
+				}
+			})
 			shells = append(shells, s)
 		}
 		if tc.ends {
