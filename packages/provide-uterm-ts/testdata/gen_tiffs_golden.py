@@ -338,9 +338,15 @@ def _saved() -> list[dict[str, Any]]:
         image = Image.new("RGB", (WIDTH, HEIGHT))
         image.putdata([tuple(pixel) for line in _numbers(8, 3, WIDTH, HEIGHT) for pixel in line])
         for how in ("raw", "tiff_lzw", "tiff_adobe_deflate", "packbits"):
+            name = f"saved, {mode}, {how}"
+            if mode == "P" and how == "tiff_adobe_deflate":
+                # libtiff builds compress the palette indices differently. Pin only the input.
+                inputs = json.loads(OUT.with_name("image_inputs.json").read_text(encoding="utf-8"))
+                out.append(_row(name, base64.b64decode(inputs[name], validate=True)))
+                continue
             data = io.BytesIO()
             image.convert(mode).save(data, "TIFF", compression=how)
-            out.append(_row(f"saved, {mode}, {how}", data.getvalue()))
+            out.append(_row(name, data.getvalue()))
     data = io.BytesIO()
     image.convert("1").save(data, "TIFF", compression="group4")
     out.append(_row("a fax", data.getvalue()))

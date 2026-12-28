@@ -91,11 +91,11 @@ def png(kind: int, depth: int, *, interlaced: bool = False, hidden: bytes | None
     return b"\x89PNG\r\n\x1a\n" + b"".join(parts)
 
 
-def _slope(mode: str, size: tuple[int, int], turn: int = 0) -> Image.Image:
+def _slope(mode: str, size: tuple[int, int]) -> Image.Image:
     image = Image.new("RGBA", size)
     image.putdata(
         [
-            ((x * 9 + turn * 80) % 256, (y * 13) % 256, (x * y + turn * 40) % 256, 255 if (x + y) % 5 else 0)
+            ((x * 9) % 256, (y * 13) % 256, (x * y) % 256, 255 if (x + y) % 5 else 0)
             for y in range(size[1])
             for x in range(size[0])
         ]
@@ -109,17 +109,10 @@ def _saved(first: Image.Image, kind: str, **options: Any) -> bytes:
     return out.getvalue()
 
 
-def _apng(blend: int, disposals: list[int], *, clear: bool = False, **options: Any) -> bytes:
-    """Whole pictures, of which Pillow writes only the part that differs from the one before."""
-    first = Image.new("RGBA", (12, 10)) if clear else _slope("RGBA", (12, 10))
-    rest = []
-    for turn in range(1, len(disposals)):
-        image = first.copy()
-        image.paste(_slope("RGBA", (5, 4), turn), (turn, 2 * turn))
-        rest.append(image)
-    return _saved(
-        first, "PNG", save_all=True, append_images=rest, duration=125, disposal=disposals, blend=blend, **options
-    )
+def _compressed(name: str) -> bytes:
+    """Use the same PNG inputs on every platform. Pillow's DEFLATE output varies by build."""
+    inputs = json.loads(OUT.with_name("image_inputs.json").read_text(encoding="utf-8"))
+    return base64.b64decode(inputs[name], validate=True)
 
 
 def _files() -> list[tuple[str, bytes]]:
@@ -145,12 +138,17 @@ def _files() -> list[tuple[str, bytes]]:
         ),
         ("PNG, interlaced, of three pixels a side", png(2, 8, interlaced=True, side=3)),
         ("PNG, a palette with opacity", png(3, 4, hidden=bytes([0, 255, 90, 200]))),
-        ("APNG, pictures that stay", _apng(0, [0, 0, 0])),
-        ("APNG, pictures that give way to nothing", _apng(0, [1, 1, 0])),
-        ("APNG, pictures that give way to what was there", _apng(0, [0, 2, 0])),
-        ("APNG, pictures over what is there", _apng(1, [0, 0, 0])),
-        ("APNG, one picture for whoever shows no animation", _apng(0, [0, 0, 0], default_image=True)),
-        ("APNG, nothing over nothing", _apng(1, [0, 0], clear=True)),
+    ]
+    for name in (
+        "APNG, pictures that stay",
+        "APNG, pictures that give way to nothing",
+        "APNG, pictures that give way to what was there",
+        "APNG, pictures over what is there",
+        "APNG, one picture for whoever shows no animation",
+        "APNG, nothing over nothing",
+    ):
+        files.append((name, _compressed(name)))
+    files += [
         ("GIF, more codes than the table holds", _saved(_noise((90, 80)), "GIF")),
         (
             "GIF, few colours",
@@ -193,7 +191,7 @@ def _build() -> dict[str, Any]:
         for cols, height in SIZES:
             rows.append(_row(f"{name}: {cols}x{height}", data, cols, height))
     for cols, height in LINES:
-        rows.append(_row(f"12x10 pixels: {cols}x{height}", _saved(_slope("RGBA", (12, 10)), "PNG"), cols, height))
+        rows.append(_row(f"12x10 pixels: {cols}x{height}", _compressed("12x10 pixels"), cols, height))
     for cols, height in ORDERS:
         noise = Image.merge("RGB", [_noise((10, 60)).crop((0, 20 * i, 10, 20 * i + 20)) for i in range(3)])
         rows.append(_row(f"10x20 pixels: {cols}x{height}", _saved(noise, "PNG"), cols, height))
