@@ -63,7 +63,7 @@ fn a_session_that_cannot_be_read_is_none() {
             fs::remove_file(&path).unwrap();
         }
         assert_eq!(update(SID), Ok(None));
-        assert!(fixture.ids().is_empty());
+        assert_eq!(fixture.ids().len(), 0);
         assert_eq!(path.exists(), garbled, "an unreadable file is not removed");
     }
 }

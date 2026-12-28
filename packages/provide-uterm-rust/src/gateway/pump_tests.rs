@@ -21,19 +21,19 @@ struct Script {
 }
 
 impl SessionIo for Script {
-    async fn pump(&mut self, url: &str) -> End {
+    fn pump(&mut self, url: &str) -> impl std::future::Future<Output = End> {
         self.urls.push(url.to_owned());
         assert!(self.urls.len() < 100, "runaway loop");
-        if self.ends.len() > 1 {
+        std::future::ready(if self.ends.len() > 1 {
             self.ends.pop_front().unwrap()
         } else {
             self.ends[0].clone()
-        }
+        })
     }
 
-    async fn reconnecting(&mut self, delay: Duration) -> bool {
+    fn reconnecting(&mut self, delay: Duration) -> impl std::future::Future<Output = bool> {
         self.waits.push(delay);
-        self.stays
+        std::future::ready(self.stays)
     }
 }
 
@@ -57,7 +57,7 @@ async fn stops_for_good_reasons() {
     for end in [End::ClientGone, End::Idle, End::Closed(Some(1000))] {
         let script = run([end], &UpstreamOptions::default()).await;
         assert_eq!(script.urls, [URL]);
-        assert!(script.waits.is_empty());
+        assert_eq!(script.waits.len(), 0);
     }
 }
 
@@ -79,7 +79,7 @@ async fn follows_redirects_at_once() {
     let ends = [redirect("/game?room=5"), End::Closed(Some(1000))];
     let script = run(ends, &UpstreamOptions::default()).await;
     assert_eq!(script.urls, [URL, "ws://h.example/game?room=5"]);
-    assert!(script.waits.is_empty());
+    assert_eq!(script.waits.len(), 0);
 }
 
 #[tokio::test]

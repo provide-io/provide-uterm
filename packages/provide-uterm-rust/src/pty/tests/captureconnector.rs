@@ -122,7 +122,7 @@ fn analysis_counts_what_arrived() {
     push(&connector, CHANNEL_CONNECT, b"10.0.0.1:22", None);
     push(&connector, CHANNEL_STATS, b"attempts=1", None);
     push(&connector, 0x7f, b"later protocol", None);
-    assert!(connector.poll_messages().is_empty());
+    assert_eq!(connector.poll_messages().len(), 0);
     let end =
         "stdin_keystrokes=1 outbound_connections=1 shim[attempts=1] recent_connect='10.0.0.1:22'";
     assert!(connector.analysis().ends_with(end));
@@ -150,7 +150,7 @@ fn modes_and_controls() {
         let hello = object(json!({"type": "worker_hello", "input_mode": mode}));
         assert_eq!(connector.set_mode(mode), [hello]);
     }
-    assert!(connector.handle_control("pause").is_empty());
+    assert_eq!(connector.handle_control("pause").len(), 0);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn a_geometry_frame_resizes_and_repaints_after_the_output() {
         for &(cols, rows) in sizes {
             push(&connector, CHANNEL_GEOMETRY, &geometry(cols, rows), None);
         }
-        assert!(connector.poll_messages().is_empty());
+        assert_eq!(connector.poll_messages().len(), 0);
     }
 }
 
@@ -186,7 +186,7 @@ fn malformed_geometry_is_ignored() {
     ] {
         assert_eq!(parse_geometry(&payload), None);
         push(&connector, CHANNEL_GEOMETRY, &payload, None);
-        assert!(connector.poll_messages().is_empty());
+        assert_eq!(connector.poll_messages().len(), 0);
     }
     assert_eq!(connector.size(), TerminalSize::DEFAULT);
 }
@@ -196,7 +196,7 @@ fn a_size_can_be_restored() {
     let connector = attached();
     connector.set_size(TerminalSize::new(120, 40).unwrap());
     assert_eq!(kinds(&[connector.snapshot()]), ["snapshot 120x40"]);
-    assert!(connector.poll_messages().is_empty());
+    assert_eq!(connector.poll_messages().len(), 0);
 }
 
 /// The term data each chunk produced, polled one at a time.
@@ -324,7 +324,7 @@ async fn keystrokes_are_forwarded_raw_and_reconnected() {
         "socket_path": socket_in(&dir, "c"), "stdin_socket_path": stdin_path,
     }))
     .unwrap();
-    assert!(connector.handle_input("h").await.is_empty());
+    assert_eq!(connector.handle_input("h").await.len(), 0);
     let (mut peer, _) = listener.accept().await.unwrap();
     connector.handle_input("i").await;
     let mut got = [0; 2];
@@ -347,12 +347,12 @@ async fn keystrokes_are_forwarded_raw_and_reconnected() {
 #[tokio::test]
 async fn keystrokes_with_nowhere_to_go_are_dropped() {
     let connector = attached();
-    assert!(connector.handle_input("hi").await.is_empty());
+    assert_eq!(connector.handle_input("hi").await.len(), 0);
     let connector = build(json!({
         "socket_path": PAM_SOCKET, "stdin_socket_path": MISSING_DIR_SOCKET,
     }))
     .unwrap();
-    assert!(connector.handle_input("hi").await.is_empty());
+    assert_eq!(connector.handle_input("hi").await.len(), 0);
     assert!(!connector.has_writer().await);
 }
 
@@ -412,7 +412,7 @@ fn a_new_size_is_shown_and_another_socket_waits_for_a_restart() {
     assert!(change(json!({"cols": 132})).unwrap());
     assert_eq!(sides(), (132, 24));
     assert_eq!(kinds(&connector.poll_messages()), ["snapshot 132x24"]);
-    assert!(connector.poll_messages().is_empty());
+    assert_eq!(connector.poll_messages().len(), 0);
     // What the program says of its terminal is not undone by the same size.
     push(&connector, CHANNEL_GEOMETRY, &geometry(100, 40), None);
     assert_eq!(kinds(&connector.poll_messages()), ["snapshot 100x40"]);

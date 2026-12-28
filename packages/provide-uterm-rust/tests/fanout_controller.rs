@@ -235,7 +235,7 @@ async fn groups_are_made_shared_listed_and_deleted() {
         "alice"
     );
     assert!(controller.get_group("g1", "bob").is_none());
-    assert!(controller.list_groups("bob").is_empty());
+    assert_eq!(controller.list_groups("bob").len(), 0);
 
     assert!(!controller.grant_access("g1", "bob", "bob"));
     assert!(!controller.grant_access("missing", "bob", "alice"));
@@ -302,14 +302,14 @@ async fn nothing_is_sent_for_a_caller_who_may_not() {
         let result = rig.controller.send("g1", "id\n", &principal, None, None);
         let result = result.await;
         assert_eq!(result.error.as_deref(), Some(want), "{principal:?}");
-        assert!(result.results.is_empty());
+        assert_eq!(result.results.len(), 0);
         assert_eq!((result.group_id.as_str(), result.sent_at), ("g1", 1234.5));
         assert_eq!(
             (result.command.as_str(), result.send_id.len()),
             ("id\n", 32)
         );
     }
-    assert!(rig.hub.sent_to().is_empty());
+    assert_eq!(rig.hub.sent_to().len(), 0);
     assert!(rig.hub.broadcasts.lock().unwrap().is_empty());
 }
 
@@ -326,7 +326,7 @@ async fn without_an_authorizer_nothing_is_sent() {
         result.await.error.as_deref(),
         Some("fan-out authorization is unavailable")
     );
-    assert!(hub.sent_to().is_empty());
+    assert_eq!(hub.sent_to().len(), 0);
     assert!(Rig::new(FakeHub::new(None, &[], silent()))
         .controller
         .authorization_ready());

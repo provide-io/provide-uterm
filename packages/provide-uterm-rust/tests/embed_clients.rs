@@ -113,7 +113,7 @@ async fn options_are_checked() {
         let error = hub.create_session(options).unwrap_err();
         assert!(matches!(error, EmbedError::InvalidOption { name, .. } if name == option));
     }
-    assert!(hub.session_ids().is_empty());
+    assert_eq!(hub.session_ids().len(), 0);
 
     let limits = SessionLimits {
         max_clients: 1,
@@ -193,7 +193,7 @@ async fn a_memory_upstream_opens_once() {
 #[test]
 fn a_hub_names_and_finds_sessions() {
     let hub = Hub::new();
-    assert!(hub.session_ids().is_empty());
+    assert_eq!(hub.session_ids().len(), 0);
     let named = |id: &str| SessionOptions {
         session_id: Some(id.into()),
         ..SessionOptions::default()

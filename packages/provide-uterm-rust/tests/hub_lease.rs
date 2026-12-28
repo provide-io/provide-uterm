@@ -273,7 +273,7 @@ async fn rest_lifecycle_golden() {
         released(hub.release_rest_hijack("w", "h1").await.unwrap()),
         golden["released_twice"]
     );
-    assert!(wire.frames().is_empty());
+    assert_eq!(wire.frames().len(), 0);
     lend(&kit, NOW + 10.0);
     hold(&kit, &browser().0, Some(NOW + 10.0));
     let got = hub.release_rest_hijack_and_resume("w", "h1").await.unwrap();
@@ -497,7 +497,7 @@ async fn hijack_ids_are_validated() {
         let got = kit.hub.try_acquire_rest_hijack("w", request(&bad)).await;
         assert_eq!(got, Err(HijackDenied::InvalidHijackId));
     }
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
     let longest = "x".repeat(128);
     let got = kit
         .hub
@@ -574,7 +574,7 @@ async fn a_tunnel_is_held_without_a_word_to_it() {
     let dashboard = kit.hub.acquire_ws_hijack_and_pause("w", &ws).await;
     assert_eq!(dashboard, Ok(()));
     assert!(kit.hub.release_ws_hijack("w", &ws).await.unwrap().released);
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
     assert!(kit.hub.has_worker_socket("w"));
 }
 
@@ -600,7 +600,7 @@ async fn whoever_comes_while_a_lease_is_taken_is_told_of_it() {
         let (conn, second) = worker();
         let hub = kit.hub.clone();
         let coming = blocked(async move { hub.register_worker("w", &conn, false).await }).await;
-        assert!(second.raw().is_empty());
+        assert_eq!(second.raw().len(), 0);
         gate.add_permits(1);
         assert_eq!(taking.await.unwrap(), Ok(()));
         assert!(!coming.await.unwrap().unwrap());
@@ -614,7 +614,7 @@ async fn whoever_comes_while_a_lease_is_taken_is_told_of_it() {
         first.take();
         second.take();
         kit.hub.force_release_hijack("w").await.unwrap();
-        assert!(first.raw().is_empty());
+        assert_eq!(first.raw().len(), 0);
         assert_eq!(second.frames()[0]["action"], "resume");
     }
 }

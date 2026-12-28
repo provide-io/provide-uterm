@@ -145,7 +145,7 @@ async fn a_settled_screen_is_recorded_without_wire_or_annotations() {
     );
     // The prompt is noticed on it all the same.
     assert_eq!(data_of(&entries, "send", "keys"), ["***"]);
-    assert!(found(&entries).is_empty());
+    assert_eq!(found(&entries).len(), 0);
     assert_eq!(data_of(&entries, "wire_send", "text").len(), 5);
 }
 

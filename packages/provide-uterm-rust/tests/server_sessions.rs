@@ -468,7 +468,7 @@ async fn unsafe_ids_name_nothing() {
             assert_eq!(status, 422, "{path}");
         }
     }
-    assert!(server.registry.calls().is_empty());
+    assert_eq!(server.registry.calls().len(), 0);
     server.stop().await;
 }
 

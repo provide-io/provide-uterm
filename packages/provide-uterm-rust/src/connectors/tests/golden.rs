@@ -208,7 +208,7 @@ async fn replay(connector: TransportConnector, ssh: bool, case: &Value) {
 
 fn was_cleared(connector: &dyn Connector, name: &str) {
     if name == "the screen cleared" {
-        assert!(connector.events().is_empty());
+        assert_eq!(connector.events().len(), 0);
         assert_eq!(connector.snapshot().screen.trim(), "");
     }
 }

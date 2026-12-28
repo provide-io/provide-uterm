@@ -99,7 +99,7 @@ fn every_command_prints_its_help_without_starting() {
 fn uterm_usage_errors_exit_two() {
     let out = run(env!("CARGO_BIN_EXE_uterm"), &["no-such-command"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout.len(), 0);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn manager_refuses_a_port_that_is_not_a_number() {
         "{}",
         text(&out.stderr)
     );
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout.len(), 0);
 }
 
 #[test]

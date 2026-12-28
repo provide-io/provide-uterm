@@ -85,7 +85,7 @@ fn a_failure_leaves_the_settings_alone() {
         assert_eq!(auth, before);
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-    assert!(!format!("{:?}", DevIdpOptions::default()).is_empty());
+    assert_ne!(format!("{:?}", DevIdpOptions::default()).len(), 0);
 }
 
 #[test]

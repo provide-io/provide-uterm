@@ -65,18 +65,22 @@ struct Refuses(Arc<Mutex<Offered>>);
 impl server::Handler for Refuses {
     type Error = russh::Error;
 
-    async fn auth_publickey(
+    fn auth_publickey(
         &mut self,
         _: &str,
         key: VerifiedPublicKey<'_>,
-    ) -> Result<Auth, Self::Error> {
+    ) -> impl std::future::Future<Output = Result<Auth, Self::Error>> {
         self.0.lock().unwrap().keys.push(key.public_key.clone());
-        Ok(Auth::reject())
+        std::future::ready(Ok(Auth::reject()))
     }
 
-    async fn auth_password(&mut self, _: &str, password: &str) -> Result<Auth, Self::Error> {
+    fn auth_password(
+        &mut self,
+        _: &str,
+        password: &str,
+    ) -> impl std::future::Future<Output = Result<Auth, Self::Error>> {
         self.0.lock().unwrap().passwords.push(password.to_owned());
-        Ok(Auth::reject())
+        std::future::ready(Ok(Auth::reject()))
     }
 }
 

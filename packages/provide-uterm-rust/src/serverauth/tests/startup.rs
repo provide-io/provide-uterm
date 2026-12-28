@@ -28,7 +28,7 @@ fn hosted_diagnostics_warn_about_header_mode_without_the_proxy_address() {
     let before = logged(event).len();
     assert_eq!(refused(header), "ok");
     assert!(logged(event).len() > before);
-    assert!(logged(proxy).is_empty());
+    assert_eq!(logged(proxy).len(), 0);
 }
 
 fn config(mode: &str, host: &str) -> UtermServerConfig {

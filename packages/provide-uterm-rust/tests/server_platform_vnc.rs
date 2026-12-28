@@ -538,7 +538,7 @@ async fn a_console_that_is_drawing_hears_the_last_of_it() {
             while stopped.try_recv().is_err() && picture.write_all(&pixels).await.is_ok() {}
         });
         // The picture is on its way, and more than fits.
-        assert!(!binary(&mut socket).await.is_empty());
+        assert_ne!(binary(&mut socket).await.len(), 0);
         say(&mut socket, &KEY).await;
         let mut heard = vec![0; KEY.len()];
         within(console.read_exact(&mut heard)).await.unwrap();

@@ -151,7 +151,7 @@ async fn worker_caps_golden() {
             };
             assert_eq!(rejection.code, case["code"]);
             assert_eq!(rejection.reason, case["reason"]);
-            assert!(kit.take_log().is_empty());
+            assert_eq!(kit.take_log().len(), 0);
         }
         assert_eq!(
             json!(kit.hub.registry().keys()),
@@ -537,7 +537,7 @@ async fn roles_counts_and_idleness() {
     let (conn, _) = kit.worker("b").await;
     kit.worker("a").await;
     kit.clock.set_monotonic(NOW + 10.0);
-    assert!(kit.hub.get_idle_candidates(10.0).is_empty());
+    assert_eq!(kit.hub.get_idle_candidates(10.0).len(), 0);
     let idle = [("a".to_owned(), NOW), ("b".to_owned(), NOW)];
     assert_eq!(kit.hub.get_idle_candidates(9.0), idle);
     kit.hub.prune_if_idle("b");
@@ -561,7 +561,7 @@ async fn close_browsers_where() {
         1
     );
     assert_eq!(viewer.closes(), [(4003, "revoked".to_owned())]);
-    assert!(admin.closes().is_empty());
+    assert_eq!(admin.closes().len(), 0);
     assert_eq!(
         kit.hub
             .close_browsers_where("nope", |_, _| true, 1, "")

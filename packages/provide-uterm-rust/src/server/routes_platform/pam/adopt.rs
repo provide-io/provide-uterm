@@ -217,8 +217,11 @@ mod tests {
         };
         let found = scan(path, mine, STARTED);
         assert_eq!(found.iter().map(|event| event.pid).collect::<Vec<_>>(), [1]);
-        assert!(scan(&path.join("missing"), mine, STARTED).is_empty());
-        assert!(scan(&path.join("uterm-cap-1.login"), mine, STARTED).is_empty());
+        assert_eq!(scan(&path.join("missing"), mine, STARTED).len(), 0);
+        assert_eq!(
+            scan(&path.join("uterm-cap-1.login"), mine, STARTED).len(),
+            0
+        );
     }
 
     /// The reference's rows. Every file here is this user's, so the owners to

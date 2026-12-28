@@ -621,7 +621,7 @@ async fn quick_connect_is_held_to_the_egress_rules() {
             .await;
         assert_eq!(reply.status, 422, "{host}");
     }
-    assert!(server.registry.calls().is_empty());
+    assert_eq!(server.registry.calls().len(), 0);
 }
 
 #[tokio::test]

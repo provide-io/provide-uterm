@@ -45,7 +45,7 @@ async fn output_is_kept_as_events_and_drawn() {
     assert!(events[0].ts > 1.7e9);
 
     connector.clear();
-    assert!(connector.events().is_empty());
+    assert_eq!(connector.events().len(), 0);
     assert_eq!(connector.snapshot().screen.trim(), "");
     assert!(connector.analysis().contains("\nbytes_received: 10\n"));
 }

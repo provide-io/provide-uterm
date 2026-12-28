@@ -104,7 +104,7 @@ fn coercions_accept_numbers_only() {
     assert!(as_float(Some(&json!("x"))).abs() < f64::EPSILON);
     assert_eq!(integer(&json!(2.0)), Some(2));
     assert_eq!(integer(&json!(2.5)), None);
-    assert!(rows(json!("not-array")).is_empty());
+    assert_eq!(rows(json!("not-array")).len(), 0);
     assert_eq!(rows(json!([{"a": 1}, "skip"])), [map(json!({"a": 1}))]);
 }
 

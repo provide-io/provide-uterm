@@ -147,9 +147,9 @@ fn visitor() -> Visitor {
 impl Doors for Server {
     type Socket = WebSocketStream<DuplexStream>;
 
-    async fn person(&self, by: &Visitor) -> Result<Person, Refusal> {
+    fn person(&self, by: &Visitor) -> impl std::future::Future<Output = Result<Person, Refusal>> {
         assert_eq!(*by, visitor());
-        self.person.clone()
+        std::future::ready(self.person.clone())
     }
 
     async fn open(&self, by: &Visitor, session_id: &str) -> Result<Self::Socket, Refusal> {
@@ -188,12 +188,12 @@ struct Shown {
 }
 
 impl ClientWriter for Shown {
-    async fn write(&mut self, data: Vec<u8>) -> io::Result<()> {
+    fn write(&mut self, data: Vec<u8>) -> impl std::future::Future<Output = io::Result<()>> {
         if self.breaks_at.is_some_and(|text| data == text.as_bytes()) {
-            return Err(io::Error::other("broken"));
+            return std::future::ready(Err(io::Error::other("broken")));
         }
         lock(&self.data).extend(data);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 

@@ -338,7 +338,7 @@ async fn an_admin_of_a_tenant_has_only_its_keys() {
     let path = format!("/api/keys/{}", mine["key_id"].as_str().unwrap());
     assert_eq!(server.send("DELETE", &path, &beta, None).await.status, 404);
     assert_eq!(server.send("DELETE", &path, &acme, None).await.status, 200);
-    assert!(names(server.get("/api/keys", &acme).await).is_empty());
+    assert_eq!(names(server.get("/api/keys", &acme).await).len(), 0);
     let all = server.get("/api/keys", &server.tokens.admin).await;
     assert_eq!(names(all), ["a", "b"]);
     // One without a tenant makes none, and still withdraws every key.

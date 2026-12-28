@@ -77,7 +77,7 @@ fn dialect_and_upgrade_records() {
         upgrade_to_truecolor(t, None)
     });
     let custom = g["upgrade_custom_palette"].as_array().expect("custom");
-    assert!(!custom.is_empty());
+    assert_ne!(custom.len(), 0);
     for r in custom {
         let t = text(&r["text"]);
         assert_eq!(upgrade_to_256(t, Some(&CUSTOM)), text(&r["to256"]), "{t:?}");

@@ -68,7 +68,7 @@ async fn telnet() {
     shows(&*connector, "WELCOME ═").await;
     connector.handle_input("naïve\r\n").await.unwrap();
     shows(&*connector, "heard").await;
-    assert!(!connector.events().is_empty());
+    assert_ne!(connector.events().len(), 0);
     connector.stop().await.unwrap();
     server.await.unwrap();
 }
@@ -134,13 +134,13 @@ struct Echo(PublicKey);
 impl server::Handler for Echo {
     type Error = russh::Error;
 
-    async fn auth_publickey(
+    fn auth_publickey(
         &mut self,
         user: &str,
         key: VerifiedPublicKey<'_>,
-    ) -> Result<Auth, Self::Error> {
+    ) -> impl std::future::Future<Output = Result<Auth, Self::Error>> {
         let known = user == "ada" && key.public_key.key_data() == self.0.key_data();
-        Ok(if known { Auth::Accept } else { Auth::reject() })
+        std::future::ready(Ok(if known { Auth::Accept } else { Auth::reject() }))
     }
 
     async fn channel_open_session(
@@ -154,7 +154,7 @@ impl server::Handler for Echo {
     }
 
     // Without an answer the client would wait for one.
-    async fn pty_request(
+    fn pty_request(
         &mut self,
         channel: ChannelId,
         _: &str,
@@ -164,26 +164,29 @@ impl server::Handler for Echo {
         _: u32,
         _: &[(Pty, u32)],
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_success(channel)
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(session.channel_success(channel))
     }
 
-    async fn shell_request(
+    fn shell_request(
         &mut self,
         channel: ChannelId,
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.channel_success(channel)?;
-        session.data(channel, &b"shell> "[..])
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(
+            session
+                .channel_success(channel)
+                .and_then(|()| session.data(channel, &b"shell> "[..])),
+        )
     }
 
-    async fn data(
+    fn data(
         &mut self,
         channel: ChannelId,
         data: &[u8],
         session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        session.data(channel, data.to_vec())
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(session.data(channel, data.to_vec()))
     }
 }
 

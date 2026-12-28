@@ -70,9 +70,12 @@ impl AuthPrincipal {
 impl<S: Send + Sync> FromRequestParts<S> for AuthPrincipal {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
+    fn from_request_parts(
+        parts: &mut Parts,
+        _: &S,
+    ) -> impl std::future::Future<Output = Result<Self, ApiError>> {
         let principal = parts.extensions.get::<Self>().cloned();
-        principal.ok_or_else(ApiError::unauthenticated)
+        std::future::ready(principal.ok_or_else(ApiError::unauthenticated))
     }
 }
 

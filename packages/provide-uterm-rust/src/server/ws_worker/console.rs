@@ -241,7 +241,7 @@ mod tests {
             }
         }
         assert_eq!(checked, 4);
-        assert!(resolver.1.into_inner().unwrap().is_empty());
+        assert_eq!(resolver.1.into_inner().unwrap().len(), 0);
     }
 
     #[tokio::test]

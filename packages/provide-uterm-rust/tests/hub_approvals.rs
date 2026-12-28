@@ -308,7 +308,7 @@ async fn gated_input_is_judged_command_by_command() {
     assert!(!desk.kit.hub.is_no_op_policy_gate());
     assert_eq!(desk.type_in("ec").await, InputOutcome::Buffered);
     assert_eq!(desk.type_in("ho a; r").await, InputOutcome::Buffered);
-    assert!(desk.wire.raw().is_empty());
+    assert_eq!(desk.wire.raw().len(), 0);
     assert_eq!(desk.type_in("m b\r").await, InputOutcome::Blocked);
     assert_eq!(desk.gate.judged(), ["ec", "echo a", "rm b"]);
     assert_eq!(
@@ -361,7 +361,7 @@ async fn an_approved_command_is_delivered_once() {
         (WALL, WALL + 60.0)
     );
     assert!(desk.kit.hub.is_browser_parked(&desk.ws));
-    assert!(desk.wire.raw().is_empty());
+    assert_eq!(desk.wire.raw().len(), 0);
     let (a, b) = tokio::join!(desk.decide(&id, true), desk.decide(&id, true));
     assert_eq!([a, b].into_iter().flatten().count(), 1);
     assert_eq!(desk.wire.data(), "echo x && sudo reboot\r");
@@ -392,7 +392,7 @@ async fn a_rejected_command_is_announced() {
         desk.seen.data(),
         "\r\u{1b}[31m[REJECTED] Command 'sudo reboot' blocked by Admin.\u{1b}[0m \u{1b}[33mReason: no\u{1b}[0m\r"
     );
-    assert!(desk.wire.raw().is_empty());
+    assert_eq!(desk.wire.raw().len(), 0);
     assert_eq!(desk.resolved(), [json!(["rejected", null])]);
     // What was typed after the rejected command is dropped with it.
     assert_eq!(desk.type_in("ls\r").await, InputOutcome::Sent);
@@ -580,7 +580,7 @@ async fn parking_is_fenced() {
         .park_browser_for_approval("w", &browser().0, "x", &decision, generation)
         .await;
     assert_eq!(stranger, Err(HubError::ApprovalOwnershipInvalid));
-    assert!(hub.approvals().pending_approvals().is_empty());
+    assert_eq!(hub.approvals().pending_approvals().len(), 0);
     let id = hub
         .park_browser_for_approval("w", &desk.ws, "x", &decision, generation)
         .await

@@ -455,7 +455,7 @@ fn a_group_takes_safe_ids_only() {
     let args = object(json!({"session_ids": ["s-1", "../x"]}));
     let (result, urls) = call("fanout_group_create", args, json!({}));
     assert_eq!(result.unwrap()["detail"], "invalid session_id: '../x'");
-    assert!(urls.is_empty());
+    assert_eq!(urls.len(), 0);
 }
 
 fn param(kind: Kind, presence: Presence) -> [Param; 1] {

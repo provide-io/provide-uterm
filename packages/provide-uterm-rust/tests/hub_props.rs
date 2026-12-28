@@ -294,7 +294,7 @@ proptest! {
                 assert_eq!(direct, Err(OwnedInputDenied::NotOwner));
                 kit.hub.submit_browser_input("w", &admin, input).await.unwrap();
             }
-            assert!(wire.raw().is_empty());
+            assert_eq!(wire.raw().len(), 0);
         });
     }
 }

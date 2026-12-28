@@ -99,10 +99,10 @@ async fn differences(row: &Value, web: Web, frame: Duration) -> Vec<String> {
                 differ.push(format!("{} {number}: wrote {wrote:?}", row["name"]));
             }
         } else if step["hold"] == true {
-            assert!(shell.handle_control("flow_pause").is_empty());
+            assert_eq!(shell.handle_control("flow_pause").len(), 0);
             sleep(2 * frame).await;
         } else if step["release"] == true {
-            assert!(shell.handle_control("flow_resume").is_empty());
+            assert_eq!(shell.handle_control("flow_resume").len(), 0);
         } else if let Some(count) = step["watch"].as_u64() {
             let count = usize::try_from(count).unwrap();
             saw = seen(&shell, PATIENCE, |seen| seen.len() >= count).await;

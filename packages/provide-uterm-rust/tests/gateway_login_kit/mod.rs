@@ -146,35 +146,37 @@ pub struct Client {
 impl client::Handler for Client {
     type Error = russh::Error;
 
-    async fn check_server_key(
+    fn check_server_key(
         &mut self,
         key: &russh::keys::PublicKeyOrCertificate,
-    ) -> Result<bool, Self::Error> {
+    ) -> impl std::future::Future<Output = Result<bool, Self::Error>> {
         let russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } = key else {
-            return Ok(false);
+            return std::future::ready(Ok(false));
         };
-        Ok(key.fingerprint(HashAlg::Sha256).to_string() == self.host_key)
+        std::future::ready(Ok(
+            key.fingerprint(HashAlg::Sha256).to_string() == self.host_key
+        ))
     }
 
-    async fn auth_banner(
+    fn auth_banner(
         &mut self,
         text: &str,
         _: &mut client::Session,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
         told.banners.push(text.to_owned());
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
-    async fn disconnected(
+    fn disconnected(
         &mut self,
         reason: DisconnectReason<Self::Error>,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         if let DisconnectReason::ReceivedDisconnect(info) = reason {
             let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
             told.goodbye = Some(info.message);
         }
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 

@@ -217,5 +217,5 @@ fn corrupt_record_diagnostics_keep_the_line_but_not_the_filename() {
     super::warn_corrupt_line(std::path::Path::new("private-replay-location"), 68907);
     let lines = logged("replay_log");
     assert!(lines.iter().any(|line| line.contains("68907")));
-    assert!(logged("private-replay-location").is_empty());
+    assert_eq!(logged("private-replay-location").len(), 0);
 }

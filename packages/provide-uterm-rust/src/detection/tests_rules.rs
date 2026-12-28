@@ -17,7 +17,7 @@ fn ruleset_defaults_and_required_fields() {
     let rs = parse(r#"{"game":"mygame"}"#);
     assert_eq!(rs, RuleSet::new("mygame"));
     assert_eq!(rs.version, "1.0");
-    assert!(rs.to_prompt_patterns().is_empty());
+    assert_eq!(rs.to_prompt_patterns().len(), 0);
     let bogus = r#"{"game":"g","prompts":[{"id":"p","match":{"pattern":"x","match_mode":"no"}}]}"#;
     for bad in [
         r#"{"version":"1.0","prompts":[]}"#,
@@ -298,7 +298,7 @@ fn ruleset_compatibility_report() {
          "kv_extract":[{"field":"n","regex":"N:\\s*(\\d+)","type":"int"}]},
         {"id":"contains_ok","match":{"pattern":"[Press ENTER]","match_mode":"contains"}}]}"#,
     );
-    assert!(check_ruleset_re2(&ok).is_empty());
+    assert_eq!(check_ruleset_re2(&ok).len(), 0);
     let bad = parse(
         r#"{"game":"t","prompts":[{"id":"look","match":{"pattern":"foo(?=bar)"},
         "negative_match":{"pattern":"(a)\\1"},

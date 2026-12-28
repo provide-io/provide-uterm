@@ -59,7 +59,7 @@ impl Contract {
 
     /// Hands the observations to the runner, or compares them without one.
     pub fn report(&self, observations: &[Value]) {
-        assert!(!observations.is_empty());
+        assert_ne!(observations.len(), 0);
         if let Some(output) = &self.output {
             let text = serde_json::to_string_pretty(observations).unwrap();
             std::fs::write(output, text + "\n").unwrap();

@@ -382,7 +382,7 @@ async fn expect_empty_payload_and_raw_keys() {
     let fake = Fake::new(vec![screen("prompt")]);
     let got = send_and_expect(&fake, "", &expecting("prompt")).await;
     assert!(got.unwrap().matched());
-    assert!(fake.sent().is_empty());
+    assert_eq!(fake.sent().len(), 0);
     let options = ExpectOptions {
         sanitize: false,
         ..expecting("prompt")

@@ -200,7 +200,7 @@ fn buffer_view_accessors() {
     assert_eq!(view.at(0, 1).data, "B");
     assert_eq!(view.rows(), [0, 2]);
     assert_eq!(view.stored_columns(0), [0, 1]);
-    assert!(view.stored_columns(7).is_empty());
+    assert_eq!(view.stored_columns(7).len(), 0);
 }
 
 #[test]

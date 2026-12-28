@@ -322,17 +322,17 @@ impl From<russh::SendError> for Gone {
 impl russh::Signer for Forger {
     type Error = Gone;
 
-    async fn auth_sign(
+    fn auth_sign(
         &mut self,
         _: &russh::keys::agent::AgentIdentity,
         _: Option<HashAlg>,
         mut request: Vec<u8>,
-    ) -> Result<Vec<u8>, Self::Error> {
+    ) -> impl std::future::Future<Output = Result<Vec<u8>, Self::Error>> {
         request.extend([0, 0, 0, 83, 0, 0, 0, 11]);
         request.extend(b"ssh-ed25519");
         request.extend([0, 0, 0, 64]);
         request.extend([0; 64]);
-        Ok(request)
+        std::future::ready(Ok(request))
     }
 }
 

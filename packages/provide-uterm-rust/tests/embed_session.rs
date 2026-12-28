@@ -194,7 +194,7 @@ async fn what_is_deferred_again_is_dropped() {
         assert_eq!(full.to_string(), "too many deferred units (limit 2)");
         soon(session.flush_deferred()).await.unwrap();
     }
-    assert!(upstream.sent().is_empty());
+    assert_eq!(upstream.sent().len(), 0);
 }
 
 struct AlwaysInject;

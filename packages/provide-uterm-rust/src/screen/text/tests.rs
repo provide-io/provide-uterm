@@ -80,7 +80,7 @@ fn action_tags() {
         extract_action_tags(&format!("<{long}>"), 8),
         std::slice::from_ref(&long)
     );
-    assert!(extract_action_tags(&format!("<{long}x>"), 8).is_empty());
+    assert_eq!(extract_action_tags(&format!("<{long}x>"), 8).len(), 0);
     let many = ('A'..='T').fold(String::new(), |acc, c| acc + "<Tag" + &c.to_string() + "> ");
     assert_eq!(extract_action_tags(&many, 3).len(), 3);
     assert_eq!(extract_action_tags(&many, DEFAULT_MAX_ACTION_TAGS).len(), 8);

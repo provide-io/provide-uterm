@@ -282,7 +282,7 @@ async fn a_quiet_hub_is_kept() {
         assert!(ping.is_ping(), "{ping:?}");
         peer.socket.flush().await.unwrap();
     }
-    assert!(worker.hijacks().is_empty());
+    assert_eq!(worker.hijacks().len(), 0);
     bridge.stop().await;
 }
 

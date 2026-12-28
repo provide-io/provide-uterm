@@ -290,7 +290,7 @@ async fn a_full_batch_is_flushed() {
     })
     .await;
     logger.log_event("e", &Map::new()).await.expect("log");
-    assert!(entries(&store, "e").is_empty());
+    assert_eq!(entries(&store, "e").len(), 0);
     logger.log_event("e", &Map::new()).await.expect("log");
     assert_eq!(entries(&store, "e").len(), 2);
     assert_eq!(logger.buffer.held(), (0, 0));
@@ -378,7 +378,7 @@ async fn stopping_what_was_never_started_does_nothing() {
     let store = Arc::new(Flaky::default());
     let logger = SessionLogger::new(store.clone(), Options::default()).expect("options");
     logger.stop().await.expect("stop");
-    assert!(entries(&store, "").is_empty());
+    assert_eq!(entries(&store, "").len(), 0);
 }
 
 #[tokio::test]

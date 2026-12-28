@@ -135,18 +135,24 @@ impl std::fmt::Debug for WsUpgrade {
 impl FromRequestParts<AppState> for WsUpgrade {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+    fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> impl std::future::Future<Output = Result<Self, ApiError>> {
         let slot = parts.extensions.get::<Slot>().cloned();
         let key = parts.extensions.remove::<Arc<Visit>>();
         let open = parts.extensions.remove::<Arc<Open>>();
-        let Handshake { upgrade, accept } = Handshake::read(parts)?;
+        let Handshake { upgrade, accept } = match Handshake::read(parts) {
+            Ok(parsed) => parsed,
+            Err(error) => return std::future::ready(Err(error)),
+        };
         let limit = state.hub.max_ws_message_bytes();
         let config = WebSocketConfig::default()
             .max_message_size(Some(limit))
             .max_frame_size(Some(limit))
             .write_buffer_size(0)
             .max_write_buffer_size(MAX_WRITE_BUFFER_BYTES);
-        Ok(Self {
+        std::future::ready(Ok(Self {
             upgrade,
             accept,
             config,
@@ -154,7 +160,7 @@ impl FromRequestParts<AppState> for WsUpgrade {
             key,
             open,
             stop: state.stop_signal(),
-        })
+        }))
     }
 }
 

@@ -83,7 +83,7 @@ async fn output_outlives_the_child() {
     let frames = connector.poll_messages();
     assert_eq!(kinds(&frames), ["snapshot 80x24"]);
     assert_eq!(frames[0]["screen"], "bye\r\n");
-    assert!(connector.poll_messages().is_empty());
+    assert_eq!(connector.poll_messages().len(), 0);
     connector.stop().await;
 }
 
@@ -248,10 +248,10 @@ async fn modes() {
 fn backpressure_holds_messages_back() {
     let connector = connector("/bin/cat", &[], json!({}));
     connector.shared().attach();
-    assert!(connector.handle_control("flow_pause").is_empty());
+    assert_eq!(connector.handle_control("flow_pause").len(), 0);
     connector.shared().feed(b"data");
-    assert!(connector.poll_messages().is_empty());
-    assert!(connector.handle_control("flow_resume").is_empty());
+    assert_eq!(connector.poll_messages().len(), 0);
+    assert_eq!(connector.handle_control("flow_resume").len(), 0);
     assert_eq!(connector.poll_messages().len(), 1);
     assert_eq!(
         kinds(&connector.handle_control("bogus")),
@@ -332,7 +332,7 @@ async fn a_paused_reader_gets_its_drain_interval_on_resume() {
     ));
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(connector.is_connected());
-    assert!(screen(&connector).is_empty());
+    assert_eq!(screen(&connector).len(), 0);
     connector.handle_control("flow_resume");
     let resumed = tokio::time::Instant::now();
     reading.await.unwrap();

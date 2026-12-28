@@ -535,12 +535,12 @@ fn api_key_store() {
             !store.revoke_for_tenant(&key.key_id, bad),
             "a flat key by {bad:?}"
         );
-        assert!(store.list_keys_for_tenant(bad).is_empty());
+        assert_eq!(store.list_keys_for_tenant(bad).len(), 0);
     }
     assert!(!store.revoke_for_tenant(&mine.key_id, "globex"));
     assert_eq!(store.list_keys_for_tenant("acme").len(), 1);
     assert!(store.revoke_for_tenant(&mine.key_id, "acme"));
-    assert!(store.list_keys_for_tenant("acme").is_empty());
+    assert_eq!(store.list_keys_for_tenant("acme").len(), 0);
     assert_eq!(store.validate(raw.expose()), None);
     assert_eq!(
         (store.revoke(&key.key_id), store.revoke("nope")),

@@ -242,7 +242,7 @@ async fn what_a_webhook_needs() {
             "{body}"
         );
     }
-    assert!(rig.webhooks.list("demo").is_empty());
+    assert_eq!(rig.webhooks.list("demo").len(), 0);
     // As many as may watch a session.
     for _ in 0..100 {
         rig.hook(json!({"url": url})).await;
@@ -561,7 +561,7 @@ async fn deliveries_end_with_the_webhook_and_with_the_server() {
     rig.hook(url.clone()).await;
     rig.webhooks.shutdown().await;
     assert_eq!(bus.subscriber_count("demo"), 0);
-    assert!(rig.webhooks.list("demo").is_empty());
+    assert_eq!(rig.webhooks.list("demo").len(), 0);
 
     rig.hook(url).await;
     rig.server.stop().await;

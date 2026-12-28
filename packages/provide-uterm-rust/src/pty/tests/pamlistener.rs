@@ -197,7 +197,7 @@ async fn a_line_may_be_exactly_the_limit() {
     line.push(b'\n');
     assert_eq!(names(&line).await, ["z"]);
     line.insert(0, b' ');
-    assert!(names(&line).await.is_empty());
+    assert_eq!(names(&line).await.len(), 0);
 }
 
 #[tokio::test]
@@ -205,7 +205,7 @@ async fn a_flood_without_a_newline_ends_the_connection() {
     let mut input = vec![b'A'; NOTIFY_MAX_DISCARD + 1];
     input.push(b'\n');
     input.extend(ALICE);
-    assert!(names(&input).await.is_empty());
+    assert_eq!(names(&input).await.len(), 0);
 }
 
 #[tokio::test]

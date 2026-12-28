@@ -109,7 +109,7 @@ fn spawned_write_resize_and_default_shell() {
     drop(cat);
 
     let shell = SpawnedPty::spawn(&[]).expect("default shell");
-    assert!(!shell.program().is_empty());
+    assert_ne!(shell.program().len(), 0);
     shell.close().expect("close");
 }
 

@@ -69,7 +69,7 @@ async fn the_greeting() {
         (&json!(false), &json!("viewer"))
     );
     viewer.send(json!({"type": "resume", "token": "x"})).await;
-    assert!(viewer.heard().await.is_empty());
+    assert_eq!(viewer.heard().await.len(), 0);
     server.stop().await;
 }
 

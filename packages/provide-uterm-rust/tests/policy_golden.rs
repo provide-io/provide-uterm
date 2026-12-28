@@ -26,7 +26,7 @@ fn policy_cases() {
     for path in [GO_VECTORS, SPEC_VECTORS] {
         let vectors = read(path);
         let cases = vectors["policy_cases"].as_array().unwrap();
-        assert!(!cases.is_empty());
+        assert_ne!(cases.len(), 0);
         for case in cases {
             let flag = |key: &str| case[key].as_bool().unwrap();
             let got = Strict.can_perform(

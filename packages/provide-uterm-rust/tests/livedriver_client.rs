@@ -343,7 +343,7 @@ async fn a_step_that_cannot_be_done_ends_the_run() {
         assert!(error.starts_with("step x.0: "), "{error}");
         assert!(error.contains(want), "{error}");
     }
-    assert!(server.asked().is_empty());
+    assert_eq!(server.asked().len(), 0);
 }
 
 #[tokio::test]
@@ -366,5 +366,5 @@ async fn a_scenario_ends_with_its_time_or_before_it_begins() {
     assert_eq!(result.status, RunStatus::Unsupported);
     let error = result.error.expect("a reason");
     assert_eq!(error, "missing capabilities: time.travel, magic");
-    assert!(result.steps.is_empty());
+    assert_eq!(result.steps.len(), 0);
 }

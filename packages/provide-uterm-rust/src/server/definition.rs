@@ -314,7 +314,7 @@ mod tests {
             (after.session_id.as_str(), after.display_name.as_str()),
             ("a", "B")
         );
-        assert!(after.tags.is_empty());
+        assert_eq!(after.tags.len(), 0);
         assert_eq!(after.created_at, made.created_at);
         assert!(update_definition(&made, &payload(json!({"input_mode": "x"}))).is_err());
     }

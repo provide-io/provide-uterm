@@ -24,7 +24,7 @@ use crate::testlog::logged;
 #[test]
 fn what_is_logged_says_so() {
     let (warned, told) = ("limits-test warning", "limits-test information");
-    assert!(logged(warned).is_empty());
+    assert_eq!(logged(warned).len(), 0);
     super::super::warn(warned);
     super::super::info(told);
     let [warning] = &logged(warned)[..] else {

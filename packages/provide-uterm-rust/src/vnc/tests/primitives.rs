@@ -134,7 +134,7 @@ async fn reads_are_exact() {
     wire.skip(2).await.unwrap();
     assert_eq!(wire.bytes(3).await.unwrap(), b"fgh");
     assert_eq!(wire.next_message().await.unwrap(), None);
-    assert!(wire.bytes(0).await.unwrap().is_empty());
+    assert_eq!(wire.bytes(0).await.unwrap().len(), 0);
     wire.skip(0).await.unwrap();
     // A huge claim fails for want of bytes, not of memory.
     let err = wire.bytes(usize::MAX).await.unwrap_err();

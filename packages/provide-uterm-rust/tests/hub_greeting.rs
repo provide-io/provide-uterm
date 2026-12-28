@@ -48,7 +48,7 @@ async fn startup_window() {
         kit.hub.broadcast("w", frame).await.unwrap();
     }
     kit.hub.broadcast_hijack_state("w").await;
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
     kit.hub.activate_browser_broadcasts("w", &ws).await;
     let expected = [
         "http_req",
@@ -93,7 +93,7 @@ async fn a_socket_that_cannot_take_its_backlog_stays_silent() {
         .await
         .unwrap();
     kit.hub.activate_browser_broadcasts("w", &gone).await;
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
 }
 
 /// A browser that is still starting up must not get past the policy either.
@@ -119,7 +119,7 @@ async fn the_startup_backlog_is_redacted() {
     kit.hub.broadcast("w", &snapshot("secret")).await.unwrap();
     gate.broken.store(true, Ordering::SeqCst);
     kit.hub.activate_browser_broadcasts("w", &ws).await;
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
     assert_eq!(wire.closes(), [(1011, "output policy failed".to_owned())]);
 }
 
@@ -169,7 +169,7 @@ async fn startup_window_golden() {
             let frame = object(frame.clone());
             kit.hub.broadcast("w1", &frame).await.unwrap();
         }
-        assert!(wire.raw().is_empty());
+        assert_eq!(wire.raw().len(), 0);
         kit.hub.activate_browser_broadcasts("w1", &ws).await;
         assert_eq!(json!(wire.frames()), row["released"], "{}", row["name"]);
     }
@@ -209,7 +209,7 @@ async fn startup_states_golden() {
                 }
             }
         }
-        assert!(wire.raw().is_empty());
+        assert_eq!(wire.raw().len(), 0);
         hub.activate_browser_broadcasts("w1", &late).await;
         let mut released = wire.frames();
         for frame in &mut released {

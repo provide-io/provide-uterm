@@ -37,10 +37,13 @@ impl Credentials {
 impl<S: Send + Sync> FromRequestParts<S> for Credentials {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+    fn from_request_parts(
+        parts: &mut Parts,
+        _: &S,
+    ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> {
         let peer = parts.extensions.get::<Peer>();
         let peer = peer.map(|Peer(address)| address.ip());
-        Ok(Self(AuthRequest::from_headers(&parts.headers, peer)))
+        std::future::ready(Ok(Self(AuthRequest::from_headers(&parts.headers, peer))))
     }
 }
 

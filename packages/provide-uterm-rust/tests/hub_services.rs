@@ -100,7 +100,7 @@ async fn wait_for_guard() {
         .reason
         .unwrap()
         .starts_with("unsafe expect_regex: "));
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
     let none = hub.wait_for_guard("w", Some(""), None, 100, 20).await;
     assert_eq!(
         none,

@@ -163,7 +163,7 @@ fn terminal_and_candidate_rules() {
     assert_eq!(ids(&["g"], Some("e")), ["g", "e"]);
     assert_eq!(ids(&["g"], Some("g")), ["g"]);
     assert_eq!(ids(&["g"], None), ["g"]);
-    assert!(ids(&[], None).is_empty());
+    assert_eq!(ids(&[], None).len(), 0);
 }
 
 #[test]

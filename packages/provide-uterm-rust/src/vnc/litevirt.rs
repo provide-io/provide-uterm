@@ -290,7 +290,7 @@ async fn apply_rect(
     let mut pixels = wire.bytes(rect.byte_len()).await.step(STEP)?;
     // The fourth byte is padding, not alpha: left at the zero servers send, it
     // would make every pixel of a screenshot invisible.
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
     console.tracker().apply_raw_update(

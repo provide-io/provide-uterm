@@ -63,13 +63,13 @@ fn lifecycle(s: &dyn Store, want_path: bool) {
     assert_eq!(entries(s, sid, &query(10_000, None, None)).len(), 5);
     assert_eq!(entries(s, sid, &query(-3, None, None)).len(), 1);
     assert_eq!(entries(s, sid, &query(i64::MIN, None, None)).len(), 1);
-    assert!(entries(s, sid, &query(0, Some(99), None)).is_empty());
-    assert!(entries(s, sid, &query(0, Some(i64::MAX), None)).is_empty());
+    assert_eq!(entries(s, sid, &query(0, Some(99), None)).len(), 0);
+    assert_eq!(entries(s, sid, &query(0, Some(i64::MAX), None)).len(), 0);
     assert_eq!(entries(s, sid, &query(500, Some(-5), None)).len(), 5);
 
     assert_eq!(s.get_path(sid).expect("path").is_some(), want_path);
     assert!(!s.recording_meta("nope").expect("meta").exists);
-    assert!(entries(s, "nope", &Query::default()).is_empty());
+    assert_eq!(entries(s, "nope", &Query::default()).len(), 0);
     assert!(s.get_path("nope").expect("path").is_none());
 }
 
@@ -213,7 +213,7 @@ fn null_store() {
     s.end_session("x").expect("end");
     let meta = s.recording_meta("x").expect("meta");
     assert!(!meta.exists && meta.size_bytes == 0);
-    assert!(entries(&s, "x", &Query::default()).is_empty());
+    assert_eq!(entries(&s, "x", &Query::default()).len(), 0);
     assert!(s.get_path("x").expect("path").is_none());
     retire(&s, "x").expect("no-op");
 }
@@ -355,7 +355,7 @@ fn retire_leaves_nothing_to_serve() {
         )
         .expect("append");
         retire(&*s, "s").expect("retire");
-        assert!(read_texts(&*s, "s").is_empty());
+        assert_eq!(read_texts(&*s, "s").len(), 0);
         assert!(!s.recording_meta("s").expect("meta").exists);
         record_one(&*s, "s", json!({"instance": "a"}), "new");
         assert_eq!(read_texts(&*s, "s"), ["new"]);
@@ -372,7 +372,7 @@ fn planted_symlink_is_never_continued_or_read() {
     fs::write(&target, planted).expect("write");
     std::os::unix::fs::symlink(&target, dir.path().join("s.jsonl")).expect("symlink");
     let s = LocalFileStore::new(dir.path());
-    assert!(entries(&s, "s", &Query::default()).is_empty());
+    assert_eq!(entries(&s, "s", &Query::default()).len(), 0);
     assert!(!s.recording_meta("s").expect("meta").exists);
     assert!(s.get_path("s").expect("path").is_none());
     record_one(&s, "s", json!({"instance": "i1"}), "mine");

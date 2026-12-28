@@ -107,7 +107,7 @@ async fn nothing_is_recorded_unless_asked_for() {
     rig.input("x");
     rig.recorder.record_annotation(Map::new()).expect("ignored");
     rig.recorder.flush().await.expect("nothing to flush");
-    assert!(rig.end().await.is_empty());
+    assert_eq!(rig.end().await.len(), 0);
 
     // But the prompt was seen: what answers it is masked once recording is on.
     rig.recorder.set_enabled(true);
@@ -201,7 +201,7 @@ async fn a_store_that_cannot_start_leaves_the_session_unrecorded() {
     rig.recorder.settle().await;
     rig.input("b");
     rig.recorder.flush().await.expect("nothing to flush");
-    assert!(rig.end().await.is_empty());
+    assert_eq!(rig.end().await.len(), 0);
     assert_eq!(rig.store.ended.load(Ordering::SeqCst), 0);
 
     rig.store.refuses_start.store(false, Ordering::SeqCst);

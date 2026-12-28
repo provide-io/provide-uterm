@@ -591,7 +591,7 @@ async fn a_database_that_cannot_be_opened_is_not_written_down() {
         assert!(!output.status.success(), "{url}");
         let said = [output.stdout, output.stderr].concat();
         let said = String::from_utf8(said).expect("text");
-        assert!(!said.is_empty());
+        assert_ne!(said.len(), 0);
         assert_kept(&said, &[]);
     }
 }

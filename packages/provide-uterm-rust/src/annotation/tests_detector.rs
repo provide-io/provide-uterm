@@ -56,7 +56,7 @@ fn custom_rules_override_builtins() {
         "Test",
     )]);
     assert_eq!(d.rules().len(), 1);
-    assert!(d.detect("read", AWS_KEY, 1).unwrap().is_empty());
+    assert_eq!(d.detect("read", AWS_KEY, 1).unwrap().len(), 0);
     let got = d.detect("read", "XYZZY found here", 2).unwrap();
     assert!(got.len() == 1 && got[0].label == "Test");
 }
@@ -65,7 +65,7 @@ fn custom_rules_override_builtins() {
 fn empty_and_no_match() {
     let d = PatternDetector::default();
     assert_eq!(d.scan("read", "", 0).unwrap(), (vec![], 0));
-    assert!(detect("read", "totally normal output", 5).is_empty());
+    assert_eq!(detect("read", "totally normal output", 5).len(), 0);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn one_annotation_per_category() {
 #[test]
 fn event_type_filtering() {
     let r = rule("SEND_ONLY_TRIGGER", "m: {match}", &["send"], "send_only");
-    assert!(one(r.clone(), "read", "SEND_ONLY_TRIGGER here").is_empty());
+    assert_eq!(one(r.clone(), "read", "SEND_ONLY_TRIGGER here").len(), 0);
     assert_eq!(one(r, "send", "SEND_ONLY_TRIGGER here").len(), 1);
     assert!(has(&detect("read", AWS_KEY, 60), "credential_exposure"));
     assert!(has(&detect("send", AWS_KEY, 61), "credential_exposure"));
@@ -183,14 +183,14 @@ fn feed(s: &mut StreamingDetector, text: &str, seq: i64) -> Vec<Annotation> {
 #[test]
 fn streaming_bridges_a_split_match_once() {
     let (head, tail) = STREAM_KEY.split_at(8);
-    assert!(detect("send", head, 1).is_empty());
-    assert!(detect("send", tail, 2).is_empty());
+    assert_eq!(detect("send", head, 1).len(), 0);
+    assert_eq!(detect("send", tail, 2).len(), 0);
     let mut s = stream(0);
-    assert!(feed(&mut s, head, 1).is_empty());
+    assert_eq!(feed(&mut s, head, 1).len(), 0);
     let out = feed(&mut s, tail, 2);
     assert!(out.len() == 1 && out[0].label == "credential_exposure");
     assert_eq!(out[0].span.map(|s| s.from_seq), Some(2));
-    assert!(feed(&mut s, "nothing here", 3).is_empty());
+    assert_eq!(feed(&mut s, "nothing here", 3).len(), 0);
 
     let whole = feed(&mut stream(0), &format!("export KEY={STREAM_KEY}"), 5);
     assert_eq!(whole.len(), 1);
@@ -209,17 +209,17 @@ fn streaming_carry_survives_empty_is_reset_and_is_bounded() {
     let (head, tail) = STREAM_KEY.split_at(8);
     let mut s = stream(0);
     feed(&mut s, head, 1);
-    assert!(feed(&mut s, "", 2).is_empty());
+    assert_eq!(feed(&mut s, "", 2).len(), 0);
     assert_eq!(feed(&mut s, tail, 3).len(), 1);
 
     let mut s = stream(0);
     feed(&mut s, head, 1);
     s.reset();
-    assert!(feed(&mut s, tail, 2).is_empty());
+    assert_eq!(feed(&mut s, tail, 2).len(), 0);
 
     let mut s = stream(4);
-    assert!(feed(&mut s, head, 1).is_empty());
-    assert!(feed(&mut s, tail, 2).is_empty());
+    assert_eq!(feed(&mut s, head, 1).len(), 0);
+    assert_eq!(feed(&mut s, tail, 2).len(), 0);
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn match_keys_identify_the_matched_text() {
 #[test]
 fn match_key_is_not_serialised() {
     let ann = detect("read", AWS_KEY, 1).remove(0);
-    assert!(!ann.match_key.is_empty());
+    assert_ne!(ann.match_key.len(), 0);
     assert!(!ann.to_dict().contains_key("match_key"));
     for s in [
         serde_json::to_string(&ann).unwrap(),
@@ -269,7 +269,7 @@ fn match_key_is_not_serialised() {
     ] {
         assert!(!s.contains(&ann.match_key) && !s.contains(AWS_KEY) && !s.contains("match_key"));
     }
-    assert!(Annotation::default().match_key.is_empty());
+    assert_eq!(Annotation::default().match_key.len(), 0);
 }
 
 #[test]

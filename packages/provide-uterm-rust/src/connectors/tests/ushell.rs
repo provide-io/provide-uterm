@@ -87,7 +87,7 @@ async fn it_tells_what_it_shows_once_the_hub_knows_of_it() {
     assert_eq!(until_told(&told, "(repaint)").await.len(), 1);
     assert_eq!(connector.snapshot().screen, cleared);
     assert!(connector.analysis().contains("ushell analysis"));
-    assert!(connector.events().is_empty());
+    assert_eq!(connector.events().len(), 0);
 
     connector.stop().await.expect("down");
     assert!(!connector.is_connected());

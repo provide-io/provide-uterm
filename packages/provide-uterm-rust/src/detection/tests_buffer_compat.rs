@@ -24,7 +24,7 @@ fn creation_recent_and_overflow() {
     let b = m.add_screen(&buf_snap("hi", "h1", 1.0));
     assert_eq!((b.screen.as_str(), b.screen_hash.as_str()), ("hi", "h1"));
     assert!((b.captured_at - 1.0).abs() < f64::EPSILON);
-    assert!(b.matched_prompt_id.is_empty());
+    assert_eq!(b.matched_prompt_id.len(), 0);
 
     let mut m = manager(5);
     for i in 0..3 {

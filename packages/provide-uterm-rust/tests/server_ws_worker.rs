@@ -184,7 +184,7 @@ async fn broken_framing_ends_the_connection() {
         worker.raw(&frame).await;
         let (code, reason) = worker.end().await.unwrap();
         assert_eq!(code, 1003);
-        assert!(!reason.is_empty());
+        assert_ne!(reason.len(), 0);
         watcher.until("worker_disconnected").await;
         eventually("the worker to go", || !hub(&server).has_worker_socket("s")).await;
     }

@@ -190,7 +190,7 @@ fn full_handshake() {
     ]
     .concat();
     assert_eq!(out.reply, ask);
-    assert!(out.cleaned.is_empty());
+    assert_eq!(out.cleaned.len(), 0);
 
     negotiator.feed(&subnegotiation(TTYPE, b"\0XTERM-256color"));
     assert_eq!(negotiator.term(), "xterm-256color");
@@ -214,7 +214,7 @@ fn only_known_offers_are_followed_up() {
         ([IAC, DO, TTYPE], vec![]),
     ] {
         assert_eq!(IacNegotiator::new().feed(&command).reply, want);
-        assert!(IacNegotiator::passive().feed(&command).reply.is_empty());
+        assert_eq!(IacNegotiator::passive().feed(&command).reply.len(), 0);
     }
 }
 

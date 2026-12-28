@@ -48,8 +48,8 @@ mod tests {
 
     #[test]
     fn splits_outside_quotes() {
-        assert!(split_commands("").is_empty());
-        assert!(split_commands(" ; ").is_empty());
+        assert_eq!(split_commands("").len(), 0);
+        assert_eq!(split_commands(" ; ").len(), 0);
         assert_eq!(split_commands("ls"), ["ls"]);
         assert_eq!(
             split_commands("a && b || c; d | e"),

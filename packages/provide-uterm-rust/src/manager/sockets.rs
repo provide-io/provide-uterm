@@ -89,8 +89,11 @@ impl Opening {
 impl<S: Send + Sync> FromRequestParts<S> for Opening {
     type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
-        Self::read(parts)
+    fn from_request_parts(
+        parts: &mut Parts,
+        _: &S,
+    ) -> impl std::future::Future<Output = Result<Self, Response>> {
+        std::future::ready(Self::read(parts))
     }
 }
 

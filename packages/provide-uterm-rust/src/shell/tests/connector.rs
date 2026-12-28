@@ -44,7 +44,7 @@ fn frames(texts: &[&str], fps: f64, looped: bool) -> AnimatedResult {
 async fn lifecycle() {
     let c = UshellConnector::new("my-id", ConnectorConfig::default());
     assert!(!c.is_connected());
-    assert!(c.poll_messages().await.is_empty());
+    assert_eq!(c.poll_messages().await.len(), 0);
     assert_eq!(c.display_name(), "my-id");
     c.start();
     assert!(c.is_connected());
@@ -76,7 +76,7 @@ async fn poll_welcomes_once_then_waits() {
     );
     assert_eq!(welcome[1]["type"], "term");
     assert_eq!(data(&welcome[1..]), [format!("{BANNER}{PROMPT}")]);
-    assert!(c.poll_messages().await.is_empty());
+    assert_eq!(c.poll_messages().await.len(), 0);
     assert_eq!(start.elapsed(), POLL_DELAY);
 }
 
@@ -88,7 +88,7 @@ async fn input() {
     assert_eq!(help.len(), 2);
     assert_eq!(data(&help)[0], "lp\r\n");
     assert!(data(&help)[1].contains("ushell commands"));
-    assert!(c.handle_input("\x01").await.is_empty());
+    assert_eq!(c.handle_input("\x01").await.len(), 0);
     assert_eq!(data(&c.handle_input("\x03").await), ["^C\r\n", PROMPT]);
 }
 
@@ -117,7 +117,7 @@ async fn extra_context_is_listed() {
 async fn snapshot() {
     let c = connector("my-session");
     for control in ["pause", "resume", "step", "bogus"] {
-        assert!(c.handle_control(control).is_empty());
+        assert_eq!(c.handle_control(control).len(), 0);
     }
     let requested = c.handle_control("snapshot_request");
     assert_eq!(requested.len(), 1);
@@ -182,7 +182,7 @@ async fn animations_play_at_their_speed() {
         let shown = c.snapshot()["screen"].as_str().unwrap().to_owned();
         assert!(shown.ends_with(&format!("f1f2{PROMPT}")), "{shown:?}");
         sleep(delay * 5).await;
-        assert!(c.poll_messages().await.is_empty());
+        assert_eq!(c.poll_messages().await.len(), 0);
     }
 }
 
@@ -202,7 +202,7 @@ async fn a_new_animation_replaces_the_old() {
     sleep(Duration::from_millis(150)).await;
     assert_eq!(data(&c.handle_input("\x03").await), ["^C\r\n", PROMPT]);
     sleep(Duration::from_secs(1)).await;
-    assert!(c.poll_messages().await.is_empty());
+    assert_eq!(c.poll_messages().await.len(), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -214,7 +214,7 @@ async fn stop_and_drop_cancel_an_animation() {
     c.animate(frames(&["a"], 10.0, true));
     sleep(Duration::from_secs(1)).await;
     c.start();
-    assert!(c.poll_messages().await.is_empty());
+    assert_eq!(c.poll_messages().await.len(), 0);
 
     c.animate(frames(&["a"], 10.0, true));
     drop(c);
@@ -237,7 +237,7 @@ async fn an_empty_loop_ends() {
 #[tokio::test(start_paused = true)]
 async fn flow_control_bounds_the_queue() {
     let c = welcomed().await;
-    assert!(c.handle_control("flow_pause").is_empty());
+    assert_eq!(c.handle_control("flow_pause").len(), 0);
     let count = MAX_PENDING_FRAMES + 10;
     let texts: Vec<String> = (0..count).map(|i| i.to_string()).collect();
     c.animate(AnimatedResult {
@@ -246,8 +246,8 @@ async fn flow_control_bounds_the_queue() {
         looped: false,
     });
     sleep(Duration::from_secs(5)).await;
-    assert!(c.poll_messages().await.is_empty());
-    assert!(c.handle_control("flow_resume").is_empty());
+    assert_eq!(c.poll_messages().await.len(), 0);
+    assert_eq!(c.handle_control("flow_resume").len(), 0);
     let first = c.poll_messages().await;
     assert_eq!(first.len(), MAX_PENDING_FRAMES);
     sleep(Duration::from_secs(1)).await;

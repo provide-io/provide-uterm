@@ -17,7 +17,7 @@ fn the_running_user_resolves_with_or_without_a_system_record() {
     let users = UidMap::new(BTreeMap::new(), id == 0);
     let resolved = users.resolve("", &uid(id)).unwrap();
     assert_eq!(resolved.uid, id);
-    assert!(!resolved.shell.is_empty());
+    assert_ne!(resolved.shell.len(), 0);
     if let Some(user) = listed {
         assert_eq!(resolved, user);
         assert_eq!(
@@ -52,7 +52,7 @@ fn every_way_of_naming_a_listed_user() {
         "tester": {"uid": 1234, "gid": 5678}
     }))));
     let me = users.by_name("tester").unwrap().unwrap();
-    assert!(!me.shell.is_empty());
+    assert_ne!(me.shell.len(), 0);
     let none = ResolveOpts::default();
     let id = me.uid.to_string();
     let pair = format!("{}:{}", me.uid, me.gid);

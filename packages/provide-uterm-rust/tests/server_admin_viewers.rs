@@ -170,7 +170,7 @@ async fn a_body_that_is_not_understood_revokes_nothing() {
         assert_eq!(detail(&reply), foreign, "{subject:?}");
     }
     let authz = &server.server.state().authz;
-    assert!(authz.share_viewer_revoked_sessions().is_empty());
+    assert_eq!(authz.share_viewer_revoked_sessions().len(), 0);
     for body in ["null", "{}", &" ".repeat(4096)] {
         let reply = revoke(&server, "demo", &admin, body).await;
         assert_eq!(reply.status, 200, "{}", reply.body);

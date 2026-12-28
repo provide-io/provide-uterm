@@ -65,7 +65,7 @@ fn lines_that_are_not_rows_are_skipped() {
     let dir = tempfile::tempdir().unwrap();
     let series = recorder(&dir);
     fs::write(series.path(), "").unwrap();
-    assert!(series.read_tail(5).is_empty());
+    assert_eq!(series.read_tail(5).len(), 0);
     let text = b"not-json\nnull\n[1]\n\xff\n\n{\"reason\":\"ok\"}\n{\"reason\":\"torn";
     fs::write(series.path(), text).unwrap();
     assert_eq!(reasons(&series.read_tail(10)), ["ok"]);

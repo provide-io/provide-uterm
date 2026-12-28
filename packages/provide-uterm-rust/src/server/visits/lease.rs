@@ -27,13 +27,16 @@ pub(in crate::server) struct Came {
 impl<S: Send + Sync> FromRequestParts<S> for Came {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+    fn from_request_parts(
+        parts: &mut Parts,
+        _: &S,
+    ) -> impl std::future::Future<Output = Result<Self, Infallible>> {
         let principal = parts.extensions.get::<AuthPrincipal>();
         let link = parts.extensions.get::<ShareLink>();
-        Ok(Self {
+        std::future::ready(Ok(Self {
             principal: principal.map(|AuthPrincipal(principal)| Arc::clone(principal)),
             link_token: link.map(|link| link.token.clone()),
-        })
+        }))
     }
 }
 

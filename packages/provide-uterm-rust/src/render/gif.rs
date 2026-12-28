@@ -22,9 +22,8 @@ fn damaged(error: gif::DecodingError) -> ImageError {
 
 /// A color of a table, and the first one for an index the table does not have.
 fn color(table: &[u8], index: u8) -> Rgba<u8> {
-    let mut colors = table.chunks_exact(3);
-    let first = colors.clone().next();
-    let found = colors.nth(usize::from(index)).or(first);
+    let (colors, _) = table.as_chunks::<3>();
+    let found = colors.get(usize::from(index)).or_else(|| colors.first());
     found.map_or(NOTHING, |rgb| Rgba([rgb[0], rgb[1], rgb[2], u8::MAX]))
 }
 

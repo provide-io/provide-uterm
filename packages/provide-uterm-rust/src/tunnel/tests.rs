@@ -249,5 +249,5 @@ fn concurrent_access() {
             });
         }
     });
-    assert!(store.invite_keys().is_empty());
+    assert_eq!(store.invite_keys().len(), 0);
 }

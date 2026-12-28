@@ -66,75 +66,12 @@ impl Server {
         // A test that no longer listens does not care.
         let _ = self.events.send(event.into());
     }
-}
 
-impl server::Handler for Server {
-    type Error = russh::Error;
-
-    async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
-        self.tell(format!("password for {user}"));
-        Ok(if password == PASSWORD {
-            Auth::Accept
-        } else {
-            Auth::reject()
-        })
+    fn remember_handle(&self, session: &Session) {
+        *self.handle.lock().unwrap() = Some(session.handle());
     }
 
-    async fn auth_publickey(
-        &mut self,
-        user: &str,
-        key: VerifiedPublicKey<'_>,
-    ) -> Result<Auth, Self::Error> {
-        self.tell(format!("key for {user}: {}", key.algorithm));
-        let known = self.behaviour.authorized.as_ref();
-        let accepted = known.is_some_and(|k| k.key_data() == key.public_key.key_data());
-        Ok(if accepted {
-            Auth::Accept
-        } else {
-            Auth::reject()
-        })
-    }
-
-    async fn channel_open_session(
-        &mut self,
-        _: Channel<Msg>,
-        reply: ChannelOpenHandle,
-        _: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if self.behaviour.refuse_session {
-            reply
-                .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
-                .await;
-        } else {
-            reply.accept().await;
-        }
-        Ok(())
-    }
-
-    async fn pty_request(
-        &mut self,
-        channel: ChannelId,
-        term: &str,
-        cols: u32,
-        rows: u32,
-        _: u32,
-        _: u32,
-        modes: &[(Pty, u32)],
-        session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        self.tell(format!("pty {term} {cols}x{rows} {modes:?}"));
-        if self.behaviour.refuse_pty {
-            session.channel_failure(channel)
-        } else {
-            session.channel_success(channel)
-        }
-    }
-
-    async fn shell_request(
-        &mut self,
-        channel: ChannelId,
-        session: &mut Session,
-    ) -> Result<(), Self::Error> {
+    fn start_shell(&self, channel: ChannelId, session: &mut Session) -> Result<(), russh::Error> {
         if self.behaviour.refuse_shell {
             return session.channel_failure(channel);
         }
@@ -161,10 +98,85 @@ impl server::Handler for Server {
             Shell::Close => session.close(channel),
             Shell::LastWords(_) | Shell::Stall | Shell::Unanswered(_) => Ok(()),
             Shell::Disconnect => {
-                *self.handle.lock().unwrap() = Some(session.handle());
+                self.remember_handle(session);
                 Ok(())
             }
         }
+    }
+}
+
+impl server::Handler for Server {
+    type Error = russh::Error;
+
+    fn auth_password(
+        &mut self,
+        user: &str,
+        password: &str,
+    ) -> impl std::future::Future<Output = Result<Auth, Self::Error>> {
+        self.tell(format!("password for {user}"));
+        std::future::ready(Ok(if password == PASSWORD {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        }))
+    }
+
+    fn auth_publickey(
+        &mut self,
+        user: &str,
+        key: VerifiedPublicKey<'_>,
+    ) -> impl std::future::Future<Output = Result<Auth, Self::Error>> {
+        self.tell(format!("key for {user}: {}", key.algorithm));
+        let known = self.behaviour.authorized.as_ref();
+        let accepted = known.is_some_and(|k| k.key_data() == key.public_key.key_data());
+        std::future::ready(Ok(if accepted {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        }))
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _: Channel<Msg>,
+        reply: ChannelOpenHandle,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if self.behaviour.refuse_session {
+            reply
+                .reject(russh::ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+        } else {
+            reply.accept().await;
+        }
+        Ok(())
+    }
+
+    fn pty_request(
+        &mut self,
+        channel: ChannelId,
+        term: &str,
+        cols: u32,
+        rows: u32,
+        _: u32,
+        _: u32,
+        modes: &[(Pty, u32)],
+        session: &mut Session,
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        self.tell(format!("pty {term} {cols}x{rows} {modes:?}"));
+        std::future::ready(if self.behaviour.refuse_pty {
+            session.channel_failure(channel)
+        } else {
+            session.channel_success(channel)
+        })
+    }
+
+    fn shell_request(
+        &mut self,
+        channel: ChannelId,
+        session: &mut Session,
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(self.start_shell(channel, session))
     }
 
     async fn data(
@@ -183,7 +195,7 @@ impl server::Handler for Server {
         session.data(channel, data.to_vec())
     }
 
-    async fn window_change_request(
+    fn window_change_request(
         &mut self,
         _: ChannelId,
         cols: u32,
@@ -191,14 +203,18 @@ impl server::Handler for Server {
         _: u32,
         _: u32,
         _: &mut Session,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         self.tell(format!("resize {cols}x{rows}"));
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
-    async fn channel_close(&mut self, _: ChannelId, _: &mut Session) -> Result<(), Self::Error> {
+    fn channel_close(
+        &mut self,
+        _: ChannelId,
+        _: &mut Session,
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         self.tell("channel closed");
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 

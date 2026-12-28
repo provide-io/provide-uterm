@@ -27,7 +27,7 @@ fn bucket(rate: f64, burst: Option<f64>) -> (Arc<ManualClock>, TokenBucket) {
 fn golden_buckets() {
     let golden: Value = serde_json::from_str(BUCKETS).unwrap();
     let cases = golden["buckets"].as_array().unwrap();
-    assert!(!cases.is_empty());
+    assert_ne!(cases.len(), 0);
     for case in cases {
         let (clock, mut b) = bucket(case["rate"].as_f64().unwrap(), case["burst"].as_f64());
         let mut now = 100.0;

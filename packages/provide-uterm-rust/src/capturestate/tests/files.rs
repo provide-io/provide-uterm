@@ -53,7 +53,7 @@ fn eio() -> io::Error {
 
 /// Why the one live file is refused.
 fn refusal(fixture: &Fixture) -> String {
-    assert!(fixture.store.load_live().is_empty());
+    assert_eq!(fixture.store.load_live().len(), 0);
     let error = fixture.store.disk.read_file(&fixture.live()).unwrap_err();
     error.to_string()
 }
@@ -148,7 +148,7 @@ fn directories_that_are_not_ours_are_skipped() {
     put(&fixture, &file_name(), &valid().encode().unwrap());
     let live = fixture.state().join("live");
     let refusal = |fixture: &Fixture| {
-        assert!(fixture.store.load_live().is_empty());
+        assert_eq!(fixture.store.load_live().len(), 0);
         fixture
             .store
             .list(RecordKind::Live)
@@ -229,7 +229,7 @@ fn a_failed_write_leaves_the_old_file() {
     }
     // One that ends then is not listed.
     fixture.store.end(SID);
-    assert!(fixture.store.previous_sessions().is_empty());
+    assert_eq!(fixture.store.previous_sessions().len(), 0);
 }
 
 static SYNCS: AtomicUsize = AtomicUsize::new(0);

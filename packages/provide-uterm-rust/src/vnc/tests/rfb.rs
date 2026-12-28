@@ -47,7 +47,7 @@ async fn version_prefers_38_and_refuses_a_non_rfb_peer() {
     let writer = Recorder::new();
     let err = negotiate_version(&mut Wire(&b"HTTP/1.1 200"[..]), &mut writer.clone()).await;
     assert!(err.unwrap_err().to_string().contains("not an RFB server"));
-    assert!(writer.messages().is_empty());
+    assert_eq!(writer.messages().len(), 0);
 }
 
 async fn security(
@@ -122,7 +122,7 @@ async fn server_init_reads_and_discards_the_name() {
     let init = server_init(640, 480, b"desktop");
     let mut wire = Wire(&init[..]);
     assert_eq!(read_server_init(&mut wire).await.unwrap(), (640, 480));
-    assert!(wire.0.is_empty());
+    assert_eq!(wire.0.len(), 0);
     let err = read_server_init(&mut Wire(&init[..init.len() - 3])).await;
     assert!(err
         .unwrap_err()
@@ -212,7 +212,13 @@ fn copy_update([src_x, src_y]: [u16; 2], to: [u16; 4]) -> Vec<u8> {
 fn blues(image: &RgbaImage) -> String {
     let rows = image.pixels().chunks_exact(image.width() as usize * 4);
     let rows: Vec<String> = rows
-        .map(|row| row.chunks_exact(4).map(|p| p[2].to_string()).collect())
+        .map(|row| {
+            row.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[2].to_string())
+                .collect()
+        })
         .collect();
     rows.join("/")
 }
@@ -236,7 +242,7 @@ async fn a_copy_may_overlap_its_source() {
         let client = play(script, writer.clone()).await.unwrap();
         let shot = client.screenshot().unwrap();
         assert_eq!(blues(&shot), expected, "{from:?} to {to:?}");
-        assert!(shot.pixels().chunks_exact(4).all(|p| p[3] == 255));
+        assert!(shot.pixels().as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         assert_eq!(writer.messages().len(), 8, "both updates are answered");
     }
 }
@@ -407,7 +413,7 @@ async fn dropping_the_client_releases_the_connection() {
     drop(client);
     let mut rest = Vec::new();
     server.await.unwrap().read_to_end(&mut rest).await.unwrap();
-    assert!(rest.is_empty());
+    assert_eq!(rest.len(), 0);
 }
 
 #[tokio::test]

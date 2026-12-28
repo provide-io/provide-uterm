@@ -356,7 +356,7 @@ async fn no_scrollback_is_kept_until_asked_for() {
     captured.start().await;
     captured.say("a\nb\nc\nd").await;
     captured.shows("d").await;
-    assert!(captured.connector.scrollback().is_empty());
+    assert_eq!(captured.connector.scrollback().len(), 0);
     captured.connector.stop().await.expect("stop");
 }
 
@@ -395,7 +395,7 @@ async fn clearing_empties_the_scrollback() {
     captured.say("a\nb").await;
     captured.scrolled(&["a"]).await;
     captured.connector.clear();
-    assert!(captured.connector.scrollback().is_empty());
+    assert_eq!(captured.connector.scrollback().len(), 0);
     captured.connector.stop().await.expect("stop");
 }
 

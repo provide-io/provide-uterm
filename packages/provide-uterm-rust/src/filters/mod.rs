@@ -156,7 +156,7 @@ mod tests {
     fn iac_escaped_and_eof() {
         assert_eq!(rest(|r| consume_iac(r), &[IAC, b'd']), b"d");
         for input in [&[][..], &[WILL], &[SB], &[SB, IAC]] {
-            assert!(rest(|r| consume_iac(r), input).is_empty());
+            assert_eq!(rest(|r| consume_iac(r), input).len(), 0);
         }
     }
 
@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(rest(|r| consume_escape(r), b"OPq"), b"q");
         assert_eq!(rest(|r| consume_escape(r), b"af"), b"f");
         for input in [&b""[..], b"[", b"[;", b"O"] {
-            assert!(rest(|r| consume_escape(r), input).is_empty());
+            assert_eq!(rest(|r| consume_escape(r), input).len(), 0);
         }
     }
 

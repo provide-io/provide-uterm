@@ -312,7 +312,7 @@ async fn connecting_infers_the_role_and_sends_the_headers() {
         assert_eq!(auth, "Bearer t");
         server.send(Message::text("x")).await.unwrap();
         assert_eq!(client.recv_frame().await.unwrap()["type"], want, "{path}");
-        assert!(!format!("{client:?}{options:?}").is_empty());
+        assert_ne!(format!("{client:?}{options:?}").len(), 0);
     }
 }
 

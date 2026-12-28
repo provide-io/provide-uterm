@@ -151,7 +151,7 @@ async fn a_held_command_is_listed_and_delivered_once() {
         (&request["group_id"], &request["is_fanout"]),
         (&Value::Null, &json!(false))
     );
-    assert!(desk.wire.raw().is_empty());
+    assert_eq!(desk.wire.raw().len(), 0);
 
     let (a, b) = tokio::join!(
         desk.decide(&id, "approve", desk.admin()),
@@ -287,7 +287,7 @@ async fn an_expired_request_cannot_be_decided() {
         assert_eq!(reply.json(), detail("Approval request is not pending"));
         assert!(!desk.hub.is_browser_parked(&desk.ws));
     }
-    assert!(desk.wire.raw().is_empty());
+    assert_eq!(desk.wire.raw().len(), 0);
     desk.server.stop().await;
 }
 

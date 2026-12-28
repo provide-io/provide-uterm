@@ -79,8 +79,11 @@ pub(in crate::server) struct Visiting(Option<Arc<Open>>);
 impl<S: Send + Sync> FromRequestParts<S> for Visiting {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
-        Ok(Self(parts.extensions.get::<Arc<Open>>().cloned()))
+    fn from_request_parts(
+        parts: &mut Parts,
+        _: &S,
+    ) -> impl std::future::Future<Output = Result<Self, Infallible>> {
+        std::future::ready(Ok(Self(parts.extensions.get::<Arc<Open>>().cloned())))
     }
 }
 

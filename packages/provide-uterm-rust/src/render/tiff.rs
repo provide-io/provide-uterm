@@ -374,7 +374,9 @@ impl Page {
     fn restore(&self, row: &mut [u8]) -> Result<(), ImageError> {
         let is_wide = self.depth == 16;
         if is_wide && self.is_little {
-            row.chunks_exact_mut(2).for_each(<[u8]>::reverse);
+            for pair in row.as_chunks_mut::<2>().0 {
+                pair.reverse();
+            }
         }
         if !self.differences {
             return Ok(());

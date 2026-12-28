@@ -198,7 +198,7 @@ impl<'a> World<'a> {
         let own = self.person(who);
         let principal = match link {
             Some(link) => {
-                let own = Some(own).filter(|_| who != "nobody");
+                let own = (who != "nobody").then_some(own);
                 Principal::with_link(own, link_of(link))
             }
             // A server that asks for a sign-in knows nobody without a name.

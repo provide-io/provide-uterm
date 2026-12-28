@@ -13,9 +13,9 @@ struct FakeSource {
 }
 
 impl TextSource for FakeSource {
-    async fn receive_text(&mut self) -> Option<String> {
+    fn receive_text(&mut self) -> impl std::future::Future<Output = Option<String>> {
         self.calls += 1;
-        self.messages.pop_front()
+        std::future::ready(self.messages.pop_front())
     }
 }
 
@@ -26,9 +26,9 @@ struct FakeSink {
 }
 
 impl TextSink for FakeSink {
-    async fn send_text(&mut self, text: String) -> bool {
+    fn send_text(&mut self, text: String) -> impl std::future::Future<Output = bool> {
         self.sent.push(text);
-        !self.gone
+        std::future::ready(!self.gone)
     }
 
     fn peer(&self) -> Option<(String, u16)> {
@@ -123,7 +123,7 @@ async fn a_dangling_lead_byte_sends_nothing() {
     let mut writer = WebSocketStreamWriter::new(FakeSink::default());
     writer.write(b"\xc3").unwrap();
     writer.drain().await;
-    assert!(writer.sink.sent.is_empty());
+    assert_eq!(writer.sink.sent.len(), 0);
 }
 
 #[tokio::test]

@@ -54,7 +54,7 @@ fn go_frames_and_controls() {
         "../../provide-uterm-go/tunnelclient/testdata/frames_golden.json"
     ));
     let frames = array(&golden["frames"]);
-    assert!(!frames.is_empty());
+    assert_ne!(frames.len(), 0);
     for case in frames {
         let (channel, flags): (u8, u8) = (number(&case["channel"]), number(&case["flags"]));
         let payload = b64(&case["payload_b64"]);
@@ -75,7 +75,7 @@ fn go_frames_and_controls() {
         );
     }
     let controls = array(&golden["controls"]);
-    assert!(!controls.is_empty());
+    assert_ne!(controls.len(), 0);
     for case in controls {
         let got = match string(&case["kind"]) {
             "open_terminal" => open_terminal_frame(number(&case["cols"]), number(&case["rows"])),

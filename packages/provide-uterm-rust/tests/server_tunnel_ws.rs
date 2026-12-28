@@ -256,7 +256,7 @@ async fn nonsense_is_skipped_and_forged_frames_do_not_pass() {
         forged.iter().all(|frame| frame["owner"] != "me"),
         "{forged:?}"
     );
-    assert!(screen.frames("snapshot").is_empty());
+    assert_eq!(screen.frames("snapshot").len(), 0);
     // The one without a type is on record as `http`.
     let events = server.server.state().hub.get_recent_events("tun", 100);
     let recorded = events.iter().filter(|event| event["type"] == "http");
@@ -640,7 +640,7 @@ async fn a_late_viewer_gets_only_the_current_tunnels_output() {
                 case["name"]
             );
         }
-        assert!(!observer.frames("worker_connected").is_empty());
+        assert_ne!(observer.frames("worker_connected").len(), 0);
         server.stop().await;
     }
 }

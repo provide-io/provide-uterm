@@ -79,8 +79,8 @@ fn menu_custom() {
         menu("1: First option\n2: Second option", Some(r"(\d+): (.+)")),
         owned(&[("1", "First option"), ("2", "Second option")])
     );
-    assert!(menu("anything", Some(r"(invalid(?P<bad>")).is_empty());
-    assert!(menu("1: First", Some(r"(\d+): .+")).is_empty());
+    assert_eq!(menu("anything", Some(r"(invalid(?P<bad>")).len(), 0);
+    assert_eq!(menu("1: First", Some(r"(\d+): .+")).len(), 0);
     assert_eq!(
         menu("1:  \n2: real", Some(r"(\d+): (\w*)")),
         owned(&[("2", "real")])
@@ -127,8 +127,8 @@ fn numbered_custom() {
         ),
         owned(&[("1", "description"), ("2", "other")])
     );
-    assert!(numbered("1. test", Some(r"(invalid(?P<bad>")).is_empty());
-    assert!(numbered("1. test", Some(r"(\d+)\. .+")).is_empty());
+    assert_eq!(numbered("1. test", Some(r"(invalid(?P<bad>")).len(), 0);
+    assert_eq!(numbered("1. test", Some(r"(\d+)\. .+")).len(), 0);
     assert_eq!(
         numbered("1:  \n2: real", Some(r"(\d+): (\s*\w*)")),
         owned(&[("2", "real")])
@@ -154,7 +154,7 @@ fn key_values() {
         ),
         owned(&[("credits", "5,000"), ("sector", "42")])
     );
-    assert!(get("nothing here", &[("foo", r"foo:\s*(\w+)")]).is_empty());
+    assert_eq!(get("nothing here", &[("foo", r"foo:\s*(\w+)")]).len(), 0);
     assert_eq!(
         get("CREDITS: 100", &[("credits", r"credits:\s*(\d+)")]),
         owned(&[("credits", "100")])
@@ -169,7 +169,7 @@ fn key_values() {
         ),
         owned(&[("credits", "50")])
     );
-    assert!(get("anything here", &[]).is_empty());
+    assert_eq!(get("anything here", &[]).len(), 0);
     assert_eq!(
         get(
             "Credits: 100",
@@ -180,7 +180,7 @@ fn key_values() {
         ),
         owned(&[("valid", "100")])
     );
-    assert!(get("Credits: 100", &[("credits", "Credits")]).is_empty());
+    assert_eq!(get("Credits: 100", &[("credits", "Credits")]).len(), 0);
 }
 
 #[test]
@@ -242,9 +242,9 @@ fn catastrophic_backtracking_is_cut_off() {
 #[test]
 fn default_menu_scan_is_linear() {
     let blanks = " ".repeat(200_000);
-    assert!(menu(&format!("<A>{blanks}x\ny"), None).is_empty());
+    assert_eq!(menu(&format!("<A>{blanks}x\ny"), None).len(), 0);
     assert_eq!(menu(&format!("<A>{blanks}x"), None), owned(&[("A", "x")]));
-    assert!(menu(&format!("<A>{blanks}"), None).is_empty());
-    assert!(menu(&format!("<A> x{blanks}y\nz"), None).is_empty());
-    assert!(menu(&"<A> ".repeat(50_000), None).is_empty());
+    assert_eq!(menu(&format!("<A>{blanks}"), None).len(), 0);
+    assert_eq!(menu(&format!("<A> x{blanks}y\nz"), None).len(), 0);
+    assert_eq!(menu(&"<A> ".repeat(50_000), None).len(), 0);
 }

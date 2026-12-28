@@ -258,7 +258,7 @@ async fn event_ring() {
         c.event_deque_maxlen = 3;
     });
     assert_eq!(kit.hub.append_event("nope", "x", Event::new())["seq"], 0);
-    assert!(kit.hub.get_recent_events("nope", 5).is_empty());
+    assert_eq!(kit.hub.get_recent_events("nope", 5).len(), 0);
     kit.hub.get_or_create("w");
     let watching = bus.watch("w", None, None).unwrap();
     let event = kit
@@ -364,7 +364,7 @@ async fn snapshot_commit() {
         .broadcast_snapshot("w", &newer, &conn)
         .await
         .unwrap();
-    assert!(seen.raw().is_empty());
+    assert_eq!(seen.raw().len(), 0);
     kit.take_log();
     assert!(kit.hub.commit_snapshot_event("w", &frame, &conn).is_none());
     assert_eq!(kit.take_log(), ["metric:snapshot_commit_dropped"]);
@@ -467,7 +467,7 @@ async fn nothing_is_sent_when_the_policy_cannot_answer() {
         .redact_frame_for_recipient("w", &term("x"), &ws)
         .await
         .is_err());
-    assert!(wire.raw().is_empty());
+    assert_eq!(wire.raw().len(), 0);
     assert_eq!(kit.hub.browser_count("w"), 1);
 }
 

@@ -110,9 +110,7 @@ fn bad_patterns_are_skipped_and_recorded() {
 
     let all_bad = detector(&json!([{"id": "a", "regex": "[bad"}, {"id": "b", "regex": "(x"}]));
     assert!(all_bad.compiled.is_empty());
-    assert!(PromptDetector::new(patterns())
-        .compile_failures()
-        .is_empty());
+    assert_eq!(PromptDetector::new(patterns()).compile_failures().len(), 0);
 }
 
 #[test]
@@ -132,7 +130,7 @@ fn strict_mode() {
     assert!(err.to_string().contains("3 pattern(s) failed"));
 
     let mut d = strict(&json!([{"id": "good", "regex": "Hello"}])).unwrap();
-    assert!(d.compile_failures().is_empty());
+    assert_eq!(d.compile_failures().len(), 0);
     let bad = pats(&json!([{"id": "bad", "regex": "[oops"}]));
     assert!(d.reload_patterns(bad).is_err());
     assert_eq!(d.pattern_count(), 1);

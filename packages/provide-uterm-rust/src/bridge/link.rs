@@ -330,7 +330,7 @@ async fn read(
         // the queue and is reported from there.
         let _ = inbound.send(item).await;
         if ended {
-            return std::future::pending().await;
+            std::future::pending::<()>().await;
         }
     }
 }
@@ -393,8 +393,9 @@ async fn keep_alive(bridge: &Inner, writer: &Writer, mut alive: watch::Receiver<
 
 /// Queues inline heartbeats, if configured.
 async fn beat(bridge: &Arc<Inner>) -> std::convert::Infallible {
-    let Some(period) = bridge.heartbeat_interval else {
-        return std::future::pending().await;
+    let period = match bridge.heartbeat_interval {
+        Some(period) => period,
+        None => std::future::pending().await,
     };
     let mut ticks = ticker(period);
     loop {

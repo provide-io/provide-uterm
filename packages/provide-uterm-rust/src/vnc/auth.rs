@@ -36,7 +36,7 @@ impl VncPassword {
     /// The answer to a server's challenge.
     pub(super) fn respond(&self, mut challenge: [u8; 16]) -> [u8; 16] {
         let cipher = Des::new(GenericArray::from_slice(&*self.key));
-        for block in challenge.chunks_exact_mut(8) {
+        for block in challenge.as_chunks_mut::<8>().0 {
             cipher.encrypt_block(GenericArray::from_mut_slice(block));
         }
         challenge

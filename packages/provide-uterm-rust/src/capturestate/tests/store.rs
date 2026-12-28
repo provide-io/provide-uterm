@@ -246,7 +246,7 @@ fn an_adopted_session_is_painted_back_once() {
     store.adopt(CaptureRecord::new(definition(&session("u", 1), None), "i"));
     assert_eq!(store.pending_restore(&session("u", 1)), None, "no screen");
     assert_eq!(store.pending_restore("nobody"), None);
-    assert!(store.scrollback("nobody").is_empty());
+    assert_eq!(store.scrollback("nobody").len(), 0);
     store.adopt(valid());
     store.end(SID);
     store.track(definition(SID, None), "again");
@@ -292,7 +292,7 @@ fn a_listing_does_not_wait_for_a_write() {
         scope.spawn(|| fixture.store.flush(SID));
         writing.recv().unwrap();
         // Both would hang if the write held the store's lock.
-        assert!(fixture.store.previous_sessions().is_empty());
+        assert_eq!(fixture.store.previous_sessions().len(), 0);
         fixture.store.set_definition(definition(SID, Some("bob")));
         release.send(()).unwrap();
     });

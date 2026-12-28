@@ -182,8 +182,8 @@ async fn one_timeout_per_waiting_group() {
             )
             .await;
             tokio::task::yield_now().await;
-            assert!(wire.of_type("snapshot_req").is_empty());
-            assert!(a.of_type("error").is_empty());
+            assert_eq!(wire.of_type("snapshot_req").len(), 0);
+            assert_eq!(a.of_type("error").len(), 0);
             tokio::time::advance(std::time::Duration::from_millis(1)).await;
             tokio::task::yield_now().await;
             let asks = wire.of_type("snapshot_req");
@@ -204,7 +204,7 @@ async fn one_timeout_per_waiting_group() {
                     assert_eq!(json!(errors[0]), corpus["warning"]);
                 }
             }
-            assert!(observer.of_type("error").is_empty());
+            assert_eq!(observer.of_type("error").len(), 0);
             tokio::time::advance(limit * 2).await;
             tokio::task::yield_now().await;
             assert_eq!(wire.of_type("snapshot_req").len() as u64, expected);

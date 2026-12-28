@@ -179,7 +179,7 @@ async fn kv() {
     ] {
         assert_eq!(run(&d, line).await, error_msg(&format!("usage: {usage}")));
     }
-    assert!(fake.calls.take().is_empty());
+    assert_eq!(fake.calls.take().len(), 0);
 }
 
 #[tokio::test]
@@ -252,7 +252,7 @@ async fn ending_a_session() {
             let said = run(&d, &format!("sessions kill {id}")).await;
             assert_eq!(said, error_msg("usage: sessions kill <session_id>"), "{id}");
         }
-        assert!(fake.calls.take().is_empty());
+        assert_eq!(fake.calls.take().len(), 0);
     }
 }
 

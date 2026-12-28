@@ -497,12 +497,14 @@ impl server::Handler for Handler {
 
     /// The library sends one before any key is looked at, so it cannot say which
     /// key is not known.
-    async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
+    fn authentication_banner(
+        &mut self,
+    ) -> impl std::future::Future<Output = Result<Option<String>, Self::Error>> {
         let page = self.shared.server.keys_page();
-        Ok(Some(format!(
+        std::future::ready(Ok(Some(format!(
             "A key that is not let in is not known here, or its holder has not signed in for a while.\r\n\
              Sign in and look at {page}\r\n"
-        )))
+        ))))
     }
 
     async fn auth_publickey_offered(
@@ -548,16 +550,16 @@ impl server::Handler for Handler {
         Ok(())
     }
 
-    async fn channel_close(
+    fn channel_close(
         &mut self,
         channel: ChannelId,
         _: &mut server::Session,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         self.started.remove(&channel);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
-    async fn pty_request(
+    fn pty_request(
         &mut self,
         channel: ChannelId,
         _: &str,
@@ -567,29 +569,29 @@ impl server::Handler for Handler {
         _: u32,
         _: &[(Pty, u32)],
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
-        Self::answer(channel, true, session)
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(Self::answer(channel, true, session))
     }
 
-    async fn env_request(
+    fn env_request(
         &mut self,
         channel: ChannelId,
         name: &str,
         value: &str,
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         if self.started.contains(&channel) {
-            return Self::answer(channel, false, session);
+            return std::future::ready(Self::answer(channel, false, session));
         }
         if !self.environment.take(name, value) {
             get_logger(Some(LOGGER)).warn("gateway_too_much_environment");
             // Ends the connection.
-            return Err(russh::Error::RequestDenied);
+            return std::future::ready(Err(russh::Error::RequestDenied));
         }
-        Self::answer(channel, is_wanted(name), session)
+        std::future::ready(Self::answer(channel, is_wanted(name), session))
     }
 
-    async fn window_change_request(
+    fn window_change_request(
         &mut self,
         channel: ChannelId,
         _: u32,
@@ -597,38 +599,38 @@ impl server::Handler for Handler {
         _: u32,
         _: u32,
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
-        Self::answer(channel, true, session)
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(Self::answer(channel, true, session))
     }
 
-    async fn shell_request(
+    fn shell_request(
         &mut self,
         channel: ChannelId,
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         // Of which a channel has one.
-        Self::answer(channel, self.started.insert(channel), session)
+        std::future::ready(Self::answer(channel, self.started.insert(channel), session))
     }
 
-    async fn exec_request(
+    fn exec_request(
         &mut self,
         channel: ChannelId,
         _: &[u8],
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
-        Self::answer(channel, false, session)
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(Self::answer(channel, false, session))
     }
 
-    async fn subsystem_request(
+    fn subsystem_request(
         &mut self,
         channel: ChannelId,
         _: &str,
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
-        Self::answer(channel, false, session)
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(Self::answer(channel, false, session))
     }
 
-    async fn x11_request(
+    fn x11_request(
         &mut self,
         channel: ChannelId,
         _: bool,
@@ -636,8 +638,8 @@ impl server::Handler for Handler {
         _: &str,
         _: u32,
         session: &mut server::Session,
-    ) -> Result<(), Self::Error> {
-        Self::answer(channel, false, session)
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
+        std::future::ready(Self::answer(channel, false, session))
     }
 }
 

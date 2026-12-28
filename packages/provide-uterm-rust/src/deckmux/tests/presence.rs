@@ -31,7 +31,7 @@ fn defaults_and_to_dict() {
     assert_eq!(p.scroll_line, json!(0));
     assert_eq!(p.queued_keys, "");
     assert!(p.selection.is_none() && p.pin.is_none() && !p.is_owner);
-    assert!(p.initials.is_empty());
+    assert_eq!(p.initials.len(), 0);
     let d = p.to_dict();
     assert_eq!(d["user_id"], "u1");
     assert_eq!(d["is_owner"], false);
@@ -67,7 +67,7 @@ fn idle() {
 fn add_get_count_remove() {
     let store = PresenceStore::new();
     assert_eq!(store.count(), 0);
-    assert!(store.get_all().is_empty());
+    assert_eq!(store.get_all().len(), 0);
     let p = store.add("u1", "Alice", "#fff", "admin", "AL");
     assert_eq!((p.user_id.as_str(), p.initials.as_str()), ("u1", "AL"));
     assert_eq!(store.get("u1"), Some(p));
@@ -223,7 +223,7 @@ fn sync_payload_and_taken_colors() {
 #[test]
 fn prune_idle() {
     let store = store_with(&["u1", "u2", "u3"]);
-    assert!(store.prune_idle(60.0).is_empty());
+    assert_eq!(store.prune_idle(60.0).len(), 0);
     store.backdate("u3", 120.0);
     assert_eq!(store.prune_idle(60.0), vec!["u3".to_owned()]);
     let ids: Vec<String> = store.get_all().into_iter().map(|p| p.user_id).collect();

@@ -94,32 +94,34 @@ struct ClientHandler {
 impl client::Handler for ClientHandler {
     type Error = HandlerError;
 
-    async fn check_server_key(
+    fn check_server_key(
         &mut self,
         presented: &PublicKeyOrCertificate,
-    ) -> Result<bool, Self::Error> {
+    ) -> impl std::future::Future<Output = Result<bool, Self::Error>> {
         let Some(known_hosts) = &self.known_hosts else {
-            return Ok(true);
+            return std::future::ready(Ok(true));
         };
         let key: &PublicKey = match presented {
             PublicKeyOrCertificate::PublicKey { key, .. } => key,
             // Never offered, so never legitimately presented.
             PublicKeyOrCertificate::Certificate(_) => {
-                return Err(HandlerError::HostKey(
+                return std::future::ready(Err(HandlerError::HostKey(
                     "host certificates are not supported".to_owned(),
-                ));
+                )));
             }
         };
-        known_hosts
-            .check(&self.host, self.port, key)
-            .map(|()| true)
-            .map_err(HandlerError::HostKey)
+        std::future::ready(
+            known_hosts
+                .check(&self.host, self.port, key)
+                .map(|()| true)
+                .map_err(HandlerError::HostKey),
+        )
     }
 
-    async fn disconnected(
+    fn disconnected(
         &mut self,
         reason: DisconnectReason<Self::Error>,
-    ) -> Result<(), Self::Error> {
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> {
         let (close, result) = match reason {
             DisconnectReason::ReceivedDisconnect(info) => (
                 TransportClose::new(CloseInitiator::Remote).with_reason(clean(&info.message)),
@@ -128,7 +130,7 @@ impl client::Handler for ClientHandler {
             DisconnectReason::Error(error) => (close_from_handler_error(&error), Err(error)),
         };
         *lock(&self.lost) = Some(close);
-        result
+        std::future::ready(result)
     }
 }
 

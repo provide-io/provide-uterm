@@ -161,7 +161,10 @@ async fn a_panicking_callback_does_not_end_the_watchdog() {
 async fn dropping_the_worker_stops_its_watchdog() {
     let worker = hijacked();
     let (count, options) = counting(1);
-    assert!(!format!("{worker:?}{options:?}{:?}", WatchdogOptions::default()).is_empty());
+    assert_ne!(
+        format!("{worker:?}{options:?}{:?}", WatchdogOptions::default()).len(),
+        0
+    );
     worker.start_watchdog(options).unwrap();
     worker.cleanup_hijack().await;
     assert!(!worker.is_hijacked());

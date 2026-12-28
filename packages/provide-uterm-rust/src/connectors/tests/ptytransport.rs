@@ -150,7 +150,7 @@ async fn nothing_is_lost_to_a_slow_reader() {
     // Not by lines: macOS repeats a CR when the terminal was full at it.
     let mut words: Vec<&str> = printed.split_whitespace().collect();
     assert_eq!(words.pop(), Some("over"));
-    assert!(words == wanted);
+    assert_eq!(words, wanted);
     transport.disconnect().await.expect("disconnect");
 }
 

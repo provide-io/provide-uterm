@@ -237,8 +237,8 @@ async fn a_failing_webhook_is_logged_without_its_credentials() {
     }
     assert_eq!(logged("hunter7"), Vec::<String>::new());
     let failed = logged("webhook_authz_failed");
-    assert!(!failed.is_empty());
-    assert!(logged("private-webhook-place").is_empty());
+    assert_ne!(failed.len(), 0);
+    assert_eq!(logged("private-webhook-place").len(), 0);
     assert!(failed.iter().all(|line| !line.contains("http://")));
 }
 

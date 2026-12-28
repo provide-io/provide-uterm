@@ -215,7 +215,7 @@ async fn scripted_telnet_alone() {
     assert_eq!(upstream.receive().await.unwrap(), b"A");
     let seen = events.lock().unwrap().pop().unwrap();
     assert_eq!(seen, (WireEventKind::Negotiation, vec![], "sb".to_owned()));
-    assert!(upstream.sent_wire().is_empty());
+    assert_eq!(upstream.sent_wire().len(), 0);
 
     // One that does not end is given up on.
     upstream.push_wire(&[255, 250]).unwrap();

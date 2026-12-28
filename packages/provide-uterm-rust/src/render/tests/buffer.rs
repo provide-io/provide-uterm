@@ -138,7 +138,7 @@ fn style_runs() {
 #[test]
 fn sizes_are_bounded() {
     let b = AnsiBuffer::new(2, 1);
-    assert!(b.render_lines(5, -1).is_empty());
+    assert_eq!(b.render_lines(5, -1).len(), 0);
     assert_eq!(b.render_lines(-1, 1), [ANSI_RESET]);
     assert_eq!(b.render_lines(0, i64::MAX).len(), 2048);
     assert_eq!(b.render_lines(i64::MAX, 1)[0].len(), 2048 + 8);
