@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use provide_uterm::redaction::{
-    default_rules, make_redactor, redact_text, RedactionRule, StreamRedactor,
+    default_rules, make_redactor, redact_credentials, redact_text, RedactionRule, StreamRedactor,
 };
 use serde_json::Value;
 
@@ -70,11 +70,12 @@ fn stream_redactor_corpus() {
     ] {
         let redactor = StreamRedactor::new(&set).unwrap();
         for case in list(&doc[cases]) {
-            assert_eq!(
-                redactor.redact(text(&case["input"])),
-                text(&case["output"]),
-                "{case}"
-            );
+            let input = text(&case["input"]);
+            let expected = text(&case["output"]);
+            assert_eq!(redactor.redact(input), expected, "{case}");
+            if cases == "default" {
+                assert_eq!(redact_credentials(input), expected, "{case}");
+            }
             replayed += 1;
         }
     }
