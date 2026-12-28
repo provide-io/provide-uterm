@@ -10,7 +10,6 @@ import (
 	"context"
 	"io"
 	"net"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -203,11 +202,11 @@ func TestRunProxyBindError(t *testing.T) {
 }
 
 func TestProxyHandlerAcceptFailure(t *testing.T) {
-	srv := httptest.NewServer(proxyHandler(proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws/terminal"}))
-	defer srv.Close()
+	srv := httptest.NewTestServer(t, proxyHandler(proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws/terminal"}))
 	// A plain GET (no WebSocket upgrade) makes websocket.Accept fail; the
 	// handler must return without dialing upstream.
-	resp, err := http.Get(srv.URL + "/ws/terminal") //nolint:noctx // test
+	client := srv.Client()
+	resp, err := client.Get(srv.URL + "/ws/terminal") //nolint:noctx // test
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}

@@ -16,12 +16,13 @@ import (
 
 // sseStreamReq opens an SSE stream against a real http server and returns the
 // response. The caller must close resp.Body.
-func sseStreamReq(t *testing.T, base, path string) *http.Response {
+func sseStreamReq(t *testing.T, srv *httptest.Server, path string) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest("GET", base+path, http.NoBody)
+	client := srv.Client()
+	req, _ := http.NewRequest("GET", srv.URL+path, http.NoBody)
 	req.Header.Set("X-Subject", "admin1")
 	req.Header.Set("X-Role", "admin")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("stream request: %v", err)
 	}
@@ -33,10 +34,9 @@ func sseStreamReq(t *testing.T, base, path string) *http.Response {
 func TestSSEStreamDeliversEvent(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("f1", "admin1", "public")
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-	defer httpSrv.Close()
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
 
-	resp := sseStreamReq(t, httpSrv.URL, "/api/sessions/f1/events/stream")
+	resp := sseStreamReq(t, httpSrv, "/api/sessions/f1/events/stream")
 	defer func() { _ = resp.Body.Close() }()
 
 	bus := ts.hub.EventBus()
@@ -76,10 +76,9 @@ func TestSSEStreamDeliversEvent(t *testing.T) {
 func TestSSEStreamWorkerDisconnect(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("f2", "admin1", "public")
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-	defer httpSrv.Close()
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
 
-	resp := sseStreamReq(t, httpSrv.URL, "/api/sessions/f2/events/stream")
+	resp := sseStreamReq(t, httpSrv, "/api/sessions/f2/events/stream")
 	defer func() { _ = resp.Body.Close() }()
 
 	go func() {

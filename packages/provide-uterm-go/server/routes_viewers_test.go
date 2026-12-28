@@ -254,8 +254,8 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
 	ts.srv.MarkReady()
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-	defer httpSrv.Close()
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
+	client := httpSrv.Client()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -264,7 +264,7 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 		for k, v := range headers(subject, role, 100) {
 			req.Header[k] = v
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil || resp.StatusCode != http.StatusOK {
 			t.Fatalf("open stream: %v %v", resp, err)
 		}

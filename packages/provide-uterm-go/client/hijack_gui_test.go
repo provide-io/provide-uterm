@@ -18,7 +18,7 @@ func TestHijackClientGUIMethods(t *testing.T) {
 	fs.on("POST", "/worker/w1/hijack/h1/gui/key", fakeResponse{status: 200, body: map[string]any{"ok": true}})
 	fs.on("POST", "/worker/w1/hijack/h1/gui/drag", fakeResponse{status: 200, body: map[string]any{"ok": true}})
 
-	c := NewHijackClient(fs.srv.URL)
+	c := fs.client()
 	ctx := context.Background()
 	if _, err := c.GUIScreenshot(ctx, "w1", "h1"); err != nil {
 		t.Fatal(err)

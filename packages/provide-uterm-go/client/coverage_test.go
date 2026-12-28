@@ -103,8 +103,9 @@ func TestReadBodyError(t *testing.T) {
 		_ = buf.Flush()
 		_ = conn.Close()
 	})
-	// Disable keep-alive retries so the read error surfaces directly.
-	c := fs.client(WithHTTPClient(&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}))
+	// Keep the test server's in-memory dialer and disable keep-alive retries.
+	fs.srv.Client().Transport.(*http.Transport).DisableKeepAlives = true
+	c := fs.client()
 	_, err := c.Health(ctx())
 	apiErr, ok := err.(*APIError)
 	if !ok || !apiErr.Transport {
