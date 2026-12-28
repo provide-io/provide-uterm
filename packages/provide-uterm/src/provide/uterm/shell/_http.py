@@ -119,7 +119,7 @@ async def download(url: str, *, send: Send | None = None) -> bytes:
 
 async def _send(method: str, url: str, body: str | None, max_bytes: int, timeout_s: float) -> Answer:
     try:
-        import js  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+        import js  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
     except ImportError:
         sockets = _Sockets()
         try:

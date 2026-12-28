@@ -34,7 +34,7 @@ async def turn_away(
     request: object, env: object, config: CloudflareConfig, path: str, session_id: str
 ) -> Response | None:
     """The refusal for a caller of a session's own routes, or ``None`` if he may ask the object."""
-    worker_bearer = str(config.worker_bearer_token or "")  # ty:ignore[unresolved-attribute]
+    worker_bearer = str(config.worker_bearer_token or "")  # ty:ignore[missing-attribute]
     upgrade = _read_header(request, "Upgrade", "upgrade").lower() == "websocket"
     if upgrade and worker_bearer and path.startswith(_AGENT_PREFIXES):
         token = extract_bearer_or_cookie(request)

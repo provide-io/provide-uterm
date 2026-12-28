@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any
 
-_parser: Any = re._parser  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+_parser: Any = re._parser  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
 # The longest text that a pattern is searched for in.
 MAX_SEARCHED_CHARS = 8192

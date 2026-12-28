@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 def stream_of(pieces: Iterator[str]) -> Any:
     """A ``ReadableStream`` of *pieces*. The next one is made when the reader has room for it."""
-    from js import Object, ReadableStream, TextEncoder  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+    from js import Object, ReadableStream, TextEncoder  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
     from pyodide.ffi import create_proxy, to_js
 
     encoder = TextEncoder.new()

@@ -22,6 +22,7 @@ dev = [
     "codespell>=2.4.3",
     "detect-secrets>=1.5.0",
     "fastapi>=0.165.2",
+    "grpcio>=1.86.1",
     "httpx2>=2.18.1",
     "hypothesis>=6.170.33",
     "memray>=1.21.0; sys_platform != 'win32'",
