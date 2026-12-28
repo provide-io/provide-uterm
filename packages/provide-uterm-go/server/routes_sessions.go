@@ -26,10 +26,10 @@ import (
 func (s *Server) registerSessionRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions", s.authenticated(s.handleListSessions))
 	mux.HandleFunc("DELETE /api/sessions", s.authenticated(s.handleBulkDeleteSessions))
-	mux.HandleFunc("POST /api/sessions", s.authenticated(s.handleCreateSession))
+	mux.HandleFunc("POST /api/sessions", s.authenticated(timedOperation("session.create", s.handleCreateSession)))
 	mux.HandleFunc("GET /api/sessions/{session_id}", s.shared(s.handleGetSession))
 	mux.HandleFunc("PATCH /api/sessions/{session_id}", s.shared(s.handlePatchSession))
-	mux.HandleFunc("DELETE /api/sessions/{session_id}", s.shared(s.handleDeleteSession))
+	mux.HandleFunc("DELETE /api/sessions/{session_id}", s.shared(timedOperation("session.delete", s.handleDeleteSession)))
 	s.registerSessionControlRoutes(mux)
 	s.registerViewerRoutes(mux)
 	s.registerPreviousSessionRoutes(mux)

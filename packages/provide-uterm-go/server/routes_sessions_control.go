@@ -18,9 +18,9 @@ import (
 
 // registerSessionControlRoutes wires the per-session control + read routes.
 func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
-	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.shared(s.handleConnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.shared(s.handleDisconnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.shared(s.handleRestartSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.shared(timedOperation("session.connect", s.handleConnectSession)))
+	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.shared(timedOperation("session.disconnect", s.handleDisconnectSession)))
+	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.shared(timedOperation("session.restart", s.handleRestartSession)))
 	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.shared(s.handleSessionMode))
 	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.shared(s.handleClearSession))
 	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.shared(s.handleAnnotateSession))

@@ -168,6 +168,8 @@ were derived — see the package doc and the introducing commit).
 
 ## Quality gate
 
+See [Go diagnostics](../../docs/operations/go-diagnostics.md) for scoped lifecycle checks, goroutine labels and opt-in trace capture.
+
 ```bash
 make quality-gate   # fmt-check, vet, golangci-lint, race tests, coverage = 100%
 ```

@@ -24,8 +24,8 @@ import (
 
 // registerWSRoutes wires the worker + browser + tunnel WebSocket endpoints.
 func (s *Server) registerWSRoutes(mux *routetable.Table) {
-	mux.HandleFunc("/ws/worker/{worker_id}/term", s.handleWorkerWS)
-	mux.HandleFunc("/ws/browser/{worker_id}/term", s.handleBrowserWS)
+	mux.HandleFunc("/ws/worker/{worker_id}/term", observe("ws.worker", s.handleWorkerWS))
+	mux.HandleFunc("/ws/browser/{worker_id}/term", observe("ws.browser", s.handleBrowserWS))
 	s.registerTunnelWS(mux)
 }
 
