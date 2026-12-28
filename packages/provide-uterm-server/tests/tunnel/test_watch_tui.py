@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import threading
+from inspect import unwrap
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 from textual.widgets import Static
@@ -14,17 +17,29 @@ from websockets.datastructures import Headers
 from websockets.sync.server import Request, Response, ServerConnection, serve
 
 from provide.uterm.cli._watch_app import Exchange, WatchApp, _detail_lines
+from provide.uterm.control_channel import encode_control_frame
 
 
 @pytest.fixture
-def app() -> WatchApp:
-    """Create a WatchApp that won't try to connect a real WebSocket."""
-    return WatchApp(
-        ws_url="ws://localhost:9999/ws/browser/test/term", tunnel_id="test-tui", initial_layout="horizontal"
-    )
+def app(monkeypatch: pytest.MonkeyPatch) -> WatchApp:
+    """Render without starting a network worker. Socket tests use their own servers."""
+    watch = WatchApp(ws_url="", tunnel_id="test-tui", initial_layout="horizontal")
+    monkeypatch.setattr(watch, "_connect_ws", lambda: None)
+    return watch
 
 
 class TestWatchAppRenders:
+    async def test_replies_match_pending_requests_by_id(self, app: WatchApp) -> None:
+        with patch.object(WatchApp, "_connect_ws") as dial:
+            async with app.run_test(size=(120, 40)):
+                for rid in ("first", "second"):
+                    app._handle_frame({"type": "http_req", "id": rid, "method": "GET", "url": "/"})
+                app._handle_frame({"type": "http_res", "id": "unseen", "status": 404})
+                assert [exchange.status for exchange in app._exchanges] == [None, None]
+                app._handle_frame({"type": "http_res", "id": "first", "status": 200})
+                assert [exchange.status for exchange in app._exchanges] == [200, None]
+        dial.assert_not_called()
+
     @pytest.mark.asyncio
     async def test_app_mounts_widgets(self, app: WatchApp) -> None:
         """App renders DataTable, detail pane, status bar, header, footer."""
@@ -328,11 +343,9 @@ class TestTableUpdateCoverage:
             assert app._exchanges[0].status == 200
 
     @pytest.mark.asyncio
-    async def test_update_status_without_widget(self) -> None:
-        """Lines 267-268: _update_status handles missing widget."""
-        watch = WatchApp(ws_url="ws://x", tunnel_id="t", initial_layout="horizontal")
-        # Call before mount — should not raise
-        watch._update_status()
+    async def test_update_status_without_widget(self, app: WatchApp) -> None:
+        """Updating status before mount is harmless."""
+        app._update_status()
 
     @pytest.mark.asyncio
     async def test_on_row_selected_unknown_id(self, app: WatchApp) -> None:
@@ -368,6 +381,67 @@ class TestDetailLines:
         lines = _detail_lines(ex)
         assert any("200" in line for line in lines)
         assert any("x-request-id" in line for line in lines)
+
+
+def test_watch_releases_the_socket_after_receive_fails(app: WatchApp) -> None:
+    frame = {"type": "http_req", "id": "r1", "_channel": "http"}
+    wire = encode_control_frame(frame)
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.recv.side_effect = [b"ignored", wire[:6], TimeoutError(), wire[6:], OSError("closed")]
+    connection.close_reason = "finished"
+    with (
+        patch("textual.worker.get_current_worker", return_value=SimpleNamespace(is_cancelled=False)),
+        patch("provide.uterm.cli._watch_app.connect", return_value=connection),
+        patch.object(app, "call_from_thread") as notify,
+    ):
+        unwrap(WatchApp._connect_ws)(app)
+
+    connection.__enter__.assert_called_once_with()
+    assert connection.recv.call_count == 5
+    notify.assert_any_call(app._handle_frame, frame)
+    connection.__exit__.assert_called_once()
+    assert not app._connected
+    assert app._ended_because == "finished"
+
+
+def test_watch_reports_connection_failure_without_a_close_reason(app: WatchApp) -> None:
+    with (
+        patch("textual.worker.get_current_worker", return_value=SimpleNamespace(is_cancelled=False)),
+        patch("provide.uterm.cli._watch_app.connect", side_effect=OSError("unavailable")),
+        patch.object(app, "call_from_thread") as notify,
+    ):
+        unwrap(WatchApp._connect_ws)(app)
+
+    notify.assert_called_once_with(app._update_status)
+    assert not app._connected
+    assert app._ended_because == ""
+
+
+def test_watch_stops_reading_an_idle_socket_on_cancel(app: WatchApp) -> None:
+    worker = SimpleNamespace(is_cancelled=False)
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.close_reason = ""
+
+    def cancel_on_timeout(*, timeout: float) -> None:
+        if worker.is_cancelled:
+            raise OSError("read after cancellation")
+        worker.is_cancelled = True
+        raise TimeoutError
+
+    connection.recv.side_effect = cancel_on_timeout
+    with (
+        patch("textual.worker.get_current_worker", return_value=worker),
+        patch("provide.uterm.cli._watch_app.connect", return_value=connection),
+        patch.object(app, "call_from_thread") as notify,
+    ):
+        unwrap(WatchApp._connect_ws)(app)
+
+    connection.recv.assert_called_once_with(timeout=1)
+    connection.__exit__.assert_called_once_with(None, None, None)
+    assert not app._connected
+    notify.assert_called_once_with(app._update_status)
 
 
 async def _status_bar(app: WatchApp, until: str) -> str:

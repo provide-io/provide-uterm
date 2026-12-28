@@ -10,7 +10,7 @@ from base64 import b64decode
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from textual import on, work
+from textual import on, work, worker
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -206,33 +206,34 @@ class WatchApp(App[None]):
         self._connect_ws()
 
     @work(thread=True)
-    def _connect_ws(self) -> None:  # pragma: no cover — requires real WebSocket server
+    def _connect_ws(self) -> None:
+        current = worker.get_current_worker()
         ws = None
         try:
-            ws = connect(
+            with connect(
                 self._ws_url,
                 max_size=self._max_message_bytes,
                 compression=None,
                 additional_headers=self._headers or None,
                 create_connection=NoRedirectSyncConnection,
-            )
-            self._connected = True
-            self.call_from_thread(self._update_status)
-            frames = HttpFrames()
-            while True:
-                try:
-                    msg = ws.recv(timeout=1)
-                except TimeoutError:
-                    continue
-                if isinstance(msg, str):
-                    for frame in frames.read(msg):
-                        self.call_from_thread(self._handle_frame, frame)
+            ) as ws:
+                self._connected = True
+                self.call_from_thread(self._update_status)
+                frames = HttpFrames()
+                while not current.is_cancelled:
+                    try:
+                        msg = ws.recv(timeout=1)
+                    except TimeoutError:
+                        continue
+                    if isinstance(msg, str):
+                        for frame in frames.read(msg):
+                            self.call_from_thread(self._handle_frame, frame)
         except InvalidStatus as exc:
             self._ended_because = why_refused(exc)
-            self.call_from_thread(self._update_status)
         except Exception:
-            self._connected = False
             self._ended_because = "" if ws is None else why_ended(ws)
+        self._connected = False
+        if not current.is_cancelled:
             self.call_from_thread(self._update_status)
 
     def _handle_frame(self, frame: dict[str, Any]) -> None:
