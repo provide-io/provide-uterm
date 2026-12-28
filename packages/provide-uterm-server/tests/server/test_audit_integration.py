@@ -161,19 +161,21 @@ class TestAuditEventChainHook:
         assert record["detail"] == {"a": 1}
 
     def test_append_failure_does_not_propagate(self, tmp_path: Path) -> None:
+        spec = Path(__file__).resolve().parents[4] / "spec/hosted_diagnostics.json"
+        data = json.loads(spec.read_text(encoding="utf-8"))
         chain = AuditChain(tmp_path / "audit.log")
         configure_audit_chain(chain)
 
         with (
-            patch.object(chain, "append", side_effect=OSError("disk full")),
+            patch.object(chain, "append", side_effect=OSError(data["error_detail"])),
             patch("provide.uterm.server.audit._audit_log") as mock_log,
         ):
             # Must NOT raise even though the append blew up.
-            audit_event("x.fail", principal="p")
+            audit_event(data["marker"], principal="p")
 
         mock_log.info.assert_called_once()
-        mock_log.warning.assert_called_once()
-        assert "audit_chain_append_failed" in mock_log.warning.call_args[0][0]
+        assert mock_log.info.call_args.kwargs["extra"]["action"] == data["marker"]
+        mock_log.warning.assert_called_once_with("audit_chain_append_failed", error_type="OSError")
 
     def test_no_append_when_chain_unset(self, tmp_path: Path) -> None:
         chain_file = tmp_path / "audit.log"

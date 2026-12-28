@@ -247,7 +247,7 @@ export class Bridge {
         await this.#hub.sendWorker(this.#sessionId, { type: "input", data, ts: this.#hub.wallNow() });
       }
     }
-    this.#hub.logger.info({ session_id: this.#sessionId }, "pam_tunnel_ended");
+    this.#hub.logger.info({}, "pam_tunnel_ended");
   }
 
   async #leave(): Promise<void> {

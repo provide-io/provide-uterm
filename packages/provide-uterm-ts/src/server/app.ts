@@ -301,7 +301,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   async function open(request: Request, clientAddress?: string): Promise<Response | SocketHandler> {
     const url = new URL(request.url);
     if (!origins.admits(request.headers, url.protocol === "https:")) {
-      logger.warn({ origin: request.headers.get("origin") }, "websocket_origin_rejected");
+      logger.warn({}, "websocket_origin_rejected");
       return refusal(403, "origin not allowed");
     }
     const known = await upgradeCaller(services, { headers: request.headers, clientAddress }, url.pathname);

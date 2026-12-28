@@ -165,11 +165,7 @@ class LocalIdentityProvider(IdentityProvider):
             if trusted:
                 source = self._connection_source_ip(connection)
                 if source not in trusted:
-                    logger.warning(
-                        "header_auth_rejected_untrusted_source source=%s trusted=%s",
-                        source,
-                        sorted(trusted),
-                    )
+                    logger.warning("header_auth_rejected_untrusted_source")
                     audit_event(
                         "auth.failure",
                         detail={"method": "header", "reason": "untrusted_source", "source_ip": source},

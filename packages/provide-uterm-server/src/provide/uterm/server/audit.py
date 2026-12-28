@@ -114,5 +114,5 @@ def audit_event(
                 source_ip=source_ip,
                 detail=detail or {},
             )
-        except Exception:
-            _audit_log.warning("audit_chain_append_failed action=%s", action)
+        except Exception as exc:
+            _audit_log.warning("audit_chain_append_failed", error_type=type(exc).__name__)

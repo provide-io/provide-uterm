@@ -160,7 +160,7 @@ describe("a terminal on the relay", () => {
     await end(made);
     await closed;
     await vi.waitFor(() => expect(viewers(made.server)).toBe(0));
-    expect(made.log.events("pam_tunnel_ended")).toEqual([{ session_id: "one" }]);
+    expect(made.log.events("pam_tunnel_ended")).toEqual([{}]);
     // It has ended already.
     await made.bridge.stop();
   });

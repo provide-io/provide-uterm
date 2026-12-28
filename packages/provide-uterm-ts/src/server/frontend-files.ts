@@ -49,7 +49,7 @@ export function readBuild(directory: string | undefined, logger: Logger): Fronte
     try {
       return path === undefined ? undefined : JSON.parse(readFileSync(path, "utf8"));
     } catch (error) {
-      logger.warn({ path, error: diagnosticCode(error) }, "frontend_manifest_unreadable");
+      logger.warn({ error: diagnosticCode(error) }, "frontend_manifest_unreadable");
       return undefined;
     }
   };

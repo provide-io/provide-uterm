@@ -73,7 +73,7 @@ public sealed partial class AuditTrail
         }
         catch (Exception error)
         {
-            OnLog("error", $"audit_chain_append_failed action={action} error={error.Message}");
+            OnLog("error", $"audit_chain_append_failed error={error.GetType().Name}");
         }
     }
 
@@ -139,7 +139,7 @@ public sealed partial class AuditTrail
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            OnLog("warn", $"audit_chain_not_mended error={error.Message}");
+            OnLog("warn", $"audit_chain_not_mended error={error.GetType().Name}");
         }
 
         return torn;
@@ -159,7 +159,7 @@ public sealed partial class AuditTrail
         }
         catch (Exception error)
         {
-            OnLog("error", $"audit_head_checkpoint_error error={error.Message}");
+            OnLog("error", $"audit_head_checkpoint_error error={error.GetType().Name}");
         }
     }
 }

@@ -190,7 +190,7 @@ describe("the fleet on disk", () => {
       h: "stopped",
     });
     expect(next.agents.get("a")).toMatchObject({ config: "c.yaml", level: 3 });
-    expect(events("agents_loaded_from_state")).toMatchObject([{ count: 8, desired_agents: 3, swarm_paused: true }]);
+    expect(events("agents_loaded_from_state")).toEqual([{ count: 8, desired_agents: 3, swarm_paused: true }]);
   });
 
   it("is written nowhere without a place for it", () => {
@@ -209,7 +209,7 @@ describe("the fleet on disk", () => {
     writeFileSync(join(directory, "file"), "");
     const { fleet: other, events: said } = setUp({}, {}, { state_file: join(directory, "file", "below.json") });
     other.save();
-    expect(said("state_save_failed")).toHaveLength(1);
+    expect(said("state_save_failed")).toEqual([{ error: expect.stringMatching(/^(ENOTDIR|Error)$/) }]);
     expect(existsSync(join(directory, "none.json"))).toBe(false);
   });
 

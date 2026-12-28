@@ -87,7 +87,7 @@ export function isCaptureSocketAllowed(socketPath: string, settings: CaptureSock
   if (real !== undefined && trusted !== undefined && isBelow(real, trusted)) {
     return true;
   }
-  logger.warn({ socket: socketPath, directory }, "pam_capture_socket_confined");
+  logger.warn({}, "pam_capture_socket_confined");
   return false;
 }
 
@@ -114,13 +114,13 @@ export async function restoreCaptureSessions(
     const { session_id: sessionId, connector_config: connector } = record.definition;
     const socketPath = String(connector.socket_path ?? "");
     if (!isCaptureSocketAllowed(socketPath, config.pam as CaptureSocketSettings, logger)) {
-      logger.warn({ session_id: sessionId, reason: "socket_not_confined" }, "capture_state_restore_refused");
+      logger.warn({ reason: "socket_not_confined" }, "capture_state_restore_refused");
       await captureState.endRecord(record);
     } else if (!isAlive(sessionId)) {
-      logger.info({ session_id: sessionId }, "capture_state_login_gone");
+      logger.info({}, "capture_state_login_gone");
       await captureState.endRecord(record);
     } else if (sessions.adopt(record)) {
-      logger.info({ session_id: sessionId }, "capture_state_restored");
+      logger.info({}, "capture_state_restored");
     }
   }
 }

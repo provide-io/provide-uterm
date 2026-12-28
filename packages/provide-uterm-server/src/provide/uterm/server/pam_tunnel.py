@@ -91,7 +91,7 @@ class PamTunnelBridge:
         if registered["worker_online"]:
             await self._ask_for_screen(outbox.socket)
         self._typing = asyncio.create_task(self._type())
-        logger.info("pam_tunnel_started session_id=%s", self._session_id)
+        logger.info("pam_tunnel_started")
 
     async def stop(self) -> None:
         """End it, and give back what it held."""
@@ -150,5 +150,5 @@ class PamTunnelBridge:
                     typed = {"type": "input", "data": data, "ts": time.time()}
                     await self._hub.send_worker(self._session_id, typed)
         except Exception as exc:
-            logger.warning("pam_tunnel_ended session_id=%s error=%s", self._session_id, type(exc).__name__)
+            logger.warning("pam_tunnel_ended", error_type=type(exc).__name__)
         await self._leave()

@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Provide.Telemetry;
+using Provide.Uterm.Audit;
+using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Manager;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerConfig;
@@ -92,6 +94,48 @@ public sealed class TelemetryPrivacyTests
                 Assert.Contains(expected, record);
             Assert.DoesNotContain(Canary, record);
         }
+    }
+
+    [Fact]
+    public async Task Audit_append_diagnostics_omit_action_and_path_while_audit_records_keep_context()
+    {
+        using var fixture = await ReadSpecAsync("hosted_diagnostics.json");
+        var marker = fixture.RootElement.GetProperty("marker").GetString()!;
+        var message = fixture.RootElement.GetProperty("error_detail").GetString()!;
+        var action = $"session.{marker}";
+        var detail = new Dictionary<string, object?> { ["note"] = message };
+        var actions = new List<IReadOnlyDictionary<string, object?>>();
+        var trail = new AuditTrail { OnAction = actions.Add };
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var directory = Path.Combine(root.FullName, marker);
+            var path = Path.Combine(directory, "audit.log");
+            await trail.ResumeAsync(path, new MemoryEngine());
+            var diagnostic = await CaptureAsync(() =>
+            {
+                trail.Record(action, principal: marker, detail: detail);
+                return Task.CompletedTask;
+            });
+            var attributed = Assert.Single(actions);
+            Assert.Equal(action, attributed["action"]);
+            Assert.Equal(marker, attributed["principal"]);
+            Assert.Equal(message, Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(attributed["detail"])["note"]);
+
+            Directory.CreateDirectory(directory);
+            trail.Record(action, principal: marker, detail: detail);
+            Assert.True(AuditChain.VerifyAuditLog(path).Ok);
+            var saved = System.Text.Json.JsonElement.Parse(await File.ReadAllTextAsync(path));
+            Assert.Equal(action, saved.GetProperty("action").GetString());
+            Assert.Equal(marker, saved.GetProperty("principal").GetString());
+            Assert.Equal(message, saved.GetProperty("detail").GetProperty("note").GetString());
+
+            Assert.Contains("audit_chain_append_failed", diagnostic);
+            Assert.Contains(nameof(DirectoryNotFoundException), diagnostic);
+            Assert.DoesNotContain(marker, diagnostic);
+            Assert.DoesNotContain(message, diagnostic);
+        }
+        finally { root.Delete(true); }
     }
 
     [Fact]

@@ -374,7 +374,7 @@ class _SessionRuntimeIoMixin:
         # encoding — both skip the CORS preflight) cannot deliver a parseable body.
         content_type = str(request.headers.get("Content-Type") or "").lower()
         if "application/json" not in content_type:
-            logger.warning("request_json: rejected non-JSON content-type %r", content_type)
+            logger.warning("request_json_rejected_content_type")
             return {}
 
         body = await read_text(request)

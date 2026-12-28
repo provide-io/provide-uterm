@@ -5,7 +5,6 @@
 
 /** What the server keeps across a restart: it says so, and clears away what is out of date. */
 
-import { databasePath } from "../controlplane/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { every } from "./background.ts";
 import { type AppServices, type ServerFeature, settingsOf } from "./feature.ts";
@@ -60,9 +59,7 @@ function durability(app: AppServices): Record<string, unknown> {
 function announce(app: AppServices): void {
   const logger = app.logger ?? getLogger("provide.uterm.server");
   if (app.controlPlane.backend === "sqlite") {
-    // Never the URL, which may hold a password: this is the file, or is refused.
-    const file = databasePath(settingsOf<{ database_url: string }>(app, "control_plane").database_url);
-    logger.info({ backend: "sqlite", file }, "server_durability");
+    logger.info({ backend: "sqlite" }, "server_durability");
     return;
   }
   logger.warn({ backend: "memory", reason: "nothing of its state is there after a restart" }, "server_durability");

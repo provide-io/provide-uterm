@@ -111,7 +111,7 @@ export class LocalIdentity implements IdentityProvider {
     const { auth, audit, logger } = this.#options;
     // Startup refuses a server that others can reach and that trusts no proxy.
     if (this.#trusted.size > 0 && !this.#trusted.has(comparable(clientAddress))) {
-      logger.warn({ source: clientAddress, trusted: [...this.#trusted] }, "header_auth_rejected_untrusted_source");
+      logger.warn({ trusted_proxy_count: this.#trusted.size }, "header_auth_rejected_untrusted_source");
       const detail = { method: "header", reason: "untrusted_source", source_ip: clientAddress };
       audit.record({ action: "auth.failure", detail });
       return anonymousPrincipal();

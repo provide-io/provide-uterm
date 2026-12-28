@@ -233,8 +233,7 @@ export class CaptureStateStore {
       await writePrivateFile(directory, `${sessionId}.json`, content);
       return true;
     } catch (error) {
-      const why = diagnosticCode(error);
-      this.#logger.warn({ session_id: sessionId, error: why }, "capture_state_write_failed");
+      this.#logger.warn({ error: diagnosticCode(error) }, "capture_state_write_failed");
       return false;
     }
   }
@@ -271,7 +270,7 @@ export class CaptureStateStore {
     try {
       rmSync(join(directory, name), { force: true });
     } catch (error) {
-      this.#logger.warn({ path: join(directory, name), error: diagnosticCode(error) }, "capture_state_remove_failed");
+      this.#logger.warn({ error: diagnosticCode(error) }, "capture_state_remove_failed");
     }
   }
 
@@ -280,8 +279,7 @@ export class CaptureStateStore {
     try {
       return isPrivateDirectory(directory) ? readdirSync(directory).sort() : [];
     } catch (error) {
-      const why = diagnosticCode(error);
-      this.#logger.warn({ path: directory, error: why }, "capture_state_dir_ignored");
+      this.#logger.warn({ error: diagnosticCode(error) }, "capture_state_dir_ignored");
       return [];
     }
   }
@@ -292,11 +290,11 @@ export class CaptureStateStore {
       const { record, ignoredKeys } = parseRecord(await readPrivateFile(path), sessionId, kind);
       if (ignoredKeys.length > 0) {
         // A newer build of the same format wrote it, which is no fault.
-        this.#logger.info({ path, keys: ignoredKeys }, "capture_state_keys_ignored");
+        this.#logger.info({ count: ignoredKeys.length }, "capture_state_keys_ignored");
       }
       return record;
     } catch (error) {
-      this.#logger.warn({ path, error: diagnosticCode(error) }, "capture_state_file_ignored");
+      this.#logger.warn({ error: diagnosticCode(error) }, "capture_state_file_ignored");
       return undefined;
     }
   }

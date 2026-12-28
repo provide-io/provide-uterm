@@ -60,8 +60,8 @@ export class LoginSessions {
 
   /** Do what an event asks for, after what the ones before it of the same login did. */
   handle(event: PamEvent): Promise<void> {
-    const { username, tty, pid, mode } = event;
-    this.#app.hub.logger.info({ event: event.event, username, tty, pid, mode }, "pam_event");
+    // Login session IDs also contain the account name and process ID.
+    this.#app.hub.logger.info({ event: event.event, mode: event.mode }, "pam_event");
     return event.event === "open" ? this.#open(event, false) : this.#close(event);
   }
 
@@ -152,7 +152,7 @@ export class LoginSessions {
       this.#bridges.delete(sessionId);
       await bridge?.stop();
       await this.#app.sessions.remove(sessionId);
-      this.#app.hub.logger.info({ session_id: sessionId }, "pam_session_closed");
+      this.#app.hub.logger.info({}, "pam_session_closed");
     });
   }
 
@@ -171,10 +171,10 @@ export class LoginSessions {
         tenant_id: this.#pam.tenant_id,
       });
     } catch (error) {
-      logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "pam_session_create_failed");
+      logger.warn({ error: diagnosticCode(error) }, "pam_session_create_failed");
       return false;
     }
-    logger.info({ session_id: sessionId }, "pam_session_created");
+    logger.info({}, "pam_session_created");
     return true;
   }
 
@@ -198,7 +198,7 @@ export class LoginSessions {
     }
     if (username !== userInfo().username) {
       const reason = "this server runs a session as its own account and no other";
-      this.#app.hub.logger.warn({ username, reason }, "pam_auto_session_refused");
+      this.#app.hub.logger.warn({ reason }, "pam_auto_session_refused");
       return undefined;
     }
     return {
@@ -230,11 +230,11 @@ export class LoginSessions {
     } catch (error) {
       // What else goes wrong is most likely that the login has ended meanwhile.
       const reason = error instanceof HookError ? error.reason : "not_changed";
-      hub.logger.warn({ session_id: sessionId, reason }, "pam_capture_owner_hook_failed");
+      hub.logger.warn({ reason }, "pam_capture_owner_hook_failed");
       hub.store.metric(HOOK_FAILED);
       return;
     }
-    hub.logger.info({ session_id: sessionId }, "pam_capture_owner_hook_resolved");
+    hub.logger.info({}, "pam_capture_owner_hook_resolved");
     hub.store.metric(HOOK_SUCCEEDED);
   }
 
@@ -243,7 +243,7 @@ export class LoginSessions {
     try {
       bridge = await relay.bridge(sessionId, name, writable);
     } catch (error) {
-      this.#app.hub.logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "pam_tunnel_start_failed");
+      this.#app.hub.logger.warn({ error: diagnosticCode(error) }, "pam_tunnel_start_failed");
       return;
     }
     if (this.#over.signal.aborted || !this.#logins.has(event, sessionId)) {
@@ -270,10 +270,10 @@ export async function serveLogins(app: AppServices): Promise<Stop> {
   try {
     deaf = await listenForLogins(path, (event) => logins.handle(event), logger);
   } catch (error) {
-    logger.error({ socket: path, error: diagnosticCode(error) }, "pam_integration_failed");
+    logger.error({ error: diagnosticCode(error) }, "pam_integration_failed");
     return nothing;
   }
-  logger.info({ socket: path }, "pam_integration_started");
+  logger.info({}, "pam_integration_started");
   // Listening already, so that no login falls between the two.
   await logins.adopt();
   return async () => {

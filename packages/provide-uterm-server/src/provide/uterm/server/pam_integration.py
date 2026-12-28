@@ -305,14 +305,7 @@ async def run_pam_integration(
 
     async def handle(event: PamEvent) -> None:
         ev = event
-        logger.info(
-            "pam_event event=%s username=%s tty=%s pid=%d mode=%s",
-            ev.event,
-            ev.username,
-            ev.tty,
-            ev.pid,
-            ev.mode,
-        )
+        logger.info("pam_event", action=ev.event, mode=ev.mode)
         if ev.event == "open":
             await _on_open(
                 ev,
@@ -330,12 +323,7 @@ async def run_pam_integration(
 
     listener = PamNotifyListener(pam_cfg.notify_socket, require_peer_uids=pam_cfg.require_peer_uids)
     await listener.start(handle)
-    logger.info(
-        "pam_integration started socket=%s mode=%s auto_session=%s",
-        pam_cfg.notify_socket,
-        pam_cfg.mode,
-        pam_cfg.auto_session,
-    )
+    logger.info("pam_integration_started", mode=pam_cfg.mode, auto_session=pam_cfg.auto_session)
     try:
         await asyncio.get_event_loop().create_future()  # wait until cancelled
     except asyncio.CancelledError:
@@ -346,7 +334,7 @@ async def run_pam_integration(
         for bridge in _bridges.values():
             await _stop_bridge(bridge)
         _bridges.clear()
-        logger.info("pam_integration stopped")
+        logger.info("pam_integration_stopped")
 
 
 async def _on_open(
@@ -420,7 +408,7 @@ async def _on_open(
             try:
                 await bridge.start()
             except Exception as exc:
-                logger.warning("pam_tunnel_start_failed session_id=%s error=%s", session_id, type(exc).__name__)
+                logger.warning("pam_tunnel_start_failed", error_type=type(exc).__name__)
                 await _stop_bridge(bridge)
                 return True
             if instances is not None and instances.get(_login_key(ev)) != session_id:
@@ -434,7 +422,7 @@ async def _stop_bridge(bridge: PamTunnelBridge) -> None:
     try:
         await bridge.stop()
     except Exception as exc:
-        logger.debug("pam_bridge_stop_failed error=%s", type(exc).__name__)
+        logger.debug("pam_bridge_stop_failed", error_type=type(exc).__name__)
 
 
 async def _on_close(
@@ -471,9 +459,9 @@ async def _on_close(
 
     try:
         await registry.delete_session(session_id)
-        logger.info("pam_session_deleted session_id=%s", session_id)
+        logger.info("pam_session_deleted")
     except Exception as exc:
-        logger.debug("pam_session_delete_failed session_id=%s error=%s", session_id, type(exc).__name__)
+        logger.debug("pam_session_delete_failed", error_type=type(exc).__name__)
 
 
 # ── notify mode ───────────────────────────────────────────────────────────────
@@ -606,9 +594,8 @@ async def _resolve_owner_via_hook(
     visibility are patched in-place. On failure the session stays ownerless
     and the existing admin routes are the fallback.
 
-    Failures are counted via ``on_metric`` (``pam_capture_owner_hook_failed_total``)
-    and logged at warning: ``pam_capture_owner_hook_failed session_id=...
-    reason=<one word>``. The reason never quotes the response body.
+    Failures count toward ``pam_capture_owner_hook_failed_total`` and emit
+    a warning with the reason or exception type.
 
     ``adopted`` is True when the session was created from the startup
     login-record scan (Decision 3). The hook is told so it can distinguish a
@@ -634,22 +621,14 @@ async def _resolve_owner_via_hook(
             egress_proxy_url=egress_proxy_url,
         )
     except HookError as exc:
-        logger.warning(
-            "pam_capture_owner_hook_failed session_id=%s reason=%s",
-            session_id,
-            exc.reason,
-        )
+        logger.warning("pam_capture_owner_hook_failed", reason=exc.reason)
         if on_metric is not None:
             on_metric("pam_capture_owner_hook_failed_total", 1)
         return
     except Exception as exc:
         # An unexpected error (not a HookError) — log it but don't crash the
         # task. The session stays ownerless.
-        logger.warning(
-            "pam_capture_owner_hook_failed session_id=%s reason=unexpected error=%s",
-            session_id,
-            type(exc).__name__,
-        )
+        logger.warning("pam_capture_owner_hook_failed", reason="unexpected", error_type=type(exc).__name__)
         if on_metric is not None:
             on_metric("pam_capture_owner_hook_failed_total", 1)
         return
@@ -666,22 +645,14 @@ async def _resolve_owner_via_hook(
         return
     try:
         await registry.update_session(session_id, patch, allow_owner_change=True)
-        logger.info(
-            "pam_capture_owner_hook_resolved session_id=%s owner=%s",
-            session_id,
-            answer.owner,
-        )
+        logger.info("pam_capture_owner_hook_resolved")
         if on_metric is not None:
             on_metric("pam_capture_owner_hook_success_total", 1)
     except Exception as exc:
         # The session may have already closed (the login ended within the
         # hook's timeout window). PATCH /api/previous-sessions/{id} is the
         # fallback for that case, but here we just log and move on.
-        logger.warning(
-            "pam_capture_owner_hook_patch_failed session_id=%s error=%s",
-            session_id,
-            type(exc).__name__,
-        )
+        logger.warning("pam_capture_owner_hook_patch_failed", error_type=type(exc).__name__)
         if on_metric is not None:
             on_metric("pam_capture_owner_hook_failed_total", 1)
 
@@ -710,17 +681,10 @@ def capture_socket_allowed(capture_socket: str, pam_cfg: PamConfig) -> bool:
         # both false-matches /run/evil against /run/uterm and assumes "/"
         # as the separator, breaking on Windows.
         if not resolved.is_relative_to(trusted):
-            logger.warning(
-                "pam_capture_socket_confined socket=%r is outside trusted dir=%r — session NOT created",
-                capture_socket,
-                base_dir,
-            )
+            logger.warning("pam_capture_socket_confined", reason="outside_trusted_directory")
             return False
     except Exception:
-        logger.warning(
-            "pam_capture_socket_confined failed to resolve socket=%r — session NOT created",
-            capture_socket,
-        )
+        logger.warning("pam_capture_socket_confined", reason="resolve_failed")
         return False
     return True
 
@@ -729,11 +693,10 @@ def capture_socket_allowed(capture_socket: str, pam_cfg: PamConfig) -> bool:
 
 
 async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) -> bool:
-    session_id = str(payload.get("session_id", ""))
     try:
         await registry.create_session(payload)
     except Exception as exc:
-        logger.warning("pam_session_create_failed session_id=%s error=%s", session_id, type(exc).__name__)
+        logger.warning("pam_session_create_failed", error_type=type(exc).__name__)
         return False
-    logger.info("pam_session_created session_id=%s", session_id)
+    logger.info("pam_session_created")
     return True

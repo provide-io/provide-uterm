@@ -43,7 +43,7 @@ describe("the file of samples", () => {
     file.write({ second: 1 });
     expect(readdirSync(directory).sort()).toEqual([`${NAME}_1.jsonl`, `${NAME}_2.jsonl`, `${NAME}_3.jsonl`]);
     expect(readFileSync(join(directory, `${NAME}_1.jsonl`), "utf8")).toBe("old");
-    expect(events("timeseries_rotated")).toHaveLength(2);
+    expect(events("timeseries_rotated")).toEqual([{}, {}]);
     expect(file.read(1)).toBeUndefined();
   });
 
@@ -69,7 +69,7 @@ describe("the file of samples", () => {
       "swarm_timeseries_b.jsonl",
       leadsNowhere,
     ]);
-    expect(events("timeseries_cleanup")).toEqual([{ path: join(directory, "swarm_timeseries_a.jsonl") }]);
+    expect(events("timeseries_cleanup")).toEqual([{}]);
   });
 
   it("goes without a sample it cannot write, and has none to give that cannot be read", () => {

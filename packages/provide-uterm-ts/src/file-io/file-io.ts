@@ -120,7 +120,7 @@ export function keepPrivate(path: string, logger: Logger = getLogger("provide.ut
     try {
       chmodSync(path, 0o600);
     } catch (error) {
-      logger.warn({ path, error: diagnosticCode(error) }, "others_may_use_private_file");
+      logger.warn({ error: diagnosticCode(error) }, "others_may_use_private_file");
     }
   }
 }

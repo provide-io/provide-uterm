@@ -336,8 +336,8 @@ class TestResolveOwnerViaHook:
 @pytest.mark.parametrize(
     ("asked", "patched", "message"),
     [
-        (RuntimeError("no answer"), None, "pam_capture_owner_hook_failed session_id=%s reason=unexpected error=%s"),
-        (None, KeyError("gone"), "pam_capture_owner_hook_patch_failed session_id=%s error=%s"),
+        (RuntimeError("no answer"), None, "pam_capture_owner_hook_failed"),
+        (None, KeyError("gone"), "pam_capture_owner_hook_patch_failed"),
     ],
 )
 async def test_a_failure_is_logged_when_nothing_counts_it(
@@ -354,4 +354,5 @@ async def test_a_failure_is_logged_when_nothing_counts_it(
 
     await _resolve_owner_via_hook(_make_event(), _make_cfg(), registry, "s1")
 
-    logger.warning.assert_called_once_with(message, "s1", type(asked or patched).__name__)
+    fields = {"reason": "unexpected"} if asked else {}
+    logger.warning.assert_called_once_with(message, error_type=type(asked or patched).__name__, **fields)

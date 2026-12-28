@@ -112,7 +112,7 @@ describe("what is recorded", () => {
       {
         level: "warn",
         event: "recording_webhook_write_failed",
-        fields: { session_id: "s1", action: "end", url: "https://***@rec.example/in", error },
+        fields: { session_id: "s1", action: "end", error },
       },
     ]);
     expect(lost).toEqual(["recording_webhook_writes_lost_total"]);
@@ -265,7 +265,7 @@ describe("what is asked back", () => {
       {
         level: "warn",
         event: "recording_webhook_read_failed",
-        fields: { session_id: "s1", url: "https://***@rec.example/in", error: "HTTP 201" },
+        fields: { session_id: "s1", error: "HTTP 201" },
       },
     ]);
     expect(lost).toEqual([]);

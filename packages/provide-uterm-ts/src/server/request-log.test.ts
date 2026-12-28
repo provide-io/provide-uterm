@@ -32,18 +32,18 @@ it.each([
   expect(metric.mock.calls.flat()).toEqual(["http_requests_total", ...counted]);
 });
 
-it.each([":", "%3A"])("shows a part of a key's fingerprint in a path: SHA256%s", async (colon) => {
+it.each([":", "%3A"])("omits the whole path when no route template is available: SHA256%s", async (colon) => {
   const [shown, hidden] = [`SHA256${colon}${"a/B+%2F%2b0Z".repeat(4)}`, "%2Fbcdefghi+/"];
   const request = new Request(`http://localhost/api/ssh-keys/${shown}${hidden}`);
   await loggedRequest(request, async () => new Response(), { store: { metric } } as never, logger as never);
-  expect(logger.info.mock.calls[0]?.[0].path).toBe(`/api/ssh-keys/${shown}...`);
+  expect(logger.info.mock.calls[0]?.[0].path).toBe("unmatched");
 });
 
 it("says how long the answer took, in hundredths of a millisecond", async () => {
   vi.spyOn(performance, "now").mockReturnValueOnce(1000).mockReturnValueOnce(1012.3456);
   await answered(async () => new Response());
   expect(logger.info).toHaveBeenCalledExactlyOnceWith(
-    { request_id: expect.any(String), method: "GET", path: "/a%20b", status: 200, duration_ms: 12.35 },
+    { method: "GET", path: "unmatched", status: 200, duration_ms: 12.35 },
     "http_request",
   );
 });

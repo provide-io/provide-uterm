@@ -5,15 +5,52 @@ package diagnostics
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 type secretValuer struct{ called *bool }
 
 func (v secretValuer) LogValue() slog.Value { *v.called = true; return slog.StringValue("privateLazy") }
+
+func TestHostedDiagnostics(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "hosted_diagnostics.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Marker string
+		Proxy  string
+		Detail string `json:"error_detail"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	logger := Protect(slog.New(slog.NewJSONHandler(&out, nil)))
+	logger.Info("http_request", "request_id", fixture.Marker, "trusted", []string{fixture.Proxy}, "status", 200)
+	logger.Warn("audit_chain_append_failed", "action", fixture.Marker, "error", errors.New(fixture.Detail))
+	for _, value := range []string{fixture.Marker, fixture.Proxy, fixture.Detail} {
+		if strings.Contains(out.String(), value) {
+			t.Fatal("diagnostic included a private field")
+		}
+	}
+	records := json.NewDecoder(&out)
+	var request, failure map[string]any
+	if records.Decode(&request) != nil || request["msg"] != "http_request" || request["status"] != float64(200) {
+		t.Fatal("missing request outcome")
+	}
+	if records.Decode(&failure) != nil || failure["msg"] != "audit_chain_append_failed" || failure["failed"] != true {
+		t.Fatal("missing audit failure")
+	}
+}
 
 func TestProtect(t *testing.T) {
 	if Protect(nil) == nil {

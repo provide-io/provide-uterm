@@ -111,7 +111,7 @@ export async function recordedLogins(
   } catch (error) {
     // Without a directory nobody has logged in yet.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      logger.warn({ directory, reason: reasonOf(error) }, "pam_capture_adopt_skipped");
+      logger.warn({ reason: reasonOf(error) }, "pam_capture_adopt_skipped");
     }
     return [];
   }
@@ -125,12 +125,12 @@ export async function recordedLogins(
     try {
       const login = loginIn(await contentOf(path, owners.record), directory, pid, startTicks);
       if (login === undefined) {
-        logger.debug({ path, reason: "login_ended" }, "pam_capture_adopt_skipped");
+        logger.debug({ reason: "login_ended" }, "pam_capture_adopt_skipped");
       } else {
         logins.push(login);
       }
     } catch (error) {
-      logger.warn({ path, reason: reasonOf(error) }, "pam_capture_adopt_skipped");
+      logger.warn({ reason: reasonOf(error) }, "pam_capture_adopt_skipped");
     }
   }
   return logins;

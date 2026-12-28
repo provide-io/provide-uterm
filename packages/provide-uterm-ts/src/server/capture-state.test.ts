@@ -106,7 +106,7 @@ describe("a login that outlives the server", () => {
     const second = await up();
     const { body } = await ask(second, "GET", `/api/sessions/${ID}`);
     expect(body).toMatchObject({ owner: "ann:1", input_mode: "hijack", lifecycle_state: "running" });
-    expect(log.events("capture_state_restored")).toEqual([{ session_id: ID }]);
+    expect(log.events("capture_state_restored")).toEqual([{}]);
     const drawn = await ask(second, "GET", `/api/sessions/${ID}/snapshot`);
     expect(drawn.body.screen).toContain("row 29");
     // The program goes on where it was.
@@ -155,7 +155,7 @@ describe("a login that is gone at the start", () => {
     expect((await ask(second, "GET", `/api/sessions/${ID}`)).status).toBe(404);
     const { body } = await ask(second, "GET", "/api/previous-sessions");
     expect(body.sessions).toEqual([expect.objectContaining({ id: ID, ended_at: savedAt })]);
-    expect(log.events("capture_state_login_gone")).toEqual([{ session_id: ID }]);
+    expect(log.events("capture_state_login_gone")).toEqual([{}]);
   });
 
   it("is taken for gone when its socket is not where they are confined to", async () => {
@@ -167,10 +167,7 @@ describe("a login that is gone at the start", () => {
     const kept = file("live");
     const second = await up({ pam: { capture_socket_dir: join(home, "other") } });
     expect((await ask(second, "GET", `/api/sessions/${ID}`)).status).toBe(404);
-    expect(log.events("capture_state_restore_refused").at(-1)).toEqual({
-      session_id: ID,
-      reason: "socket_not_confined",
-    });
+    expect(log.events("capture_state_restore_refused").at(-1)).toEqual({ reason: "socket_not_confined" });
     await down(second);
     // One that says none is nowhere.
     const path = join(home, "state", "live", `${ID}.json`);
@@ -275,10 +272,7 @@ describe("where a capture socket may be", () => {
       expect(allowed(path, inside), path).toBe(false);
     }
     expect(allowed(join(outside, "a.sock"), null, join(inside, "n.sock"))).toBe(false);
-    expect(log.events("pam_capture_socket_confined").at(-1)).toEqual({
-      socket: join(outside, "a.sock"),
-      directory: inside,
-    });
+    expect(log.events("pam_capture_socket_confined").at(-1)).toEqual({});
   });
 
   it("is anywhere when nothing confines them, and nowhere when that cannot be told", () => {

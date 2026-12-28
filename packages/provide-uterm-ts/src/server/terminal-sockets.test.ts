@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { encodeJwt } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { FakeSocket, known, settled } from "../testing/socket-harness.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { terminalStanding } from "./session-access.ts";
@@ -58,10 +59,13 @@ async function ask(server: BootstrappedServer, path: string, headers: Record<str
 
 describe("an upgrade", () => {
   it("asks which page, then who, and only then for what", async () => {
+    const lines = sdkLogs();
     const server = serve();
     const foreign = { Origin: "https://evil.example", Host: "127.0.0.1" };
     const anybody = await ask(server, "/ws/nothing", foreign);
     expect([anybody.status, anybody.body]).toEqual([403, { detail: "origin not allowed" }]);
+    expect(lines.filter(({ message }) => message === "websocket_origin_rejected")).toHaveLength(1);
+    expect(JSON.stringify(lines)).not.toContain(foreign.Origin);
     const nobody = await ask(server, "/ws/nothing", {});
     expect([nobody.status, nobody.body]).toEqual([401, { detail: "authentication required" }]);
     expect(nobody.headers?.get("WWW-Authenticate")).toBe("Bearer");

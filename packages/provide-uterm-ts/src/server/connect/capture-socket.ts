@@ -64,7 +64,7 @@ export class CaptureSocket {
       }
     });
     if (ended === "frame-too-large") {
-      this.#logger.warn({ path: this.#path }, "capture_frame_too_large");
+      this.#logger.warn({}, "capture_frame_too_large");
     }
     socket.destroy();
   }

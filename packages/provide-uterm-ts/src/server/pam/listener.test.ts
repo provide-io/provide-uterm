@@ -77,9 +77,7 @@ it("goes on after a line that is none, one that is too long, and one that could 
     ["warn", "pam_notify_oversized_line"],
     ["error", "pam_notify_handler_failed"],
   ]);
-  expect(log.events("pam_notify_handler_failed")).toEqual([
-    expect.objectContaining({ event: "open", username: "eve" }),
-  ]);
+  expect(log.events("pam_notify_handler_failed")).toEqual([{ event: "open", error: "Error" }]);
   expect(JSON.stringify(log.lines)).not.toContain("nonsense");
 });
 

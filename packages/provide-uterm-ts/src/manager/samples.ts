@@ -109,7 +109,7 @@ export class SampleFile implements TimeseriesSource {
       archived = this.path.replace(/\.jsonl$/, `_${this.#setAside}.jsonl`);
     } while (existsSync(archived));
     renameSync(this.path, archived);
-    this.#logger.info({ archived }, "timeseries_rotated");
+    this.#logger.info({}, "timeseries_rotated");
   }
 
   #deleteOlderThan(cutoff: number): void {
@@ -118,7 +118,7 @@ export class SampleFile implements TimeseriesSource {
       const modified = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Number.POSITIVE_INFINITY;
       if (path !== this.path && modified < cutoff * 1000) {
         rmSync(path, { force: true });
-        this.#logger.info({ path }, "timeseries_cleanup");
+        this.#logger.info({}, "timeseries_cleanup");
       }
     }
   }

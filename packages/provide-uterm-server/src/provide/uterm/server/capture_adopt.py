@@ -301,19 +301,14 @@ async def scan_login_records(
                 egress_proxy_url=egress_proxy_url,
             )
         except Exception as exc:
-            logger.warning(
-                "pam_capture_adopt_failed session_id=%s pid=%d error=%s",
-                session_id,
-                pid,
-                type(exc).__name__,
-            )
+            logger.warning("pam_capture_adopt_failed", error_type=type(exc).__name__)
             made = False
         # Without a session (the registry refused it, or its socket is bound
         # already) the login is not adopted, and the log says why by now. The
         # record is left in place; a restart tries it again.
         if made:
             adopted += 1
-            logger.info("pam_capture_adopted session_id=%s pid=%d", session_id, pid)
+            logger.info("pam_capture_adopted")
         else:
             skipped += 1
 

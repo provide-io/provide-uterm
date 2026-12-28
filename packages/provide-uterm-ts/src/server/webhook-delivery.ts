@@ -14,7 +14,6 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  displayUrl,
   type EgressRoute,
   type Resolver,
   WEBHOOK_DELIVERY_BLOCKED_TOTAL,
@@ -186,9 +185,9 @@ export class Courier {
   }
 }
 
-/** What the log calls a webhook: never by the credentials in its URL. */
-function said({ webhookId, url }: WebhookTarget): Item {
-  return { webhook_id: webhookId, url: displayUrl(url) };
+/** Identify deliveries by their assigned webhook ID. */
+function said({ webhookId }: WebhookTarget): Item {
+  return { webhook_id: webhookId };
 }
 
 function headersFor(body: string, timestamp: string, secret: string | undefined): Record<string, string> {

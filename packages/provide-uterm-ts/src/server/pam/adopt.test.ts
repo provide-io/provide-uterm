@@ -104,21 +104,24 @@ describe("which records are of a login that is open", () => {
       [1, "ada"],
       [2, "ada"],
     ]);
-    const said = Object.fromEntries(
-      lines.map(({ level, fields: { path, reason } }) => [/\d+(?=\.login)/.exec(String(path))?.[0], [level, reason]]),
-    );
-    expect(said).toEqual({
-      3: ["warn", "wrong_event"],
-      4: ["warn", "wrong_event"],
-      5: ["warn", "socket_mismatch"],
-      6: ["warn", "pid_mismatch"],
-      7: ["debug", "login_ended"],
-      8: ["debug", "login_ended"],
-      9: ["warn", "too_large"],
-      10: ["warn", "bad_json"],
-      100: ["debug", "login_ended"],
-      101: ["debug", "login_ended"],
+    const skipped = (reason: string) => ({
+      level: reason === "login_ended" ? "debug" : "warn",
+      event: "pam_capture_adopt_skipped",
+      fields: { reason },
     });
+    // Records are read in filename order (10, 100, 101, 3, ..., 9).
+    expect(lines).toEqual([
+      skipped("bad_json"),
+      skipped("login_ended"),
+      skipped("login_ended"),
+      skipped("wrong_event"),
+      skipped("wrong_event"),
+      skipped("socket_mismatch"),
+      skipped("pid_mismatch"),
+      skipped("login_ended"),
+      skipped("login_ended"),
+      skipped("too_large"),
+    ]);
   });
 
   it("takes one that is as long as it may be", async () => {
@@ -141,8 +144,8 @@ describe("which records are of a login that is open", () => {
     expect(await found(pathOf(directory, 1))).toEqual([]);
     expect(statSync(pathOf(directory, 1)).isFile()).toBe(true);
     expect(lines.map(({ fields }) => fields)).toEqual([
-      { path: pathOf(directory, 1), reason: "read_failed EACCES" },
-      { directory: pathOf(directory, 1), reason: "read_failed ENOTDIR" },
+      { reason: "read_failed EACCES" },
+      { reason: "read_failed ENOTDIR" },
     ]);
   });
 });

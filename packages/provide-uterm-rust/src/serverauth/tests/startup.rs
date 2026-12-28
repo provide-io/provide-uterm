@@ -14,6 +14,23 @@ use crate::serverconfig::{
 
 const PUBLIC: &str = "0.0.0.0";
 
+#[test]
+fn hosted_diagnostics_warn_about_header_mode_without_the_proxy_address() {
+    use crate::testlog::logged;
+
+    let data = std::fs::read_to_string("../../spec/hosted_diagnostics.json").unwrap();
+    let fixture: serde_json::Value = serde_json::from_str(&data).unwrap();
+    let proxy = fixture["proxy"].as_str().unwrap();
+    let mut header = config("header", PUBLIC);
+    header.auth.header_mode_acknowledged = true;
+    header.auth.trusted_proxy_ips = vec![proxy.to_owned()];
+    let event = "auth_mode=header: trusting";
+    let before = logged(event).len();
+    assert_eq!(refused(header), "ok");
+    assert!(logged(event).len() > before);
+    assert!(logged(proxy).is_empty());
+}
+
 fn config(mode: &str, host: &str) -> UtermServerConfig {
     let mut config = UtermServerConfig::default();
     config.server.host = host.to_owned();

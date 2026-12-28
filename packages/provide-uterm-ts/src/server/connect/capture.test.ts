@@ -311,9 +311,7 @@ it("ends a producer that claims too much, and hears the next", async () => {
   const header = Buffer.from([CHANNEL_STDOUT, 0, 0, 0, 0]);
   header.writeUInt32BE(MAX_CAPTURE_FRAME_BYTES + 1, 1);
   await produce(path, header).catch(() => undefined);
-  await vi.waitFor(() =>
-    expect(log.lines).toEqual([{ level: "warn", event: "capture_frame_too_large", fields: { path } }]),
-  );
+  await vi.waitFor(() => expect(log.lines).toEqual([{ level: "warn", event: "capture_frame_too_large", fields: {} }]));
   expect(await say(out("next"))).toEqual([{ type: "term", data: "next" }]);
 });
 

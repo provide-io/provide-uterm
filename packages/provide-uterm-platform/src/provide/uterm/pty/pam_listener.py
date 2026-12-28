@@ -120,7 +120,7 @@ class PamNotifyListener:
         except BaseException:
             sock.close()
             raise
-        logger.info("pam_notify_listener started socket=%s", self._path)
+        logger.info("pam_notify_listener started")
 
     def _unlink_stale_socket(self) -> None:
         """Remove a leftover socket file at our path before binding.
@@ -148,7 +148,7 @@ class PamNotifyListener:
         self._server = None
         with contextlib.suppress(FileNotFoundError):
             Path(self._path).unlink()
-        logger.info("pam_notify_listener stopped socket=%s", self._path)
+        logger.info("pam_notify_listener stopped")
 
     def _peer_euid(self, writer: asyncio.StreamWriter) -> int | None:
         """Return the connecting peer's uid via SO_PEERCRED, or None if unavailable."""
@@ -171,16 +171,12 @@ class PamNotifyListener:
     async def _handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         # Peer-uid authentication: check SO_PEERCRED before processing any data.
         euid = self._peer_euid(writer)
-        logger.debug("pam_notify peer euid=%s", euid)
+        logger.debug("pam_notify peer", uid_available=euid is not None)
         if euid is None:
             # Platform without SO_PEERCRED — warn but allow (chmod 0o600 is the baseline).
             logger.warning("pam_notify peer auth unavailable on this platform; relying on socket permissions")
         elif self._require_peer_uids is not None and euid not in self._require_peer_uids:
-            logger.warning(
-                "pam_notify rejected connection from peer euid=%d (not in allowlist=%s)",
-                euid,
-                self._require_peer_uids,
-            )
+            logger.warning("pam_notify rejected connection", reason="peer_not_allowed")
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()

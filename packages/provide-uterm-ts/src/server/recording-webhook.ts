@@ -6,7 +6,7 @@
 /** Recordings that a service of the operator's keeps, and this server does not. */
 
 import { parseJson } from "../control-channel/index.ts";
-import { displayUrl, type OutboundWay, sendChecked } from "../egress/index.ts";
+import { type OutboundWay, sendChecked } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
 import {
   type GetEntriesOptions,
@@ -141,8 +141,7 @@ export class WebhookRecordingStore implements RecordingStore {
           throw new RecordingStatusError(status);
         }
       } catch (error) {
-        const said = { ...what, url: displayUrl(url), error: recordingError(error) };
-        logger.warn(said, "recording_webhook_write_failed");
+        logger.warn({ ...what, error: recordingError(error) }, "recording_webhook_write_failed");
         onMetric(LOST_METRIC, 1);
       }
       this.#waiting -= 1;
@@ -159,8 +158,7 @@ export class WebhookRecordingStore implements RecordingStore {
     try {
       return answered(await sendChecked({ ...this.#way, url: asked, method: "GET" }));
     } catch (error) {
-      const said = { session_id: sessionId, url: displayUrl(url), error: recordingError(error) };
-      logger.warn(said, "recording_webhook_read_failed");
+      logger.warn({ session_id: sessionId, error: recordingError(error) }, "recording_webhook_read_failed");
       return {};
     }
   }

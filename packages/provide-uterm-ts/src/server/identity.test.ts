@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearEgressCache } from "../egress/index.ts";
 import { ApiKeyStore, encodeJwt } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, loadSpec } from "../testing/golden.ts";
 import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
@@ -159,21 +159,25 @@ describe("a caller a proxy vouches for", () => {
       detail: { method: "header", reason: "untrusted_source", source_ip: source },
     });
     expect(audited()).toEqual([refused("10.0.0.8"), refused("")]);
-    const trusted = ["10.0.0.7", "::1", "proxy"];
     expect(log.events("header_auth_rejected_untrusted_source")).toEqual([
-      { source: "10.0.0.8", trusted },
-      { source: "", trusted },
+      { trusted_proxy_count: 3 },
+      { trusted_proxy_count: 3 },
     ]);
   });
 
   it("is told to a server that asks for its address", async () => {
-    const auth = { ...JWT_AUTH, mode: "header", header_mode_acknowledged: true, trusted_proxy_ips: ["10.0.0.7"] };
-    const { app } = serve([], { auth });
+    const { proxy } = loadSpec<{ proxy: string }>("hosted_diagnostics.json");
+    const auth = { ...JWT_AUTH, mode: "header", header_mode_acknowledged: true, trusted_proxy_ips: [proxy] };
+    const { logger, events } = recording();
+    const { app } = serve([], { auth }, { logger });
+    expect(events("auth_mode_header_trusts_identity_headers")).toEqual([
+      { trusted_proxy_count: 1, reason: "a caller that reaches this server directly can claim any identity" },
+    ]);
     const request = () =>
       new Request("http://127.0.0.1/api/sessions", {
         headers: { "X-Uterm-Principal": "alice", "X-Uterm-Role": "admin" },
       });
-    expect((await app.handle(request(), "10.0.0.7")).status).toBe(200);
+    expect((await app.handle(request(), proxy)).status).toBe(200);
     expect((await app.handle(request(), "10.0.0.8")).status).toBe(401);
   });
 });

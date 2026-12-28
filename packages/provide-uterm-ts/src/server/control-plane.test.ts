@@ -55,7 +55,7 @@ describe("what is there after a restart", () => {
     const path = database();
     const document = { control_plane: { backend: "sqlite", database_url: `sqlite://${path}` } };
     await (await serve([], document, { logger: stored.logger }).app.start())();
-    expect(stored.events("server_durability")).toEqual([{ backend: "sqlite", file: path }]);
+    expect(stored.events("server_durability")).toEqual([{ backend: "sqlite" }]);
     expect(stored.events("server_may_be_replicated")).toEqual([]);
 
     await (await serve([], {}, { logger }).app.start())();

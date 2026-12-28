@@ -1,0 +1,6 @@
+{
+  "marker": "synthetic-hosted-fixture",
+  "error_detail": "fixture operation could not finish",
+  "proxy": "192.0.2.187",
+  "connector_stop_event": "session_connector_stop_failed"
+}

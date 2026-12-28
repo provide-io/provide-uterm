@@ -202,9 +202,9 @@ fn validate_header_mode(config: &UtermServerConfig, host: &str) -> Result<(), St
         );
     }
     let from = if trusted.is_empty() {
-        "loopback callers".to_owned()
+        "loopback callers"
     } else {
-        format!("trusted proxy IPs {}", trusted.join(", "))
+        "configured trusted proxies"
     };
     warn(&format!(
         "auth_mode=header: trusting X-Principal/X-Role headers from {from}. This mode MUST run \

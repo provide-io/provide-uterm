@@ -3,17 +3,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-/** Counts and logs each request, and names it. */
+/** Count requests and log only the method category and matched route. */
 
-import { legibleFingerprints } from "../sshlogin/index.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { SessionHub } from "./session-hub.ts";
 
-/** What a name that a caller gives its request may be: short, and nothing that could forge a line of the log. */
+const METHODS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
+
+/** Short printable request IDs can be echoed in the response header. */
 const REQUEST_ID = /^[!-~]{1,128}$/;
 
 /**
- * Answer `request` with what `answer` makes of it, under the name it goes by in the log.
+ * Retain the caller's request ID only on the response.
  *
  * @throws What `answer` throws.
  */
@@ -22,11 +23,11 @@ export async function loggedRequest(
   answer: () => Promise<Response>,
   { store }: Pick<SessionHub, "store">,
   logger: Logger,
-  path = legibleFingerprints(new URL(request.url).pathname),
+  path = "unmatched",
 ): Promise<Response> {
   const sent = request.headers.get("x-request-id");
   const requestId = sent !== null && REQUEST_ID.test(sent) ? sent : crypto.randomUUID();
-  const line = { request_id: requestId, method: request.method, path };
+  const line = { method: METHODS.has(request.method) ? request.method : "OTHER", path };
   const started = performance.now();
   store.metric("http_requests_total");
   let response: Response;

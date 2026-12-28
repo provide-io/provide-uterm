@@ -323,9 +323,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   refuse(unsignedIdentityComplaint(auth, config.environment as string, host));
   refuse(gatewaysComplaint(config as unknown as GatewayBounds, host, writesAddress(options)));
   if (auth.mode === "header") {
-    const trusted = auth.trusted_proxy_ips.length > 0 ? auth.trusted_proxy_ips : "all callers";
     logger.warn(
-      { trusted, reason: "a caller that reaches this server directly can claim any identity" },
+      {
+        trusted_proxy_count: auth.trusted_proxy_ips.length,
+        reason: "a caller that reaches this server directly can claim any identity",
+      },
       "auth_mode_header_trusts_identity_headers",
     );
   }

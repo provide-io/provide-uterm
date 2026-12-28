@@ -60,7 +60,7 @@ export class AuditLog {
     try {
       this.#chain?.append(event);
     } catch (error) {
-      this.#logger.warn({ action, error: diagnosticCode(error) }, "audit_chain_append_failed");
+      this.#logger.warn({ error: diagnosticCode(error) }, "audit_chain_append_failed");
     }
   }
 

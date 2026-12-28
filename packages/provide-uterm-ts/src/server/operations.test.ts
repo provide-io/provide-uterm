@@ -71,7 +71,7 @@ describe("a request in the log", () => {
     ["two words", false],
     ["\u00e9t\u00e9", false],
     ["", false],
-  ])("goes by the name %j if that can be one", async (name, isTaken) => {
+  ])("returns the request ID %j when valid and omits it from the access log", async (name, isTaken) => {
     const { logger, events } = recording();
     const { app } = serve([], {}, { logger });
     const answer = await app.handle(get("/api/sessions?token=hunter2", { "x-request-id": name }));
@@ -79,7 +79,7 @@ describe("a request in the log", () => {
     expect(given === name).toBe(isTaken);
     expect(isTaken || /^[0-9a-f-]{36}$/.test(given)).toBe(true);
     expect(events("http_request")).toEqual([
-      { request_id: given, method: "GET", path: "/api/sessions", status: 401, duration_ms: expect.any(Number) },
+      { method: "GET", path: "/api/sessions", status: 401, duration_ms: expect.any(Number) },
     ]);
   });
 
@@ -91,8 +91,7 @@ describe("a request in the log", () => {
       throw error;
     });
     await expect(app.handle(get("/api/sessions", ADMIN))).rejects.toThrow(error);
-    expect(events("http_request_failed")).toMatchObject([{ method: "GET", path: "/api/sessions" }]);
-    expect(events("http_request_failed")[0]).not.toHaveProperty("error");
+    expect(events("http_request_failed")).toEqual([{ method: "GET", path: "/api/sessions" }]);
     expect(events("http_request")).toEqual([]);
   });
 });

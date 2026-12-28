@@ -407,6 +407,7 @@ async def test_a_full_registry_restores_nothing_and_keeps_the_file(
     assert await after.get_definition(SID) is None
     assert "capture_state_restore_skipped" in caplog.text
     assert "reason=session_limit" in caplog.text
+    assert SID not in caplog.text
     assert (tmp_path / "state" / "live" / f"{SID}.json").exists()
 
 
@@ -428,7 +429,7 @@ async def test_a_full_registry_answers_that_it_adopted_nothing_and_says_why(tmp_
     await registry.create_session(_payload("other"))
     with patch("provide.uterm.server.registry.logger") as logger:
         assert await registry.adopt_restored(_kept_record()) is False
-    logger.warning.assert_called_once_with("capture_state_restore_skipped session_id=%s reason=session_limit", SID)
+    logger.warning.assert_called_once_with("capture_state_restore_skipped", reason="session_limit")
 
 
 async def test_an_adopted_session_is_answered_as_adopted(tmp_path: Path) -> None:

@@ -112,23 +112,23 @@ async def test_a_previous_session_that_cannot_be_read_is_logged_by_its_path(tmp_
     )
 
 
-async def test_a_failed_write_is_logged_by_its_session(tmp_path: Path) -> None:
+async def test_a_failed_write_is_logged_by_error_type(tmp_path: Path) -> None:
     s = store(tmp_path)
     s.track(definition(), "i")
     failure = OSError("disk full")
     with patch.object(cs, "write_file", side_effect=failure), patch.object(cs, "logger") as logger:
         await s.save_screen(SID, snapshot(), [])
-    logger.warning.assert_called_once_with("capture_state_write_failed session_id=%s error=%s", SID, "OSError")
+    logger.warning.assert_called_once_with("capture_state_write_failed", error_type="OSError")
 
 
-async def test_a_screen_that_cannot_be_taken_is_logged_by_its_session(tmp_path: Path) -> None:
+async def test_a_screen_that_cannot_be_taken_is_logged_by_error_type(tmp_path: Path) -> None:
     keeper = store(tmp_path).keeper(definition())
     assert keeper is not None
     connector = MagicMock()
     connector.get_snapshot = AsyncMock(side_effect=RuntimeError("secret text"))
     with patch.object(cs, "logger") as logger:
         await keeper.save_now(connector)
-    logger.warning.assert_called_once_with("capture_state_screen_failed session_id=%s error=%s", SID, "RuntimeError")
+    logger.warning.assert_called_once_with("capture_state_screen_failed", error_type="RuntimeError")
 
 
 # ── restoring at startup ─────────────────────────────────────────────────────
@@ -148,9 +148,7 @@ async def _restore(tmp_path: Path, data: dict[str, Any], *, allowed: bool, alive
 async def test_a_socket_outside_the_confinement_is_logged_and_ended(tmp_path: Path) -> None:
     socket_allowed, registry, logger = await _restore(tmp_path, valid(), allowed=False, alive=True)
     socket_allowed.assert_called_once_with("/run/uterm-capture/uterm-cap-4242.sock")
-    logger.warning.assert_called_once_with(
-        "capture_state_restore_refused session_id=%s reason=socket_not_confined", SID
-    )
+    logger.warning.assert_called_once_with("capture_state_restore_refused", reason="socket_not_confined")
     registry.adopt_restored.assert_not_called()
     assert not live_path(tmp_path).exists()
 
@@ -164,14 +162,14 @@ async def test_a_definition_with_no_socket_is_asked_about_the_empty_path(tmp_pat
 
 async def test_a_login_that_is_gone_is_logged_and_ended(tmp_path: Path) -> None:
     _allowed, registry, logger = await _restore(tmp_path, valid(), allowed=True, alive=False)
-    logger.info.assert_called_once_with("capture_state_login_gone session_id=%s", SID)
+    logger.info.assert_called_once_with("capture_state_login_gone")
     registry.adopt_restored.assert_not_called()
 
 
 async def test_a_restored_session_is_logged(tmp_path: Path) -> None:
     _allowed, registry, logger = await _restore(tmp_path, valid(), allowed=True, alive=True)
     registry.adopt_restored.assert_awaited_once()
-    logger.info.assert_called_once_with("capture_state_restored session_id=%s", SID)
+    logger.info.assert_called_once_with("capture_state_restored")
 
 
 async def test_a_session_the_registry_will_not_take_is_not_logged_as_restored(tmp_path: Path) -> None:

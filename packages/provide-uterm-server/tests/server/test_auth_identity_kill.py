@@ -252,7 +252,7 @@ def test_a_peer_that_is_no_trusted_proxy_is_nobody(connection: Any, source: str,
     provider = LocalIdentityProvider(AuthConfig(mode="header", trusted_proxy_ips=["10.0.0.2", "10.0.0.1"]))
     assert provider.resolve_principal_sync(connection) == _ANONYMOUS
     assert recorded == [
-        call.warning("header_auth_rejected_untrusted_source source=%s trusted=%s", source, ["10.0.0.1", "10.0.0.2"]),
+        call.warning("header_auth_rejected_untrusted_source"),
         call.audit("auth.failure", detail={"method": "header", "reason": "untrusted_source", "source_ip": source}),
     ]
 

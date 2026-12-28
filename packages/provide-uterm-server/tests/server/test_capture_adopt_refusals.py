@@ -113,7 +113,7 @@ async def test_a_good_record_is_adopted(scan: _Scan) -> None:
     assert scan.opened.await_args is not None
     assert scan.opened.await_args.args[0].username == "alice"
     assert scan.logger.mock_calls == [
-        call.info("pam_capture_adopted session_id=%s pid=%d", SESSION_ID, PID),
+        call.info("pam_capture_adopted"),
         call.info("pam_capture_adopt_scan_complete adopted=%d skipped=%d", 1, 0),
     ]
 
@@ -356,9 +356,7 @@ async def test_a_session_that_cannot_be_opened_is_reported(scan: _Scan) -> None:
     failure = RuntimeError("socket in use")
     scan.opened.side_effect = failure
     assert await scan.run() == (0, 1)
-    assert scan.logger.mock_calls[0] == call.warning(
-        "pam_capture_adopt_failed session_id=%s pid=%d error=%s", SESSION_ID, PID, "RuntimeError"
-    )
+    assert scan.logger.mock_calls[0] == call.warning("pam_capture_adopt_failed", error_type="RuntimeError")
     await scan.counts_one_and_goes_on()
 
 

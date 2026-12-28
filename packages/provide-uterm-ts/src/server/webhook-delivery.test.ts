@@ -140,7 +140,6 @@ describe("the addresses a delivery dials", () => {
         message: "webhook_auto_unregistered",
         fields: {
           webhook_id: expect.any(String),
-          url: "http://***@hook.example/in?***",
           reason: "ssrf_guard_threshold",
           count: 3,
         },
@@ -224,7 +223,7 @@ describe("a delivery that fails", () => {
       [404, 4],
     ]);
     expect(spoken(said, "webhook_delivery_giving_up")).toHaveLength(1);
-    expect(JSON.stringify(said)).not.toMatch(/hunter2|k3y|s3cret/);
+    expect(JSON.stringify(said)).not.toMatch(/hunter2|k3y|s3cret|hook\.example/);
     wire.answer = () => ({});
     await happen(() => wire.arrived.length === 5);
     expect(made.list("s")).toHaveLength(1);

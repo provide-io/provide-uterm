@@ -147,19 +147,19 @@ describe("the pages", () => {
     expect((await get(bare, "/_terminal/assets/main-1.js", {}, "POST")).status).toBe(404);
   });
 
-  it("say in the log which list of the build cannot be read", async () => {
+  it("report a broken manifest without its location", async () => {
     const broken = mkdtempSync(join(tmpdir(), "uterm-pages-broken-"));
     onTestFinished(() => rmSync(broken, { recursive: true }));
     writeFileSync(join(broken, "vite-manifest.json"), "{");
     const { logger, events } = recording();
     serve([], {}, { frontendDir: broken, logger });
-    expect(events("frontend_manifest_unreadable")).toMatchObject([{ path: join(broken, "vite-manifest.json") }]);
+    expect(events("frontend_manifest_unreadable")).toEqual([{ error: "SyntaxError" }]);
     // A server that was given no log has the program's, by the name of this part.
     const own = recording();
     vi.mocked(getLogger).mockImplementation((name) => (name === "provide.uterm.server.ui" ? own : recording()).logger);
     onTestFinished(() => void vi.mocked(getLogger).mockRestore());
     serve([], {}, { frontendDir: broken });
-    expect(own.events("frontend_manifest_unreadable")).toHaveLength(1);
+    expect(own.events("frontend_manifest_unreadable")).toEqual([{ error: "SyntaxError" }]);
   });
 
   it("keep the token that was presented, where a script cannot read it", async () => {

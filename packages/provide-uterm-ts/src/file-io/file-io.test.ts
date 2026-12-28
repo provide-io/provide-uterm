@@ -199,7 +199,7 @@ describe("a file of somebody else that others may use", () => {
     };
     chmod.mockImplementationOnce(refused).mockImplementationOnce(refused);
     keepPrivate(target, logger);
-    expect(events("others_may_use_private_file")).toEqual([{ path: target, error: "EPERM" }]);
+    expect(events("others_may_use_private_file")).toEqual([{ error: "EPERM" }]);
     expect(() => keepPrivate(target)).not.toThrow();
     expect(mode(target)).toBe(0o644);
   });

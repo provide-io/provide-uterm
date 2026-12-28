@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyAuditLog } from "../audit/index.ts";
 import { MemoryControlPlane } from "../controlplane/index.ts";
 import { getLogger, noopLogger } from "../telemetry/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, loadSpec } from "../testing/golden.ts";
 import { ask, NOW, serve } from "../testing/served.ts";
 import { type AuditHeadStore, AuditLog } from "./audit-log.ts";
 import { serveApp } from "./node-http.ts";
@@ -117,9 +117,11 @@ describe("what is written down", () => {
     const { log, heard, said } = listening();
     await log.resume(settings(new MemoryControlPlane()));
     mkdirSync(path);
-    log.record({ action: "session.create" });
+    const { marker } = loadSpec<{ marker: string }>("hosted_diagnostics.json");
+    log.record({ action: marker });
     expect(heard()).toEqual(["info audit_event", "warn audit_chain_append_failed"]);
-    expect(said[1]?.[2]).toMatchObject({ action: "session.create", error: "EISDIR" });
+    expect(said[0]?.[2].action).toBe(marker);
+    expect(said[1]?.[2]).toEqual({ error: "EISDIR" });
   });
 });
 

@@ -8,6 +8,33 @@ use super::*;
 use crate::server::{WebhookManager as _, WebhookRequest};
 use crate::tunnel::Store as _;
 
+#[tokio::test]
+async fn hosted_diagnostics_report_stop_failure_without_session_or_error_text() {
+    use crate::testlog::logged;
+
+    let data = std::fs::read_to_string("../../spec/hosted_diagnostics.json").unwrap();
+    let fixture: Value = serde_json::from_str(&data).unwrap();
+    let id = fixture["marker"].as_str().unwrap();
+    let detail = fixture["error_detail"].as_str().unwrap();
+    let event = fixture["connector_stop_event"].as_str().unwrap();
+    let behaviour = Arc::new(Behaviour {
+        stop_error: Some(detail.to_owned()),
+        ..Behaviour::default()
+    });
+    let rig = fake_rig(&behaviour);
+    rig.create(json!({"session_id": id, "auto_start": true}))
+        .await;
+    assert_eq!(behaviour.live.load(Ordering::SeqCst), 1);
+    let before = logged(event).len();
+    rig.sessions.stop(id).await.expect("stopped");
+    assert_eq!(behaviour.live.load(Ordering::SeqCst), 0);
+    let messages = logged(event);
+    assert_eq!(messages.len(), before + 1);
+    let last = &messages[before];
+    assert!(!last.contains(id));
+    assert!(!last.contains(detail));
+}
+
 fn left_over(store: &InMemoryStore, id: &str) {
     store.start_session(id, &Map::new()).expect("started");
     store

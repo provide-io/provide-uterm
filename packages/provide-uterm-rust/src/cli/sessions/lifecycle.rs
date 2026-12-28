@@ -369,11 +369,7 @@ pub(super) async fn take_down(entry: &Entry, runtime: Runtime) {
     if let Some(keeper) = &entry.keeper {
         keeper.save_last().await;
     }
-    if let Err(error) = runtime.connector.stop().await {
-        warn(&format!(
-            "session_connector_stop_failed session_id={} error={}",
-            entry.id,
-            presentable(&error.to_string())
-        ));
+    if runtime.connector.stop().await.is_err() {
+        warn("session_connector_stop_failed");
     }
 }

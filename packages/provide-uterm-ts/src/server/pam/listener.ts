@@ -86,10 +86,7 @@ async function serve(socket: Socket, handle: (event: PamEvent) => Promise<void>,
     try {
       await handle(event);
     } catch (error) {
-      logger.error(
-        { error: diagnosticCode(error), event: event.event, username: event.username },
-        "pam_notify_handler_failed",
-      );
+      logger.error({ error: diagnosticCode(error), event: event.event }, "pam_notify_handler_failed");
     }
   }
 }

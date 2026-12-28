@@ -168,6 +168,11 @@ async def dispatch_browser_event(
     return role, can_hijack, owned_hijack
 
 
+def _report_resume_failure(task: asyncio.Future[bool]) -> None:
+    if not task.cancelled() and (error := task.exception()) is not None:
+        logger.warning("ws_disconnect_resume_failed", error_type=type(error).__name__)
+
+
 def resume_worker_on_disconnect(hub: TermHub, worker_id: str) -> None:
     """Fire-and-forget a worker ``resume`` after a browser disconnect.
 
@@ -189,10 +194,4 @@ def resume_worker_on_disconnect(hub: TermHub, worker_id: str) -> None:
     )
     hub._background_tasks.add(_resume_task)
     _resume_task.add_done_callback(hub._background_tasks.discard)
-    _resume_task.add_done_callback(
-        lambda t: (
-            logger.warning("ws_disconnect_resume_failed worker_id=%s error=%s", worker_id, t.exception())
-            if not t.cancelled() and t.exception() is not None
-            else None
-        )
-    )
+    _resume_task.add_done_callback(_report_resume_failure)

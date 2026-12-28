@@ -770,8 +770,8 @@ def test_peer_euid_returns_none_on_struct_error(tmp_path) -> None:
     assert result is None
 
 
-async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock_dir) -> None:
-    """Without allowlist, peer euid is still logged at debug level."""
+async def test_handle_connection_reports_peer_uid_availability_without_enforcement(short_sock_dir) -> None:
+    """Only the availability of a peer UID is logged."""
 
     path = str(short_sock_dir / "notify.sock")
     events: list[PamEvent] = []
@@ -790,4 +790,4 @@ async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock
 
         await listener.stop()
 
-    logger.debug.assert_any_call("pam_notify peer euid=%s", 500)
+    logger.debug.assert_any_call("pam_notify peer", uid_available=True)

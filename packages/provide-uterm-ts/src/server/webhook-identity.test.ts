@@ -274,9 +274,7 @@ describe("what an answer makes of a caller", () => {
     expect((await from()).subject_id).toBe("anonymous");
     expect(failures()).toEqual(refusedFor(error));
     expect(log.events("audit_event")[0]?.detail).toEqual({ url: "https://idp.example/who?***" });
-    expect(log.events("webhook_auth_failed")).toEqual([
-      { url: "https://idp.example/who?***", error: expect.stringMatching(/^(SyntaxError|Error)$/) },
-    ]);
+    expect(log.events("webhook_auth_failed")).toEqual([{ error: expect.stringMatching(/^(SyntaxError|Error)$/) }]);
   });
 
   it("makes nobody of him when it is no text", async () => {

@@ -104,7 +104,7 @@ export class WebhookIdentity implements IdentityProvider {
     } catch (caught) {
       // One that answers "no" ends up here just as one that is down.
       const [shown, error] = [displayUrl(url), failureText(caught, url)];
-      logger.warn({ url: shown, error: diagnosticCode(caught) }, "webhook_auth_failed");
+      logger.warn({ error: diagnosticCode(caught) }, "webhook_auth_failed");
       audit.record({ action: "auth.webhook_idp_failure", detail: { url: shown, error } });
       return anonymousPrincipal();
     }

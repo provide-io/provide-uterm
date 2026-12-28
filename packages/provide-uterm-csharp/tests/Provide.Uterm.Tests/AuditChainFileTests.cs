@@ -275,7 +275,7 @@ public sealed partial class AuditChainFileTests : IDisposable
 
         await trail.ResumeAsync(Path.Combine(_directory, "nowhere", "audit.log"), new MemoryEngine());
         trail.Record("session.create", principal: "ada", sessionId: "s1", sourceIp: "203.0.113.7");
-        Assert.StartsWith("error audit_chain_append_failed action=session.create error=", Assert.Single(heard.Logged), StringComparison.Ordinal);
+        Assert.Equal("error audit_chain_append_failed error=DirectoryNotFoundException", Assert.Single(heard.Logged));
         Assert.Equal(["before", "session.create"], heard.Actions.Select(action => action["action"]));
         Assert.Equal(("ada", "s1", "203.0.113.7"), (heard.Actions[1]["principal"], heard.Actions[1]["session_id"], heard.Actions[1]["source_ip"]));
     }
@@ -334,7 +334,7 @@ public sealed partial class AuditChainFileTests : IDisposable
         await trail.ResumeAsync(Log, engine);
         await engine.CloseAsync();
         await trail.KeepHeadAsync();
-        Assert.StartsWith("error audit_head_checkpoint_error error=", Assert.Single(heard.Logged), StringComparison.Ordinal);
+        Assert.Equal("error audit_head_checkpoint_error error=SqliteConnectionException", Assert.Single(heard.Logged));
     }
 
     /// <summary>
@@ -353,5 +353,10 @@ public sealed partial class AuditChainFileTests : IDisposable
         var heard = new Heard();
         await heard.Trail().ResumeAsync(Log, new MemoryEngine());
         Assert.Equal(["warn audit_chain_not_mended", "error audit_chain_integrity_alarm"], heard.Logged.Select(said => said[..said.LastIndexOf(said.Contains("reason=") ? " reason=" : " error=", StringComparison.Ordinal)]));
+        Assert.Contains(heard.Logged[0], new[]
+        {
+            "warn audit_chain_not_mended error=IOException",
+            "warn audit_chain_not_mended error=UnauthorizedAccessException",
+        });
     }
 }

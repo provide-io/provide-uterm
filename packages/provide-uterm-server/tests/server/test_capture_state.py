@@ -78,7 +78,8 @@ async def test_a_directory_left_with_a_wider_mode_is_refused(tmp_path: Path, cap
     with caplog.at_level(logging.WARNING):
         await s.save_definition(SID)
     assert not live_path(tmp_path).exists()
-    assert "error=RecordError" in caplog.text
+    assert "error_type=RecordError" in caplog.text
+    assert SID not in caplog.text
     assert "live: mode 0755, not 0700" not in caplog.text
 
 
@@ -157,7 +158,8 @@ async def test_a_directory_another_user_owns_is_refused(tmp_path: Path, caplog: 
     with patch.object(cr.os, "geteuid", return_value=os.geteuid() + 1), caplog.at_level(logging.WARNING):
         await s.save_definition(SID)
     assert not live_path(tmp_path).exists()
-    assert "error=RecordError" in caplog.text
+    assert "error_type=RecordError" in caplog.text
+    assert SID not in caplog.text
     assert "state: not a directory this user owns" not in caplog.text
 
 
@@ -177,7 +179,8 @@ async def test_a_screen_too_large_to_read_back_is_not_written(tmp_path: Path, ca
     with patch.object(cs, "MAX_RECORD_BYTES", 1000), caplog.at_level(logging.WARNING):
         await s.save_screen(SID, snapshot("y" * 2000), [])
     assert not live_path(tmp_path).exists()
-    assert "error=RecordError" in caplog.text
+    assert "error_type=RecordError" in caplog.text
+    assert SID not in caplog.text
     assert "is too large" not in caplog.text
 
 
@@ -580,6 +583,8 @@ async def test_a_session_that_is_not_a_pam_capture_cannot_be_written(
 ) -> None:
     s = store(tmp_path)
     s.track(definition("my-capture"), "i")
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), patch.object(cs, "logger", wraps=cs.logger) as logger:
         await s.save_definition("my-capture")
-    assert "capture_state_write_failed session_id=my-capture error=RecordError" in caplog.text
+    logger.warning.assert_called_once_with("capture_state_write_failed", error_type="RecordError")
+    assert "capture_state_write_failed" in caplog.text
+    assert "my-capture" not in caplog.text

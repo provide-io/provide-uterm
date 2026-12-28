@@ -49,8 +49,8 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
 
     async def fetch(self, request: object) -> object:
         if not hasattr(self, "_config"):
-            if _import_error:  # pragma: no cover
-                logger.error("IMPORT_FALLBACK:\n%s", _import_error)  # pragma: no cover
+            if _import_error:
+                logger.error("worker_import_fallback", error_type=_import_error)
             self._config = CloudflareConfig.from_env(self.env)  # ty:ignore[unresolved-attribute]
         response = await _route_request(request, self.env, self._config)
         if getattr(response, "status", None) != 101:

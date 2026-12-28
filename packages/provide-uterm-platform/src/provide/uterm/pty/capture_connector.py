@@ -307,11 +307,7 @@ class CaptureConnector:
                     # .sock replaced by .stdin.sock.
                     expected = _expected_stdin_socket_path(self._socket_path)
                     if announced != expected:
-                        logger.warning(
-                            "capture_input_refused reason=path announced=%s expected=%s",
-                            announced,
-                            expected,
-                        )
+                        logger.warning("capture_input_refused reason=path")
                     elif frame.peer_pid is None:
                         # Platform without SO_PEERCRED (macOS) or the getsockopt
                         # failed. The ARD refuses 0x06 with reason=peer_unverifiable;
@@ -320,11 +316,7 @@ class CaptureConnector:
                     else:
                         login_pid = _login_pid_from_session_id(self._session_id)
                         if login_pid is None or not _is_descendant_of(frame.peer_pid, login_pid):
-                            logger.warning(
-                                "capture_input_refused reason=peer_mismatch peer_pid=%d login_pid=%s",
-                                frame.peer_pid,
-                                login_pid,
-                            )
+                            logger.warning("capture_input_refused reason=peer_mismatch")
                         else:
                             new_stdin_socket_path = announced
         # Applied once, after the drain: a resize re-emulates everything since

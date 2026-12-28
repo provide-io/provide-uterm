@@ -120,13 +120,7 @@ def setup_dev_idp(
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_private(path, token)
 
-    logger.info(
-        "dev_idp_token_issued path=%s subject=%s ttl_s=%d roles=%s",
-        path,
-        subject,
-        ttl_s,
-        list(roles),
-    )
+    logger.info("dev_idp_token_issued", ttl_s=ttl_s)
     return token
 
 

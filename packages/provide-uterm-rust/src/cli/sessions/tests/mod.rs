@@ -111,6 +111,8 @@ struct Behaviour {
     dial: Option<Arc<tokio::sync::Semaphore>>,
     /// Stops never end.
     hang_stop: bool,
+    /// A failure reported after the connector stops.
+    stop_error: Option<String>,
     /// Starts fail for good, with this.
     fail: Mutex<Option<String>>,
     /// Starts fail for want of the other side.
@@ -161,6 +163,9 @@ impl Connector for Fake {
         }
         if self.connected.swap(false, Ordering::SeqCst) {
             self.behaviour.live.fetch_sub(1, Ordering::SeqCst);
+        }
+        if let Some(error) = &self.behaviour.stop_error {
+            return Err(ConnectorError::InvalidConfig(error.clone()));
         }
         Ok(())
     }

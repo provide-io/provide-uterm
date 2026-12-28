@@ -210,7 +210,7 @@ export class Fleet {
     try {
       replacePrivateFile(path, JSON.stringify(state, null, 2));
     } catch (error) {
-      this.logger.error({ error: diagnosticCode(error), state_file: path }, "state_save_failed");
+      this.logger.error({ error: diagnosticCode(error) }, "state_save_failed");
     }
   }
 
@@ -235,7 +235,7 @@ export class Fleet {
       return;
     }
     this.logger.info(
-      { count: this.agents.size, desired_agents: this.desiredAgents, swarm_paused: this.paused, state_file: path },
+      { count: this.agents.size, desired_agents: this.desiredAgents, swarm_paused: this.paused },
       "agents_loaded_from_state",
     );
   }

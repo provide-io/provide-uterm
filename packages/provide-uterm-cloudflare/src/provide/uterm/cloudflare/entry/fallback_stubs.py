@@ -25,7 +25,6 @@ submodules.  Suppression density is centralized here via the file-level
 from __future__ import annotations
 
 import sys
-import traceback as _tb
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -116,11 +115,11 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
             read_asset_text,
             serve_asset,
         )
-    except Exception as _exc2:  # pragma: no cover — Pyodide validation phase only
+    except Exception as exc:
         # Last resort for Pyodide validation phase — stubs for non-handler imports.
         # WorkerEntrypoint / Response / DurableObject came from `workers` above,
         # so handler registration always succeeds.
-        _import_error = _tb.format_exc()
+        _import_error = type(exc).__name__
         JwtValidationError = Exception
 
         def decode_jwt(*_a: object, **_k: object) -> None:

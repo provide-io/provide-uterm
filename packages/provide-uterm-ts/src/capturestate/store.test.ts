@@ -150,12 +150,12 @@ describe("a session that exists", () => {
     chmodSync(home, 0o755);
     const kept = store();
     await kept.begin(session(ANN));
-    expect(log.events("capture_state_write_failed")).toEqual([{ session_id: ANN, error: "Error" }]);
+    expect(log.events("capture_state_write_failed")).toEqual([{ error: "Error" }]);
     rmSync(home, { recursive: true });
     writeFileSync(join(home, "..", "file"), "");
     const nowhere = store({ directory: join(home, "..", "file", "state") });
     await nowhere.begin(session(ANN));
-    expect(log.events("capture_state_write_failed").at(-1)).toEqual({ session_id: ANN, error: "ENOTDIR" });
+    expect(log.events("capture_state_write_failed").at(-1)).toEqual({ error: "ENOTDIR" });
   });
 
   it("holds what it was last, whichever write is done first", async () => {
@@ -186,9 +186,7 @@ describe("a restart", () => {
     const [record, ...others] = await second.loadLive();
     expect(others).toEqual([]);
     expect(names("live")).toEqual(["README", "bad.json", `${ANN}.json`]);
-    expect(log.events("capture_state_file_ignored")).toEqual([
-      { path: join(home, "live", "bad.json"), error: "Error" },
-    ]);
+    expect(log.events("capture_state_file_ignored")).toEqual([{ error: "Error" }]);
     expect(log.events("capture_state_keys_ignored")).toEqual([]);
 
     second.adopt(must(record, "a session"));
@@ -201,13 +199,13 @@ describe("a restart", () => {
     expect(second.before(ANN)).toEqual({ scrollback: ["old"], screen: undefined });
   });
 
-  it("says what a newer build wrote and it does not know", async () => {
+  it("counts unknown keys from a newer build", async () => {
     await store().begin(session(ANN));
     const path = join(home, "live", `${ANN}.json`);
     const newer = file("live", ANN);
     writeFileSync(path, JSON.stringify({ ...newer, session: { ...newer.session, b: 1, a: 2 } }));
     expect(await store().loadLive()).toHaveLength(1);
-    expect(log.events("capture_state_keys_ignored")).toEqual([{ path, keys: ["a", "b"] }]);
+    expect(log.events("capture_state_keys_ignored")).toEqual([{ count: 2 }]);
   });
 
   it("does without what it cannot read", async () => {
@@ -220,15 +218,12 @@ describe("a restart", () => {
     chmodSync(path, 0o000);
     expect(await store().loadLive()).toEqual([]);
     chmodSync(path, 0o700);
-    expect(log.events("capture_state_dir_ignored")).toEqual([
-      { path, error: "Error" },
-      { path, error: "Error" },
-    ]);
+    expect(log.events("capture_state_dir_ignored")).toEqual([{ error: "Error" }, { error: "Error" }]);
     vi.mocked(readdirSync).mockImplementationOnce(() => {
       throw Object.assign(new Error("no"), { code: "EIO" });
     });
     expect(await store().loadLive()).toEqual([]);
-    expect(log.events("capture_state_dir_ignored").at(-1)).toEqual({ path, error: "EIO" });
+    expect(log.events("capture_state_dir_ignored").at(-1)).toEqual({ error: "EIO" });
   });
 });
 
@@ -333,9 +328,7 @@ describe("a session that ended", () => {
     now += 8 * DAY;
     kept.prune();
     expect(ids(kept)).toEqual([]);
-    expect(log.events("capture_state_remove_failed")).toEqual([
-      { path: join(home, "previous", `${ANN}.json`), error: "EACCES" },
-    ]);
+    expect(log.events("capture_state_remove_failed")).toEqual([{ error: "EACCES" }]);
   });
 });
 

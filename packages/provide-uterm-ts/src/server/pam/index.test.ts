@@ -36,7 +36,7 @@ vi.mock("./adopt.ts", async (original) => ({
   trustedOwners: () => ({ directory: [process.getuid?.()], record: process.getuid?.() }),
 }));
 
-const ME = userInfo().username;
+const me = () => userInfo().username;
 const SECRET = "hook-secret"; // pragma: allowlist secret
 
 const wire = new OutboundWire(["owner.example"]);
@@ -124,13 +124,11 @@ describe("a captured login", () => {
     await told("pam_session_closed");
     expect((await ask(server, "GET", `/api/sessions/${ID}`)).status).toBe(404);
     expect(existsSync(captureSocket())).toBe(false);
-    expect(events("pam_event").map(({ event, username, tty, pid, mode }) => [event, username, tty, pid, mode])).toEqual(
-      [
-        ["open", "ada", "pts/3", 7, "capture"],
-        ["close", "ada", "pts/3", 7, "capture"],
-      ],
-    );
-    expect(events("pam_integration_started")).toEqual([{ socket: notifySocket() }]);
+    expect(events("pam_event")).toEqual([
+      { event: "open", mode: "capture" },
+      { event: "close", mode: "capture" },
+    ]);
+    expect(events("pam_integration_started")).toEqual([{}]);
   });
 
   it("without a terminal has that in its name, and nobody owns it if so configured", async () => {
@@ -144,7 +142,8 @@ describe("a captured login", () => {
     const server = await up();
     await notify(notifySocket(), captured(), captured({ event: "close" }));
     await told("pam_session_closed");
-    expect(events("pam_session_created")).toHaveLength(1);
+    expect(events("pam_session_created")).toEqual([{}]);
+    expect(events("pam_session_closed")).toEqual([{}]);
     expect(server.registry.definition(ID)).toBeUndefined();
   });
 
@@ -155,7 +154,7 @@ describe("a captured login", () => {
     await notify(notifySocket(), captured(), captured());
     await told("pam_session_create_failed");
     expect(events("pam_session_created")).toHaveLength(1);
-    expect(events("pam_session_create_failed")).toEqual([{ session_id: ID, error: "Error" }]);
+    expect(events("pam_session_create_failed")).toEqual([{ error: "Error" }]);
     expect(await session(server)).toMatchObject({ session_id: ID });
   });
 
@@ -209,44 +208,45 @@ describe("a login that opened while the server was down", () => {
 });
 
 describe("a shell beside a login", () => {
-  const mine = (changes: object = {}) => login({ username: ME, ...changes });
-
   it("runs as the server's own account", async () => {
+    const username = me();
     const server = await up({ mode: "notify", auto_session: true, auto_session_command: "/bin/cat" });
-    await notify(notifySocket(), mine());
+    await notify(notifySocket(), login({ username }));
     await told("pam_session_created");
-    expect(await session(server, `pam-${ME}-3`)).toMatchObject({
-      display_name: `${ME} (pts/3)`,
+    expect(await session(server, `pam-${username}-3`)).toMatchObject({
+      display_name: `${username} (pts/3)`,
       connector_type: "pty",
       input_mode: "hijack",
       owner: null,
-      tags: ["pam", "notify", ME],
+      tags: ["pam", "notify", username],
     });
-    expect(server.registry.definition(`pam-${ME}-3`)?.connector_config).toEqual({
+    expect(server.registry.definition(`pam-${username}-3`)?.connector_config).toEqual({
       command: "/bin/cat",
-      username: ME,
+      username,
       inject: false,
     });
     expect(events("pam_auto_session_own_account_only")).toHaveLength(1);
   });
 
   it("is bash unless something else is configured", async () => {
+    const username = me();
     const server = await up({ mode: "notify", auto_session: true, auto_session_command: "" });
-    await notify(notifySocket(), mine());
+    await notify(notifySocket(), login({ username }));
     await told("pam_session_created");
-    expect(server.registry.definition(`pam-${ME}-3`)?.connector_config).toMatchObject({ command: "/bin/bash" });
+    expect(server.registry.definition(`pam-${username}-3`)?.connector_config).toMatchObject({ command: "/bin/bash" });
   });
 
   it("is refused for any other account, and to nobody who did not ask for one", async () => {
+    const username = me();
     const server = await up({ mode: "notify", auto_session: true });
     await notify(notifySocket(), login());
     await told("pam_auto_session_refused");
     expect(events("pam_auto_session_refused")).toEqual([
-      { username: "ada", reason: "this server runs a session as its own account and no other" },
+      { reason: "this server runs a session as its own account and no other" },
     ]);
     await down(server);
     const other = await up({ mode: "notify", auto_session: false });
-    await notify(notifySocket(), mine(), mine({ event: "close" }));
+    await notify(notifySocket(), login({ username }), login({ username, event: "close" }));
     await told("pam_session_closed");
     expect([server.registry.size, other.registry.size]).toEqual([0, 0]);
     expect(events("pam_auto_session_own_account_only")).toHaveLength(1);
@@ -277,6 +277,7 @@ describe("the owner's service", () => {
     const server = await up(HOOK);
     await notify(notifySocket(), captured());
     await told("pam_capture_owner_hook_resolved");
+    expect(events("pam_capture_owner_hook_resolved")).toEqual([{}]);
     expect(await session(server)).toMatchObject({ owner: "ada@corp", visibility: "private" });
     expect(wire.arrived.map(({ body }) => JSON.parse(body).adopted)).toEqual([false]);
     expect(await counted(server)).toEqual([1, 0]);
@@ -299,9 +300,7 @@ describe("the owner's service", () => {
     began.set(8, 98);
     await notify(notifySocket(), captured({ pid: 8 }));
     await told("pam_capture_owner_hook_failed");
-    expect(events("pam_capture_owner_hook_failed")).toEqual([
-      { session_id: "pam-ada-capture-8-98", reason: "status_500" },
-    ]);
+    expect(events("pam_capture_owner_hook_failed")).toEqual([{ reason: "status_500" }]);
     expect([(await session(server)).owner, (await session(server, "pam-ada-capture-8-98")).owner]).toEqual([
       null,
       null,
@@ -319,7 +318,7 @@ describe("the owner's service", () => {
     };
     await notify(notifySocket(), captured());
     await told("pam_capture_owner_hook_failed");
-    expect(events("pam_capture_owner_hook_failed")).toEqual([{ session_id: ID, reason: "not_changed" }]);
+    expect(events("pam_capture_owner_hook_failed")).toEqual([{ reason: "not_changed" }]);
   });
 
   it("holds up neither the login nor the end of the server", async () => {
@@ -367,15 +366,16 @@ describe("a relay", () => {
   });
 
   it("types into the shell beside a login", async () => {
+    const username = me();
     const other = await tunnelServer(MADE);
     const server = await up(
       { ...RELAY, mode: "notify", auto_session: true, auto_session_command: "/bin/cat" },
       {},
       portOf(other.url),
     );
-    await notify(notifySocket(), login({ username: ME }));
+    await notify(notifySocket(), login({ username }));
     const { text, say } = await other.tunnel();
-    const id = `pam-${ME}-3`;
+    const id = `pam-${username}-3`;
     await vi.waitFor(async () => {
       expect(await session(server, id)).toMatchObject({ lifecycle_state: "running" });
       expect(server.hub.registry.get(id)?.browsers.size).toBe(1);
@@ -409,7 +409,7 @@ describe("a relay", () => {
     const server = await up(RELAY, {}, portOf(other.url));
     await notify(notifySocket(), captured());
     await told("pam_tunnel_start_failed");
-    expect(events("pam_tunnel_start_failed")).toEqual([{ session_id: ID, error: "Error" }]);
+    expect(events("pam_tunnel_start_failed")).toEqual([{ error: "Error" }]);
     expect(await session(server)).toMatchObject({ lifecycle_state: "running" });
   });
 
@@ -439,9 +439,7 @@ describe("a server that cannot listen", () => {
   it("says so, and serves everything else", async () => {
     writeFileSync(notifySocket(), "");
     const server = await up();
-    expect(events("pam_integration_failed")).toEqual([
-      { socket: notifySocket(), error: expect.stringContaining("EADDRINUSE") },
-    ]);
+    expect(events("pam_integration_failed")).toEqual([{ error: "EADDRINUSE" }]);
     expect((await ask(server, "GET", "/api/sessions")).status).toBe(200);
   });
 

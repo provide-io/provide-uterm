@@ -51,7 +51,7 @@ async def _told(request: object, env: object, entry: dict[str, Any]) -> bool:
         response = await ask_the_session(request, env, entry["session_id"], "login", entry)
         return int(response.status) == 200
     except Exception as exc:
-        logger.warning("session not told of its login session_id=%s: %s", entry["session_id"], type(exc).__name__)
+        logger.warning("pam_login_notification_failed", error_type=type(exc).__name__)
         return False
 
 

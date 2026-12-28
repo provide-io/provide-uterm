@@ -241,11 +241,7 @@ class SessionRegistry:
                     # A stop that hangs must not hold the id forever: retire and
                     # release anyway. Whatever it still owed the recording is
                     # lost with the retired file's tail.
-                    logger.warning(
-                        "session_removal_stop_timed_out session_id=%s timeout_s=%s",
-                        session_id,
-                        _REMOVAL_STOP_TIMEOUT_S,
-                    )
+                    logger.warning("session_removal_stop_timed_out", timeout_s=_REMOVAL_STOP_TIMEOUT_S)
         finally:
             reservation = self._retiring.get(session_id)
             try:
@@ -307,9 +303,7 @@ class SessionRegistry:
             if store is None or definition.session_id in self._sessions or definition.session_id in self._retiring:
                 return False
             if self._max_sessions is not None and len(self._sessions) >= self._max_sessions:
-                logger.warning(
-                    "capture_state_restore_skipped session_id=%s reason=session_limit", definition.session_id
-                )
+                logger.warning("capture_state_restore_skipped", reason="session_limit")
                 return False
             store.adopt(record)
             self._sessions[definition.session_id] = definition
