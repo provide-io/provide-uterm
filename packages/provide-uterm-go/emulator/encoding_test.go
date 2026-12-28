@@ -25,8 +25,53 @@ func TestEncodings(t *testing.T) {
 		e := NewWithEncoding(8, 1, "", encoding)
 		e.Process([]byte("\xc3"))
 		e.Process([]byte("\xa9"))
+		if e.Finish() {
+			t.Errorf("%d: finishing a complete character added output", encoding)
+		}
 		if got := e.GetSnapshot().Screen; strings.TrimRight(got, " ") != want {
 			t.Errorf("%d: shows %q, want %q", encoding, got, want)
 		}
+	}
+}
+
+func TestDecoderKeepsPartialCharactersPerStream(t *testing.T) {
+	left, right := UTF8.Decoder(), UTF8.Decoder()
+	if got := left([]byte("a\xc3")); got != "a" {
+		t.Fatalf("first stream emitted %q before the character was complete", got)
+	}
+	if got := right([]byte("b\xe2\x82")); got != "b" {
+		t.Fatalf("second stream emitted %q before the character was complete", got)
+	}
+	if got := left([]byte{0xa9}); got != "é" {
+		t.Errorf("first stream completed with %q", got)
+	}
+	if got := right([]byte{0xac}); got != "€" {
+		t.Errorf("second stream completed with %q", got)
+	}
+
+	// The same leading byte is already a complete character in either single-byte codec.
+	for encoding, want := range map[Encoding]string{CP437: "├", Latin1: "Ã"} {
+		if got := encoding.Decoder()([]byte{0xc3}); got != want {
+			t.Errorf("%d: first read returned %q, want %q", encoding, got, want)
+		}
+	}
+}
+
+func TestFinishDisplaysTruncatedUTF8Once(t *testing.T) {
+	e := NewWithEncoding(4, 1, "", UTF8)
+	e.Process([]byte("A\xe2\x82"))
+	before := e.GetSnapshot()
+	if before.Screen != "A   " || before.RawTail != "A" || before.Cursor.X != 1 {
+		t.Fatalf("before end of stream: screen %q, tail %q, cursor %+v", before.Screen, before.RawTail, before.Cursor)
+	}
+	if !e.Finish() {
+		t.Fatal("missing final update for the incomplete character")
+	}
+	after := e.GetSnapshot()
+	if after.Screen != "A\ufffd  " || after.RawTail != "A\ufffd" || after.Cursor.X != 2 {
+		t.Fatalf("after end of stream: screen %q, tail %q, cursor %+v", after.Screen, after.RawTail, after.Cursor)
+	}
+	if e.Finish() || e.RawTail() != after.RawTail || e.GetSnapshot().ScreenHash != after.ScreenHash {
+		t.Fatal("finishing twice changed the output")
 	}
 }

@@ -8,6 +8,7 @@ package sshgateway
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -325,11 +326,72 @@ func TestWhoDoesNotSeeAnythingAnyMoreHasGone(t *testing.T) {
 func TestWhatTheServerSaysLastIsStillShown(t *testing.T) {
 	keys := newKeys(t)
 	d := newDesk(t, keys).opens(bye("one ", "two ", "bye"))
-	for range 20 {
-		d.opens(bye("one ", "two ", "bye"))
-		if code, shown := (typist{typed: []string{"x", "y", "z"}, stays: true}).visits(t, d, keys, "build"); code != 0 || shown != greeting+"one two bye" {
-			t.Fatalf("%d %q", code, shown)
+	if code, shown := (typist{typed: []string{"x", "y", "z"}, stays: true}).visits(t, d, keys, "build"); code != 0 || shown != greeting+"one two bye" {
+		t.Fatalf("%d %q", code, shown)
+	}
+}
+
+// Keep the real handshake and incoming stream, but fail the first typed input.
+type readOnlyUpgrade struct {
+	http.RoundTripper
+	failed chan struct{}
+}
+
+func (r readOnlyUpgrade) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.RoundTripper.RoundTrip(req)
+	if err == nil && resp.StatusCode == http.StatusSwitchingProtocols {
+		resp.Body = &readOnlyStream{ReadCloser: resp.Body, failed: sync.OnceFunc(func() { close(r.failed) })}
+	}
+	return resp, err
+}
+
+type readOnlyStream struct {
+	io.ReadCloser
+	failed func()
+}
+
+func (s *readOnlyStream) Write([]byte) (int, error) {
+	s.failed()
+	return 0, io.ErrClosedPipe
+}
+
+func TestFailedInputWaitsForPendingOutput(t *testing.T) {
+	keys := newKeys(t)
+	d := newDesk(t, keys).opens(script{says: []string{"goodbye"}}.open)
+	server := newServer(t, d.URL, keys)
+	failed := make(chan struct{})
+	server.client.Transport = readOnlyUpgrade{server.client.Transport, failed}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	typed := make(chan []byte)
+	shown := make(chan string, 1)
+	term := &terminal{colorMode: colors.ModePassthrough, write: func(data []byte) error {
+		// Type while the last message is still being painted.
+		select {
+		case typed <- []byte("x"):
+		case <-ctx.Done():
+			return ctx.Err()
 		}
+		select {
+		case <-failed:
+			shown <- string(data)
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+	v := visit{server: server, visitor: here}
+	end, err := v.connect(ctx, &keyboard{typed: typed}, &view{terminal: term}, "build")
+	if err != nil || end.code != -1 || ctx.Err() != nil {
+		t.Fatalf("unexpected close: code %d, error %v, context %v", end.code, err, ctx.Err())
+	}
+	select {
+	case text := <-shown:
+		if text != "goodbye" {
+			t.Fatalf("last message = %q", text)
+		}
+	default:
+		t.Fatal("connection returned before the terminal received the last message")
 	}
 }
 

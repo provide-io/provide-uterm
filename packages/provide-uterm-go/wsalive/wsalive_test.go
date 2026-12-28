@@ -23,6 +23,11 @@ import (
 // with is a connection to a peer that does what serve says.
 func with(t *testing.T, serve func(context.Context, *websocket.Conn)) *websocket.Conn {
 	t.Helper()
+	return withOptions(t, nil, serve)
+}
+
+func withOptions(t *testing.T, opts *websocket.DialOptions, serve func(context.Context, *websocket.Conn)) *websocket.Conn {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if peer, err := websocket.Accept(w, r, nil); err == nil {
 			defer func() { _ = peer.CloseNow() }()
@@ -30,7 +35,7 @@ func with(t *testing.T, serve func(context.Context, *websocket.Conn)) *websocket
 		}
 	}))
 	t.Cleanup(server.Close)
-	conn, _, err := websocket.Dial(t.Context(), server.URL, nil)
+	conn, _, err := websocket.Dial(t.Context(), server.URL, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,25 +50,58 @@ func TestUsualIsWhatTheReferenceAsks(t *testing.T) {
 	}
 }
 
+func TestValidMessageLimit(t *testing.T) {
+	const maxBytes = 16 << 20
+	for _, tc := range []struct {
+		bytes int
+		valid bool
+	}{
+		{-1, false}, {0, false}, {1, true},
+		{wsalive.DefaultMaxMessageBytes, true},
+		{maxBytes, true}, {maxBytes + 1, false},
+	} {
+		if got := wsalive.ValidMessageLimit(tc.bytes); got != tc.valid {
+			t.Errorf("ValidMessageLimit(%d) = %t, want %t", tc.bytes, got, tc.valid)
+		}
+	}
+}
+
 // Whoever answers may be silent for as long as it likes, and is heard afterwards.
 func TestASilentPeerThatAnswersKeepsItsConnection(t *testing.T) {
 	const every = 20 * time.Millisecond
-	conn := with(t, func(ctx context.Context, peer *websocket.Conn) {
+	// Let the peer speak only once the reader has seen repeated keepalive replies.
+	answered := make(chan struct{})
+	pongs := 0
+	opts := &websocket.DialOptions{OnPongReceived: func(context.Context, []byte) {
+		pongs++
+		if pongs == 10 {
+			close(answered)
+		}
+	}}
+	conn := withOptions(t, opts, func(ctx context.Context, peer *websocket.Conn) {
 		listening := peer.CloseRead(ctx) // answers what it is asked
-		time.Sleep(10 * every)
+		select {
+		case <-answered:
+		case <-listening.Done():
+			return
+		}
 		for _, said := range []string{"one", "two", "three"} {
-			_ = peer.Write(ctx, websocket.MessageText, []byte(said))
+			if err := peer.Write(ctx, websocket.MessageText, []byte(said)); err != nil {
+				return
+			}
 		}
 		<-listening.Done()
 	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	asking := wsalive.Asking{Every: every, Within: 5 * time.Second}
-	if _, data, err := asking.Read(t.Context(), conn); err != nil || string(data) != "one" {
+	if _, data, err := asking.Read(ctx, conn); err != nil || string(data) != "one" {
 		t.Fatalf("%q, %v", data, err)
 	}
-	if _, data, err := wsalive.Read(t.Context(), conn); err != nil || string(data) != "two" {
+	if _, data, err := wsalive.Read(ctx, conn); err != nil || string(data) != "two" {
 		t.Fatalf("%q, %v", data, err)
 	}
-	_, message, err := asking.Reader(t.Context(), conn)
+	_, message, err := asking.Reader(ctx, conn)
 	if err != nil {
 		t.Fatal(err)
 	}

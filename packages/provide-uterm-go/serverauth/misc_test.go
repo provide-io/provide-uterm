@@ -66,6 +66,19 @@ func itoa(i int) string {
 
 // --- dev idp ---
 
+func TestDevIDPUsesConfiguredLocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "dev-token")
+	t.Setenv("UTERM_DEV_TOKEN_PATH", path)
+	auth := serverconfig.DefaultServerConfig().Auth
+	issued, err := SetupDevIDP(&auth, DevIDPOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, ok := ReadDevToken(path); !ok || saved != issued {
+		t.Fatal("the issued token was not saved in the configured location")
+	}
+}
+
 func TestSetupDevIDP(t *testing.T) {
 	dir := t.TempDir()
 	tokPath := filepath.Join(dir, "tok")

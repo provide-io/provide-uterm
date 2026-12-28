@@ -22,6 +22,29 @@ type dialled struct {
 	err  error
 }
 
+// A retry can wake up just as a restart replaces its attempt for the same session.
+func TestSupersededRetryLeavesTheNewStartAlone(t *testing.T) {
+	r := NewSessionRegistry(&serverconfig.UtermServerConfig{})
+	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) {
+		t.Fatal("the old attempt dialled after a restart")
+		return nil, nil
+	}
+	old, current := &bringUp{id: "s"}, &bringUp{id: "s"}
+	entry := &sessionEntry{
+		def:       serverconfig.SessionDefinition{SessionID: "s"},
+		starting:  current,
+		lifecycle: server.LifecycleStarting,
+	}
+	wait, err := r.tryOnce(t.Context(), entry, old)
+	if !r.mu.TryLock() {
+		t.Fatal("the old attempt kept the registry locked")
+	}
+	defer r.mu.Unlock()
+	if err != nil || wait != 0 || entry.starting != current || entry.lifecycle != server.LifecycleStarting {
+		t.Fatalf("unexpected retry or change to the new start: wait %v, error %v, state %s", wait, err, entry.lifecycle)
+	}
+}
+
 // slowDial is a registry with a session, s, whose dials say on begun that they do, and end
 // with what ends is sent.
 func slowDial(t *testing.T) (r *SessionRegistryImpl, begun chan serverconfig.SessionDefinition, ends chan dialled) {
