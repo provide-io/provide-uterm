@@ -12,9 +12,13 @@ page refresh.
 
 ## Files
 
+[Watch the edited walkthrough](https://uterm.io/demos/hijack/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [operator.mp4](operator.mp4) | Operator's browser perspective |
-| [viewer.mp4](viewer.mp4) | Viewer's browser perspective |
-| [operator_trim.mp4](operator_trim.mp4) | Highlight clip |
+| `operator.mp4` | Operator's browser perspective |
+| `viewer.mp4` | Viewer's browser perspective |
+| `operator_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |

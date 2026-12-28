@@ -1,17 +1,17 @@
 # SSH Connector
 
-Connect a session to a remote host over SSH and stream the output live to the browser. The
-full SSH handshake happens server-side — the browser just sees a live terminal. Supports
-interactive commands, resize, and all the features of the provide-uterm hub.
-
-**What you'll see:** A session connects to an SSH host, negotiates the connection, and opens
-a remote shell. Commands run on the remote host and their output appears in the browser in
-real time, exactly as if you were sitting at that machine.
+A local SSH server sends a scripted greeting, prompt and sample uptime.
+uterm establishes the SSH connection and displays the output in the browser.
+For a login observed through PAM, see [the separate SSH lab](https://uterm.io/features/pam/).
 
 ## Files
 
+[Watch the edited walkthrough](https://uterm.io/demos/ssh/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [browser.mp4](browser.mp4) | Full browser recording |
-| [browser_trim.mp4](browser_trim.mp4) | Highlight clip |
+| `browser.mp4` | Full browser recording |
+| `browser_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |

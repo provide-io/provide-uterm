@@ -1,18 +1,17 @@
 # Fleet Management
 
-Spawn multiple workers, have them self-register with the External Management Tier, and then coordinate
-them as a group. Workers check in automatically on startup, so you get a live inventory of
-what's running and where — no manual registration required.
-
-**What you'll see:** Nine fleet workers start up and register themselves. A deploy command is
-broadcast to all nine simultaneously. Each worker executes it and responds. The recording
-shows the full lifecycle: workers coming online, grouping under a single fleet, and receiving
-the coordinated command.
+Nine demo workers report the results of a simulated deployment. The recorder
+selects workers for failed health checks so you can compare the outcomes.
+The script does not deploy software to a production fleet.
 
 ## Files
 
+[Watch the edited walkthrough](https://uterm.io/demos/fleet/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [grid.mp4](grid.mp4) | Combined 3x3 grid view of all 9 workers |
-| [grid_trim.mp4](grid_trim.mp4) | Highlight clip |
+| `grid.mp4` | Combined 3x3 grid view of all 9 workers |
+| `grid_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |

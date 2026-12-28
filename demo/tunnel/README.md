@@ -10,9 +10,13 @@ connects to the live session, proving the Cloudflare path is fully operational e
 
 ## Files
 
+[Watch the edited walkthrough](https://uterm.io/demos/tunnel/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [control.mp4](control.mp4) | Operator/control browser perspective (can type) |
-| [share.mp4](share.mp4) | Viewer/share browser perspective (read-only) |
-| [control_trim.mp4](control_trim.mp4) | Highlight clip |
+| `control.mp4` | Operator/control browser perspective (can type) |
+| `share.mp4` | Viewer/share browser perspective (read-only) |
+| `control_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |
