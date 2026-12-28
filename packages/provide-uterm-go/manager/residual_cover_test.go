@@ -133,11 +133,40 @@ func TestWriteStateFailuresLeaveNoTempFile(t *testing.T) {
 
 func TestLoadStateUnreadableStateFile(t *testing.T) {
 	m := testManager(t, nil)
-	m.StateFile = t.TempDir() // a directory: stats fine, cannot be read
+	m.StateFile = t.TempDir() // LoadState rejects directories before opening them.
 	m.DesiredAgents = 3
 	m.LoadState()
 	if m.DesiredAgents != 3 || len(m.Agents) != 0 {
 		t.Fatal("an unreadable state file must change nothing")
+	}
+}
+
+func TestLoadStateRetriesAfterReadPermissionIsRestored(t *testing.T) {
+	m := testManager(t, nil)
+	m.DesiredAgents = 3
+	live := newAgentStatus("live")
+	m.Agents["live"] = live
+	saved := `{"desired_agents":1,"swarm_paused":true,"agents":{"saved":{"state":"running"}}}`
+	if err := os.WriteFile(m.StateFile, []byte(saved), 0o200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(m.StateFile); err == nil {
+		t.Skip("this account can read owner-write-only files")
+	} else if !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
+	}
+
+	m.LoadState()
+	if m.DesiredAgents != 3 || m.SwarmPaused || len(m.Agents) != 1 || m.Agents["live"] != live {
+		t.Fatal("a failed read changed the live swarm")
+	}
+
+	if err := os.Chmod(m.StateFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.LoadState()
+	if m.DesiredAgents != 1 || !m.SwarmPaused || m.Agents["live"] != live || m.agentState("saved") != "stopped" {
+		t.Fatal("retry must restore the saved swarm and preserve the live agent")
 	}
 }
 
