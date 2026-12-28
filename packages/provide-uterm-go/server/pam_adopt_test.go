@@ -53,6 +53,30 @@ func liveLogins(t *testing.T) {
 	ownerOf = func(os.FileInfo) int { return 0 }
 }
 
+// Only the directory may belong to the server. Keep the corpus's other
+// directory owner distinct even when the runner itself has that numeric UID.
+func loginDirectoryOwner(uid, server int) int {
+	switch uid {
+	case 0:
+		return 0
+	case 1000:
+		return server
+	default:
+		return server + 1
+	}
+}
+
+func TestLoginDirectoryOwner(t *testing.T) {
+	for _, server := range []int{0, 1000, 1001} {
+		if loginDirectoryOwner(0, server) != 0 || loginDirectoryOwner(1000, server) != server {
+			t.Errorf("wrong root or server owner for runner %d", server)
+		}
+		if other := loginDirectoryOwner(1001, server); other == 0 || other == server {
+			t.Errorf("other owner %d overlaps root or runner %d", other, server)
+		}
+	}
+}
+
 // TestLoginRecordCorpus replays security_platform_golden.json: which records are
 // root's word, by the file, by the directory it is in and by the pid it names.
 func TestLoginRecordCorpus(t *testing.T) {
@@ -69,7 +93,7 @@ func TestLoginRecordCorpus(t *testing.T) {
 		Adopted bool
 	}
 	decodeCorpus(t, "security_platform", "login_records", &rows)
-	const pid, serversUID = 4242, 1000
+	const pid = 4242
 	mode := func(octal string) uint32 {
 		bits, err := strconv.ParseUint(octal, 8, 32)
 		mustDo(t, err)
@@ -78,14 +102,10 @@ func TestLoginRecordCorpus(t *testing.T) {
 	liveLogins(t)
 	for _, row := range rows {
 		ownerOf = func(info os.FileInfo) int {
-			uid := row.Record.UID
 			if info.Name() == "captures" {
-				uid = row.Directory.UID
+				return loginDirectoryOwner(row.Directory.UID, os.Geteuid())
 			}
-			if uid == serversUID {
-				return os.Geteuid()
-			}
-			return uid
+			return row.Record.UID
 		}
 		dir := filepath.Join(t.TempDir(), "captures")
 		mustDo(t, os.Mkdir(dir, 0o700))
