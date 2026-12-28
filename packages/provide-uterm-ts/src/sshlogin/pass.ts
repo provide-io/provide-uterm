@@ -10,7 +10,7 @@
  * SSH key a person has proved to it, and from where. It never says who the
  * person is or what they may do. Port of the Python module
  * `provide.uterm.server.gateway_pass`; the design is
- * `docs/ard-ssh-gateway-login.md`, and the corpus `gatewaypass` holds every
+ * `docs/decisions/ard-ssh-gateway-login.md`, and the corpus `gatewaypass` holds every
  * port to the answers given here.
  */
 

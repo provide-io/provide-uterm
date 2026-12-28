@@ -1,6 +1,12 @@
 # ARD: Session Audit & Compliance Recording
 
-## Problem
+> **Original proposal with dated implementation notes.** The examples below
+> include APIs that never shipped. Use the [recording store contract](../operations/recording-store-parity.md)
+> for metadata, paginated entries and JSONL downloads. The proposed events
+> and export routes below are examples only. [Audit log verification](../worm-audit.md)
+> applies to the audit log, separately from session recordings.
+
+## Original problem
 
 Terminal sessions in privileged environments (production infrastructure, PCI-scoped systems, regulated industries) generate no structured audit trail. Raw byte dumps exist in some systems, but they are unsearchable, unverifiable, and useless for compliance workflows. There is no standard mechanism to prove *who* typed *what* at *when*, in a court-admissible or audit-ready form.
 
@@ -56,7 +62,7 @@ Implementations: `InMemoryRecordingStore` (tests), `FileRecordingStore` (JSONL o
 > **Multi-language ports:** Go (`packages/provide-uterm-go/recording`), C#
 > (`Provide.Uterm.Recording`) and Rust (`packages/provide-uterm-rust/src/recording`) implement the same store contract. Query parity
 > includes `limit=0` → default 200, clamp 1..500, and negative `offset` → skip
-> nothing. See [recording-store-parity.md](./operations/recording-store-parity.md)
+> nothing. See [recording-store-parity.md](../operations/recording-store-parity.md)
 > for method maps, mermaid diagrams, and the asciinema demo matrix.
 
 ### Event Schema

@@ -5,7 +5,7 @@
 //! (Python `server/ssh_key_text.py`).
 //!
 //! A person pastes the content of `id_ed25519.pub`. What is taken and what is
-//! refused is in `docs/ard-ssh-gateway-login.md`, and the corpus `sshkeys` holds
+//! refused is in `docs/decisions/ard-ssh-gateway-login.md`, and the corpus `sshkeys` holds
 //! every port to it.
 //!
 //! Whether the point of an elliptic key is on its curve is not asked: with a

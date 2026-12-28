@@ -12,7 +12,7 @@
 The SSH gateway, ``uterm gateway``
     Lets people in to the sessions of a uterm server with the SSH keys they
     have registered there: :mod:`~provide.uterm.gateway.ssh_server` and
-    ``docs/ard-ssh-gateway-login.md``.
+    ``docs/decisions/ard-ssh-gateway-login.md``.
 
 The first needs the ``[cli]`` extra, the second ``[gateway]``.
 

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""The two doors of an SSH gateway that are no socket (``docs/ard-ssh-gateway-login.md``).
+"""The two doors of an SSH gateway that are no socket (``docs/decisions/ard-ssh-gateway-login.md``).
 
 They open to a pass alone, which ``app.gateways`` has judged by the time a
 request comes here. A server without gateways does not have them.

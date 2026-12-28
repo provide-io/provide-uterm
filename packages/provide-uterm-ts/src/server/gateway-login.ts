@@ -7,7 +7,7 @@
  * Letting a person in who comes through an SSH gateway, and out again.
  *
  * The gateway's pass says which key was used; who that is, and what they may do,
- * is looked up here. The design is `docs/ard-ssh-gateway-login.md`. Port of the
+ * is looked up here. The design is `docs/decisions/ard-ssh-gateway-login.md`. Port of the
  * Python module `provide.uterm.server.gateway_login`.
  */
 

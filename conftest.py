@@ -41,7 +41,7 @@ default_dev_token_untouched = pytest.fixture(autouse=True, scope="session")(_iso
 # blanket no_proxy therefore keeps the resolution pure-Python while meaning
 # "never proxy", which is what the test suite wants regardless.
 #
-# See docs/mutmut-survivors-triage.md (app/factory_impl.py).
+# See docs/engineering/mutmut-survivors-triage.md (app/factory_impl.py).
 if sys.platform == "darwin":  # pragma: no cover - environment shaping, not behaviour
     os.environ.setdefault("no_proxy", "*")
     os.environ.setdefault("NO_PROXY", "*")

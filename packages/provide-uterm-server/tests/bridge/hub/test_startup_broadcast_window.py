@@ -16,7 +16,7 @@ the registration, so output that comes after it is on none.
 
 Measured as a Playwright flake before it was understood: multi-backend
 csharp failing "element(s) not found" on a row the worker demonstrably sent
-(docs/ard-startup-broadcast-window.md).
+(docs/decisions/ard-startup-broadcast-window.md).
 """
 
 from __future__ import annotations

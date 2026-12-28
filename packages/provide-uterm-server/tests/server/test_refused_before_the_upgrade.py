@@ -5,7 +5,7 @@
 """Whoever may not have a socket is told so in the answer to the handshake, by a real server.
 
 One that is opened and closed again looks, to anything that stops at the
-handshake, as if they had been let in. See ``docs/ard-websocket-auth-refusal.md``.
+handshake, as if they had been let in. See ``docs/decisions/ard-websocket-auth-refusal.md``.
 """
 
 from __future__ import annotations

@@ -266,7 +266,7 @@ uterm ssh-key add ~/.ssh/id_ed25519.pub   # each person once; or on the page /ap
 ssh -p 2222 build@gateway.example.com     # the session "build"; without a name, a list to choose from
 ```
 
-How it works and what it refuses: [`docs/ard-ssh-gateway-login.md`](docs/ard-ssh-gateway-login.md).
+How it works and what it refuses: [`docs/decisions/ard-ssh-gateway-login.md`](docs/decisions/ard-ssh-gateway-login.md).
 
 ### Tunnel Sharing & HTTP Inspection
 
@@ -467,9 +467,11 @@ server and a local Python Worker. To start just the Rust server, run
 `docker compose -f docker/docker-compose.yml up --build server-rust`.
 See the [Compose file](docker/docker-compose.yml) for port mappings and configuration.
 
-The standalone FastAPI server keeps live sessions, control leases, approvals and
-resume state in memory. Run a single active instance. See the
-[durability guide](docs/ard-fastapi-durability-posture.md) before planning failover.
+Run one active FastAPI server. Its live sessions, leases and pending approvals
+stay in memory. With SQLite on disk, resume tokens and registered SSH gateway
+keys can survive a restart. See [FastAPI durability](docs/decisions/ard-fastapi-durability-posture.md)
+for the deployment check.
+
 
 ---
 

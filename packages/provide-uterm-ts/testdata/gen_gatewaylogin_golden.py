@@ -5,7 +5,7 @@
 #
 """Generate the differential golden corpus for logging in through an SSH gateway.
 
-The design is ``docs/ard-ssh-gateway-login.md``.
+The design is ``docs/decisions/ard-ssh-gateway-login.md``.
 
 * ``startup``: whether a server with this ``config`` starts, all else at its
   defaults; ``error`` is null when it does. ``moved`` is one started with ``--host`` or

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""The SSH gateways a server lets people log in through (``docs/ard-ssh-gateway-login.md``).
+"""The SSH gateways a server lets people log in through (``docs/decisions/ard-ssh-gateway-login.md``).
 
 What a gateway's settings need of the rest of the configuration is checked at
 start, in ``server.app.gateways``.

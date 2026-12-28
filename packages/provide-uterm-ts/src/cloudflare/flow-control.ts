@@ -17,7 +17,7 @@
  * Saying so is an offer: a browser that does is spared output while it is
  * behind. One that never did, or has gone silent, is sent everything, as every
  * browser is by the hosted server, and never pauses the producer. See
- * `docs/ard-cloudflare-backpressure.md`.
+ * `docs/decisions/ard-cloudflare-backpressure.md`.
  *
  * What a browser that has gone silent does not read stays in the object's
  * memory. So there is an end to that: past it the browser misses the output

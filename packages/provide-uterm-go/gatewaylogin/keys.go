@@ -4,7 +4,7 @@
 //
 
 // Package gatewaylogin lets people in who come through an SSH gateway, and out again. The
-// design is docs/ard-ssh-gateway-login.md; the corpus `gatewaylogin` holds every port to
+// design is docs/decisions/ard-ssh-gateway-login.md; the corpus `gatewaylogin` holds every port to
 // it. Nothing here knows of HTTP: package server puts it in front of the routes.
 package gatewaylogin
 

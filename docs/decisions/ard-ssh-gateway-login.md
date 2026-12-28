@@ -1,8 +1,9 @@
 # ARD: Logging in with an SSH key through the gateway
 
-> Status: **accepted**. One behaviour in every server and gateway (Python, Go,
-> C#, Rust, TypeScript), then in both Cloudflare Workers. There is no earlier
-> version to stay compatible with: what this document removes is gone.
+**Accepted.** The Python, Go, C#, Rust and TypeScript hosted servers support
+SSH gateway login. The two Workers do not expose these routes. See the
+[login protocol](../protocol/sessions.md#logging-in-through-an-ssh-gateway)
+for deployment settings.
 
 ## Problem
 

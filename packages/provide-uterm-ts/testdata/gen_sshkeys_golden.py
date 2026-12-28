@@ -6,7 +6,7 @@
 """Generate the differential golden corpus for the lines of public SSH keys.
 
 A person registers the line of ``id_ed25519.pub`` to log in through a gateway
-(``docs/ard-ssh-gateway-login.md``). Two ports that read one line differently
+(``docs/decisions/ard-ssh-gateway-login.md``). Two ports that read one line differently
 would know two keys, or take one that the others refuse.
 
 * ``lines``: the ``line``, and either what is kept of it (``key_type``, ``text``

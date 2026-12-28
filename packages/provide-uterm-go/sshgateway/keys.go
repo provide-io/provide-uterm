@@ -6,7 +6,7 @@
 // Package sshgateway lets people log in to a server with ssh: a program of its own that
 // holds no list of keys and no sessions, and asks the server about each visitor with a
 // pass made for that one question. Port of provide.uterm.gateway's key_files,
-// server_client, ssh_server and ssh_visit; docs/ard-ssh-gateway-login.md is the spec.
+// server_client, ssh_server and ssh_visit; docs/decisions/ard-ssh-gateway-login.md is the spec.
 package sshgateway
 
 import (

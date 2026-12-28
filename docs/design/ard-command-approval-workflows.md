@@ -1,6 +1,11 @@
 # ARD: Command Approval Workflows
 
-## Problem
+> **Original proposal with dated implementation notes.** The examples below
+> include APIs that never shipped. The Python hub uses a policy gate and an in-memory pending queue. Pending
+> requests disappear on restart. The proposed Cloudflare gate did not ship.
+> See [hub wiring](../../packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/core_impl.py) and [approval tests](../../packages/provide-uterm-server/tests/bridge/test_approvals.py).
+
+## Original problem
 
 In high-stakes environments — production infrastructure, regulated systems, disaster recovery — certain commands are too dangerous to execute without a second pair of eyes. Existing solutions require operators to context-switch to a separate approval system (Jira, ServiceNow, Slack) *after* they have already typed the command, creating a race between intent and execution.
 

@@ -7,7 +7,7 @@
  * The SSH gateways people may log in through, as a configuration names them.
  *
  * Port of the Python module `provide.uterm.server.config_schema_gateway`. The
- * design is `docs/ard-ssh-gateway-login.md`.
+ * design is `docs/decisions/ard-ssh-gateway-login.md`.
  */
 
 import { type AsymmetricKeyDetails, createPublicKey, type KeyObject } from "node:crypto";

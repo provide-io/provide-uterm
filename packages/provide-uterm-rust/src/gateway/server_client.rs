@@ -3,7 +3,7 @@
 
 //! What an SSH gateway asks of the server, each time with a new pass.
 //!
-//! The design is `docs/ard-ssh-gateway-login.md`.
+//! The design is `docs/decisions/ard-ssh-gateway-login.md`.
 
 use std::future::Future;
 use std::path::Path;

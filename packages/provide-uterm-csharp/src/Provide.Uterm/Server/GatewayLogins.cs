@@ -57,7 +57,7 @@ internal sealed class GatewayLogin(GatewayPass said, SshKeyRecord record, string
 /// <summary>
 /// Lets in the people who come through the configured SSH gateways, and out again. The
 /// gateway's pass says which key was used; who that is, and what they may do, is looked up
-/// here. Port of <c>server/gateway_login.py</c>; the design is in <c>docs/ard-ssh-gateway-login.md</c>.
+/// here. Port of <c>server/gateway_login.py</c>; the design is in <c>docs/decisions/ard-ssh-gateway-login.md</c>.
 /// </summary>
 internal sealed class GatewayLogins
 {

@@ -14,7 +14,7 @@ format string mangled, a resume/pause frame's field dropped or its value
 swapped, an event payload key mangled, or the wrong hub method argument
 substituted with ``None``. ``_hijack_acquire`` was just extracted out of a
 ``@router.post``-decorated closure (mutmut skips decorated functions
-entirely -- see ``docs/mutmut-survivors-triage.md`` Wave 9); on the resulting
+entirely -- see ``docs/engineering/mutmut-survivors-triage.md`` Wave 9); on the resulting
 module-level function mutmut found 127 survivors, every one of them on
 exactly the things described above.
 

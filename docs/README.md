@@ -30,6 +30,7 @@ code examples, open the package for your language.
 - **Observability** — [Health and telemetry](protocol/operations.md), [service objectives](operations/slo.md) and [incident response](operations/runbook.md).
 - **Recording** — [Data handling](operations/recording-data-handling.md), [storage options](operations/recording-store-parity.md) and [audit integrity](worm-audit.md).
 - **Edge Workers** — [Python and TypeScript differences](cloudflare-divergence-matrix.md), [security](cloudflare-security.md) and [hibernation](operations/cf-hibernate-resume-ux.md).
+- **Restarts** — [FastAPI durability](decisions/ard-fastapi-durability-posture.md) and [Worker backpressure](decisions/ard-cloudflare-backpressure.md).
 
 ## Develop and verify
 
@@ -39,10 +40,7 @@ code examples, open the package for your language.
 
 ## Design history
 
-Read the decision records for [recording](ard-session-audit-compliance-recording.md),
-[SSH login](ard-ssh-gateway-login.md),
-[approval workflows](ard-command-approval-workflows.md),
-[fan-out](ard-multi-session-fanout.md) and
-[conformance testing](ard-cross-backend-conformance-testing.md).
-The [archive](archive/) and [roadmaps](roadmap/) document earlier decisions
-and proposals. Use the [comparison](protocol-matrix.md) for implemented features.
+- **Decisions** cover [SSH login](decisions/ard-ssh-gateway-login.md), [startup](decisions/ard-startup-broadcast-window.md), [connection refusal](decisions/ard-websocket-auth-refusal.md) and [conformance testing](decisions/ard-cross-backend-conformance-testing.md).
+- **Design proposals** describe [recording](design/ard-session-audit-compliance-recording.md), [approval workflows](design/ard-command-approval-workflows.md) and [fan-out](design/ard-multi-session-fanout.md).
+- **Engineering notes** track [file sizes](engineering/max-loc-debt.md), [coverage](engineering/coverage-deferred.md) and [mutation tests](engineering/mutmut-survivors-triage.md).
+- **Planning and history** include the [roadmaps](roadmap/) and [archive](archive/). Check the [comparison](protocol-matrix.md) for implemented features.

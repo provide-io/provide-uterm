@@ -28,7 +28,7 @@ Tests that configure a webhook stub ``_http.async_client``. That is
 load-bearing, not tidiness: building a real client runs proxy discovery, which
 on macOS calls into SystemConfiguration and aborts a process that has
 ``fork()``ed without ``exec`` -- exactly how mutmut runs each mutant. See
-``docs/mutmut-survivors-triage.md``.
+``docs/engineering/mutmut-survivors-triage.md``.
 """
 
 from __future__ import annotations

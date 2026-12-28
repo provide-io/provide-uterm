@@ -4,7 +4,7 @@
 #
 """Registering the SSH keys that people log in with through a gateway.
 
-The rules are those of ``docs/ard-ssh-gateway-login.md``. A server without
+The rules are those of ``docs/decisions/ard-ssh-gateway-login.md``. A server without
 gateways does not have these routes.
 """
 

@@ -15,7 +15,7 @@ namespace Provide.Uterm.Server;
 
 /// <summary>
 /// Registering the SSH keys that people log in with through a gateway. Port of
-/// <c>routes/ssh_keys.py</c>; the rules are those of <c>docs/ard-ssh-gateway-login.md</c>.
+/// <c>routes/ssh_keys.py</c>; the rules are those of <c>docs/decisions/ard-ssh-gateway-login.md</c>.
 /// </summary>
 public sealed partial class UtermServer
 {

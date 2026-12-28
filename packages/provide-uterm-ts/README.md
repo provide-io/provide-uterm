@@ -142,7 +142,7 @@ kept; and connections, idle sessions and writes have limits.
 
 `uterm-ts gateway init DIR` and `uterm-ts gateway run` let people open sessions
 with a plain `ssh`, by public key alone, and `uterm-ts ssh-key` registers the
-keys, as [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md)
+keys, as [`docs/decisions/ard-ssh-gateway-login.md`](../../docs/decisions/ard-ssh-gateway-login.md)
 says. The gateway stands before any server of that contract, and this server
 behind any gateway. It takes from a key in hardware only what was signed with a
 touch. Its SSH library knows no key exchange that withstands a quantum computer:

@@ -6,7 +6,7 @@
 /**
  * Whom a registered SSH key stands for, and for how long.
  *
- * The rules are those of `docs/ard-ssh-gateway-login.md`: a person's own key
+ * The rules are those of `docs/decisions/ard-ssh-gateway-login.md`: a person's own key
  * follows their role and is good while they keep signing in; one that an admin
  * gave them is good until it expires, and never does more than the admin said.
  * Port of the Python module `provide.uterm.server.ssh_keys`.

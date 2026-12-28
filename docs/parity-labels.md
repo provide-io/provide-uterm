@@ -100,9 +100,9 @@ and every client runs against its server.
   consumed by the client.
 - [`security-language-parity.md`](./security-language-parity.md) — authoritative
   product scope for security controls that differ by language.
-- [`typescript-port-roadmap.md`](./typescript-port-roadmap.md) — per-module
+- [`typescript-port-roadmap.md`](roadmap/typescript-port-roadmap.md) — per-module
   status of the TypeScript port.
-- [`feature-roadmap.md`](./feature-roadmap.md) — feature-level status.
+- [`feature-roadmap.md`](roadmap/feature-roadmap.md) — feature-level status.
 - `docs/cloudflare-divergence-matrix.md` — intentional Cloudflare-vs-FastAPI
   differences, each with its pinning test.
 

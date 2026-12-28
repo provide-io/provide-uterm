@@ -8,7 +8,7 @@
 Kill-suite only -- like the other seven route bodies in this module, these four
 were pulled out of ``@router.*``-decorated closures specifically because mutmut
 skips decorated functions outright (see the module docstring in ``rest.py`` and
-docs/mutmut-survivors-triage.md Wave 9). No existing test drives these bodies
+docs/engineering/mutmut-survivors-triage.md Wave 9). No existing test drives these bodies
 with a hub strict enough to notice an argument silently replaced with ``None``,
 a JSON error literal mangled, or a wall-clock conversion fed the wrong monotonic
 value -- which is exactly the operator set mutmut's standard mutators generate

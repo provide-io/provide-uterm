@@ -9,7 +9,7 @@ Tracks `packages/provide-uterm-ts`, the port of the platform to TypeScript on
 Node, against the Python reference. Its server is one of the `served` backends.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
-are defined once in [`docs/parity-labels.md`](./parity-labels.md).
+are defined once in [`docs/parity-labels.md`](../parity-labels.md).
 
 Last updated: 2026-12-26.
 
@@ -17,7 +17,7 @@ Last updated: 2026-12-26.
 
 The Python reference generates differential corpora. For security limits
 the ports also share reviewed acceptance and rejection cases in `spec/`.
-The [tunnel checks](./protocol/tunnels.md#input-limits-and-failure-behavior)
+The [tunnel checks](../protocol/tunnels.md#input-limits-and-failure-behavior)
 exercise registration, gateway redirects, inspection and watch controls. See `packages/provide-uterm-ts/README.md` for the
 workflow and `.ci/check_goldens.sh` for the drift gate that keeps the
 corpora honest. That gate covers every port, not just this one.
@@ -33,13 +33,13 @@ Definition of done for a module:
 ## Cross-language checks
 
 - The SDK server exposes 28 MCP tools through `mcp.createMcpServer`.
-  [Wire tests](../packages/provide-uterm-ts/src/mcp/wire.test.ts) compare
+  [Wire tests](../../packages/provide-uterm-ts/src/mcp/wire.test.ts) compare
   the tool schemas, argument order, outgoing requests, returned data and
-  error responses against the [shared corpus](../packages/provide-uterm-ts/testdata/mcpwire_golden.json).
-- The [Telnet tests](../packages/provide-uterm-ts/src/gateway/iac.test.ts)
+  error responses against the [shared corpus](../../packages/provide-uterm-ts/testdata/mcpwire_golden.json).
+- The [Telnet tests](../../packages/provide-uterm-ts/src/gateway/iac.test.ts)
   replay 54 streams and 13 colour selections. The Python and TypeScript
   parsers both recognize a subnegotiation terminator split across reads.
-- The [live matrix](../conformance/live/) checks a TypeScript client against
+- The [live matrix](../../conformance/live/) checks a TypeScript client against
   the other servers and the other clients against the TypeScript server.
   Hosting cases separately check the screen that a late viewer receives.
 
@@ -47,7 +47,7 @@ Definition of done for a module:
 
 `uterm-ts server` serves what the reference serves, but for what the runtime
 cannot do, which is below;
-[TypeScript route reference](./protocol/typescript.md#typescript-runtime-status) enumerates
+[TypeScript route reference](../protocol/typescript.md#typescript-runtime-status) enumerates
 its routes and sockets, and the package README says how to run it. `uterm-ts` has
 every command of `uterm`. Every setting of the shared configuration is applied,
 refused at startup, or warned about there (`src/server/setting-support-table.ts`);
@@ -195,7 +195,7 @@ module; the Go column names the sibling package for cross-checking.
 | `api-routes` | `api_routes` (the shared HTTP contract) | — | **done** — the whole table, template validation, shadowing detection, matching and the capability check |
 | `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **done** — every route and socket of the shared contract and of the reference's web server, each group a feature of its own in `src/server/features.ts`: a route is found before its caller is authenticated, the caller before the session exists, and both ways of failing to authenticate read alike. `session-hub.ts` wires the nine hub services to each other, and `worker-attach.ts` joins a started session to them as a real worker, in-process where the reference loops back over its own WebSocket. One guard (`withdrawal.ts`) ends what somebody opened once they may no longer have it. Held to corpora recorded off the running reference, to the live matrix and to the browser suites |
 | `client` | client `hijack`, `control_ws` | `client` | **done** — the control-channel socket (which of terminal bytes and control frames a payload becomes, the name bytes get back depending on which end is listening, the refusal of a bare JSON object, of a binary payload, and of a truncated frame) and the hijack client: its two guards — an identifier is one safe path segment or it is refused, and nothing whose key looks like a secret is ever written to a log — and its whole request surface, every method, path and body driven against the reference with the transport replaced by a recorder |
-| `gateway` | server `gateway` | `gateway` | **done** — the SSH server's security policy (loopback bind test, host-key permissions, per-IP limits, permissive-auth refusal), the host-key store (including an OpenSSH ed25519 encoder written from the format, because Node emits only PKCS#8), the SSH server, the WebSocket server, the telnet gateway's IAC negotiation, and the telnet listener itself with its refusal to bind anywhere but loopback without an explicit opt-in; and the SSH gateway that `uterm-ts gateway` runs, with its keys, its doorway and its visits, whose login is [its own document](./ard-ssh-gateway-login.md). All of these servers are stood up on an ephemeral port and connected to for real |
+| `gateway` | server `gateway` | `gateway` | **done** — the SSH server's security policy (loopback bind test, host-key permissions, per-IP limits, permissive-auth refusal), the host-key store (including an OpenSSH ed25519 encoder written from the format, because Node emits only PKCS#8), the SSH server, the WebSocket server, the telnet gateway's IAC negotiation, and the telnet listener itself with its refusal to bind anywhere but loopback without an explicit opt-in; and the SSH gateway that `uterm-ts gateway` runs, with its keys, its doorway and its visits, whose login is [its own document](../decisions/ard-ssh-gateway-login.md). All of these servers are stood up on an ephemeral port and connected to for real |
 | `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **done** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The server's end is `src/server/ws/tunnel-socket.ts`, the agent's `tunnelclient`, and `pam_tunnel` is `src/server/pam/relay.ts` |
 | `tunnelclient` | share/inspect client | `tunnelclient` | **done** — HTTP request interception: the denylist that stops an operator's rewrite touching hop-by-hop, framing or identity headers (matched without regard to case), the decision parser with its fall back to forwarding and its refusal of a body it would have to guess at, and the gate — a paused request released the configured way rather than left hanging, the first decision standing against a second, and everything released at once on shutdown. The proxy's reporting: a body carried only when it is worth reading — something binary reported by size alone, since a megabyte of base64 nobody can read is a megabyte spent, and something too large marked truncated — with the content type read as the type alone, and the one-line log with its direction, its round-to-even duration and its mark on a failure at the far end. and the tunnel transport itself: the frames a worker puts on the wire — an `open` naming the terminal's size, data on a channel, a resize, an end-of-file — the token carried as a bearer header rather than in the address, a refusal to send anything before there is a connection, and a reconnect that waits before each attempt on a schedule that saturates; and the Node side: registering a tunnel, its WebSocket, the forwarding of a TCP port and the inspecting proxy |
 | `vnc` | `vnc` | `vnc` | **done** — the RFB client-input filter, which is the boundary that stops a viewer typing into a session it may only watch, and the human relay with its four orderings: the update driver waits for the client's first request, every write upstream is serialised, teardown stops the driver first, and a shutdown race is reported rather than raised. A live session supplies an asynchronous input filter (and writes through the relay's own `write`); the bundled filter is synchronous and suits a buffered source |
@@ -223,7 +223,7 @@ It needs no new dependency: what it uses of the Workers runtime is declared in
 Parity is measured the same way as everywhere else in this port, by a
 differential corpus recorded from the Python implementation, and in a local
 workerd by `make typescript-worker`. Where the two differ on purpose is in
-[`cloudflare-divergence-matrix.md`](./cloudflare-divergence-matrix.md#the-typescript-worker).
+[`cloudflare-divergence-matrix.md`](../cloudflare-divergence-matrix.md#the-typescript-worker).
 
 ### Browser
 

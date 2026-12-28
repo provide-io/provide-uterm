@@ -4,7 +4,7 @@
 #
 """Persistence for the SSH keys that people log in with through a gateway.
 
-The design is ``docs/ard-ssh-gateway-login.md``. Who may add or use a key is
+The design is ``docs/decisions/ard-ssh-gateway-login.md``. Who may add or use a key is
 decided by the server; this package only keeps the rows.
 """
 

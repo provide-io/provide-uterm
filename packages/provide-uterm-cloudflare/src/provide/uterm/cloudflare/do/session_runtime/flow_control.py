@@ -8,15 +8,10 @@
 workerd exposes no ``WebSocket.bufferedAmount`` (cloudflare/workerd#988), so a DO
 cannot measure its own outbound buffer. Backpressure is therefore driven by
 application-layer ACKs: each browser periodically reports the cumulative number of
-bytes it has consumed, and ``inflight = sent - acked``. When the worst-case
-inflight across *ACK-capable* browsers exceeds the high-water mark, the controller
-signals the producer to pause (XOFF); when it falls below the low-water mark it
-signals resume (hysteresis avoids flapping).
-
-ACKs are an offer: a browser that sends them is spared output while it is behind.
-One that never did, or has gone silent for longer than ``ack_grace_s``, is sent
-everything, as every browser is by the hosted server, and never pauses the producer
-(see the "silent-client trap" in ``docs/ard-cloudflare-backpressure.md``).
+bytes it has consumed, and ``inflight = sent - acked``. The controller pauses the
+producer when every recently acknowledging browser is congested and resumes
+it as soon as that condition clears. See
+``docs/decisions/ard-cloudflare-backpressure.md`` for viewer recovery.
 
 What a browser that has gone silent does not read stays in the object's memory,
 so there is an end to that: past it the browser misses the output until it reads

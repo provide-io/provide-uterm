@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted for the Python, Go and C# terminal sockets described here.
+See [Python denial tests](../../packages/provide-uterm-server/tests/server/test_ws_denial.py)
+and [C# refusal tests](../../packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/BrowserWsAnonymousRefusalTests.cs).
 
 ## Problem
 

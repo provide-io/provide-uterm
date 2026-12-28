@@ -5,7 +5,7 @@
 #
 """Generate the differential golden corpus for the pass of an SSH gateway.
 
-A pass opens one door of a server once (``docs/ard-ssh-gateway-login.md``). The
+A pass opens one door of a server once (``docs/decisions/ard-ssh-gateway-login.md``). The
 corpus holds good ones and every way to spoil one, with fixed keys and a fixed
 clock. A port that accepts what the reference refuses lets somebody in.
 

@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted — implemented in all three ports.
+Accepted for Python, Go and C#. The later amendments cover roster and snapshot
+delivery, including TypeScript work. See the [startup tests](../../packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py)
+and [resume tests](../../packages/provide-uterm-server/tests/bridge/test_ws_resume.py).
 
 ## Problem
 

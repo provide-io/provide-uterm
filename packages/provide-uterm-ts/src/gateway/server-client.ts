@@ -6,7 +6,7 @@
 /**
  * What an SSH gateway asks of the server, each time with a new pass.
  *
- * The design is `docs/ard-ssh-gateway-login.md`. No proxy of the environment is
+ * The design is `docs/decisions/ard-ssh-gateway-login.md`. No proxy of the environment is
  * used and no redirect is followed: a pass goes to the configured server alone.
  *
  * Port of `provide.uterm.gateway.server_client`.

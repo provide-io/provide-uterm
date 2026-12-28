@@ -5,7 +5,7 @@
 """High-ROI surgical mutmut-killers, batched across files.
 
 These tests target the boundary-flip / off-by-one / split-limit / validate-flag
-mutations identified by ``docs/mutmut-survivors-triage.md`` as the highest-value
+mutations identified by ``docs/engineering/mutmut-survivors-triage.md`` as the highest-value
 remaining mutants to kill. Each test is paired in a comment with the specific
 mutant id it targets.
 """

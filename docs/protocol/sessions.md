@@ -220,7 +220,7 @@ All other values, including explicit null, are rejected.
 ## Logging in through an SSH gateway
 
 The design, and what every port is held to, is in
-[`docs/ard-ssh-gateway-login.md`](../ard-ssh-gateway-login.md). A server without
+[`docs/decisions/ard-ssh-gateway-login.md`](../decisions/ard-ssh-gateway-login.md). A server without
 `[[auth.gateways]]` has none of these routes, and neither has the Cloudflare
 Worker ([row 24](../cloudflare-divergence-matrix.md)).
 

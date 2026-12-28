@@ -21,7 +21,7 @@ That was live: ``control_channel_patterns.py`` sat on the perimeter with seven
 real methods -- ``register`` and its ``id is not None`` branch, ``unregister``'s
 true/false, ``clear``, ``get_all``, ``sync_payload``, ``to_frame_entry`` -- and a
 green leg reporting ``0 mutants``. Found on 2026-09-03 by sweeping the state
-histograms of a full-perimeter run (``docs/mutmut-survivors-triage.md``).
+histograms of a full-perimeter run (``docs/engineering/mutmut-survivors-triage.md``).
 
 Note which direction this runs in. ``9bc4dd0c`` moved handlers *out* of
 decorators and woke ~2600 mutants at once, which at least showed up as a red

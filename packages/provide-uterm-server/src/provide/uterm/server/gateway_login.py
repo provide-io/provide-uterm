@@ -5,7 +5,7 @@
 """Letting a person in who comes through an SSH gateway, and out again.
 
 The gateway's pass says which key was used; who that is, and what they may do,
-is looked up here. The design is ``docs/ard-ssh-gateway-login.md``. Nothing here
+is looked up here. The design is ``docs/decisions/ard-ssh-gateway-login.md``. Nothing here
 knows a web framework: ``server.app.gateways`` puts it in front of the routes.
 """
 

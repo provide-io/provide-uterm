@@ -8,7 +8,7 @@
 mutant in it is attributed to the factory and nothing in the perimeter reached
 it — ``factory.py`` is an eleven-line re-export shim that was on the mutation
 perimeter while these 610 lines were not
-(``docs/mutmut-survivors-triage.md`` Wave 10).
+(``docs/engineering/mutmut-survivors-triage.md`` Wave 10).
 
 It is the front door. Five separate ways in are checked in a fixed order, each
 short-circuiting the rest, and every one of them is a bypass if its guard is

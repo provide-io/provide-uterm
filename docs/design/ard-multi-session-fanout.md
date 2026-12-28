@@ -1,6 +1,11 @@
 # ARD: Multi-Session Fan-Out (Broadcast Input)
 
-## Problem
+> **Original proposal with dated implementation notes.** The examples below
+> include APIs that never shipped. The Python server checks access when a group is created and again when
+> sending or releasing held input. The proposed Cloudflare orchestration is
+> outside this implementation. See [authorization tests](../../packages/provide-uterm-server/tests/bridge/test_fanout_authz.py) and [approval tests](../../packages/provide-uterm-server/tests/bridge/test_fanout_approval.py).
+
+## Original problem
 
 Coordinated operations across a fleet of servers — rolling deployments, parallel configuration changes, synchronized maintenance windows — require the same commands to be executed on N terminal sessions simultaneously. Current tooling (cssh, tmux broadcast, Ansible) operates at the SSH/host layer with no visibility into the proxy, no role-based access control, and no per-session response aggregation.
 

@@ -7,7 +7,7 @@
 The hello, the state of the hijack, who is there and the last screen come first,
 and each is as of the browser's registration. So whatever is broadcast after that
 is in none of them, and is held for the browser until it has them: output in its
-order, up to the screen that stands for it. (docs/ard-startup-broadcast-window.md)
+order, up to the screen that stands for it. (docs/decisions/ard-startup-broadcast-window.md)
 
 Two are not held as they are. Of the states of a hijack only that there was one,
 because its owner is "me" for one browser and "other" for the rest, so it is made

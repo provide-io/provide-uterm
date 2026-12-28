@@ -278,7 +278,7 @@ class TestResumeHijackReclaim:
         after it ever arrived. A terminal that emits one burst and goes idle
         produces exactly one snapshot, so discarding it left the browser on the
         screen its hello handed over for the rest of the session -- see the
-        second amendment in docs/ard-startup-broadcast-window.md.
+        second amendment in docs/decisions/ard-startup-broadcast-window.md.
 
         What the test is named for is unchanged and still asserted: nothing
         reaches the socket before activation.

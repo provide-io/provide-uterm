@@ -23,7 +23,7 @@ const WAKING_TIMEOUT_MS = 10_000;
 const RECONNECT_ANIM_INTERVAL_MS = 80;
 // Throttle for outbound consumption ACKs: at most one ack per window, carrying
 // the cumulative bytes received so the DO can size its Tier-A backpressure
-// window (see docs/ard-cloudflare-backpressure.md).
+// window (see docs/decisions/ard-cloudflare-backpressure.md).
 const ACK_THROTTLE_MS = 100;
 
 export function resolveWsUrl(state: HijackState): string {

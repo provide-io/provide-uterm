@@ -23,7 +23,7 @@ namespace Provide.Uterm.ServerAuth;
 /// What an SSH gateway's pass says: which gateway asks for one request, which SSH key a
 /// person has proved to it, and from where. It never says who the person is or what they
 /// may do. Port of <c>server/gateway_pass.py</c>; the design is in
-/// <c>docs/ard-ssh-gateway-login.md</c>.
+/// <c>docs/decisions/ard-ssh-gateway-login.md</c>.
 /// </summary>
 internal sealed partial record GatewayPass(
     string Gateway,

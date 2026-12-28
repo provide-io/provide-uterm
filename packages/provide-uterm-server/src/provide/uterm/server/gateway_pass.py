@@ -6,7 +6,7 @@
 
 A pass is a JWT that opens one door once: it says which gateway asks, which SSH
 key a person has proved to it, and from where. It never says who the person is
-or what they may do. The design is ``docs/ard-ssh-gateway-login.md``; the corpus
+or what they may do. The design is ``docs/decisions/ard-ssh-gateway-login.md``; the corpus
 ``gatewaypass`` holds every port to the answers given here.
 
 Nothing here knows a web framework: :class:`PassVerifier` is given the header

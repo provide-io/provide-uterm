@@ -298,6 +298,6 @@ exercise the server API. The library demos above exercise the store directly.
 ## Related docs
 
 - [Recording data handling](./recording-data-handling.md) — operators, PII, retention
-- [ARD: Session audit recording](../ard-session-audit-compliance-recording.md) — goals / as-built notes
+- [ARD: Session audit recording](../design/ard-session-audit-compliance-recording.md) — goals / as-built notes
 - [Architecture](../ARCHITECTURE.md) — system overview
 - [tradewars.space xterm → WSS](./tradewars-xterm-wss-architecture.md) — public browser edge vs local TWX doors

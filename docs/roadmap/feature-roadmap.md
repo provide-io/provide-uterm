@@ -3,7 +3,7 @@
 Prioritized by novelty and competitive differentiation.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
-are defined once in [`docs/parity-labels.md`](./parity-labels.md). The served
+are defined once in [`docs/parity-labels.md`](../parity-labels.md). The served
 server backends are Python (FastAPI), Go, C#, Rust, TypeScript, and Cloudflare.
 
 ## Tier 1 — Novel (no competitor does this well for terminals)
@@ -21,7 +21,7 @@ Automatic summarization of terminal sessions using LLMs. Generates searchable "C
 
 ### 3. Multi-Session Fan-Out (AGPL-3.0-or-later)
 Managed fleet control UI. Broadcast input to N sessions simultaneously with group management and status aggregation.
-*   **Status:** **Server-Side Complete; Cross-Language Hardened (2026-07-31)** — `FanOutController` with parallel/sequential broadcast, divergence detection, group storage, REST routes (CRUD groups, send, grants), audit events, and MCP tooling. Unknown members are rejected by default; all five backends expose the admission-only `fanout_allow_unknown_members = true` opt-in, and every send re-resolves current session authorization. All of them serve webhook deny/hold/release (see [`security-language-parity.md`](./security-language-parity.md)). Native semantic runners and package gates are recorded in the remediation tracker.
+*   **Status:** **Server-Side Complete; Cross-Language Hardened (2026-07-31)** — `FanOutController` with parallel/sequential broadcast, divergence detection, group storage, REST routes (CRUD groups, send, grants), audit events, and MCP tooling. Unknown members are rejected by default; all five backends expose the admission-only `fanout_allow_unknown_members = true` opt-in, and every send re-resolves current session authorization. All of them serve webhook deny/hold/release (see [`security-language-parity.md`](../security-language-parity.md)). Native semantic runners and package gates are recorded in the remediation tracker.
 *   **Parked:** "Fleet Console" browser UI has no implementation. All fan-out interaction is currently REST API and MCP tooling only.
 
 ## Tier 2 — Infrastructure & Security (All AGPL)
@@ -42,11 +42,11 @@ Image-to-ANSI-art converter (static + animated GIF/APNG). Terminal-native visual
 
 - **DeckMux Collaborative Presence** — Current protocol: `docs/protocol-matrix.md`
 - **HTTP Interception (Phase 4)**
-- **Session Audit Recording** (Core) — ARD: `docs/ard-session-audit-compliance-recording.md`
+- **Session Audit Recording** (Core) — ARD: `docs/design/ard-session-audit-compliance-recording.md`
 - **Shared REST Contracts** — Drastically reduced drift between Server and Cloudflare backends.
 - **Protocol Versioning** — Explicit handshake negotiation between nodes.
 
 ## Architecture Decisions
 
-- **FastAPI backend durability posture** — `docs/ard-fastapi-durability-posture.md`
-- **Backend authz conformance testing** — `docs/ard-cross-backend-conformance-testing.md`
+- **FastAPI backend durability posture** — `docs/decisions/ard-fastapi-durability-posture.md`
+- **Backend authz conformance testing** — `docs/decisions/ard-cross-backend-conformance-testing.md`

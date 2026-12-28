@@ -5,7 +5,7 @@
 """Reading the line of a public SSH key, and the names people give to things.
 
 A person pastes the content of ``id_ed25519.pub``. What is taken and what is
-refused is in ``docs/ard-ssh-gateway-login.md``, and the corpus ``sshkeys``
+refused is in ``docs/decisions/ard-ssh-gateway-login.md``, and the corpus ``sshkeys``
 holds every port to it. Only the standard library is used.
 
 Whether the point of an elliptic key is on its curve is not asked: with a point

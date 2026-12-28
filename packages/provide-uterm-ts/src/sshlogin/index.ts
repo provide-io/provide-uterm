@@ -6,7 +6,7 @@
 /**
  * Logging in with an SSH key: what a gateway says, and which keys there are.
  *
- * The design is `docs/ard-ssh-gateway-login.md`. The server and the gateway
+ * The design is `docs/decisions/ard-ssh-gateway-login.md`. The server and the gateway
  * both use this, so nothing here knows either of them.
  */
 

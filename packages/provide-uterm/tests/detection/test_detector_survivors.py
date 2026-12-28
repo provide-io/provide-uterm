@@ -5,7 +5,7 @@
 """Surgical mutmut-killer tests for the long-tail of detector.py survivors.
 
 Targets the ~130 pre-existing survivors documented in
-``docs/mutmut-survivors-triage.md`` that live in
+``docs/engineering/mutmut-survivors-triage.md`` that live in
 ``provide.uterm.detection.detector``. Each test is paired in a comment with
 the specific mutant id(s) it kills.
 

@@ -20,7 +20,7 @@ internal sealed class SshKeyRefusedException(string message) : Exception(message
 /// The registered keys of one server: whom each stands for, and for how long. A person's own
 /// key follows their role and is good while they keep signing in; one that an admin gave them
 /// is good until it expires, and never does more than the admin said. Port of
-/// <c>server/ssh_keys.py</c>; the rules are in <c>docs/ard-ssh-gateway-login.md</c>.
+/// <c>server/ssh_keys.py</c>; the rules are in <c>docs/decisions/ard-ssh-gateway-login.md</c>.
 /// </summary>
 internal sealed class SshKeys(IEngine plane, int maxIdleDays, IClock clock)
 {

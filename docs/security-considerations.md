@@ -61,9 +61,9 @@ The columns map to:
 | JWT signature validation (cloudflare) | ✅ | `provide.uterm.cloudflare.auth.jwt`; with this RC also preflight-rejects non-http(s) JWKS schemes. |
 | JWT expiry + nbf enforcement | ⚠ | Confirm `pyjwt` is invoked with `options={"verify_exp": True, "verify_nbf": True}` at every call site. |
 | Session timeouts on idle | ⚠ | Hijack leases time out via transfer manager. Browser WS sessions: confirm idle eviction. |
-| Tunnel token rotation | ✅ | In-memory, IP-bound, time-rotated (`docs/feature-roadmap.md`). |
+| Tunnel token rotation | ✅ | In-memory, IP-bound, time-rotated (`docs/roadmap/feature-roadmap.md`). |
 | Tunnel token in URL params | ⚠ | If tokens ever appear in URLs (vs Authorization header) they leak through Referer / proxy logs. Audit. |
-| Logging in over SSH | ✅ | `uterm gateway` takes registered public keys only, no password and no keyboard-interactive answer; the server judges every login by a pass that the gateway signs (`docs/ard-ssh-gateway-login.md`). |
+| Logging in over SSH | ✅ | `uterm gateway` takes registered public keys only, no password and no keyboard-interactive answer; the server judges every login by a pass that the gateway signs (`docs/decisions/ard-ssh-gateway-login.md`). |
 | Anonymous mode | ✅ | Server-side `auth.mode="dev"` and `"none"` are removed. Local development uses `dev_token`, which mints a local JWT and still exercises JWT auth. |
 | Command approval workflow (dangerous-command gate) | ✅ | Buffered hold + resume implemented; webhook approval delegated. |
 | Webhook-IdP response-signature verification | ✅ | `WebhookIdentityProvider` verifies the IdP response HMAC by default (`auth.webhook_idp_require_signed_response=true`); fails closed at config-load without a secret. |
@@ -141,7 +141,7 @@ of a tunnel's agent.
   engine has to be asked, and then when it answers. After the verdict nothing
   more is sent or read. Whoever is only just being let in when something changes
   gets nothing before they are judged by it. SSH keys are looked up every second
-  (`docs/ard-ssh-gateway-login.md`).
+  (`docs/decisions/ard-ssh-gateway-login.md`).
 - Each kind of thing that is open is judged by its own door. Whoever came with an
   API key and a control link keeps the terminal by the link when the key ends, but
   not a graphical console, which nobody opens with a link alone.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! People who log in through an SSH gateway: what a server needs for it, and its
-//! doors. The design is `docs/ard-ssh-gateway-login.md`; the corpus
+//! doors. The design is `docs/decisions/ard-ssh-gateway-login.md`; the corpus
 //! `gatewaylogin` holds every port to it.
 
 mod keys;

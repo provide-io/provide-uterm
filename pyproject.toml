@@ -369,7 +369,7 @@ source_paths = [
     #   into the pytest selection below — without that mutmut runs none of them in
     #   the mutants tree. Keep new handlers covered there: the decorator no longer
     #   hides them. Full history, per-file numbers, and the async-hang caveat the
-    #   de-decoration revived: docs/mutmut-survivors-triage.md Wave 9.
+    #   de-decoration revived: docs/engineering/mutmut-survivors-triage.md Wave 9.
     "src/provide/uterm/server/routes/",
     #
     # webhooks.py — RE-ENABLED at killed==100 (2026-06-02). The deferral was a REAL
@@ -535,7 +535,7 @@ source_paths = [
     #   found by tests/scripts/test_mutation_perimeter_shims.py. 545 mutants; cold it
     #   killed 132. Bound by the five tests/server/test_factory_*_kill.py suites.
     "src/provide/uterm/server/app/factory_impl.py",
-    # Logging in through an SSH gateway (docs/ard-ssh-gateway-login.md): the pass
+    # Logging in through an SSH gateway (docs/decisions/ard-ssh-gateway-login.md): the pass
     #   and its verifier, the reading of a public key, whom a key stands for and
     #   for how long, the three doors, and what a server needs before it has them.
     #   Every line of them decides who gets in. Bound by the suites of

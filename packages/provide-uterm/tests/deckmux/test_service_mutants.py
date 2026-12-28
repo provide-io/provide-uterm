@@ -10,7 +10,7 @@ entered the mutation perimeter: the ``"display_name"`` lookup key in
 ``handle_message`` presence-update copy list. (The remaining survivors on
 those functions — the ``getattr`` defaults that feed an ``or`` fallback and
 the ``principal and ...`` truthiness flip — are equivalent mutants: see
-``docs/mutmut-survivors-triage.md``.)
+``docs/engineering/mutmut-survivors-triage.md``.)
 """
 
 from __future__ import annotations

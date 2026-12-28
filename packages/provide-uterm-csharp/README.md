@@ -113,7 +113,7 @@ what each command takes.
   that server for `watch`. `share` and `watch` run on Linux and macOS only
 - `uterm gateway init DIR` and `uterm gateway run` let people open sessions with a
   plain `ssh`, by public key alone, and `uterm ssh-key` registers the keys, as
-  [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md) says. The
+  [`docs/decisions/ard-ssh-gateway-login.md`](../../docs/decisions/ard-ssh-gateway-login.md) says. The
   keys are exchanged over P-384 or P-256: there is no Curve25519, and nothing that
   withstands a quantum computer, of which `ssh` of OpenSSH 10.1 and later warns.
   The only cipher is `aes256-gcm@openssh.com`. The SSH library has no strict key

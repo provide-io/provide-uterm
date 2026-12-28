@@ -89,7 +89,7 @@ fn fingerprint_of(key: &russh::keys::PrivateKey) -> String {
 /// Lets people log in to a server with `ssh`: whoever holds a key that is
 /// registered there gets to their sessions.
 ///
-/// The design is `docs/ard-ssh-gateway-login.md`.
+/// The design is `docs/decisions/ard-ssh-gateway-login.md`.
 #[derive(Clone)]
 pub struct SshGateway {
     shared: Arc<Shared>,

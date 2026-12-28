@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! `[[auth.gateways]]`: the SSH gateways that people may log in through
-//! (`docs/ard-ssh-gateway-login.md`).
+//! (`docs/decisions/ard-ssh-gateway-login.md`).
 //!
 //! What they need of the rest of the configuration is checked at startup, by
 //! the server.
