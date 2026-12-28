@@ -7,10 +7,10 @@ architecture and implementation review. Status is evidence-based:
 - `[~]` implementation or review in progress
 - `[x]` focused tests and the relevant quality gate pass
 
-Design: `docs/superpowers/specs/2026-07-31-code-review-remediation-design.md`
+Design: [2026-07-31-code-review-remediation-design](../superpowers/specs/2026-07-31-code-review-remediation-design.md)
 
 Architecture and implementation report:
-`docs/reports/2026-07-31-uterm-comprehensive-code-review.md`
+[2026-07-31-uterm-comprehensive-code-review](../reports/2026-07-31-uterm-comprehensive-code-review.md)
 
 ## Cross-language fan-out security
 

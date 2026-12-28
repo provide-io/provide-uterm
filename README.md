@@ -232,7 +232,7 @@ graph LR
 - **`uterm inspect`** — HTTP reverse proxy with live traffic inspection
 - **`uterm inspect --intercept`** — pause requests, forward/drop/modify from the browser
 
-See [HTTP Inspection & Interception](https://github.com/provide-io/provide-uterm/blob/main/docs/inspect.md) for the full protocol reference.
+See [HTTP Inspection & Interception](docs/inspect.md) for the full protocol reference.
 
 ### Inspect HTTP traffic with interception
 
@@ -250,7 +250,7 @@ Real-time collaborative features on any terminal session:
 - **Pinned cursors** — click a line to pin your position, visible to all watchers
 - **Control transfer** — request/handover/auto-transfer with keystroke queue buffering
 
-Enable per-session with `presence: true`. Works on both FastAPI and CF backends at parity.
+Enable per-session with `presence: true`. Works on both FastAPI and CF backends with [backend-specific recovery behavior](docs/protocol-matrix.md#deckmux-collaborative-presence).
 
 ### AI/MCP Integration
 
@@ -260,17 +260,17 @@ Enable per-session with `presence: true`. Works on both FastAPI and CF backends 
 uterm-mcp  # starts MCP server for Claude, GPT, or any MCP-compatible agent
 ```
 
-Tools include `session_create`, `session_read`, `session_subscribe`, `hijack_begin`, `hijack_send`, `hijack_step`, `hijack_release`, and more. See [provide-uterm-client](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-client).
+Tools include `session_create`, `session_read`, `session_subscribe`, `hijack_begin`, `hijack_send`, `hijack_step`, `hijack_release`, and more. See [provide-uterm-client](packages/provide-uterm-client).
 
 ### Agent Management
 
-Orchestrate fleets of terminal workers:
+Install `provide-uterm-platform[manager]` to run the [standalone worker manager](packages/provide-uterm-platform/src/provide/uterm/manager/cli.py). It accepts `--host`, `--port` and `--log-level`.
 
 ```bash
-uterm-manager --config swarm.yaml
+uterm-manager --host 127.0.0.1 --port 2272
 ```
 
-Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-platform).
+Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](packages/provide-uterm-platform).
 
 ---
 
@@ -293,6 +293,8 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | `tunnel PORT` | Forward TCP port via tunnel |
 | `inspect PORT` | HTTP traffic inspection (add `--intercept` for pause/edit) |
 | `watch` | TUI for watching HTTP tunnel traffic |
+| `audit verify PATH` | [Verify an audit log](docs/worm-audit.md) |
+| `server` | [Start the hosted server](#quick-start) |
 
 ---
 
@@ -358,13 +360,16 @@ that exact installation, typecheck, JavaScript, and CSS build path.
 
 ## Installation
 
-Choose the package for your integration. For the complete local browser build, follow the [quick start](#quick-start).
+Choose the package for your integration. For the browser dashboard, follow the
+[source quick start](#quick-start). The published 0.5.6 server wheel lacks
+the built frontend assets. Installing server extras alone cannot supply them.
+The tables describe the manifests in this checkout.
 
 ```bash
 pip install provide-uterm                  # core only
 pip install 'provide-uterm[emulator]'      # + pyte screen emulation
 pip install 'provide-uterm-server[cli]'    # CLI tools (uterm, incl. `uterm server`)
-pip install 'provide-uterm-server[server]' # hosted server
+pip install 'provide-uterm-server[server,cli]' # server and CLI dependencies
 pip install 'provide-uterm-client[all]'    # client + MCP tools
 ```
 
@@ -372,9 +377,9 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 | Extra | Installs | Required for |
 |-------|----------|-------------|
-| `[emulator]` | pyte | Screen state tracking |
+| `[emulator]` | pyte, wcwidth, unicodedata2 | Screen state tracking |
 | `[ssh]` | asyncssh | SSH transport |
-| `[client]` | httpx | HTTP client |
+| `[client]` | httpx2 | HTTP client |
 | `[all]` | everything above | Full core feature set |
 
 **provide-uterm-server extras:**
@@ -382,10 +387,11 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 | Extra | Installs | Required for |
 |-------|----------|-------------|
 | `[server]` | fastapi, uvicorn, pyjwt, websockets | Reference server |
-| `[cli]` | fastapi, uvicorn, websockets, textual, httpx | CLI tools |
+| `[cli]` | fastapi, uvicorn, websockets, textual, httpx2 | CLI tools |
 | `[tunnel]` | httpx, uvicorn, websockets, fastapi | Tunnel sharing |
 | `[gateway]` | asyncssh, websockets | Telnet/SSH gateways |
-| `[all]` | everything above | Full server feature set |
+| `[annotation]` | provide-uterm-annotation | Pattern detection and annotations |
+| `[all]` | Everything above and emulator dependencies | Full server feature set |
 
 ---
 
@@ -399,7 +405,7 @@ describes which features each backend supports on this branch.
 Python, Go, C#, Rust, and TypeScript (Node.js) can all host sessions.
 [Watch one Python client use all five servers](https://uterm.io/?demo=five-servers#recordings).
 
-The diagram below shows the two deployments in the local Docker Compose example.
+You can run the FastAPI server locally with Docker Compose or use Wrangler to run the Cloudflare Worker.
 
 ```mermaid
 graph LR
@@ -412,26 +418,31 @@ graph LR
     end
 
     subgraph "Local"
-        Docker["Docker Compose<br/>both backends"]
+        Docker["Docker Compose"]
+        Wrangler["Wrangler dev"]
     end
 
     Browser["Browser"] --> FA & CF
     FA --- Docker
-    CF --- Docker
+    CF --- Wrangler
 ```
 
 **FastAPI** — full control, named sessions, auth, recording, policy. Deploy anywhere Python runs.
 
 **Run one active FastAPI process.** The default control plane keeps state in memory. SQLite can persist resume tokens. Pending approvals, live leases, tunnel tokens, webhook registrations and fan-out groups still disappear on restart. Check [what survives a restart](docs/decisions/ard-fastapi-durability-posture.md) before choosing a deployment.
 
-**Cloudflare Workers** — edge deployment on [Durable Objects](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-cloudflare) with CF Access JWT, KV session registry, WebSocket hibernation.
+**Cloudflare Workers** — edge deployment on [Durable Objects](packages/provide-uterm-cloudflare) with CF Access JWT, KV session registry, WebSocket hibernation.
 
-**Docker** — both backends locally:
+For a local Python [container smoke test](docker/README.md), run
+
 ```bash
-docker compose -f docker/docker-compose.yml up
-# FastAPI: http://localhost:27780/app/
-# CF Worker: http://localhost:27788/api/health
+docker compose -f docker/docker-compose.yml up --build server
+# In a second terminal
+curl -fsS http://127.0.0.1:27780/healthz
 ```
+
+The mounted configuration tests startup with JWT authentication. For the
+Worker, follow the [Wrangler setup](packages/provide-uterm-cloudflare/README.md#local-development).
 
 ---
 
@@ -447,6 +458,9 @@ docker compose -f docker/docker-compose.yml up
 | `provide-uterm-annotation` | Annotation layer |
 | `provide-uterm-frontend` | Browser UI (TypeScript, xterm.js) |
 | `provide-uterm-app` | App shell |
+| [Go](packages/provide-uterm-go/README.md) | Go library and server |
+| [C#](packages/provide-uterm-csharp/README.md) | .NET library and server |
+| [TypeScript](packages/provide-uterm-ts/README.md) | TypeScript library and partial Node server on this branch |
 
 ## Control-channel parity benchmarks
 
@@ -493,16 +507,16 @@ CI execution:
 
 Use the [documentation index](docs/README.md) to find setup instructions, protocol references, operations guides and design records.
 
-- [HTTP Inspection & Interception](https://github.com/provide-io/provide-uterm/blob/main/docs/inspect.md)
-- [Protocol Matrix](https://github.com/provide-io/provide-uterm/blob/main/docs/protocol-matrix.md) — backend capability contract
-- [Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md) — what `served` / `unserved` / `unsupported` / `partial` / `N/A` mean
-- [Security Language Parity](https://github.com/provide-io/provide-uterm/blob/main/docs/security-language-parity.md) — per-language security scope
-- [Testing Guide](https://github.com/provide-io/provide-uterm/blob/main/docs/TESTING.md)
-- [Operations Runbook](https://github.com/provide-io/provide-uterm/blob/main/docs/operations/runbook.md)
-- [Service SLOs](https://github.com/provide-io/provide-uterm/blob/main/docs/operations/slo.md)
-- [Release Governance](https://github.com/provide-io/provide-uterm/blob/main/docs/release-governance.md)
-- [Architecture Diagrams](https://github.com/provide-io/provide-uterm/tree/main/docs/diagrams) (PlantUML)
-- [Cloudflare Workers](https://github.com/provide-io/provide-uterm/blob/main/packages/provide-uterm-cloudflare/README.md)
+- [HTTP Inspection & Interception](docs/inspect.md)
+- [Protocol Matrix](docs/protocol-matrix.md) — backend capability contract
+- [Parity Labels](docs/parity-labels.md) — what `served` / `unserved` / `unsupported` / `partial` / `N/A` mean
+- [Security Language Parity](docs/security-language-parity.md) — per-language security scope
+- [Testing Guide](docs/TESTING.md)
+- [Operations Runbook](docs/operations/runbook.md)
+- [Service SLOs](docs/operations/slo.md)
+- [Release Governance](docs/release-governance.md)
+- [Architecture Diagrams](docs/diagrams) (PlantUML)
+- [Cloudflare Workers](packages/provide-uterm-cloudflare/README.md)
 
 ---
 

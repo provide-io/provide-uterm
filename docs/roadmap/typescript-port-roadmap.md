@@ -5,16 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # TypeScript port roadmap
 
-Tracks `packages/provide-uterm-ts`, a high-coverage `partial` runtime port of
-the platform, towards feature parity with the Python reference and the Go and
-C# ports. A completed library is not automatically an integrated server
-surface, and this port is **not** one of the served server backends — those are
-Python (FastAPI), Go, C#, and Cloudflare.
+This roadmap records TypeScript implementation work on the main branch.
+The [Node server](../../packages/provide-uterm-ts/README.md) serves a subset
+of routes here. Check the [protocol matrix](../protocol-matrix.md) for this
+checkout and the [five-server development build](https://github.com/provide-io/provide-uterm/blob/14ed884e2117815255e49b303b88b991c61ce1e5/docs/protocol-matrix.md)
+for the expanded server. The dated milestones below describe earlier stages.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 are defined once in [`docs/parity-labels.md`](../parity-labels.md).
 
-Last updated: 2026-07-31.
+Original roadmap dated 2026-07-31.
 
 ## Contract
 
@@ -33,22 +33,12 @@ Definition of done for a module:
 
 ## Integrated runtime status
 
-The package has many completed, differential-tested libraries, including the
-foundation, wire-format, terminal, policy, hub, connector, gateway,
-authentication, and configuration layers listed below. The running Node server
-currently exposes only four capabilities from the shared HTTP registry:
-
-| Capability | Route |
-|---|---|
-| `sessions.list` | `GET /api/sessions` |
-| `sessions.get` | `GET /api/sessions/{session_id}` |
-| `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
-| `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
-
-Operational probes (`/api/health`, `/healthz`, `/readyz`) and the REST hijack
-lease actions are also served. That does not close the server port: session
-writes and remaining lifecycle/data routes, the hijack events poll, REST
-rate-limit wiring, and browser/worker WebSockets remain outstanding.
+Use the [TypeScript runtime table](../protocol-matrix.md#typescript-runtime-status)
+to see which shared HTTP routes the Node server exposes. The table follows the
+[registered capabilities](../../packages/provide-uterm-ts/src/server/app.ts)
+and [HTTP definitions](../../packages/provide-uterm-ts/src/api-routes/routes.ts).
+The server also handles health checks and REST hijack leases. Completing a
+library milestone below does not by itself mount a new route.
 
 ## Runtime dependencies
 
@@ -429,7 +419,7 @@ TypeScript sibling is the right dependency: `@provide-io/telemetry`, which
 exports `getLogger` / `Logger` (the analogue of Go's `ptel.GetLogger`) and
 keeps OpenTelemetry as an optional peer dependency with a browser no-op.
 
-`@provide-io/telemetry@0.5.2` — still what npm serves — cannot be imported
+`@provide-io/telemetry@0.5.2` at the time of this review cannot be imported
 from Node at all. It declares `"type": "module"` but its `dist/` contains 115
 extensionless relative imports (`from './config'`), which Node's ESM resolver
 rejects:

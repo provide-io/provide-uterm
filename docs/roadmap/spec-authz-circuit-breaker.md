@@ -1,5 +1,7 @@
 # Specification: Authz LRU Cache & Circuit Breaker
 
+> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+
 ## Overview
 Authentication and Authorization (such as fetching external JWKS or validating session tokens) currently rely on synchronous upstream network requests. During an upstream outage or an "auth storm" (thundering herd of reconnecting clients), this can exhaust limits or cascade failures.
 

@@ -14,3 +14,5 @@ MP4 files are generated locally.
 | `browser.mp4` | Full browser recording |
 | `browser_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |
+
+[All recordings](../README.md) · [Documentation](../../docs/README.md) · [Recorder](../../scripts/demos/record_telnet.py)

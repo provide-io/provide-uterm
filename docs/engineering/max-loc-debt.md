@@ -1,7 +1,7 @@
 # Max-LOC debt
 
 The 777-line cap (`scripts/check_max_loc.py`, run by `ci/quality_checks.sh`)
-applies to `.py`, `.cs` and `.go` alike. It previously scanned Python only,
+applies to `.py`, `.cs`, `.go` and `.ts` by default. See the [checker](../../scripts/check_max_loc.py) and [size baseline](../../.ci/max-loc-baseline.json). It previously scanned Python only,
 which is why the largest files in the repo are C#: nothing was measuring them.
 
 ## How the ratchet works

@@ -15,3 +15,5 @@ MP4 files are generated locally.
 | `grid.mp4` | Combined 3x3 grid view of all 9 sessions |
 | `grid_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |
+
+[All recordings](../README.md) · [Documentation](../../docs/README.md) · [Recorder](../../scripts/demos/record_fanout.py)

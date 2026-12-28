@@ -1,12 +1,15 @@
-#
-# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
-# SPDX-License-Identifier: AGPL-3.0-or-later
-#
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
 
 # Docker images
 
-Each **language server** has its own image. Cloudflare remains a separate
-product line.
+The [Compose file](docker-compose.yml) defines three language servers and a
+Worker image. For a local Worker, follow the [Wrangler instructions](../packages/provide-uterm-cloudflare/README.md#local-development).
+The Compose `cf` service still specifies `AUTH_MODE=dev`, which the
+[Worker configuration](../packages/provide-uterm-cloudflare/src/provide/uterm/cloudflare/config.py) rejects.
+The [VNC lab](vnc-lab/README.md) runs separately.
 
 | Service | Dockerfile | Host port | Notes |
 |---------|------------|-----------|-------|
@@ -14,11 +17,11 @@ product line.
 | `server-go` | `Dockerfile.go` | **27781** | Go `uterm server` (SPA at `/frontend`) |
 | `server-csharp` | `Dockerfile.csharp` | **27782** | C# `uterm server` (SPA at `/app/frontend`; **no MCP**) |
 | `cf` | `Dockerfile.cf` | **27788** | Cloudflare Worker |
-| `vnc-lab` | `vnc-lab/Dockerfile` | **5900** plain / **5901** TLS | Lab Xvfb + dual x11vnc (plain + VeNCrypt/ANONTLS) + Chromium |
+| Standalone VNC lab | `vnc-lab/Dockerfile` | **5900** plain / **5901** TLS | Lab Xvfb + dual x11vnc (plain + VeNCrypt/ANONTLS) + Chromium |
 
 ```bash
-# All language servers + CF
-docker compose -f docker/docker-compose.yml up --build
+# Language servers only
+docker compose -f docker/docker-compose.yml up --build server server-go server-csharp
 
 # One language only
 docker compose -f docker/docker-compose.yml up --build server-go
@@ -55,7 +58,7 @@ cp docker/etc-uterm/server.toml /tmp/uterm-etc/   # JWT smoke config
 # or: cp path/to/my.toml /tmp/uterm-etc/server.toml
 docker run --rm -p 27780:27780 \
   -v /tmp/uterm-etc:/etc/uterm:ro \
-  provide-uterm-server:local
+  provide-uterm-server-python:local
 # curl http://127.0.0.1:27780/healthz  →  {"status":"ok"}
 ```
 
@@ -84,4 +87,4 @@ HIGH/CRITICAL with available fixes fail the gate (`ignore-unfixed: true`).
 ## Surface parity (not packaging)
 
 Containers make each language runnable the same way. **API/behavior gaps** are
-tracked in the internal cross-language parity matrix. MCP remains **out of scope for C#**.
+tracked in the [protocol matrix](../docs/protocol-matrix.md). MCP remains **out of scope for C#**.

@@ -21,3 +21,5 @@ uv run python scripts/record_uterm_vnc_demo_video.py --seconds 16
 ```
 
 Lab image: `docker/vnc-lab/`. Console UI: `packages/provide-uterm-frontend/vnc.html`.
+
+[All recordings](../README.md) · [Documentation](../../docs/README.md)
