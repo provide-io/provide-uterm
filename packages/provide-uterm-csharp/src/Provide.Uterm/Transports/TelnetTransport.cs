@@ -41,6 +41,13 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
     private TcpClient? _client;
     private NetworkStream? _stream;
 
+    // One bounded read survives a later write failure. Only a caller's wait may
+    // time out. A partial receive leaves the rest in this connection's buffer.
+    private readonly SemaphoreSlim _receiving = new(1, 1);
+    private byte[] _buffer = [];
+    private int _offset;
+    private Task<int>? _reading;
+
     // Set when a send found the peer gone. What came in before is still handed out.
     private bool _isLost;
     private readonly object _lock = new();
@@ -71,6 +78,8 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
             (_term, _cols, _rows) = (options.Term, options.Cols, options.Rows);
             _client = client;
             _stream = client.GetStream();
+            _buffer = new byte[16 * 1024];
+            _reading = _stream.ReadAsync(_buffer).AsTask();
         }
     }
 
@@ -101,10 +110,18 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         }
     }
 
-    public Task DisconnectAsync(CancellationToken cancellationToken = default)
+    public Task DisconnectAsync(CancellationToken cancellationToken = default) => EndAsync(null);
+
+    private async Task EndAsync(NetworkStream? expected)
     {
+        Task? reading;
         lock (_lock)
         {
+            if (expected is not null && expected != _stream) return;
+            reading = _reading;
+            _reading = null;
+            _buffer = [];
+            _offset = 0;
             _stream?.Dispose();
             _client?.Dispose();
             _stream = null;
@@ -114,7 +131,7 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
             _said.Clear();
         }
 
-        return Task.CompletedTask;
+        if (reading is not null) await reading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     /// <summary>Send <paramref name="data"/>. If that fails, the connection is over once <see cref="ReceiveAsync"/> has handed out what came before.</summary>
@@ -134,7 +151,7 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         }
         catch (IOException ex)
         {
-            lock (_lock) _isLost = true;
+            lock (_lock) if (_stream == stream) _isLost = true;
             throw new TransportClosedException("send failed", TransportClose.FromSocketError(ex), ex);
         }
     }
@@ -149,43 +166,78 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout);
-        var buf = new byte[Math.Max(1, maxBytes)];
-        while (true)
+        try
         {
-            int n;
+            await _receiving.WaitAsync(cts.Token).ConfigureAwait(false);
             try
             {
-                n = await stream.ReadAsync(buf.AsMemory(0, buf.Length), cts.Token);
+                return await ReceiveFromAsync(stream, Math.Max(1, maxBytes), cts.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            finally
             {
-                return Array.Empty<byte>();
+                _receiving.Release();
             }
-            catch (IOException ex)
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+        catch (IOException ex) when (ex is not TransportClosedException)
+        {
+            await EndAsync(stream).ConfigureAwait(false);
+            throw new TransportClosedException("connection lost", TransportClose.FromSocketError(ex), ex);
+        }
+    }
+
+    private async Task<byte[]> ReceiveFromAsync(NetworkStream stream, int limit, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task<int> reading;
+            lock (_lock)
             {
-                await DisconnectAsync(CancellationToken.None);
-                throw new TransportClosedException("connection lost", TransportClose.FromSocketError(ex), ex);
+                reading = stream == _stream && _reading is { } pending ? pending : throw TransportErrors.NotConnected;
             }
 
-            if (n == 0)
+            var n = await reading.WaitAsync(cancellationToken).ConfigureAwait(false);
+            byte[]? text;
+            lock (_lock)
             {
-                byte[] rest;
-                lock (_lock) rest = [.. _unread];
-                await DisconnectAsync(CancellationToken.None);
-                // A command that was begun and never ended is text.
-                if (rest.Length > 0) return TelnetParser.Parse(rest, isFinal: true).Text;
-                throw new TransportClosedException("connection closed by remote", new TransportClose(CloseInitiator.Remote));
+                if (stream != _stream) throw TransportErrors.NotConnected;
+                if (n == 0)
+                {
+                    // A command that was begun and never ended is text.
+                    text = [.. _unread];
+                }
+                else
+                {
+                    var count = Math.Min(limit, n - _offset);
+                    text = Accept(stream, _buffer.AsSpan(_offset, count));
+                    _offset += count;
+                    if (_offset == n && text is not null)
+                    {
+                        _offset = 0;
+                        _reading = stream.ReadAsync(_buffer).AsTask();
+                    }
+                }
             }
 
-            // What was only negotiation is no output, and no silence either.
-            if (Accept(stream, buf.AsSpan(0, n)) is not { } text)
+            if (text is null)
             {
-                await DisconnectAsync(CancellationToken.None);
+                await EndAsync(stream).ConfigureAwait(false);
                 throw new TransportClosedException(
                     $"telnet receive buffer exceeded {MaxUnread} bytes (likely IAC SB without IAC SE) \u2014 closing connection",
                     new TransportClose(CloseInitiator.Local, Reason: "receive buffer exceeded"));
             }
 
+            if (n == 0)
+            {
+                await EndAsync(stream).ConfigureAwait(false);
+                if (text.Length > 0) return TelnetParser.Parse(text, isFinal: true).Text;
+                throw new TransportClosedException("connection closed by remote", new TransportClose(CloseInitiator.Remote));
+            }
+
+            // Negotiation alone is neither output nor silence.
             if (text.Length > 0) return text;
         }
     }
@@ -201,17 +253,14 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
     /// <summary>The text in what came, and what it asks for answered; null when a command has no end.</summary>
     private byte[]? Accept(NetworkStream stream, ReadOnlySpan<byte> data)
     {
-        byte[] text, answer;
-        lock (_lock)
-        {
-            _unread.AddRange(data);
-            (text, var events, var consumed) = TelnetParser.Parse(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_unread));
-            _unread.RemoveRange(0, consumed);
-            if (_unread.Count > MaxUnread) return null;
-            answer = [.. events.SelectMany(AnswerTo)];
-            if (answer.Length == 0 || _waitingAnswers >= MaxWaitingAnswers) return text;
-            _waitingAnswers++;
-        }
+        // The caller holds the connection lock while it consumes the read.
+        _unread.AddRange(data);
+        var (text, events, consumed) = TelnetParser.Parse(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_unread));
+        _unread.RemoveRange(0, consumed);
+        if (_unread.Count > MaxUnread) return null;
+        byte[] answer = [.. events.SelectMany(AnswerTo)];
+        if (answer.Length == 0 || _waitingAnswers >= MaxWaitingAnswers) return text;
+        _waitingAnswers++;
 
         // Not waited for: the other side may read only once it has been read.
         _ = AnswerAsync(stream, answer);

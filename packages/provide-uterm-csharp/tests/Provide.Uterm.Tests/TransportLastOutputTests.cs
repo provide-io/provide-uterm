@@ -54,6 +54,61 @@ public sealed class TransportLastOutputTests
     }
 
     [Fact]
+    public async Task Websocket_readers_get_distinct_messages_after_a_cancelled_wait()
+    {
+        var send = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (app, url) = await StartWsServer(async (_, ws) =>
+        {
+            await send.Task.WaitAsync(Wait);
+            await ws.SendAsync("first"u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+            await ws.SendAsync("last"u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+            await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        });
+        await using (app)
+        {
+            await using var transport = new WebSocketTransport();
+            await ConnectWs(transport, url);
+            using var cancellation = new CancellationTokenSource();
+            var cancelled = transport.ReceiveAsync(4, Wait, cancellation.Token);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+
+            var first = transport.ReceiveAsync(4, Wait);
+            var next = transport.ReceiveAsync(4, Wait);
+            send.SetResult();
+            Assert.Equal("first"u8.ToArray(), await first);
+            Assert.Equal("last"u8.ToArray(), await next);
+            await Assert.ThrowsAsync<TransportClosedException>(() => transport.ReceiveAsync(4, Wait));
+        }
+    }
+
+    [Fact]
+    public async Task Telnet_waits_survive_cancellation_and_partial_reads()
+    {
+        var (transport, server) = await ConnectTelnet(peer =>
+        {
+            peer.ReceiveTimeout = (int)Wait.TotalMilliseconds;
+            Assert.Equal(1, peer.Receive(new byte[1]));
+            peer.Send("abc"u8);
+        });
+        await using var owned = transport;
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = transport.ReceiveAsync(1, Wait, cancellation.Token);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        Assert.Empty(await transport.ReceiveAsync(1, TimeSpan.FromMilliseconds(20)));
+
+        var first = transport.ReceiveAsync(1, Wait);
+        var next = transport.ReceiveAsync(1, Wait);
+        await transport.SendAsync("x"u8.ToArray());
+        await server;
+        Assert.Equal("a"u8.ToArray(), await first);
+        Assert.Equal("b"u8.ToArray(), await next);
+        Assert.Equal("c"u8.ToArray(), await transport.ReceiveAsync(1, Wait));
+        await Assert.ThrowsAsync<TransportClosedException>(() => transport.ReceiveAsync(1, Wait));
+    }
+
+    [Fact]
     public async Task A_failed_send_leaves_what_telnet_received_before()
     {
         var (transport, server) = await ConnectTelnet(peer => peer.Send("last words"u8));

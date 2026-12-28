@@ -33,6 +33,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     // The one read there is. A wait for it may be given up and the read may not: to cancel
     // the read of a ClientWebSocket ends the connection.
     private Task<Message>? _reading;
+    private readonly SemaphoreSlim _receiving = new(1, 1);
     private readonly object _lock = new();
     private ConnectOptions _options = new();
     private int _maxMessageBytes = DefaultMaxMessageBytes;
@@ -66,7 +67,6 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     public async Task ConnectAsync(string host, int port, ConnectOptions? options = null, CancellationToken cancellationToken = default)
     {
         options = (options ?? new ConnectOptions()).WithDefaults();
-        _options = options;
         var url = options.Ws.Url;
         if (string.IsNullOrEmpty(url))
         {
@@ -82,6 +82,8 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
 
         // What is shown of the URL holds no credential, and nor may the cause of a failure.
         var shown = ConnectorSecrets.PlaceOf(url);
+        await DisconnectAsync(cancellationToken).ConfigureAwait(false);
+        _options = options;
         var ws = new ClientWebSocket();
         ws.Options.KeepAliveInterval = options.Ws.PingInterval;
         ws.Options.KeepAliveTimeout = options.Ws.PingTimeout;
@@ -133,7 +135,9 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         lock (_lock)
         {
             _ws = ws;
-            _reading = null;
+            // A failed write can discard unread data on Windows. Keep one
+            // complete message at most, even before the first caller waits.
+            _reading = ReadAsync(ws, _maxMessageBytes);
             _sentClose = null;
             _isLost = false;
         }
@@ -142,12 +146,16 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     public Task DisconnectAsync(CancellationToken cancellationToken = default) => EndAsync(DisconnectFrame, isAnswered: true, cancellationToken);
 
     /// <summary>End it, and say why. Whether the peer's answer is waited for is up to the caller.</summary>
-    private async Task EndAsync(CloseFrame why, bool isAnswered, CancellationToken cancellationToken)
+    private async Task EndAsync(
+        CloseFrame why, bool isAnswered, CancellationToken cancellationToken, ClientWebSocket? expected = null)
     {
         ClientWebSocket? ws;
+        Task? reading;
         lock (_lock)
         {
+            if (expected is not null && expected != _ws) return;
             ws = _ws;
+            reading = _reading;
             _ws = null;
             _reading = null;
             _isLost = false;
@@ -180,6 +188,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         }
 
         ws.Dispose();
+        if (reading is not null) await reading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     /// <summary>Send <paramref name="data"/>. If that fails, the connection is over once <see cref="ReceiveAsync"/> has handed out what came before.</summary>
@@ -204,7 +213,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         }
         catch (Exception ex) when (IsSocketFailure(ex))
         {
-            lock (_lock) _isLost = true;
+            lock (_lock) if (_ws == ws) _isLost = true;
             throw new TransportClosedException("connection closed", CloseFromSocket(ws, ex), ex);
         }
     }
@@ -229,41 +238,58 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     internal async Task<Message?> ReceiveMessageAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         ClientWebSocket ws;
-        Task<Message> reading;
-        lock (_lock)
-        {
-            ws = _ws ?? throw TransportErrors.NotConnected;
-            reading = _reading ??= ReadAsync(ws, _maxMessageBytes);
-        }
-
+        lock (_lock) ws = _ws ?? throw TransportErrors.NotConnected;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(timeout);
         try
         {
-            // How it went is asked below.
-            await Task.WhenAny(reading).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            await _receiving.WaitAsync(cts.Token).ConfigureAwait(false);
+            try
+            {
+                return await ReceiveFromAsync(ws, cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _receiving.Release();
+            }
         }
-        catch (TimeoutException)
+        catch (OperationCanceledException) when (cts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             return null;
         }
+    }
 
+    private async Task<Message> ReceiveFromAsync(ClientWebSocket ws, CancellationToken cancellationToken)
+    {
+        Task<Message> reading;
         lock (_lock)
         {
-            if (_reading == reading) _reading = null;
+            reading = ws == _ws && _reading is { } pending ? pending : throw TransportErrors.NotConnected;
         }
 
         try
         {
-            var message = await reading.ConfigureAwait(false);
+            var message = await reading.WaitAsync(cancellationToken).ConfigureAwait(false);
             if (message.IsTooLong)
             {
                 // The rest of it would be read as another one.
-                await EndAsync(new((int)WebSocketCloseStatus.MessageTooBig, ""), isAnswered: false, CancellationToken.None).ConfigureAwait(false);
+                await EndAsync(new((int)WebSocketCloseStatus.MessageTooBig, ""), isAnswered: false, CancellationToken.None, ws).ConfigureAwait(false);
                 throw new InvalidOperationException($"WebSocket reassembled message exceeds max {_maxMessageBytes}");
             }
 
-            if (message.Close is not { } received) return message;
+            if (message.Close is not { } received)
+            {
+                lock (_lock)
+                {
+                    if (_ws != ws) throw TransportErrors.NotConnected;
+                    _reading = ReadAsync(ws, _maxMessageBytes);
+                }
+
+                return message;
+            }
+
             var close = TransportClose.FromWebSocketFrames(received, Volatile.Read(ref _sentClose), receivedThenSent: false);
-            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            await EndAsync(DisconnectFrame, isAnswered: true, CancellationToken.None, ws).ConfigureAwait(false);
             throw new TransportClosedException("connection closed", close);
         }
         catch (OperationCanceledException ex) when (ws.State == WebSocketState.Aborted
@@ -272,13 +298,13 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
             // ReadAsync does not take a caller token. A missed pong aborts the socket in
             // ManagedWebSocket itself, so the reference's status is available locally only.
             var close = new TransportClose(CloseInitiator.Local, (int)WebSocketCloseStatus.InternalServerError, "keepalive ping timeout");
-            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            await EndAsync(DisconnectFrame, isAnswered: true, CancellationToken.None, ws).ConfigureAwait(false);
             throw new TransportClosedException("connection closed", close, ex);
         }
         catch (Exception ex) when (IsSocketFailure(ex))
         {
             var close = CloseFromSocket(ws, ex);
-            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            await EndAsync(DisconnectFrame, isAnswered: true, CancellationToken.None, ws).ConfigureAwait(false);
             throw new TransportClosedException(ReceiveFailurePrefix(ex, close), close, ex);
         }
     }
