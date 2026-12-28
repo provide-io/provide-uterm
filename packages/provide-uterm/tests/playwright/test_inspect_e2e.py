@@ -66,9 +66,11 @@ def inspect_server() -> Iterator[tuple[str, str]]:
     import importlib.resources
 
     if multi_backend_env():
-        from .backend_server import spawn_backend_server
+        from .backend_server import SUITE_CONFIG, spawn_backend_server
 
-        with spawn_backend_server() as srv:
+        # TunnelWorker supplies the demo session. A shell starting in parallel
+        # can replace it after the browser connects.
+        with spawn_backend_server(SUITE_CONFIG + "auto_start = false\n") as srv:
             yield srv.base_url, srv.jwt
         return
 

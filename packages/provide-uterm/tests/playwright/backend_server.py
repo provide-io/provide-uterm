@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -287,7 +288,8 @@ def spawn_backend_server(config: str = SUITE_CONFIG) -> Generator[BackendServer,
             if base_url is not None and _accepts(_port_of(base_url)):
                 break
             time.sleep(0.1)
-        jwt = _wait_for_token(token_path, deadline) if config is SUITE_CONFIG else ""
+        dev_login = tomllib.loads(config).get("auth", {}).get("mode") == "dev_token"
+        jwt = _wait_for_token(token_path, deadline) if dev_login else ""
         yield BackendServer(base_url=base_url, jwt=jwt, token_path=token_path)
     finally:
         if proc is not None:
