@@ -63,9 +63,11 @@ func newShareCmd() *cobra.Command {
 	return cmd
 }
 
-// osHostname is os.Hostname, as a package variable only so a test can make it
-// fail; it does not fail on a working host.
-var osHostname = os.Hostname
+// Tests supply a stable host and cover both named and numeric-only runners.
+var (
+	osHostname = os.Hostname
+	shareUser  = user.Current
+)
 
 // shareDisplayName builds the display name from --display-name or user@hostname.
 func shareDisplayName(override string) string {
@@ -73,7 +75,7 @@ func shareDisplayName(override string) string {
 		return override
 	}
 	name := "unknown"
-	if u, err := user.Current(); err == nil && u.Username != "" {
+	if u, err := shareUser(); err == nil && u.Username != "" {
 		name = u.Username
 	}
 	host, err := osHostname()

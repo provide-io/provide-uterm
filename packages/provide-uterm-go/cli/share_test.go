@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -240,8 +241,22 @@ func TestShareDisplayName(t *testing.T) {
 	if got := shareDisplayName("custom"); got != "custom" {
 		t.Fatalf("override = %q", got)
 	}
-	if got := shareDisplayName(""); !strings.Contains(got, "@") {
-		t.Fatalf("auto display name should contain @, got %q", got)
+	originalUser, originalHost := shareUser, osHostname
+	t.Cleanup(func() { shareUser, osHostname = originalUser, originalHost })
+	osHostname = func() (string, error) { return "test-host", nil }
+	for _, tc := range []struct {
+		account *user.User
+		err     error
+		want    string
+	}{
+		{&user.User{Username: "operator"}, nil, "operator@test-host"},
+		{&user.User{}, nil, "unknown@test-host"},
+		{nil, user.UnknownUserIdError(1001), "unknown@test-host"},
+	} {
+		shareUser = func() (*user.User, error) { return tc.account, tc.err }
+		if got := shareDisplayName(""); got != tc.want {
+			t.Errorf("shareDisplayName() = %q, want %q", got, tc.want)
+		}
 	}
 }
 
