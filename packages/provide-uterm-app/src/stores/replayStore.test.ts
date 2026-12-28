@@ -25,6 +25,7 @@ async function importMocks() {
 function resetStore() {
   useReplayStore.setState({
     entries: [],
+    origin: null,
     index: 0,
     filter: "",
     limit: 200,
@@ -88,6 +89,30 @@ describe("replayStore", () => {
       useReplayStore.setState({ filter: "output", limit: 50 });
       await useReplayStore.getState().load("s1");
       expect(mocks.fetchRecordingEntries).toHaveBeenCalledWith("s1", "output", 50);
+    });
+
+    it("keeps the original recording clock for a filtered tail", async () => {
+      const { fetchRecordingEntries } = await importMocks();
+      fetchRecordingEntries.mockResolvedValueOnce(MOCK_ENTRIES.slice(2)).mockResolvedValueOnce(MOCK_ENTRIES.slice(0, 1));
+      useReplayStore.setState({ filter: "output", limit: 2 });
+      await useReplayStore.getState().load("s1");
+      expect(fetchRecordingEntries).toHaveBeenCalledWith("s1", "", 1, 0);
+      expect(useReplayStore.getState()).toMatchObject({ origin: 1000, entries: MOCK_ENTRIES.slice(2) });
+    });
+
+    it("still shows the events if the recording start is unavailable", async () => {
+      const { fetchRecordingEntries } = await importMocks();
+      fetchRecordingEntries.mockResolvedValueOnce(MOCK_ENTRIES).mockRejectedValueOnce(new Error("unavailable"));
+      await useReplayStore.getState().load("s1");
+      expect(useReplayStore.getState()).toMatchObject({ origin: null, entries: MOCK_ENTRIES, error: null });
+    });
+
+    it("ignores a stale recording response when the session changes", async () => {
+      const { fetchRecordingEntries } = await importMocks();
+      fetchRecordingEntries.mockResolvedValueOnce(MOCK_ENTRIES).mockResolvedValueOnce(MOCK_ENTRIES);
+      fetchRecordingEntries.mockResolvedValue([]);
+      await Promise.all([useReplayStore.getState().load("old"), useReplayStore.getState().load("new")]);
+      expect(useReplayStore.getState()).toMatchObject({ origin: null, entries: [] });
     });
 
     it("sets index to 0 for empty entries", async () => {

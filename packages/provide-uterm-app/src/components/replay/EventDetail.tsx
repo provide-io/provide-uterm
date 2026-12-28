@@ -4,12 +4,14 @@
 //
 
 import type { RecordingEntryView } from "../../api/types";
+import { formatElapsed } from "./replayTime";
 
 interface EventDetailProps {
   entry: RecordingEntryView | null;
+  origin: number | null;
 }
 
-export function EventDetail({ entry }: EventDetailProps) {
+export function EventDetail({ origin, entry }: EventDetailProps) {
   if (!entry) {
     return (
       <div className="detail-pad text-muted">
@@ -18,7 +20,7 @@ export function EventDetail({ entry }: EventDetailProps) {
     );
   }
 
-  const ts = entry.ts != null ? formatTimestamp(entry.ts) : "—";
+  const elapsed = formatElapsed(entry.ts, origin);
   const dataStr = JSON.stringify(entry.payload, null, 2);
   const bytes = entry.payload.data
     ? String(entry.payload.data).length
@@ -34,7 +36,10 @@ export function EventDetail({ entry }: EventDetailProps) {
       </div>
       <div className="detail-body">
         <div className="meta-list">
-          <MetaRow label="Timestamp" value={ts} />
+          <MetaRow label="Elapsed" value={elapsed} />
+          {entry.ts != null && Math.abs(entry.ts) <= 8.64e12 && (
+            <MetaRow label="UTC" value={new Date(Math.round(entry.ts * 1000)).toISOString()} />
+          )}
           <MetaRow label="Event" value={entry.event} />
           <MetaRow label="Bytes" value={String(bytes)} />
         </div>
@@ -53,13 +58,4 @@ function MetaRow({ label, value }: { label: string; value: string }) {
       <span className="text-mono">{value}</span>
     </div>
   );
-}
-
-function formatTimestamp(ts: number): string {
-  const totalSec = Math.floor(ts);
-  const ms = Math.round((ts - totalSec) * 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
 }

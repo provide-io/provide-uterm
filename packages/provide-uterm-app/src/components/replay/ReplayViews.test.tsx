@@ -8,17 +8,20 @@ import type { RecordingEntryView } from "../../api/types";
 import { useReplayStore } from "../../stores/replayStore";
 import { EventDetail } from "./EventDetail";
 import { PlaybackControls } from "./PlaybackControls";
+import { formatElapsed } from "./replayTime";
 import { ScreenPreview } from "./ScreenPreview";
 import { TimelineCanvas } from "./TimelineCanvas";
 
+const origin = 1_700_000_000;
 const entries: RecordingEntryView[] = [
-  { ts: 1.25, event: "read", payload: { data: "hello" }, screen: "\u001b[31mred\u001b[0m" },
-  { ts: 62, event: "send", payload: { data: "world" }, screen: "plain" },
+  { ts: origin + 1.25, event: "read", payload: { data: "hello" }, screen: "\u001b[31mred\u001b[0m" },
+  { ts: origin + 62, event: "send", payload: { data: "world" }, screen: "plain" },
 ];
 
 beforeEach(() => {
   useReplayStore.setState({
     entries,
+    origin,
     index: 0,
     filter: "",
     limit: 200,
@@ -32,16 +35,28 @@ beforeEach(() => {
 
 describe("replay workflow", () => {
   it("renders event metadata and an ANSI screen, then switches to raw", () => {
-    const { rerender } = render(<EventDetail entry={null} />);
+    const { rerender } = render(<EventDetail origin={origin} entry={null} />);
     expect(screen.getByText("No event selected.")).toBeInTheDocument();
-    rerender(<EventDetail entry={entries[0] ?? null} />);
+    rerender(<EventDetail origin={origin} entry={entries[0] ?? null} />);
     expect(screen.getByText("0:00:01.250")).toBeInTheDocument();
+    expect(screen.getByText("2023-11-14T22:13:21.250Z")).toBeInTheDocument();
     expect(screen.getByText("hello", { exact: false })).toBeInTheDocument();
 
-    const view = render(<ScreenPreview entry={entries[0] ?? null} index={0} />);
+    const view = render(<ScreenPreview origin={origin} entry={entries[0] ?? null} index={0} />);
+    expect(view.getByText("Screen snapshot at event #1 (0:00:01.250 elapsed)")).toBeInTheDocument();
     expect(view.getByText("red")).toHaveStyle({ color: "rgb(204, 0, 0)" });
     fireEvent.click(view.getByRole("button", { name: "Raw" }));
     expect(view.container.querySelector("pre")?.textContent).toContain("\u001b[31mred");
+  });
+
+  it("rounds elapsed time across minute and hour boundaries", () => {
+    expect(formatElapsed(origin, origin)).toBe("0:00:00.000");
+    expect(formatElapsed(origin + 59.9999, origin)).toBe("0:01:00.000");
+    expect(formatElapsed(3599.9999, 0)).toBe("1:00:00.000");
+    expect(formatElapsed(origin - 1, origin)).toBe("0:00:00.000");
+    expect(formatElapsed(null, origin)).toBe("—");
+    expect(formatElapsed(origin, null)).toBe("—");
+    expect(formatElapsed(Number.NaN, origin)).toBe("—");
   });
 
   it("connects playback navigation, speed, filter, and limit controls to the store", () => {
@@ -71,6 +86,8 @@ describe("replay workflow", () => {
 
     const { container } = render(<TimelineCanvas />);
     expect(ctx.fillRect).toHaveBeenCalled();
+    expect(ctx.fillText).toHaveBeenCalledWith("0:00:01.250", 4, 44);
+    expect(ctx.fillText).toHaveBeenCalledWith("0:01:02.000", 296, 44);
     fireEvent.click(container.querySelector("canvas") as HTMLCanvasElement, { clientX: 300 });
     expect(useReplayStore.getState().index).toBe(1);
   });

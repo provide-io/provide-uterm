@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useReplayStore } from "../../stores/replayStore";
+import { formatElapsed } from "./replayTime";
 
 const EVENT_COLORS: Record<string, string> = {
   read: "#1D9E75",
@@ -22,7 +23,7 @@ const CANVAS_HEIGHT = 48;
 
 export function TimelineCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { entries, index, setIndex } = useReplayStore();
+  const { entries, index, origin, setIndex } = useReplayStore();
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -78,18 +79,13 @@ export function TimelineCanvas() {
     // Time labels
     ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--text-tertiary").trim() || "#484f58";
     ctx.font = "10px sans-serif";
-    const firstTs = entries[0]?.ts;
-    const lastTs = entries[entries.length - 1]?.ts;
-    if (firstTs != null) {
-      ctx.fillText(formatTime(0), 4, CANVAS_HEIGHT - 4);
-    }
-    if (firstTs != null && lastTs != null) {
-      const duration = lastTs - firstTs;
+    ctx.fillText(formatElapsed(entries[0]?.ts ?? null, origin), 4, CANVAS_HEIGHT - 4);
+    if (entries.length > 1) {
       ctx.textAlign = "right";
-      ctx.fillText(formatTime(duration), rect.width - 4, CANVAS_HEIGHT - 4);
+      ctx.fillText(formatElapsed(entries[entries.length - 1]?.ts ?? null, origin), rect.width - 4, CANVAS_HEIGHT - 4);
       ctx.textAlign = "left";
     }
-  }, [entries, index]);
+  }, [entries, index, origin]);
 
   useEffect(() => {
     draw();
@@ -120,12 +116,4 @@ export function TimelineCanvas() {
       }}
     />
   );
-}
-
-function formatTime(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  return `${m}:${String(s).padStart(2, "0")}`;
 }

@@ -168,6 +168,17 @@ async def test_retire_session_leaves_nothing_to_serve(tmp_path: Path, kind: int)
     assert _texts(await store.get_entries("s", limit=500)) == ["new"]
 
 
+async def test_retire_recording_calls_a_synchronous_store_once() -> None:
+    retired: list[str] = []
+
+    class Store:
+        def retire_session(self, session_id: str) -> None:
+            retired.append(session_id)
+
+    await retire_recording(Store(), "s")
+    assert retired == ["s"]
+
+
 async def test_retire_recording_skips_a_store_without_it() -> None:
     class Legacy:
         pass

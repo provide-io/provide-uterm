@@ -43,14 +43,6 @@ No test can distinguish them — behaviorally equivalent."""
 [[equivalent]]
 mutant = "provide.uterm.recording.xǁNullRecordingStoreǁget_entries__mutmut_1"
 reason = """\
-NullRecordingStore discards all writes and get_entries() always returns an empty list. \
-The public signature keeps the same limit/offset/event parameters as the real stores \
-for RecordingStore compatibility, but those parameters are intentionally ignored. \
-Changing the default limit from 200 to 201 cannot change any runtime result."""
-
-[[equivalent]]
-mutant = "provide.uterm.recording.xǁNullRecordingStoreǁget_entries__mutmut_2"
-reason = """\
 NullRecordingStore.get_entries body is `_ = (session_id, limit, offset, event); return []`. \
 Replacing the unused-args bind with `_ = None` does not change the returned empty list \
 or any observable store state — pure no-op equivalence."""
@@ -84,14 +76,6 @@ mutant = "provide.uterm.recording.xǁInMemoryRecordingStoreǁget_path__mutmut_1"
 reason = """\
 InMemoryRecordingStore has no local file path; get_path always returns None after \
 `_ = session_id`. Replacing that discard with `_ = None` is behaviorally equivalent."""
-
-[[equivalent]]
-mutant = "provide.uterm.recording.xǁLocalFileRecordingStoreǁget_entries__mutmut_10"
-reason = """\
-`skip = 0 if offset is None else max(0, offset)` → `skip = 1 if offset is None ...`. \
-When offset is None the body takes the tail branch (`if offset is not None:` is false) \
-and never reads `skip`. When offset is not None the ternary uses the else arm \
-`max(0, offset)` unchanged. The mutated then-arm is dead — equivalent."""
 
 [[equivalent]]
 mutant = "provide.uterm.recording.xǁNullRecordingStoreǁretire_session__mutmut_1"

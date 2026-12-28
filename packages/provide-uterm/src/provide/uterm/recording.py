@@ -344,11 +344,11 @@ class LocalFileRecordingStore(RecordingStore):
             return []
 
         normalized_limit = _normalize_limit(limit)
-        # Negative offset skips nothing (matches Go file/memory store).
-        skip = 0 if offset is None else max(0, offset)
 
         def _read() -> list[dict[str, Any]]:
             if offset is not None:
+                # Negative offset skips nothing (matches Go file/memory store).
+                skip = max(0, offset)
                 entries: list[dict[str, Any]] = []
                 skipped = 0
                 with path.open(encoding="utf-8") as f:
