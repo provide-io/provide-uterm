@@ -397,7 +397,7 @@ async def test_a_failed_connect_shows_no_credentials(url: str, shown: str, reaso
     with pytest.raises(ConnectionError) as caught:
         await WebSocketTransport().connect("ignored", 1, url=url)
     assert str(caught.value) == f"Failed to connect to {shown}"
-    assert "hunter2" not in "".join(traceback.format_exception(caught.value, capture_locals=False))
+    assert "hunter2" not in "".join(traceback.format_exception(caught.value))
     if reason is not None:
         assert str(caught.value.__cause__) == f"{shown} isn't a valid URI: {reason}"
 
