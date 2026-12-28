@@ -34,6 +34,19 @@ _CI_EXCLUDE: frozenset[str] = frozenset()
 def main() -> int:
     data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     paths = [p for p in data["tool"]["mutmut"]["source_paths"] if p not in _CI_EXCLUDE]
+    # The routes package alone has 3,866 mutations. Running it as one job
+    # exhausted 90 minutes before the retry. Put the largest modules first.
+    # The package initializer has no mutants, so include it with the helpers
+    # via the gate's comma-separated --paths argument. Keep new modules covered.
+    routes = "src/provide/uterm/server/routes/"
+    if routes in paths:
+        paths.remove(routes)
+        modules = sorted(Path(routes).rglob("*.py"), key=lambda p: (-p.stat().st_size, str(p)))
+        initializer = Path(routes) / "__init__.py"
+        helpers = Path(routes) / "_helpers.py"
+        modules.remove(initializer)
+        modules.remove(helpers)
+        paths = [str(module) for module in modules] + [f"{initializer},{helpers}"] + paths
     print(json.dumps(paths, separators=(",", ":")))
     return 0
 
