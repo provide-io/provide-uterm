@@ -28,13 +28,11 @@ func (badBody) Read([]byte) (int, error) { return 0, errors.New("body read faile
 func (badBody) Close() error             { return nil }
 
 func TestObserverRecordsStatusAndLeavesBodyReadable(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 		_, _ = io.WriteString(w, `{"hello":"world"}`)
 	}))
-	defer srv.Close()
-
-	obs := newObserver(nil)
+	obs := newObserver(srv.Client().Transport)
 	hc := &http.Client{Transport: obs}
 	resp, err := hc.Get(srv.URL) //nolint:noctx // test
 	if err != nil {

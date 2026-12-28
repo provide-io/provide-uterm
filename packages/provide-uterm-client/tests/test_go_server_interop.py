@@ -35,8 +35,8 @@ is never auto-started and so never has a server-side worker, which is what makes
 the id ours to attach to. It still exists in the registry the moment it is
 created, so REST authorization and browser-role resolution resolve it normally.
 
-Skips gracefully (never fails) when the Go toolchain is unavailable or the binary
-cannot be built, mirroring the Go-side conformance/interop skip philosophy.
+Missing toolchains and dependency gaps skip locally. The dedicated CI step
+sets UTERM_REQUIRE_GO_INTEROP=1 to make those conditions fail the test.
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Never
 
 import httpx2
 import pytest
@@ -97,6 +98,13 @@ class GoServer:
     worker_token: str  # worker-bearer token for the worker WS
 
 
+def _interop_unavailable(reason: str) -> Never:
+    """The dedicated CI step must exercise the live server."""
+    if os.environ.get("UTERM_REQUIRE_GO_INTEROP") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 def _repo_root() -> Path | None:
     """Walk up from this file to the monorepo root (holds packages/*-go/go.mod)."""
     here = Path(__file__).resolve()
@@ -132,7 +140,7 @@ def _build_go_binary(go_pkg: Path, out: Path) -> None:
     if result.returncode != 0:
         log = result.stdout + result.stderr
         if _looks_like_missing_deps(log):
-            pytest.skip(f"go build unavailable (toolchain/deps); skipping:\n{log[-800:]}")
+            _interop_unavailable(f"go build unavailable (toolchain/deps):\n{log[-800:]}")
         pytest.fail(f"go build ./cmd/uterm failed:\n{log[-1500:]}")
 
 
@@ -151,7 +159,7 @@ def _wait_healthy(proc: subprocess.Popen[bytes], base_url: str, log_path: Path) 
             if proc.poll() is not None:
                 log = _tail(log_path)
                 if _looks_like_missing_deps(log):
-                    pytest.skip(f"Go server deps unavailable (exit {proc.returncode}); skipping:\n{log}")
+                    _interop_unavailable(f"Go server deps unavailable (exit {proc.returncode}):\n{log}")
                 pytest.fail(f"Go server exited before healthy (exit {proc.returncode}):\n{log}")
             with contextlib.suppress(httpx2.HTTPError):
                 resp = probe.get(f"{base_url}/api/health")
@@ -195,10 +203,10 @@ def _terminate(proc: subprocess.Popen[bytes]) -> None:
 def go_server(tmp_path: Path):
     """Build + launch a real Go ``uterm server`` with dev_token auth, then reap it."""
     if shutil.which("go") is None:
-        pytest.skip("go toolchain not on PATH; skipping live Go-server interop test")
+        _interop_unavailable("go toolchain not on PATH")
     root = _repo_root()
     if root is None:
-        pytest.skip("monorepo root not found; skipping live Go-server interop test")
+        _interop_unavailable("monorepo root not found")
 
     go_pkg = root / "packages" / "provide-uterm-go"
     binary = tmp_path / "uterm"

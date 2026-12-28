@@ -389,11 +389,23 @@ func (s *Server) Run(ctx context.Context) error {
 
 // Serve runs the server on an already-bound listener. Same lifecycle as Run.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	flight, err := startFlight(s.logger)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	handler := s.handler
+	if flight != nil {
+		defer flight.stop()
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), flightKey{}, flight)))
+		})
+	}
 	s.StartSweeps(ctx)
 	s.MarkReady()
 	s.runOnStarted(ctx, OnStartedTimeout)
 	s.httpSrv = webserver.New(&http.Server{
-		Handler:           s.handler,
+		Handler:           handler,
 		ReadHeaderTimeout: 30 * time.Second,
 	})
 

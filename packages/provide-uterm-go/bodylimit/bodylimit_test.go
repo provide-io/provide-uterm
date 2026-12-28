@@ -18,31 +18,29 @@ import (
 )
 
 // counting answers with how long the body was that it was given.
-func counting(t *testing.T) string {
-	t.Helper()
-	server := httptest.NewServer(Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func counting() http.Handler {
+	return Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		_, _ = fmt.Fprint(w, len(body), err)
-	})))
-	t.Cleanup(server.Close)
-	return server.URL
+	}))
 }
 
 func TestABodyIsHeldToALength(t *testing.T) {
-	address := counting(t)
+	server := httptest.NewTestServer(t, counting())
+	client := server.Client()
 	for length, want := range map[int]string{
 		0: "0 <nil>", 1: "1 <nil>", MaxBodyBytes: "2097152 <nil>",
 		MaxBodyBytes + 1: refusal, 3 * MaxBodyBytes: refusal,
 	} {
 		for _, declared := range []bool{true, false} {
-			request, _ := http.NewRequest(http.MethodPost, address, io.MultiReader(strings.NewReader(strings.Repeat("a", length))))
+			request, _ := http.NewRequest(http.MethodPost, server.URL, io.MultiReader(strings.NewReader(strings.Repeat("a", length))))
 			if request.ContentLength = -1; declared {
 				request.ContentLength = int64(length)
 				if length == 0 {
 					request.Body = nil
 				}
 			}
-			answer, err := http.DefaultClient.Do(request)
+			answer, err := client.Do(request)
 			if err != nil {
 				t.Fatalf("%d, declared %v: %v", length, declared, err)
 			}
@@ -75,7 +73,9 @@ func (gone) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 // Whoever sends on and on has the answer at once, and is cut off a little later.
 func TestWhoeverSendsTooMuchIsCutOff(t *testing.T) {
-	connection, err := net.Dial("tcp", strings.TrimPrefix(counting(t), "http://"))
+	server := httptest.NewServer(counting())
+	t.Cleanup(server.Close)
+	connection, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ package termsession
 import (
 	"context"
 	"errors"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"time"
@@ -144,7 +145,10 @@ func (s *TransportSession) Connect(ctx context.Context) error {
 	s.readerDone = make(chan struct{})
 	done := s.readerDone
 	s.mu.Unlock()
-	go s.readerLoop(readerCtx, done)
+	// Inherit diagnostic labels without keeping the caller's request context alive.
+	pprof.Do(ctx, pprof.Labels("uterm.operation", "terminal.reader"), func(context.Context) {
+		go s.readerLoop(readerCtx, done)
+	})
 	return nil
 }
 

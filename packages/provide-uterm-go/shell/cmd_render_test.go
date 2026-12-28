@@ -55,10 +55,9 @@ func makeGIF(t *testing.T, n int) []byte {
 
 func serveBytes(t *testing.T, data []byte) (*CommandDispatcher, string) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(data)
 	}))
-	t.Cleanup(srv.Close)
 	d := newDispatcher(nil)
 	d.web = srv.Client().Transport
 	return d, srv.URL

@@ -31,13 +31,13 @@ import (
 // rest_workerctl.py. Each route is authenticated then per-path authorized
 // (hub_authz.py).
 func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(s.handleHijackAcquire))
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(s.handleHijackHeartbeat))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(timedOperation("lease.acquire", s.handleHijackAcquire)))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(timedOperation("lease.heartbeat", s.handleHijackHeartbeat)))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.atReaderDoor("worker_id", s.authenticated(s.handleHijackSnapshot)))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/events", s.authenticated(s.handleHijackEvents))
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(s.handleHijackSend))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(timedOperation("lease.send", s.handleHijackSend)))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/step", s.authenticated(s.handleHijackStep))
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/release", s.authenticated(s.handleHijackRelease))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/release", s.authenticated(timedOperation("lease.release", s.handleHijackRelease)))
 
 	mux.HandleFunc("POST /worker/{worker_id}/gui/attach", s.authenticated(s.handleGUIAttach))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot", s.authenticated(s.handleHijackGUIScreenshot))
@@ -46,7 +46,7 @@ func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/key", s.authenticated(s.handleHijackGUIKey))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/drag", s.authenticated(s.handleHijackGUIDrag))
 	// Browser human-relay WebSocket (ServeHumanRelay).
-	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/vnc", s.authenticated(s.handleHumanVnc))
+	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/vnc", s.authenticated(observe("ws.vnc", s.handleHumanVnc)))
 
 	s.registerWorkerCtlRoutes(mux)
 }

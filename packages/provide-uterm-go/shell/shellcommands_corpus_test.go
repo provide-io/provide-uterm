@@ -48,7 +48,7 @@ type corpusServer struct {
 func newCorpusServer(t *testing.T) *corpusServer {
 	t.Helper()
 	s := &corpusServer{}
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Server = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -63,7 +63,6 @@ func newCorpusServer(t *testing.T) *corpusServer {
 		w.WriteHeader(page.Status)
 		_, _ = w.Write(page.Body)
 	}))
-	t.Cleanup(s.Close)
 	return s
 }
 
@@ -88,7 +87,9 @@ func TestShellCommandsCorpus(t *testing.T) {
 		}
 		for _, row := range rows {
 			server.pages, server.asked = row.Pages, []corpusRequest{}
-			got := NewCommandDispatcher(nil).Dispatch(t.Context(), strings.ReplaceAll(row.Line, "{base}", server.URL))
+			dispatcher := NewCommandDispatcher(nil)
+			dispatcher.web = server.Client().Transport
+			got := dispatcher.Dispatch(t.Context(), strings.ReplaceAll(row.Line, "{base}", server.URL))
 			if !reflect.DeepEqual(server.asked, row.Asked) {
 				t.Errorf("%s: %s: asked %q, want %q", section, row.Name, server.asked, row.Asked)
 			}

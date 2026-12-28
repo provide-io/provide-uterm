@@ -31,15 +31,15 @@ func (errTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(errBody{}), Header: http.Header{}}, nil
 }
 
-func served(t *testing.T, handler http.HandlerFunc) string {
+func served(t *testing.T, handler http.HandlerFunc) (http.RoundTripper, string) {
 	t.Helper()
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	return srv.URL
+	srv := httptest.NewTestServer(t, handler)
+	web := srv.Client().Transport
+	return web, srv.URL
 }
 
 func TestRequestsThatFail(t *testing.T) {
-	refused := served(t, func(http.ResponseWriter, *http.Request) {})
+	const refused = "http://example.com"
 	for raw, want := range map[string]string{
 		"http://":            "invalid URL: it names no host",
 		"http://:80/":        "invalid URL: it names no host",
@@ -59,11 +59,11 @@ func TestRequestsThatFail(t *testing.T) {
 	if err == nil || err.Error() != "read boom" {
 		t.Errorf("a body that cannot be read: %v", err)
 	}
-	lost := served(t, func(w http.ResponseWriter, _ *http.Request) {
+	web, lost := served(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "http://a:b/")
 		w.WriteHeader(302)
 	})
-	if _, err := request(t.Context(), http.DefaultTransport, http.MethodGet, lost, nil, 1, time.Minute); err == nil ||
+	if _, err := request(t.Context(), web, http.MethodGet, lost, nil, 1, time.Minute); err == nil ||
 		!strings.HasPrefix(err.Error(), "invalid URL: invalid port") {
 		t.Errorf("a redirect that is no address: %v", err)
 	}
@@ -85,7 +85,8 @@ func TestARequestEndsInTime(t *testing.T) {
 	}
 	for name, handler := range map[string]http.HandlerFunc{"drips": drips, "wanders": wanders} {
 		begun := time.Now()
-		_, err := request(t.Context(), http.DefaultTransport, http.MethodGet, served(t, handler), nil, 1<<20, 200*time.Millisecond)
+		web, address := served(t, handler)
+		_, err := request(t.Context(), web, http.MethodGet, address, nil, 1<<20, 200*time.Millisecond)
 		if err == nil || err.Error() != "timed out" || time.Since(begun) > 5*time.Second {
 			t.Errorf("%s: %v after %s", name, err, time.Since(begun))
 		}
@@ -96,7 +97,7 @@ func TestARequestEndsInTime(t *testing.T) {
 // asked.
 func TestWhatIsAskedAndRead(t *testing.T) {
 	methods := ""
-	address := served(t, func(w http.ResponseWriter, r *http.Request) {
+	web, address := served(t, func(w http.ResponseWriter, r *http.Request) {
 		methods += r.Method + " " + r.Header.Get("User-Agent") + "|"
 		if r.URL.Path == "/x" {
 			http.Redirect(w, r, "/y", http.StatusSeeOther)
@@ -104,12 +105,12 @@ func TestWhatIsAskedAndRead(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("four"))
 	})
-	if _, err := request(t.Context(), http.DefaultTransport, http.MethodHead, address+"/x", nil, 1, time.Minute); err != nil ||
+	if _, err := request(t.Context(), web, http.MethodHead, address+"/x", nil, 1, time.Minute); err != nil ||
 		methods != "HEAD provide-uterm/1.0|HEAD provide-uterm/1.0|" {
 		t.Errorf("asked %s, %v", methods, err)
 	}
 	for limit, want := range map[int64]string{3: "fou", 4: "four"} {
-		got, err := request(t.Context(), http.DefaultTransport, http.MethodGet, address, nil, limit, time.Minute)
+		got, err := request(t.Context(), web, http.MethodGet, address, nil, limit, time.Minute)
 		if err != nil || string(got.body) != want || got.more != (limit == 3) {
 			t.Errorf("%d bytes: %q more %t, %v", limit, got.body, got.more, err)
 		}
@@ -118,12 +119,12 @@ func TestWhatIsAskedAndRead(t *testing.T) {
 
 func TestADownloadHasALongestLength(t *testing.T) {
 	size := maxDownload
-	address := served(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(bytes.Repeat([]byte("x"), size)) })
-	if got, err := download(t.Context(), http.DefaultTransport, address); err != nil || len(got) != size {
+	web, address := served(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(bytes.Repeat([]byte("x"), size)) })
+	if got, err := download(t.Context(), web, address); err != nil || len(got) != size {
 		t.Errorf("%d bytes, %v", len(got), err)
 	}
 	size++
-	if _, err := download(t.Context(), http.DefaultTransport, address); err == nil || err.Error() != "longer than 32 MiB" {
+	if _, err := download(t.Context(), web, address); err == nil || err.Error() != "longer than 32 MiB" {
 		t.Errorf("one more: %v", err)
 	}
 }

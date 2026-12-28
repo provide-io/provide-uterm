@@ -39,7 +39,7 @@ func (s *Server) registerFanoutRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/fanout/groups", s.authenticated(s.fanoutAdmin(s.handleFanoutCreate)))
 	mux.HandleFunc("GET /api/fanout/groups", s.authenticated(s.fanoutAdmin(s.handleFanoutList)))
 	mux.HandleFunc("DELETE /api/fanout/groups/{group_id}", s.authenticated(s.fanoutAdmin(s.handleFanoutDelete)))
-	mux.HandleFunc("POST /api/fanout/groups/{group_id}/send", s.authenticated(s.fanoutAdmin(s.handleFanoutSend)))
+	mux.HandleFunc("POST /api/fanout/groups/{group_id}/send", s.authenticated(s.fanoutAdmin(timedOperation("fanout.send", s.handleFanoutSend))))
 	mux.HandleFunc("POST /api/fanout/groups/{group_id}/grants", s.authenticated(s.fanoutAdmin(s.handleFanoutGrant)))
 }
 
