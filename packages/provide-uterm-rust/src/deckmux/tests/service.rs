@@ -443,10 +443,14 @@ fn update(raw: &str) -> (Vec<Message>, bool) {
     let hub = Arc::new(FakeHub::default());
     let service = DeckMuxPresence::new(Arc::clone(&hub) as Arc<dyn Broadcaster>);
     let (ws, alice) = (AnonConn::default(), Named("u1", Some("Alice")));
-    service
+    let sync = service
         .on_browser_connect("w1", &ws, "operator", Some(&alice))
         .unwrap();
-    service.get_presence_store("w1").set_owner("u1");
+    let id = sync["your_id"].as_str().unwrap();
+    assert_eq!(id, "acme/u1");
+    let store = service.get_presence_store("w1");
+    store.set_owner(id);
+    assert_eq!(store.get_owner().unwrap().user_id, id);
     let manager = service.get_transfer_manager("w1", None);
     let warn = || manager.check_auto_transfer(25.0, &["u2".to_owned()]).0;
     assert!(warn());

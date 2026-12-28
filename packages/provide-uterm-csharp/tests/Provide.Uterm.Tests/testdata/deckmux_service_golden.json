@@ -1093,63 +1093,63 @@
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3}",
       "sent": [
-        "\u0010\u000200000105:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000104:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.0}",
       "sent": [
-        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000106:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":3.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": -0.0}",
       "sent": [
-        "\u0010\u000200000108:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":-0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":-0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": -0}",
       "sent": [
-        "\u0010\u000200000105:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000104:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 0.0}",
       "sent": [
-        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000106:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 1e2}",
       "sent": [
-        "\u0010\u000200000109:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":100.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000108:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":100.0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 1E22}",
       "sent": [
-        "\u0010\u000200000109:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":1e+22,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000108:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":1e+22,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 2.5}",
       "sent": [
-        "\u0010\u000200000107:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":2.5,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000106:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":2.5,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 9007199254740993}",
       "sent": [
-        "\u0010\u000200000114:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":9007199254740993,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000113:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":9007199254740993,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
@@ -1171,23 +1171,23 @@
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 0.0}",
       "sent": [
-        "\u0010\u000200000103:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000102:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": -0.0}",
       "sent": [
-        "\u0010\u000200000104:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":-0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000103:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":-0.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 1.0}",
       "sent": [
-        "\u0010\u000200000103:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":1.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000102:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":1.0,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 1e400}",
@@ -1197,9 +1197,9 @@
     {
       "raw": "{\"type\": \"presence_update\", \"typing\": 18446744073709551616}",
       "sent": [
-        "\u0010\u000200000114:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":18446744073709551616,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000113:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":null,\"pin\":null,\"typing\":18446744073709551616,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "raw": "{\"type\": \"presence_update\", \"selection\": {\"a\": {\"b\": [1.0, 12345678901234567890, 1e400, null]}}}",
@@ -1224,7 +1224,7 @@
     {
       "raw": "{\"type\": \"presence_update\", \"selection\": {\"a\": [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, \"xx\"]}}",
       "sent": [
-        "\u0010\u000200000769:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":{\"a\":[3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,\"xx\"]},\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":false,\"type\":\"presence_update\"}"
+        "\u0010\u000200000768:{\"user_id\":\"acme/u1\",\"name\":\"Alice\",\"color\":\"#f39c12\",\"role\":\"operator\",\"initials\":\"AL\",\"scroll_line\":0,\"scroll_range\":[0,0],\"total_lines\":0,\"selection\":{\"a\":[3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,3.0,\"xx\"]},\"pin\":null,\"typing\":false,\"queued_keys\":\"\",\"cols\":0,\"rows\":0,\"is_owner\":true,\"type\":\"presence_update\"}"
       ],
       "warning_reset": false
     },
@@ -1252,7 +1252,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1282,7 +1282,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1312,7 +1312,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1342,7 +1342,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1375,7 +1375,7 @@
             "color": "#f39c12",
             "cols": true,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1405,7 +1405,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1437,7 +1437,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1458,7 +1458,7 @@
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": 1}",
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "broadcast": [
@@ -1467,7 +1467,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1497,7 +1497,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1518,7 +1518,7 @@
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": \"yes\"}",
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "broadcast": [
@@ -1527,7 +1527,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1557,7 +1557,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1587,7 +1587,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1617,7 +1617,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1647,7 +1647,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1670,7 +1670,7 @@
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": [0]}",
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "broadcast": [
@@ -1679,7 +1679,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1702,7 +1702,7 @@
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": {\"a\": 1}}",
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "broadcast": [
@@ -1711,7 +1711,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1732,7 +1732,7 @@
         }
       ],
       "raw": "{\"type\": \"presence_update\", \"typing\": true}",
-      "warning_reset": false
+      "warning_reset": true
     },
     {
       "broadcast": [
@@ -1741,7 +1741,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1771,7 +1771,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1798,7 +1798,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1829,7 +1829,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",
@@ -1884,7 +1884,7 @@
             "color": "#f39c12",
             "cols": 0,
             "initials": "AL",
-            "is_owner": false,
+            "is_owner": true,
             "name": "Alice",
             "pin": null,
             "queued_keys": "",

@@ -243,18 +243,30 @@ UPDATE_FIELDS = [
 ]
 
 
+async def _join_owner(service: DeckMuxPresence, ws: _Socket) -> _Principal:
+    who = _Principal("u1", "Alice")
+    sync = await service.on_browser_connect("w1", ws, "operator", who)
+    store = service.get_presence_store("w1")
+    store.set_owner(sync["your_id"])
+    owner = store.get_owner()
+    if owner is None or owner.user_id != sync["your_id"]:
+        raise AssertionError("The connected operator must own the session")
+    return who
+
+
 async def _record_update_wire(fields: str) -> dict[str, Any]:
     """The broadcast for one update, and whether it cleared the warning."""
     hub = _Hub()
     service = DeckMuxPresence(hub)
     ws = _Socket()
-    await service.on_browser_connect("w1", ws, "operator", _Principal("u1", "Alice"))
+    who = await _join_owner(service, ws)
     _wire(hub)
-    service.get_presence_store("w1").set_owner("u1")
     transfer = service.get_transfer_manager("w1")
-    transfer.check_auto_transfer(25.0, ["u2"])
+    warned, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    if not warned:
+        raise AssertionError("Missing initial idle warning")
     raw = f'{{"type": "presence_update", {fields}}}'
-    await service.handle_message("w1", ws, json.loads(raw), _Principal("u1", "Alice"))
+    await service.handle_message("w1", ws, json.loads(raw), who)
     warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
     return {"raw": raw, "broadcast": _wire(hub), "warning_reset": warns_again}
 
@@ -288,16 +300,17 @@ async def _record_update_numbers(fields: str) -> dict[str, Any]:
     hub = _Hub()
     service = DeckMuxPresence(hub)
     ws = _Socket()
-    await service.on_browser_connect("w1", ws, "operator", _Principal("u1", "Alice"))
+    who = await _join_owner(service, ws)
     _wire(hub)
-    service.get_presence_store("w1").set_owner("u1")
     transfer = service.get_transfer_manager("w1")
-    transfer.check_auto_transfer(25.0, ["u2"])
+    warned, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    if not warned:
+        raise AssertionError("Missing initial idle warning")
     raw = f'{{"type": "presence_update", {fields}}}'
     # A frame holding a number that is not finite never gets as far as the service.
     with contextlib.suppress(ControlFrameProtocolError):
         for event in ControlFrameDecoder().feed(f"\x10\x02{len(raw):08x}:{raw}"):
-            await service.handle_message("w1", ws, dict(event.control), _Principal("u1", "Alice"))
+            await service.handle_message("w1", ws, dict(event.control), who)
     warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
     sent = [encode_control_frame(record["msg"]) for record in _wire(hub)]
     return {"raw": raw, "sent": sent, "warning_reset": warns_again}

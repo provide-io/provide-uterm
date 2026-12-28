@@ -321,15 +321,24 @@ describe("a presence update", () => {
     expect(hub.drain()).toStrictEqual(golden.updates.broadcast_on_unknown_type);
   });
 
-  it.each(golden.update_wire)("handles $raw as the reference does", async (record) => {
+  async function warnedOwner() {
     const { hub, service } = build();
     const ws = socket();
     const who = { tenantId: "acme", subjectId: "u1", displayName: "Alice" };
-    await service.onBrowserConnect("w1", ws, "operator", who);
+    const sync = await service.onBrowserConnect("w1", ws, "operator", who);
     hub.drain();
-    service.getPresenceStore("w1").setOwner("u1");
+    const id = sync.your_id;
+    if (id !== "acme/u1") throw new Error("Unexpected operator identity");
+    const store = service.getPresenceStore("w1");
+    store.setOwner(id);
+    expect(store.getOwner()?.userId).toBe(id);
     const manager = service.getTransferManager("w1");
-    manager.checkAutoTransfer(25, ["u2"]);
+    expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(true);
+    return { hub, service, ws, who, manager };
+  }
+
+  it.each(golden.update_wire)("handles $raw as the reference does", async (record) => {
+    const { hub, service, ws, who, manager } = await warnedOwner();
 
     await service.handleMessage("w1", ws, JSON.parse(record.raw) as Record<string, unknown>, who);
     expect(hub.drain()).toStrictEqual(record.broadcast);
@@ -337,14 +346,7 @@ describe("a presence update", () => {
   });
 
   it.each(golden.update_numbers)("keeps the numbers of $raw as the reference does", async (record) => {
-    const { hub, service } = build();
-    const ws = socket();
-    const who = { tenantId: "acme", subjectId: "u1", displayName: "Alice" };
-    await service.onBrowserConnect("w1", ws, "operator", who);
-    hub.drain();
-    service.getPresenceStore("w1").setOwner("u1");
-    const manager = service.getTransferManager("w1");
-    manager.checkAutoTransfer(25, ["u2"]);
+    const { hub, service, ws, who, manager } = await warnedOwner();
 
     const length = Buffer.byteLength(record.raw).toString(16).padStart(8, "0");
     const frame = `\x10\x02${length}:${record.raw}`;

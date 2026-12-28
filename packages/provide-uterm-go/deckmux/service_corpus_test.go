@@ -80,10 +80,23 @@ func replayUpdate(t *testing.T, raw string, sent []string, warningReset bool) {
 	t.Helper()
 	d, h := newService()
 	ws, who := &fakeWS{}, fakePrincipal{subjectID: "u1", displayName: "Alice", tenant: &acme}
-	_, _ = d.OnBrowserConnect("w1", ws, "operator", who)
-	d.GetPresenceStore("w1").SetOwner("u1")
+	sync, err := d.OnBrowserConnect("w1", ws, "operator", who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, ok := sync["your_id"].(string)
+	if !ok || id != "acme/u1" {
+		t.Fatalf("unexpected operator identity %v", sync["your_id"])
+	}
+	store := d.GetPresenceStore("w1")
+	store.SetOwner(id)
+	if owner, ok := store.GetOwner(); !ok || owner.UserID != id {
+		t.Fatal("the connected operator must own the session")
+	}
 	tm := d.GetTransferManager("w1", nil)
-	tm.CheckAutoTransfer(25, []string{"u2"})
+	if warned, _ := tm.CheckAutoTransfer(25, []string{"u2"}); !warned {
+		t.Fatal("missing initial idle warning")
+	}
 	h.reset()
 	before := mustJSON(t, d.GetPresenceStore("w1").GetAll()[0].ToDict())
 	var msg map[string]any

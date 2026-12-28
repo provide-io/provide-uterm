@@ -9,6 +9,7 @@ using System.Text.Json;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.CtrlMsg;
 using Provide.Uterm.DeckMux;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Tests.DeckMuxServices;
 
@@ -93,19 +94,29 @@ public sealed class DeckMuxWireGoldenTests
     }
 
     /// <summary>The frame one browser's update puts on the wire, or null for none.</summary>
-    private static async Task<string?> UpdateFrame(string raw)
+    private static async Task<string?> UpdateFrame(string raw, bool asOwner = false)
     {
         var hub = new RecordingBroadcaster();
         var service = new DeckMuxPresence(hub);
         var ws = new object();
-        await service.OnBrowserConnectAsync("w", ws, "operator");
+        var who = asOwner ? new Principal { TenantId = "acme", SubjectId = "u1", DisplayName = "Alice" } : null;
+        var sync = await service.OnBrowserConnectAsync("w", ws, "operator", who);
+        if (asOwner)
+        {
+            var id = Assert.IsType<string>(sync["your_id"]);
+            Assert.Equal("acme/u1", id);
+            var store = Assert.IsType<PresenceStore>(service.GetStore("w"));
+            store.SetOwner(id);
+            Assert.Equal(id, store.GetOwner()?.UserId);
+        }
+
         await service.HandleMessageAsync("w", ws, FromWire(raw));
         return hub.Sent.Count == 0 ? null : Assert.Single(hub.Sent);
     }
 
     /// <summary>The broadcast one browser's update causes, or null for none.</summary>
-    private static async Task<JsonElement?> Update(string raw) =>
-        await UpdateFrame(raw) is { } text ? JsonDocument.Parse(text[text.IndexOf('{')..]).RootElement : null;
+    private static async Task<JsonElement?> Update(string raw, bool asOwner = false) =>
+        await UpdateFrame(raw, asOwner) is { } text ? JsonDocument.Parse(text[text.IndexOf('{')..]).RootElement : null;
 
     // Number literals included, so 3.0 must not come back as 3.
     [Fact]
@@ -140,11 +151,14 @@ public sealed class DeckMuxWireGoldenTests
         {
             var raw = row.GetProperty("raw").GetString()!;
             var broadcast = row.GetProperty("broadcast");
-            var actual = await Update(raw);
+            var actual = await Update(raw, asOwner: true);
             Assert.Equal((raw, broadcast.GetArrayLength() == 0), (raw, actual is null));
             if (actual is { } message)
             {
                 var expected = broadcast[0].GetProperty("msg");
+                Assert.True(expected.GetProperty("is_owner").GetBoolean());
+                Assert.True(message.GetProperty("is_owner").GetBoolean());
+                Assert.Equal(expected.GetProperty("user_id").GetString(), message.GetProperty("user_id").GetString());
                 Assert.All(fields, field => Assert.Equal(
                     (raw, field, CanonicalJson.Serialize(expected.GetProperty(field))),
                     (raw, field, CanonicalJson.Serialize(message.GetProperty(field)))));
@@ -185,11 +199,14 @@ public sealed class DeckMuxWireGoldenTests
         {
             var raw = row.GetProperty("raw").GetString()!;
             var sent = row.GetProperty("sent");
-            var actual = await UpdateFrame(raw);
+            var actual = await UpdateFrame(raw, asOwner: true);
             Assert.Equal((raw, sent.GetArrayLength() == 0), (raw, actual is null));
             if (actual is not null)
             {
                 var expected = sent[0].GetString()!;
+                using var message = JsonDocument.Parse(actual[actual.IndexOf('{')..]);
+                Assert.True(message.RootElement.GetProperty("is_owner").GetBoolean());
+                Assert.Equal("acme/u1", message.RootElement.GetProperty("user_id").GetString());
                 Assert.All(fields, field => Assert.Equal((raw, FieldText(expected, field)), (raw, FieldText(actual, field))));
             }
         }
