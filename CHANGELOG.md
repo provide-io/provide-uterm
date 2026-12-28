@@ -4,6 +4,32 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-27
+
+### Added
+
+- Use the [Rust crate](packages/provide-uterm-rust/README.md) to embed a terminal,
+  connect a client or run the server and command-line tools.
+- Host sessions with TypeScript on Node.js or use the TypeScript Worker.
+  The [feature comparison](docs/protocol-matrix.md) covers all five hosted
+  servers, their SDKs and both Workers.
+- Choose UTF-8 (the default) or CP437 for both directions of an SSH session
+  with `connector_config.encoding`.
+- Late viewers of a shared terminal see the current screen when they join.
+  The hosted server clears the screen when the session closes.
+- Replay shows elapsed time from the start of the recording. The
+  [VNC walkthrough](README.md#remote-desktops-over-vnc) follows a connection
+  and a click from the browser to the desktop.
+
+### Changed
+
+- Install the Python packages together at 0.6.0. The server and core share
+  configuration defaults introduced in this release.
+- The built-in `ushell` command shell requires administrator access. Connecting
+  a worker preserves the configured keyboard control mode.
+- All five runtimes use provide-telemetry. Applications embedding a server
+  retain control of their telemetry configuration.
+
 ## [0.5.6] — 2026-09-10
 
 The fan-out response budget means the same thing in all four ports, the Go

@@ -11,7 +11,7 @@ dynamic = ["version"]
 description = "Session-annotation models, pattern detector, and built-in rules for provide-uterm"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
-dependencies = ["provide-telemetry>=0.12.0", "provide-uterm>=0.5.6"]
+dependencies = ["provide-telemetry>=0.12.0", "provide-uterm>=0.6.0"]
 
 [project.optional-dependencies]
 dev = [
@@ -22,7 +22,7 @@ dev = [
     "mypy>=2.4.1",
     "ruff>=0.17.1",
     "bandit>=1.9",
-    "provide-uterm>=0.5.6",
+    "provide-uterm>=0.6.0",
 ]
 
 [tool.setuptools.dynamic]
