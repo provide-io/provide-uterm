@@ -164,19 +164,46 @@ public sealed class UshellScreenCorpusTests
     public async Task An_animation_stands_still_until_somebody_looks()
     {
         using var web = new HttpClient(new Web());
-        var shell = new UshellConnector("s1", new UshellConnectorConfig { HttpClient = web, RenderImage = (_, _, _, _) => (["F1", "F2"], 10_000) });
+        var filled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shell = new UshellConnector("s1", new UshellConnectorConfig
+        {
+            HttpClient = web,
+            RenderImage = (_, _, _, _) => (new QueueOfFrames(filled), 10_000),
+        });
         await shell.OpenAsync(default);
-        shell.Poll();
-        await shell.AnswerInputAsync("render --loop http://web.example/ab\r", default);
-        await Task.Delay(TimeSpan.FromSeconds(2));
-        Assert.Equal(UshellConnector.MaxPending, shell.Poll().Count);
-        await shell.WaitForOutputAsync(default).WaitAsync(Soon);
+        try
+        {
+            shell.Poll();
+            await shell.AnswerInputAsync("render --loop http://web.example/ab\r", default);
+            await filled.Task.WaitAsync(Soon);
+            Assert.Equal(UshellConnector.MaxPending, shell.Poll().Count);
+            await shell.WaitForOutputAsync(default).WaitAsync(Soon);
+        }
+        finally
+        {
+            await shell.EndAsync();
+        }
 
         // One that ended with its session leaves nothing behind.
-        await shell.EndAsync();
         Assert.Empty(shell.Poll());
         Assert.False(shell.IsConnected());
         await shell.WaitForOutputAsync(default).WaitAsync(Soon);
+    }
+
+    // The producer advances only after it queues each frame. Signal at the end of
+    // the first pass, independent of the timer resolution on the test runner.
+    private sealed class QueueOfFrames(TaskCompletionSource filled) : IReadOnlyList<string>
+    {
+        public int Count => UshellConnector.MaxPending;
+        public string this[int index] => index % 2 == 0 ? "F1" : "F2";
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            for (var i = 0; i < Count; i++) yield return this[i];
+            filled.TrySetResult();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>A command can outlast its session. What it then has to show would never end.</summary>
