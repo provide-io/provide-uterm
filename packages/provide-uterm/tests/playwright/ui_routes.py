@@ -2,17 +2,20 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""page.route helpers for multi-backend Playwright — serve test HTML + /ui assets."""
+"""Test documents for the in-process and hosted Playwright fixtures."""
 
 from __future__ import annotations
 
 import json
-import mimetypes
-from pathlib import Path
+import re
+import time
+import uuid
+from typing import Literal
 
 from playwright.sync_api import Page, Route
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from .backend_server import FRONTEND_DIR, subprocess_backend
+from .backend_server import subprocess_backend
 
 _DEEP_QUERY = """
 window.__deepQuery=(sel)=>{const s=(r)=>{const d=r.querySelector(sel);if(d)return d;
@@ -193,66 +196,6 @@ window.FitAddon = { FitAddon: class MockFitAddon { fit() {} } };
     )
 
 
-def install_multi_backend_routes(
-    page: Page,
-    frontend_dir: Path | None = None,
-    *,
-    spinner_mock: bool = False,
-) -> None:
-    """Serve /test-page/*, /deckmux-test/*, and /ui/* from the test runner.
-
-    Idempotent per Page: re-entry after rapid refresh / multi-tab chaos is a no-op.
-    When *spinner_mock* is true, /test-page uses the mock-xterm reconnect harness.
-    """
-    if getattr(page, "_uterm_mb_routes", False):
-        return
-    fe = frontend_dir or FRONTEND_DIR
-
-    def on_test_page(route: Route) -> None:
-        url = route.request.url
-        parts = url.rstrip("/").split("/test-page/")
-        worker_id = parts[-1].split("?")[0] if len(parts) > 1 else "unknown"
-        html = spinner_mock_page_html(worker_id) if spinner_mock else widget_test_page_html(worker_id)
-        route.fulfill(status=200, content_type="text/html", body=html)
-
-    def on_deckmux_page(route: Route) -> None:
-        url = route.request.url
-        parts = url.rstrip("/").split("/deckmux-test/")
-        worker_id = parts[-1].split("?")[0] if len(parts) > 1 else "unknown"
-        route.fulfill(status=200, content_type="text/html", body=deckmux_test_page_html(worker_id))
-
-    def on_ui(route: Route) -> None:
-        url = route.request.url
-        rel = url.split("/ui/", 1)[-1].split("?")[0]
-        path = (fe / rel).resolve()
-        try:
-            path.relative_to(fe.resolve())
-        except ValueError:
-            route.fulfill(status=403, body="forbidden")
-            return
-        if not path.is_file():
-            route.fulfill(status=404, body=f"missing {rel}")
-            return
-        mime, _ = mimetypes.guess_type(str(path))
-        route.fulfill(
-            status=200,
-            content_type=mime or "application/octet-stream",
-            body=path.read_bytes(),
-        )
-
-    def on_color_page(route: Route) -> None:
-        url = route.request.url
-        parts = url.rstrip("/").split("/color-test/")
-        worker_id = parts[-1].split("?")[0] if len(parts) > 1 else "unknown"
-        route.fulfill(status=200, content_type="text/html", body=color_test_page_html(worker_id))
-
-    page.route("**/test-page/**", on_test_page)
-    page.route("**/deckmux-test/**", on_deckmux_page)
-    page.route("**/color-test/**", on_color_page)
-    page.route("**/ui/**", on_ui)
-    page._uterm_mb_routes = True
-
-
 def multi_backend_env() -> bool:
     """True when Playwright should use real language-server subprocesses."""
     return subprocess_backend()
@@ -332,3 +275,69 @@ def color_test_page_html(worker_id: str) -> str:
 </script>
 </body>
 </html>"""
+
+
+def _hosted_document(page: Page, base_url: str, html: str) -> str:
+    """Serve the fixture scripts as local files under the server's normal script policy."""
+
+    def script(match: re.Match[str]) -> str:
+        url = f"{base_url}/ui/fixture-{uuid.uuid4().hex}.js"
+
+        def serve(route: Route) -> None:
+            route.fulfill(content_type="text/javascript", body=match[2])
+
+        page.route(url, serve, times=1)
+        return f'<script{match[1] or ""} src="{url}"></script>'
+
+    # Only the two script forms in our own templates. External scripts keep
+    # their normal URLs and use the pinned xterm assets from conftest.
+    return re.sub(r"<script( type='module')?>(.*?)</script>", script, html, flags=re.DOTALL)
+
+
+def open_fixture_page(
+    page: Page,
+    base_url: str,
+    worker_id: str,
+    *,
+    surface: Literal["widget", "deckmux", "spinner", "color"] = "widget",
+    reload: bool = False,
+    hosted: bool | None = None,
+) -> None:
+    """Load a test document on the same loopback origin as the real server.
+
+    A route.fulfill navigation has no server address. Chromium then treats
+    the widget's loopback WebSocket as a local network access request. Start
+    with a real response, including on reload, so browser checks stay enabled.
+    """
+    path, render = {
+        "widget": ("test-page", widget_test_page_html),
+        "deckmux": ("deckmux-test", deckmux_test_page_html),
+        "spinner": ("test-page", spinner_mock_page_html),
+        "color": ("color-test", color_test_page_html),
+    }[surface]
+    if hosted is None:
+        hosted = multi_backend_env()
+    if reload:
+        response = page.reload(wait_until="domcontentloaded")
+    else:
+        route = "api/health" if hosted else f"{path}/{worker_id}"
+        response = page.goto(f"{base_url}/{route}", wait_until="domcontentloaded")
+    assert response is not None and response.ok
+    if hosted:
+        html = _hosted_document(page, base_url, render(worker_id))
+        page.set_content(html, wait_until="domcontentloaded")
+
+
+def wait_for_state(page: Page, predicate: str, *, timeout: float = 30_000) -> None:
+    """Poll a fixture predicate from the driver within the given millisecond budget.
+
+    Playwright's wait_for_function re-evaluates a string in the document on
+    retries. The hosted pages prohibit eval. Keep the retry loop in Python
+    and use the same browser state reads as the assertions.
+    """
+    deadline = time.monotonic() + timeout / 1000
+    while not page.evaluate(predicate):
+        remaining = (deadline - time.monotonic()) * 1000
+        if remaining <= 0:
+            raise PlaywrightTimeoutError(f"Timed out after {timeout:g} ms waiting for browser state")
+        page.wait_for_timeout(min(20, remaining))

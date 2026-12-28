@@ -11,7 +11,7 @@ import uuid
 import pytest
 from playwright.sync_api import Page
 
-from .ui_routes import install_multi_backend_routes, multi_backend_env
+from .ui_routes import open_fixture_page, wait_for_state
 
 
 def _uid() -> str:
@@ -19,16 +19,12 @@ def _uid() -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    if multi_backend_env():
-        # spinner_mock=True serves the mock-xterm harness, which is what defines
-        # window._widget. Without it multi-backend serves the real UI, where
-        # _force_close_ws below has no widget to reach through.
-        install_multi_backend_routes(page, spinner_mock=True)
-    page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id, surface="spinner")
 
 
 def _wait_connected(page: Page, timeout: int = 5000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "() => window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'",
         timeout=timeout,
     )
@@ -49,7 +45,8 @@ class TestClientRecovery:
         wid = f"recover-{_uid()}"
         # We navigate and force init term
         _navigate(page, base_url, wid)
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window.__deepQuery('#statustext')?.textContent !== 'Connecting…'",
             timeout=5000,
         )
@@ -59,7 +56,8 @@ class TestClientRecovery:
         _force_close_ws(page)
 
         # Assert the UI gracefully displays the disconnected telemetry state
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "() => {"
             "  const st = window.__deepQuery('#statustext')?.textContent || '';"
             "  return st.includes('Reconnecting') || st === 'Connecting…' || st.includes('Offline');"
@@ -68,7 +66,8 @@ class TestClientRecovery:
         )
 
         # Wait for the reconnect
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window._widget && window._widget._hijackState.ws !== null && window._widget._hijackState.ws.readyState === 1",
             timeout=10000,
         )

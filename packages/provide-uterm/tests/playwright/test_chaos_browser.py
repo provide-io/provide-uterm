@@ -16,7 +16,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from ..conftest import WorkerController  # noqa: TID252
-from .ui_routes import install_multi_backend_routes, multi_backend_env
+from .ui_routes import open_fixture_page, wait_for_state
 
 
 def _uid() -> str:
@@ -24,11 +24,7 @@ def _uid() -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    # Multi-backend subprocess servers do not ship /test-page; fulfill via page.route.
-    # Idempotent route install — safe across multi-page / rapid-refresh chaos.
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id)
 
 
 def _hijack_btn(page: Page) -> object:
@@ -52,21 +48,24 @@ def _status_text(page: Page) -> str:
 
 
 def _wait_connected(page: Page, timeout: int = 5000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "() => window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'",
         timeout=timeout,
     )
 
 
 def _wait_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked (you)')",
         timeout=timeout,
     )
 
 
 def _wait_not_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "() => !window.__deepQuery('#statustext')?.textContent?.includes('Hijacked (you)')",
         timeout=timeout,
     )
@@ -100,7 +99,8 @@ class TestWorkerCrashDuringHijack:
             # Widget must NOT get stuck on "Acquiring..." — offline / disconnected
             # (or a later recover) after worker death. Multi-backend hosts may
             # take longer to fan out worker_disconnected.
-            page.wait_for_function(
+            wait_for_state(
+                page,
                 "() => {"
                 "  const st = window.__deepQuery('#statustext')?.textContent || '';"
                 "  return st === 'Offline' || st === 'Disconnected'"
@@ -248,11 +248,13 @@ class TestThreeBrowserChurn:
             _wait_hijacked_by_me(page_a)
 
             # B and C should show "Hijacked (other)"
-            page_b.wait_for_function(
+            wait_for_state(
+                page_b,
                 "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked')",
                 timeout=5000,
             )
-            page_c.wait_for_function(
+            wait_for_state(
+                page_c,
                 "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked')",
                 timeout=5000,
             )

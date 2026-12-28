@@ -31,6 +31,7 @@ from provide.uterm.server.bridge.hub import TermHub
 
 from ..conftest import WorkerController  # noqa: TID252
 from .backend_server import stop_uvicorn_thread
+from .ui_routes import wait_for_state
 
 SCREENSHOTS_DIR = Path("packages/provide-uterm/tests/playwright/screenshots")
 
@@ -194,16 +195,14 @@ def _uid() -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    from .ui_routes import install_multi_backend_routes, multi_backend_env
+    from .ui_routes import open_fixture_page
 
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{base_url}/deckmux-test/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id, surface="deckmux")
 
 
 def _wait_synced(page: Page, timeout: int = 10000) -> None:
     """Wait for the page to receive a presence_sync message."""
-    page.wait_for_function("window._presenceSynced === true", timeout=timeout)
+    wait_for_state(page, "window._presenceSynced === true", timeout=timeout)
 
 
 def _user_count(page: Page) -> int:
@@ -262,8 +261,8 @@ class TestControlTransfer:
                 _navigate(page2, base_url, worker_id)
                 _wait_synced(page2)
                 _announce_presence(page2)
-                page.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
-                page2.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page, "Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page2, "Object.keys(window._users).length === 2", timeout=5000)
 
                 # Grab the user IDs from both pages
                 user_a_id = page.evaluate("window._myUserId")
@@ -277,11 +276,13 @@ class TestControlTransfer:
                 page2.evaluate("window._sendControl({type: 'control_request'})")
 
                 # Both browsers should see control_transfer to B
-                page.wait_for_function(
+                wait_for_state(
+                    page,
                     f"window._controlHolder === '{user_b_id}'",
                     timeout=5000,
                 )
-                page2.wait_for_function(
+                wait_for_state(
+                    page2,
                     f"window._controlHolder === '{user_b_id}'",
                     timeout=5000,
                 )
@@ -330,7 +331,7 @@ class TestPresenceLeave:
                 _navigate(page2, base_url, worker_id)
                 _wait_synced(page2)
                 _announce_presence(page2)
-                page.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page, "Object.keys(window._users).length === 2", timeout=5000)
             finally:
                 # Prefer a clean WS close so the server runs deckmux disconnect.
                 try:
@@ -343,13 +344,14 @@ class TestPresenceLeave:
                 ctx2.close()
 
             # Browser A should receive presence_leave and drop back to 1 user
-            page.wait_for_function(
+            wait_for_state(
+                page,
                 "() => Object.keys(window._users).length === 1 "
                 "|| window._receivedMessages.some(m => m.type === 'presence_leave')",
                 timeout=15000,
             )
             # Presence leave should prune; allow a tick for render()
-            page.wait_for_function("Object.keys(window._users).length === 1", timeout=5000)
+            wait_for_state(page, "Object.keys(window._users).length === 1", timeout=5000)
             assert _user_count(page) == 1
             assert _avatar_count(page) == 1
 

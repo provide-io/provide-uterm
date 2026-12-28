@@ -33,7 +33,7 @@ from playwright.sync_api import Page
 
 from provide.uterm.server.bridge.hub import TermHub
 
-from .ui_routes import install_multi_backend_routes, multi_backend_env
+from .ui_routes import open_fixture_page, wait_for_state
 
 
 def _uid() -> str:
@@ -52,21 +52,21 @@ def _status(page: Page) -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    if multi_backend_env():
-        install_multi_backend_routes(page, spinner_mock=True)
-    page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id, surface="spinner")
 
 
 def _wait_ws_open(page: Page, timeout: float = 5000) -> None:
     """Wait until the widget's WS is in OPEN state (readyState === 1)."""
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "window._widget._hijackState.ws !== null && window._widget._hijackState.ws.readyState === 1",
         timeout=timeout,
     )
 
 
 def _wait_reconnecting(page: Page, timeout: float = 3000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "window.__deepQuery('#statustext')?.textContent.includes('Reconnecting')",
         timeout=timeout,
     )
@@ -100,7 +100,8 @@ class TestNudgeReconnect:
         worker_id = f"nudge-timer-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window.__deepQuery('#statustext')?.textContent !== 'Connecting\u2026'",
             timeout=5000,
         )
@@ -125,7 +126,8 @@ class TestNudgeReconnect:
         worker_id = f"nudge-speed-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window.__deepQuery('#statustext')?.textContent !== 'Connecting\u2026'",
             timeout=5000,
         )
@@ -150,7 +152,8 @@ class TestSpinnerAnim:
         worker_id = f"spin-ansi-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window.__deepQuery('#statustext')?.textContent !== 'Connecting\u2026'",
             timeout=5000,
         )
@@ -161,7 +164,8 @@ class TestSpinnerAnim:
         page.evaluate("window.__hijackTestHooks.startReconnectAnim()")
 
         # Wait for at least two frames (interval is 80 ms → expect frames within 250 ms)
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window._termWrites.filter(w => w.charCodeAt(0) === 27 && w.includes('\\x1b8') && w.includes('\\x1b[2;36m')).length >= 2",
             timeout=500,
         )
@@ -190,7 +194,8 @@ class TestSpinnerAnim:
         worker_id = f"spin-stop-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window.__deepQuery('#statustext')?.textContent !== 'Connecting\u2026'",
             timeout=5000,
         )
@@ -198,7 +203,8 @@ class TestSpinnerAnim:
 
         # Start the spinner and wait for at least one frame
         page.evaluate("window.__hijackTestHooks.startReconnectAnim()")
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window._termWrites.some(w => w.charCodeAt(0) === 27 && w.includes('\\x1b[2;36m'))",
             timeout=500,
         )
@@ -229,7 +235,8 @@ class TestSpinnerAnim:
         worker_id = f"spin-integ-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window.__deepQuery('#statustext')?.textContent !== 'Connecting\u2026'",
             timeout=5000,
         )
@@ -253,7 +260,8 @@ class TestSpinnerAnim:
         _wait_ws_open(page, timeout=2000)
 
         # Give onopen a tick to call _stopReconnectAnim
-        page.wait_for_function(
+        wait_for_state(
+            page,
             "window._widget._hijackState.reconnectAnimTimer === null",
             timeout=1000,
         )

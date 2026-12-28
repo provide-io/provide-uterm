@@ -13,16 +13,17 @@ Verifies:
 
 Dual-mode:
 - default python → in-process TermHub + tunnel routes (fast)
-- UTERM_MULTI_BACKEND / a language port → real language server /tunnel + page.route UI
+- UTERM_MULTI_BACKEND / a language port → real language server /tunnel and hosted inspect page
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import threading
 import time
+import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -35,7 +36,7 @@ from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
 from provide.uterm.tunnel.protocol import CHANNEL_HTTP, encode_frame
 
-from .backend_server import FRONTEND_DIR, WORKER_BEARER, stop_uvicorn_thread
+from .backend_server import WORKER_BEARER, stop_uvicorn_thread
 from .ui_routes import multi_backend_env
 
 # ---------------------------------------------------------------------------
@@ -56,18 +57,17 @@ def _inspect_page_html(session_id: str, assets_path: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def inspect_server():
+def inspect_server() -> Iterator[tuple[str, str]]:
     """Session-scoped inspect surface (dual-mode).
 
     * default python in-process TermHub + /tunnel + /app/inspect
-    * multi-backend / a language port → subprocess server; UI via page.route
+    * multi-backend / a language port → subprocess server serving its own UI
     """
     import importlib.resources
 
     if multi_backend_env():
         from .backend_server import spawn_backend_server
 
-        os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
         with spawn_backend_server() as srv:
             yield srv.base_url, srv.jwt
         return
@@ -107,75 +107,6 @@ def inspect_server():
     stop_uvicorn_thread(server, thread)
 
 
-def _install_inspect_routes(page: Page) -> None:
-    """Serve inspect HTML + /ui assets when multi-backend (subprocess has no full SPA)."""
-    if not multi_backend_env():
-        return
-    if getattr(page, "_uterm_inspect_routes", False):
-        return
-    fe = FRONTEND_DIR
-
-    def on_inspect(route: Route) -> None:
-        url = route.request.url
-        parts = url.rstrip("/").split("/app/inspect/")
-        session_id = parts[-1].split("?")[0] if len(parts) > 1 else "unknown"
-        # Assets under /ui for multi-backend page.route (matches backend.toml assets_path).
-        html = _inspect_page_html(session_id, "/ui")
-        route.fulfill(status=200, content_type="text/html", body=html)
-
-    def on_ui(route: Route) -> None:
-        import mimetypes
-        from pathlib import Path
-
-        url = route.request.url
-        rel = url.split("/ui/", 1)[-1].split("?")[0]
-        path = (fe / rel).resolve()
-        try:
-            path.relative_to(Path(fe).resolve())
-        except ValueError:
-            route.fulfill(status=403, body="forbidden")
-            return
-        if not path.is_file():
-            # Try hashed assets: resolve vanilla-manifest main entry.
-            if rel in ("assets/main.js", "assets/main.css"):
-                manifest = fe / "vanilla-manifest.json"
-                if manifest.is_file():
-                    try:
-                        data = json.loads(manifest.read_text(encoding="utf-8"))
-                        key = "main" if rel.endswith(".js") else "main_css"
-                        alt = data.get(key) or data.get("main.js") or data.get("main")
-                        if isinstance(alt, str):
-                            path = (fe / alt.lstrip("/")).resolve()
-                    except Exception:
-                        # Unparseable manifest: fall back to the default path checked below.
-                        pass
-            if not path.is_file():
-                # Fallback: first main-*.js / main-*.css under assets/
-                assets = fe / "assets"
-                if assets.is_dir():
-                    prefix = "main-" if "main" in rel else ""
-                    suffix = ".js" if rel.endswith(".js") else ".css"
-                    for p in sorted(assets.glob(f"{prefix}*{suffix}")):
-                        path = p
-                        break
-            if not path.is_file():
-                route.fulfill(status=404, body=f"missing {rel}")
-                return
-        mime, _ = mimetypes.guess_type(str(path))
-        route.fulfill(status=200, content_type=mime or "application/octet-stream", body=path.read_bytes())
-
-    page.route("**/app/inspect/**", on_inspect)
-    page.route("**/ui/**", on_ui)
-    page._uterm_inspect_routes = True  # type: ignore[attr-defined]
-
-
-def _goto_inspect(page: Page, base_url: str, worker_id: str, jwt: str) -> None:
-    _install_inspect_routes(page)
-    if jwt:
-        page.set_extra_http_headers({"Authorization": f"Bearer {jwt}"})
-    page.goto(f"{base_url}/app/inspect/{worker_id}", wait_until="domcontentloaded")
-
-
 class TunnelWorker:
     """Background thread that connects as a tunnel worker and sends HTTP frames."""
 
@@ -211,11 +142,8 @@ class TunnelWorker:
 
         ws_url = self._base_url.replace("http://", "ws://") + f"/tunnel/{self._worker_id}"
         headers: dict[str, str] = {}
-        bearer = os.environ.get("UTERM_TEST_WORKER_BEARER", "").strip() or (
-            WORKER_BEARER if multi_backend_env() else ""
-        )
-        if bearer:
-            headers["Authorization"] = f"Bearer {bearer}"
+        if multi_backend_env():
+            headers["Authorization"] = f"Bearer {WORKER_BEARER}"
         try:
             async with websockets.connect(
                 ws_url,
@@ -323,51 +251,54 @@ def _send_until_listed(
     raise AssertionError("unreachable: the loop above returns or raises")
 
 
+@pytest.fixture
+def connected_inspector(page: Page, inspect_server: tuple[str, str]) -> Iterator[TunnelWorker]:
+    """Use the hosted page for a configured session on the subprocess server."""
+    base_url, jwt = inspect_server
+    worker_id = "demo" if multi_backend_env() else f"e2e-{uuid.uuid4().hex}"
+    url = f"{base_url}/app/inspect/{worker_id}"
+
+    if jwt:
+        # Only the document request to this test server needs the dev login.
+        def sign_in(route: Route) -> None:
+            route.continue_(headers={**route.request.headers, "Authorization": f"Bearer {jwt}"})
+
+        page.route(url, sign_in, times=1)
+
+    worker = TunnelWorker(base_url, worker_id).start()
+    try:
+        response = page.goto(url, wait_until="domcontentloaded")
+        assert response is not None and response.ok
+        expect(page.get_by_text("Connected", exact=True)).to_be_visible(timeout=15000)
+        yield worker
+    finally:
+        worker.stop()
+
+
 @pytest.mark.playwright
 class TestInspectE2E:
     """E2E tests for the inspect/intercept browser UI."""
 
-    def test_inspect_page_loads_and_connects(self, page: Page, inspect_server: tuple[str, str]) -> None:
-        """Inspect page loads, shows Connected status."""
-        base_url, jwt = inspect_server
-        worker_id = f"e2e-load-{int(time.time())}"
-        worker = TunnelWorker(base_url, worker_id).start()
+    def test_inspect_page_loads_and_connects(self, page: Page, connected_inspector: TunnelWorker) -> None:
+        """The status remains connected once the document is ready."""
+        expect(page.get_by_text("Connected", exact=True)).to_be_visible()
 
-        _goto_inspect(page, base_url, worker_id, jwt)
-        expect(page.get_by_text("Connected")).to_be_visible(timeout=15000)
-
-        worker.stop()
-
-    def test_http_requests_appear_in_list(self, page: Page, inspect_server: tuple[str, str]) -> None:
+    def test_http_requests_appear_in_list(self, page: Page, connected_inspector: TunnelWorker) -> None:
         """HTTP requests sent by the worker appear in the inspect list."""
-        base_url, jwt = inspect_server
-        worker_id = f"e2e-list-{int(time.time())}"
-        worker = TunnelWorker(base_url, worker_id).start()
 
-        _goto_inspect(page, base_url, worker_id, jwt)
-        expect(page.get_by_text("Connected")).to_be_visible(timeout=15000)
-
-        rid = _send_until_listed(worker, page.get_by_text("/api/users").first, "GET", "/api/users")
+        rid = _send_until_listed(connected_inspector, page.get_by_text("/api/users").first, "GET", "/api/users")
 
         expect(page.locator("span", has_text="GET").first).to_be_visible(timeout=8000)
 
         # The response needs the id that actually landed, and no retry of its
         # own: the row above proves the relay is wired, so this frame cannot be
         # dropped the way the request could. expect() covers it being slow.
-        worker.send_http_res(rid, 200)
+        connected_inspector.send_http_res(rid, 200)
 
         expect(page.get_by_text("200").first).to_be_visible(timeout=5000)
 
-        worker.stop()
-
-    def test_intercept_toggle_visible(self, page: Page, inspect_server: tuple[str, str]) -> None:
+    def test_intercept_toggle_visible(self, page: Page, connected_inspector: TunnelWorker) -> None:
         """Inspect and Intercept toggle buttons are visible."""
-        base_url, jwt = inspect_server
-        worker_id = f"e2e-toggle-{int(time.time())}"
-        worker = TunnelWorker(base_url, worker_id).start()
-
-        _goto_inspect(page, base_url, worker_id, jwt)
-        expect(page.get_by_text("Connected")).to_be_visible(timeout=15000)
 
         inspect_toggle = page.get_by_role("button", name="Inspect: ON")
         intercept_toggle = page.get_by_role("button", name="Intercept: OFF")
@@ -375,35 +306,19 @@ class TestInspectE2E:
         expect(inspect_toggle).to_be_visible()
         expect(intercept_toggle).to_be_visible()
 
-        worker.stop()
-
-    def test_paused_badge_on_intercepted_request(self, page: Page, inspect_server: tuple[str, str]) -> None:
+    def test_paused_badge_on_intercepted_request(self, page: Page, connected_inspector: TunnelWorker) -> None:
         """Intercepted requests show a PAUSED badge."""
-        base_url, jwt = inspect_server
-        worker_id = f"e2e-paused-{int(time.time())}"
-        worker = TunnelWorker(base_url, worker_id).start()
-
-        _goto_inspect(page, base_url, worker_id, jwt)
-        expect(page.get_by_text("Connected")).to_be_visible(timeout=15000)
 
         _send_until_listed(
-            worker,
+            connected_inspector,
             page.get_by_text("PAUSED").first,
             "POST",
             "/api/data",
             intercepted=True,
         )
 
-        worker.stop()
-
-    def test_action_buttons_on_paused_request(self, page: Page, inspect_server: tuple[str, str]) -> None:
+    def test_action_buttons_on_paused_request(self, page: Page, connected_inspector: TunnelWorker) -> None:
         """Clicking a paused request shows Forward/Drop/Modify buttons."""
-        base_url, jwt = inspect_server
-        worker_id = f"e2e-actions-{int(time.time())}"
-        worker = TunnelWorker(base_url, worker_id).start()
-
-        _goto_inspect(page, base_url, worker_id, jwt)
-        expect(page.get_by_text("Connected")).to_be_visible(timeout=15000)
 
         # Waiting for the row before clicking is what names the failure:
         # click() auto-waits too, but reports only "Locator.click: Timeout
@@ -412,7 +327,7 @@ class TestInspectE2E:
         # _send_until_listed does that wait, and retries the send so a row that
         # never arrived is no longer one of the possibilities.
         request_row = page.get_by_text("/api/test").first
-        _send_until_listed(worker, request_row, "GET", "/api/test", intercepted=True)
+        _send_until_listed(connected_inspector, request_row, "GET", "/api/test", intercepted=True)
 
         # No settle after the click. Unlike the send above, this is a local DOM
         # action: the detail panel renders from state the browser already holds,
@@ -424,5 +339,3 @@ class TestInspectE2E:
         expect(page.get_by_role("button", name="Forward", exact=True)).to_be_visible(timeout=5000)
         expect(page.get_by_role("button", name="Drop")).to_be_visible()
         expect(page.get_by_role("button", name="Modify & Forward")).to_be_visible()
-
-        worker.stop()

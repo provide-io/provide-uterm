@@ -26,23 +26,18 @@ from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.server.bridge.hub import TermHub
 
 from .backend_server import stop_uvicorn_thread
+from .ui_routes import wait_for_state
 
 
 @pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
-    """Allow loopback WebSocket from Chromium, and let it draw while the display sleeps.
-
-    Chromium Local Network Access checks can block ``ws://127.0.0.1`` from
-    pages also on loopback when running under Playwright, which breaks
-    multi-backend hijack suites.
+    """Let the Mac draw while the display sleeps.
 
     On macOS the GPU process takes its frames from the display. While that is
     off a page gets none, headless or not, and every click waits in vain for
     its button to hold still. In the browser's own process it has a clock.
     """
     args = list(browser_type_launch_args.get("args") or [])
-    args.append("--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests")
-    args.append("--allow-insecure-localhost")
     if sys.platform == "darwin":
         args.append("--in-process-gpu")
     return {**browser_type_launch_args, "args": args}
@@ -505,7 +500,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 
     Dual-mode (same contract as hijack_server):
     * default python → in-process TermHub + /test-page
-    * UTERM_MULTI_BACKEND / a language port → real subprocess; mock page via page.route
+    * UTERM_MULTI_BACKEND / a language port → real subprocess and same-origin test scripts
     """
     import os
 
@@ -557,7 +552,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 def wait_for_color_data(page: Page) -> None:
     """Wait for xterm.js to receive and render color data."""
     page.wait_for_selector(".xterm-rows", timeout=10000)
-    page.wait_for_function("window._colorDataReceived === true", timeout=15000)
+    wait_for_state(page, "window._colorDataReceived === true", timeout=15000)
     page.wait_for_timeout(500)
 
 

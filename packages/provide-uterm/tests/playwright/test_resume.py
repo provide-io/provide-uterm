@@ -58,6 +58,7 @@ from playwright.sync_api import Page
 from provide.uterm.server.bridge.hub import InMemoryResumeStore, TermHub
 
 from .backend_server import stop_uvicorn_thread
+from .ui_routes import wait_for_state
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -145,11 +146,9 @@ def resume_server() -> Generator[tuple[str, object | None, object | None], None,
 
 
 def _resume_navigate(page: Page, base_url: str, worker_id: str) -> None:
-    from .ui_routes import install_multi_backend_routes, multi_backend_env
+    from .ui_routes import open_fixture_page
 
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id)
 
 
 class TestResumeTokenInHello:
@@ -164,7 +163,8 @@ class TestResumeTokenInHello:
         # Wait for hello→sessionStorage, not merely status leaving "Connecting…".
         # onopen sets status to "Waking…" before the hello frame arrives, so a
         # status-only wait races and flakes under multi-backend (esp. csharp cold path).
-        page.wait_for_function(
+        wait_for_state(
+            page,
             f"sessionStorage.getItem('uterm_resume_{worker_id}') !== null",
             timeout=15000,
         )
@@ -181,7 +181,8 @@ class TestResumeTokenInHello:
         worker_id = f"pw-update-{_uid()}"
         _resume_navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             f"sessionStorage.getItem('uterm_resume_{worker_id}') !== null",
             timeout=15000,
         )
@@ -209,7 +210,8 @@ class TestResumeOnReconnect:
         _resume_navigate(page, base_url, worker_id)
 
         # Wait for initial connection and token storage
-        page.wait_for_function(
+        wait_for_state(
+            page,
             f"sessionStorage.getItem('uterm_resume_{worker_id}') !== null",
             timeout=5000,
         )
@@ -224,7 +226,8 @@ class TestResumeOnReconnect:
         _resume_navigate(page, base_url, worker_id)
 
         # Wait for the resumed hello to arrive (new token stored in sessionStorage)
-        page.wait_for_function(
+        wait_for_state(
+            page,
             f"sessionStorage.getItem('uterm_resume_{worker_id}') !== {json.dumps(token_before)}",
             timeout=10000,
         )
@@ -244,7 +247,8 @@ class TestResumeOnReconnect:
         worker_id_2 = f"pw-persist2-{_uid()}"
         _resume_navigate(page, base_url, worker_id)
 
-        page.wait_for_function(
+        wait_for_state(
+            page,
             f"sessionStorage.getItem('uterm_resume_{worker_id}') !== null",
             timeout=10000,
         )

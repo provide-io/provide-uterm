@@ -990,7 +990,7 @@ jobs:
           packages/provide-uterm/tests/playwright/test_recovery.py
           -m "playwright and not slow"
           --no-cov -q --tb=line
-          -k "not nyan and not plasma and not telnet"
+          -k "not plasma and not telnet"
       # The second half: palettes, wire parity, reconnect and frame decoding.
       - name: Multi-backend Playwright extras (${{ matrix.backend }})
         env:
@@ -1006,7 +1006,7 @@ jobs:
           packages/provide-uterm/tests/playwright/test_browser_control_channel.py
           -m "playwright and not slow"
           --no-cov -q --tb=line
-          -k "not nyan and not plasma and not telnet"
+          -k "not plasma and not telnet"
       # Inspect: dual-mode real /tunnel on all backends (MULTI_BACKEND selects it).
       # Terminal-proxy: the page and the socket of each backend's `uterm proxy`.
       - name: Inspect + terminal-proxy Playwright

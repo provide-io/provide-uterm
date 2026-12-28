@@ -31,7 +31,7 @@ import uuid
 from playwright.sync_api import Page, expect
 
 from ..conftest import WorkerController  # noqa: TID252
-from .ui_routes import install_multi_backend_routes, multi_backend_env
+from .ui_routes import open_fixture_page, wait_for_state
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -45,11 +45,7 @@ def _uid() -> str:
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
     """Navigate *page* to the test widget page for *worker_id*."""
-    # Multi-backend: serve test HTML + /ui via page.route (production servers
-    # do not ship /test-page; UI assets may also be route-fulfilled).
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id)
 
 
 def _status_text(page: Page) -> str:
@@ -102,7 +98,7 @@ class TestWidgetInitialState:
         _navigate(page, base_url, worker_id)
 
         # Wait for WS hello to arrive (widget transitions out of "Connecting…")
-        page.wait_for_function("window.__deepQuery('#statustext')?.textContent !== 'Connecting…'")
+        wait_for_state(page, "window.__deepQuery('#statustext')?.textContent !== 'Connecting…'")
 
         expect(_hijack_btn(page)).to_be_disabled()
         expect(_step_btn(page)).to_be_disabled()
@@ -114,7 +110,7 @@ class TestWidgetInitialState:
         worker_id = f"offline-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Offline'")
+        wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Offline'")
         assert _status_text(page) == "Offline"
 
     def test_mobile_keys_row_hidden_before_hijack(self, page: Page, hijack_server: tuple[str, object]) -> None:
@@ -152,7 +148,7 @@ class TestWorkerOnlineState:
         ctrl = WorkerController(base_url, worker_id).start()
         try:
             _navigate(page, base_url, worker_id)
-            page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'")
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'")
             assert _status_text(page) == "Connected (watching)"
         finally:
             ctrl.stop()
@@ -175,11 +171,11 @@ class TestWorkerOnlineState:
         worker_id = f"woffline-{_uid()}"
         ctrl = WorkerController(base_url, worker_id).start()
         _navigate(page, base_url, worker_id)
-        page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'")
+        wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'")
 
         ctrl.stop()
 
-        page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Offline'")
+        wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Offline'")
         assert _status_text(page) == "Offline"
 
 
@@ -231,7 +227,7 @@ class TestHijackAcquireRelease:
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
 
-            page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
             assert _status_text(page) == "Hijacked (you)"
         finally:
             ctrl.stop()
@@ -293,7 +289,7 @@ class TestInputSend:
             expect(_step_btn(page)).to_be_enabled(timeout=5000)
 
             # .hijack-input-row must have class "visible"
-            page.wait_for_function("window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
+            wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
         finally:
             ctrl.stop()
 
@@ -309,7 +305,7 @@ class TestInputSend:
             expect(_step_btn(page)).to_be_enabled(timeout=5000)
 
             # Wait for input row to appear
-            page.wait_for_function("window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
+            wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
 
             page.locator("#inputfield").fill("hello\\r")
             page.get_by_role("button", name="Send").click()
@@ -330,11 +326,11 @@ class TestInputSend:
             _navigate(page, base_url, worker_id)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
-            page.wait_for_function("window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
+            wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
 
             _release_btn(page).click()
 
-            page.wait_for_function("!window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
+            wait_for_state(page, "!window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
         finally:
             ctrl.stop()
 
@@ -389,7 +385,7 @@ class TestTwoBrowsers:
             _navigate(page, base_url, worker_id)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
-            page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
 
             # Browser 2 opens in a new context
 
@@ -397,7 +393,7 @@ class TestTwoBrowsers:
             page2 = ctx2.new_page()
             try:
                 _navigate(page2, base_url, worker_id)
-                page2.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
                 assert page2.locator("#statustext").text_content() == "Hijacked (other)", (
                     "Second browser should see 'Hijacked (other)'"
                 )
@@ -426,7 +422,7 @@ class TestTwoBrowsers:
             page2 = ctx2.new_page()
             try:
                 _navigate(page2, base_url, worker_id)
-                page2.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
 
                 # Browser 1 releases
                 _release_btn(page).click()
@@ -450,20 +446,20 @@ class TestTwoBrowsers:
             _navigate(page, base_url, worker_id)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
-            page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
 
             ctx2 = browser.new_context()  # type: ignore[attr-defined]
             page2 = ctx2.new_page()
             try:
                 _navigate(page2, base_url, worker_id)
-                page2.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
 
                 _release_btn(page).click()
                 expect(page2.get_by_role("button", name="Hijack")).to_be_enabled(timeout=5000)
                 page2.get_by_role("button", name="Hijack").click()
 
-                page2.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
-                page.wait_for_function("window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
+                wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
                 assert _status_text(page) == "Hijacked (other)"
                 assert page2.locator("#statustext").text_content() == "Hijacked (you)"
             finally:
