@@ -8,6 +8,7 @@ package bridge
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -33,37 +34,55 @@ func screens(b *TermBridge) (n int) {
 
 // A worker sends its screen when it changes, unasked, and once for a burst.
 func TestTheScreenIsSentAfterItChanged(t *testing.T) {
-	b, session := pushingBridge(20 * time.Millisecond)
-	for change := 1; change <= 2; change++ {
-		for range 5 {
-			session.fire(map[string]any{}, []byte("x"))
+	synctest.Test(t, func(t *testing.T) {
+		b, session := pushingBridge(20 * time.Millisecond)
+		for change := 1; change <= 2; change++ {
+			for range 5 {
+				session.fire(map[string]any{}, []byte("x"))
+			}
+			synctest.Sleep(b.pushDelay - time.Nanosecond)
+			if n := len(b.sendQ); n != 5 {
+				t.Fatalf("change %d: got %d frames before deadline, want 5", change, n)
+			}
+			for range 5 {
+				if f := <-b.sendQ; !f.isTerm || f.data != "x" {
+					t.Fatalf("change %d: unexpected frame before deadline: %+v", change, f)
+				}
+			}
+			synctest.Sleep(time.Nanosecond)
+			if n := screens(b); n != 1 {
+				t.Fatalf("change %d: %d screens, want 1", change, n)
+			}
+			synctest.Sleep(3 * b.pushDelay)
+			if n := screens(b); n != 0 {
+				t.Fatalf("change %d: %d duplicate screens", change, n)
+			}
 		}
-		waitFor(t, "the screen", func() bool { return len(b.sendQ) >= 6 })
-		time.Sleep(60 * time.Millisecond)
-		if n := screens(b); n != 1 {
-			t.Fatalf("change %d: %d screens, want 1", change, n)
-		}
-	}
+	})
 }
 
 func TestAStoppedBridgeSendsNoScreen(t *testing.T) {
-	b, session := pushingBridge(20 * time.Millisecond)
-	session.fire(map[string]any{}, []byte("x"))
-	b.Stop()
-	time.Sleep(60 * time.Millisecond)
-	if n := screens(b); n != 0 {
-		t.Fatalf("%d screens after Stop", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		b, session := pushingBridge(20 * time.Millisecond)
+		session.fire(map[string]any{}, []byte("x"))
+		b.Stop()
+		synctest.Sleep(3 * b.pushDelay)
+		if n := screens(b); n != 0 {
+			t.Fatalf("%d screens after Stop", n)
+		}
+	})
 }
 
 func TestAScreenIsSentOnRequestOnly(t *testing.T) {
-	b, session := pushingBridge(20 * time.Millisecond)
-	b.screensOnRequest = true
-	session.fire(map[string]any{}, []byte("x"))
-	time.Sleep(60 * time.Millisecond)
-	if n := screens(b); n != 0 {
-		t.Fatalf("%d screens nobody asked for", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		b, session := pushingBridge(20 * time.Millisecond)
+		b.screensOnRequest = true
+		session.fire(map[string]any{}, []byte("x"))
+		synctest.Sleep(3 * b.pushDelay)
+		if n := screens(b); n != 0 {
+			t.Fatalf("%d screens nobody asked for", n)
+		}
+	})
 }
 
 func TestScreensArePushedAsOftenAsTheReferenceDoes(t *testing.T) {
@@ -94,14 +113,17 @@ func TestAWorkerSaysFramesOfItsOwn(t *testing.T) {
 }
 
 func TestTheEndOfASessionWaitsForNobodyWhoIsGone(t *testing.T) {
-	b, _ := pushingBridge(time.Hour)
-	b.sendQ = make(chan queuedFrame) // nobody takes anything
-	ended := make(chan struct{})
-	close(ended)
-	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(10*time.Millisecond, cancel)
-	b.endLoop(ctx, ended)
-	if ctx.Err() == nil {
-		t.Error("said its last to nobody")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		b, _ := pushingBridge(time.Hour)
+		b.sendQ = make(chan queuedFrame) // nobody takes anything
+		ended := make(chan struct{})
+		close(ended)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		time.AfterFunc(10*time.Millisecond, cancel)
+		b.endLoop(ctx, ended)
+		if ctx.Err() == nil {
+			t.Error("said its last to nobody")
+		}
+	})
 }

@@ -47,13 +47,11 @@ func TestJoinScreenTimeout(t *testing.T) {
 				if _, err := h.CleanupBrowserDisconnect(bg(), "w1", left, false); err != nil {
 					t.Fatal(err)
 				}
-				time.Sleep(time.Duration(corpus.Seconds)*time.Second - time.Nanosecond)
-				synctest.Wait()
+				synctest.Sleep(time.Duration(corpus.Seconds)*time.Second - time.Nanosecond)
 				if len(worker.payloads()) != 1 || len(first.payloads()) != 0 {
 					t.Fatal("early or duplicate action")
 				}
-				time.Sleep(time.Nanosecond)
-				synctest.Wait()
+				synctest.Sleep(time.Nanosecond)
 				check := func() {
 					payloads := worker.payloads()
 					if len(payloads) != 1+row.Asked {
@@ -80,8 +78,7 @@ func TestJoinScreenTimeout(t *testing.T) {
 					}
 				}
 				check()
-				time.Sleep(10 * time.Second)
-				synctest.Wait()
+				synctest.Sleep(10 * time.Second)
 				check()
 			})
 		})
@@ -117,8 +114,7 @@ func TestJoinScreenTimeoutCancellation(t *testing.T) {
 					t.Fatal("timer still scheduled")
 				}
 				h.screenTimeout("w1", asked) // simulate a callback that already started
-				time.Sleep(6 * time.Second)
-				synctest.Wait()
+				synctest.Sleep(6 * time.Second)
 				if len(worker.payloads()) != 1 || len(next.payloads()) != 0 {
 					t.Fatal("late retry")
 				}

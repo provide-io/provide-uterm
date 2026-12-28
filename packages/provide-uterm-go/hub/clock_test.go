@@ -8,27 +8,54 @@ package hub
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestRealClockMonotonicIncreasesAndWall(t *testing.T) {
-	c := NewRealClock()
-	m0 := c.Monotonic()
-	time.Sleep(time.Millisecond)
-	mustTrue(t, c.Monotonic() >= m0, "monotonic non-decreasing")
-	mustTrue(t, c.Wall() > 0, "wall positive")
+	synctest.Test(t, func(t *testing.T) {
+		c := NewRealClock()
+		m0, w0 := c.Monotonic(), c.Wall()
+		synctest.Sleep(1250 * time.Millisecond)
+		mustEqual(t, c.Monotonic()-m0, 1.25, "monotonic elapsed seconds")
+		mustEqual(t, c.Wall()-w0, 1.25, "wall elapsed seconds")
+	})
 }
 
 func TestRealClockSleep(t *testing.T) {
-	c := NewRealClock()
-	mustTrue(t, c.Sleep(context.Background(), 0.001) == nil, "short sleep completes")
+	synctest.Test(t, func(t *testing.T) {
+		c := NewRealClock()
+		mustTrue(t, c.Sleep(context.Background(), 0.001) == nil, "short sleep completes")
 
-	// Non-positive sleep returns immediately (ctx err, nil here).
-	mustTrue(t, c.Sleep(context.Background(), 0) == nil, "zero sleep no error")
+		// Non-positive sleep returns immediately (ctx err, nil here).
+		mustTrue(t, c.Sleep(context.Background(), 0) == nil, "zero sleep no error")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	mustTrue(t, c.Sleep(ctx, 10) != nil, "cancelled sleep errors")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		mustTrue(t, c.Sleep(ctx, 10) == context.Canceled, "cancelled sleep errors")
+		mustEqual(t, c.Monotonic(), 0.001, "zero and cancelled sleeps do not advance time")
+
+		ctx, cancel = context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- c.Sleep(ctx, 10) }()
+		synctest.Sleep(10*time.Second - time.Nanosecond)
+		select {
+		case err := <-done:
+			t.Fatalf("sleep ended early: %v", err)
+		default:
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != context.Canceled {
+				t.Fatalf("sleep returned %v", err)
+			}
+		default:
+			t.Fatal("sleep still blocked after cancellation")
+		}
+	})
 }
 
 func TestManualClock(t *testing.T) {
