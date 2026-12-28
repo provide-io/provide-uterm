@@ -960,6 +960,11 @@ jobs:
       - run: uv sync --frozen --group dev
       # The browser, and the system libraries it needs.
       - run: uv run playwright install chromium --with-deps
+      - name: Render the independently installed browser packages
+        if: matrix.backend == 'python'
+        run: |
+          npm run test:browser-consumer
+          uv run --frozen python tests/fixtures/browser-consumer/check_render.py
       # The harness only starts a server that is already built: a first build
       # takes longer than any start-up wait. Python's and TypeScript's run from
       # source.

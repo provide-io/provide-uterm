@@ -91,6 +91,14 @@ and both events are declared on `HTMLElementEventMap`, so `addEventListener`
 types `e.detail` without a cast. `<uterm-session>` also dispatches
 `uterm:geometry` (`detail: {cols, rows}`) when the session's size changes.
 
+## Using the package with Vite
+
+The package exports TypeScript source. When Vite 8 bundles it from
+`node_modules`, configure Oxc to compile Lit field decorators with
+`decorator.legacy` and `assumptions.setPublicClassFields` both set to `true`.
+The application tsconfig alone does not cover installed dependencies.
+See the [independent consumer configuration](../../tests/fixtures/browser-consumer/vite.config.ts).
+
 ## Build
 
 ```bash
