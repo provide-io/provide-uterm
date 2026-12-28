@@ -11,7 +11,14 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # tests/ → provide-uterm/ → packages/ → repo root
 FRONTEND_DIR = _REPO_ROOT / "packages/provide-uterm-server/src/provide/uterm/server/frontend"
-CF_FRONTEND_DIR = _REPO_ROOT / "packages/provide-uterm-cloudflare/python_modules/provide/uterm/frontend"
+_WORKER = _REPO_ROOT / "packages/provide-uterm-cloudflare"
+_VENDOR = _WORKER / "python_modules/provide/uterm"
+_CF_FRONTENDS = (
+    _WORKER / "src/provide/uterm/cloudflare/ui/static",
+    _VENDOR / "cloudflare/ui/static",
+    _VENDOR / "server/frontend",
+)
+_CF_BUILDS = tuple(folder for folder in _CF_FRONTENDS if any(folder.glob("*.html")))
 DEMO_DIR = _REPO_ROOT / "demo"
 
 _JSDELIVR = r"<(?:script|link)[^>]+cdn\.jsdelivr\.net[^>]+>"
@@ -21,7 +28,7 @@ _skip_no_build = pytest.mark.skipif(
     reason="frontend not built — run `npm run build:frontend` first",
 )
 _skip_no_cf = pytest.mark.skipif(
-    not (CF_FRONTEND_DIR / "terminal.html").exists(),
+    not _CF_BUILDS,
     reason="CF frontend files not present",
 )
 _skip_no_demo = pytest.mark.skipif(
@@ -87,23 +94,25 @@ def test_hijack_html_google_fonts_no_integrity() -> None:
         assert "integrity=" not in tag, f"Google Fonts should not have SRI: {tag}"
 
 
-# ── CF vendored copies (tracked in git, must stay in sync) ──────────────────
+# The Worker can serve local static files, their vendored copy or the server fallback.
 
 
 @_skip_no_cf
 def test_cf_terminal_html_cdn_tags_have_integrity() -> None:
-    html = (CF_FRONTEND_DIR / "terminal.html").read_text()
-    tags = re.findall(_JSDELIVR, html)
-    assert tags, "Expected CDN tags in CF python_modules terminal.html"
-    _check_sri(tags, "CF terminal.html")
+    for folder in _CF_BUILDS:
+        path = folder / "terminal.html"
+        tags = re.findall(_JSDELIVR, path.read_text())
+        assert tags, f"Expected CDN tags in {path}"
+        _check_sri(tags, str(path))
 
 
 @_skip_no_cf
 def test_cf_hijack_html_cdn_tags_have_integrity() -> None:
-    html = (CF_FRONTEND_DIR / "hijack.html").read_text()
-    tags = re.findall(_JSDELIVR, html)
-    assert tags, "Expected CDN tags in CF python_modules hijack.html"
-    _check_sri(tags, "CF hijack.html")
+    for folder in _CF_BUILDS:
+        path = folder / "hijack.html"
+        tags = re.findall(_JSDELIVR, path.read_text())
+        assert tags, f"Expected CDN tags in {path}"
+        _check_sri(tags, str(path))
 
 
 # ── demo viewer (tracked in git, older xterm version) ───────────────────────
