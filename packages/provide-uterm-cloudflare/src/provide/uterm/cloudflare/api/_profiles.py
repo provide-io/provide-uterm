@@ -115,7 +115,7 @@ async def _kv_get_profile(kv: object, pid: str) -> dict[str, Any] | None:
 
 
 async def _kv_put_profile(kv: object, profile: dict[str, Any]) -> None:
-    await kv.put(f"{_KEY_PREFIX}{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await kv.put(f"{_KEY_PREFIX}{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
 
 async def _find(kv: object, pid: str, principal: Principal) -> dict[str, Any] | None:
@@ -217,7 +217,7 @@ async def _delete(kv: object, pid: str, principal: Principal) -> object:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
     if not _can_change(p, principal):
         return json_response({"detail": "insufficient privileges"}, status=403)
-    await kv.delete(f"{_KEY_PREFIX}{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await kv.delete(f"{_KEY_PREFIX}{pid}")  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
     return json_response({"ok": True})
 
 

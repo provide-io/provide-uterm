@@ -23,10 +23,14 @@ viewer), Marten Mira (QA), Sentinel (monitoring bot, viewer).
 
 ## Files
 
+[Watch the edited walkthrough](https://uterm.io/demos/deckmux/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [composite.mp4](composite.mp4) | 3x3 grid of all 9 perspectives |
-| [composite_trim.mp4](composite_trim.mp4) | Highlight clip (handoff moment) |
+| `composite.mp4` | 3x3 grid of all 9 perspectives |
+| `composite_trim.mp4` | Highlight clip (handoff moment) |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |
 
 The recorder also emits one per-person perspective mp4 for each cast member

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import * as defaults from "../defaults/capture.ts";
+
 /**
  * Captured terminal traffic, as it arrives from the capture library.
  *
@@ -136,7 +138,7 @@ export const CAPTURE_QUEUE_MAXSIZE = 4096;
 export const CAPTURE_QUEUE_MAX_BYTES = 64 * 1024 * 1024;
 
 /** The mode the capture socket is created with by default, and nothing wider. */
-export const CAPTURE_SOCKET_MODE = 0o600;
+export const CAPTURE_SOCKET_MODE = defaults.OWNER_ONLY_CAPTURE_SOCKET_MODE;
 
 /**
  * Every mode a capture socket may be created with: owner-only, or owner and
@@ -144,7 +146,7 @@ export const CAPTURE_SOCKET_MODE = 0o600;
  * as another user through a setgid directory's group. A world bit would hand
  * the terminal to every local user, so no wider mode is ever accepted.
  */
-export const CAPTURE_SOCKET_MODES: readonly number[] = [CAPTURE_SOCKET_MODE, 0o660];
+export const CAPTURE_SOCKET_MODES: readonly number[] = [CAPTURE_SOCKET_MODE, defaults.OWNER_AND_GROUP_CAPTURE_SOCKET_MODE];
 
 /** One frame off the capture socket. */
 export interface CaptureFrame {

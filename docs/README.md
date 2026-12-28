@@ -1,6 +1,6 @@
-# uTerm documentation
+# uterm documentation
 
-[Start a server](../README.md#quick-start) · [Compare languages](protocol-matrix.md) · [Troubleshoot a server](operations/runbook.md)
+[How a session works](../README.md#how-a-session-works) · [Start locally](../README.md#quick-start) · [Compare languages](protocol-matrix.md) · [Watch a demo](../demo/README.md) · [Troubleshoot a server](operations/runbook.md)
 
 ## Choose a runtime
 
@@ -14,6 +14,9 @@ code examples, open the package for your language.
 
 | I want to… | Start here | Details |
 |---|---|---|
+| Connect a shell or remote host | [Terminal transports](../README.md#terminal-transports) | [Docker examples](../docker/README.md) |
+| Open a remote desktop | [VNC connection and input diagrams](../README.md#remote-desktops-over-vnc) | [Desktop lab](../docker/vnc-lab/README.md) · [Recorded examples](../demo/vnc-lab/README.md) |
+| Diagnose a missing Replay screen | [Screen history](operations/recording-data-handling.md#screen-history) | [Recording store contract](operations/recording-store-parity.md) |
 | Embed a terminal | [FastAPI](../README.md#embed-a-terminal-in-fastapi) | [Browser components](../packages/provide-uterm-frontend/README.md) |
 | Connect a client | [Client library](../packages/provide-uterm-client/README.md) | [Handshake and resume](protocol/sessions.md#client-behavior-contract) |
 | Share control | [Presence and turns](protocol/sessions.md#deckmux-collaborative-presence) | [Leases](protocol/sessions.md#hijack-control) · [Group sends](protocol/sessions.md#multi-session-fan-out) |
@@ -31,12 +34,13 @@ code examples, open the package for your language.
 ## Develop and verify
 
 - [Architecture](ARCHITECTURE.md) · [Diagrams](diagrams/) · [Extensions](EXTENSIBILITY.md)
-- [Testing guide](TESTING.md) · [Live interoperability](../conformance/live/README.md) · [Parity terminology](parity-labels.md)
-- [Release governance](release-governance.md) · [Security reporting](../SECURITY.md)
+- [Testing guide](TESTING.md) · [Live interoperability](../conformance/live/README.md) · [Fuzz testing](../conformance/fuzz/README.md) · [Benchmarks](benchmarks/README.md) · [Parity terminology](parity-labels.md)
+- [Release governance](release-governance.md) · [Changelog](../CHANGELOG.md) · [Security reporting](../SECURITY.md)
 
 ## Design history
 
-Read the decision records for [SSH login](ard-ssh-gateway-login.md),
+Read the decision records for [recording](ard-session-audit-compliance-recording.md),
+[SSH login](ard-ssh-gateway-login.md),
 [approval workflows](ard-command-approval-workflows.md),
 [fan-out](ard-multi-session-fanout.md) and
 [conformance testing](ard-cross-backend-conformance-testing.md).

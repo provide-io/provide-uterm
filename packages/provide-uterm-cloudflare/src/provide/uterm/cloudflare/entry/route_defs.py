@@ -124,7 +124,7 @@ async def _authorize_roles(route: RouteDef, request: object, config: CloudflareC
     if not route.roles:
         return None
     principal: Any = await _auth_mod._decode_jwt_principal(request, config)
-    if principal is None and config.jwt.mode in {"dev", "none"}:  # ty:ignore[unresolved-attribute]
+    if principal is None and config.jwt.mode in {"dev", "none"}:  # ty:ignore[missing-attribute]
         return None
     roles = frozenset(getattr(principal, "roles", ()))
     if roles.isdisjoint(route.roles):

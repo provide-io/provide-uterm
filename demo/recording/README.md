@@ -1,9 +1,9 @@
 # Session Recording
 
-Every byte that flows through a session can be captured to a structured JSONL recording.
-Snapshots of the terminal screen are stored alongside send/receive events so you can
-reconstruct exactly what the terminal looked like at any point in time. Recordings are
-downloadable for audit trails, compliance, or offline replay.
+The casts exercise the recording stores directly. Each one writes a known
+sequence of snapshots and checks the stored events. For live sessions, the
+[recording settings](../../docs/operations/recording-data-handling.md) determine
+what is saved and when.
 
 **What you'll see:** Library demos (Python / Go / C#) start a `LocalFile*` recording store,
 append a short deploy story as **screen snapshots**, then print JSONL metadata and a sample
@@ -58,8 +58,12 @@ for the route table and auth capabilities.
 The original server+browser recorder still lives in
 `scripts/demos/record_recording.py` (FastAPI + hijack + replay UI).
 
+[Watch the edited walkthrough](https://uterm.io/demos/recording/) · [Video bundle](https://github.com/provide-io/site-uterm-io/releases/tag/demo-assets)
+
+MP4 files are generated locally.
+
 | File | Description |
 |------|-------------|
-| [browser_trim.mp4](browser_trim.mp4) | Highlight clip (Python server UI) |
+| `browser_trim.mp4` | Highlight clip (Python server UI) |
 | [terminal.cast](terminal.cast) | Library-level Python cast (matrix) |
 | [screenshots/](screenshots/) | Browser stills from full-stack demo |

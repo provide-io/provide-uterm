@@ -86,9 +86,7 @@ public sealed class SessionStatus
     public string? LastError { get; set; }
 
     /// <summary>
-    /// Whether a stored <c>connector_config</c> change waits for a restart because
-    /// the running connector could not take it in place. None here can, so one that
-    /// comes while the session runs always waits.
+    /// A stored connector configuration has yet to take effect on the running session.
     /// </summary>
     public bool ConfigPendingRestart { get; set; }
 
@@ -171,7 +169,7 @@ public interface ISessionRegistry
     SessionStatus? StopSession(string sessionId);
     SessionStatus? ClearSession(string sessionId);
     SessionStatus? SetMode(string sessionId, string inputMode);
-    /// <summary>Change the definition of a session, and what its status says of it.</summary>
+    /// <summary>Apply the change to the current definition and project its status under the same lock.</summary>
     SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change);
 }
 
@@ -385,6 +383,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
         {
             if (!_status.TryGetValue(sessionId, out var st)) return;
             st.Connected = online;
+            if (!online) st.ConfigPendingRestart = false;
             st.IsHijacked = isHijacked;
             if (inputMode is not null)
             {

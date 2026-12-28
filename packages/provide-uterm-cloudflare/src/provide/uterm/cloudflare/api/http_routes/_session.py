@@ -34,9 +34,9 @@ try:
     from provide.uterm.cloudflare.do._webhooks import route_webhooks
     from provide.uterm.cloudflare.do.ushell import end_shell, open_shell
 except ImportError:  # pragma: no cover — CF flat-path fallback
-    from do._sse import route_sse  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
-    from do._webhooks import route_webhooks  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
-    from do.ushell import end_shell, open_shell  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
+    from do._sse import route_sse  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
+    from do._webhooks import route_webhooks  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
+    from do.ushell import end_shell, open_shell  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
@@ -184,7 +184,7 @@ async def delete_session(runtime: RuntimeProtocol, *, due: float | None = None) 
         deleted_at = time.time()
         runtime.store.erase(runtime.worker_id, deleted_at)
         runtime.lifecycle_state = "deleted"
-        runtime._deleted_at = deleted_at  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        runtime._deleted_at = deleted_at  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     await _end(runtime, erase, due=due)
 
@@ -199,7 +199,7 @@ async def make_room(runtime: RuntimeProtocol) -> None:
         runtime.last_snapshot = None
         runtime.last_analysis = None
         # What it was set to is forgotten with the rest.
-        runtime._alarm_at = None  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        runtime._alarm_at = None  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     await _end(runtime, forget)
 
@@ -210,7 +210,7 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: flo
             # Recheck under the same lock as installing a replacement. Drain old
             # registry writes before deleting the entry. A failed delete keeps
             # the deadline so the next alarm can finish the job.
-            async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
                 kept = runtime.store.load_tunnel_invite_state(runtime.worker_id) or {}
                 if (
                     kept.get("_tunnel_due") != due
@@ -224,7 +224,7 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: flo
                     try:
                         await registry.delete(f"{SESSION_KEY_PREFIX}{runtime.worker_id}")
                     except Exception:
-                        runtime.wake_at(time.time() + KV_REFRESH_S)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+                        runtime.wake_at(time.time() + KV_REFRESH_S)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
                         return
         # First: a session that cannot be erased would be back after a while.
         forget()
@@ -237,7 +237,7 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: flo
         ]
         runtime.worker_ws = None
         # Its worker still says that it is gone, which is nothing to whoever comes next.
-        runtime._worker_generation = None  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        runtime._worker_generation = None  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         for sockets_by_id in (getattr(runtime, "browser_sockets", None), getattr(runtime, "raw_sockets", None)):
             if sockets_by_id is not None:
                 sockets_by_id.clear()
@@ -255,7 +255,7 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: flo
     if shell is not None:
         await shell.stop()
     # What is on its way to the registry arrives before the Worker deletes or replaces the entry.
-    async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         pass
 
 

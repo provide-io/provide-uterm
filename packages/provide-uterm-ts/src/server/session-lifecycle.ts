@@ -17,7 +17,7 @@
  */
 
 import type { CaptureRecord, CaptureStateStore } from "../capturestate/index.ts";
-import type { EgressBlockedError, Resolver } from "../egress/index.ts";
+import { EgressBlockedError, type Resolver } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { retireRecording } from "../recording/index.ts";
 import { diagnosticCode } from "../telemetry/error-code.ts";
@@ -115,7 +115,8 @@ export class SessionLifecycle {
     try {
       await assertSessionEgressAllowed(connectorType, config, { blockPrivate, ...(resolve && { resolve }) });
     } catch (error) {
-      throw new SessionValidationError((error as EgressBlockedError).message, { cause: error });
+      if (!(error instanceof EgressBlockedError || error instanceof TypeError)) throw error;
+      throw new SessionValidationError(error.message, { cause: error });
     }
   }
 
@@ -256,7 +257,8 @@ export class SessionLifecycle {
       try {
         this.#runtimes.reconfigure(changed);
       } catch (error) {
-        throw new SessionValidationError(`connector_config rejected: ${(error as Error).message}`, { cause: error });
+        if (!(error instanceof Error)) throw error;
+        throw new SessionValidationError(`connector_config rejected: ${error.message}`, { cause: error });
       }
     }
     this.#registry.replace(changed);

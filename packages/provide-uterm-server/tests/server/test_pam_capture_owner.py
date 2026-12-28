@@ -356,3 +356,21 @@ async def test_a_failure_is_logged_when_nothing_counts_it(
 
     fields = {"reason": "unexpected"} if asked else {}
     logger.warning.assert_called_once_with(message, error_type=type(asked or patched).__name__, **fields)
+
+
+async def test_unavailable_owner_hook_without_metrics_leaves_login_ownerless(monkeypatch: pytest.MonkeyPatch) -> None:
+    from provide.uterm.server import pam_owner_hook
+
+    url = "http://127.0.0.1/owner"
+    cfg = _make_cfg(capture_owner="hook", capture_owner_hook_url=url, capture_owner_hook_secret="a" * 32)
+    post = AsyncMock(return_value=(503, {}, b"private details"))
+    monkeypatch.setattr(pam_owner_hook, "_http_post", post)
+    logger = MagicMock()
+    monkeypatch.setattr(pam_integration, "logger", logger)
+    registry = MagicMock(update_session=AsyncMock())
+
+    await _resolve_owner_via_hook(_make_event(), cfg, registry, "s1")
+
+    post.assert_awaited_once()
+    registry.update_session.assert_not_awaited()
+    logger.warning.assert_called_once_with("pam_capture_owner_hook_failed", reason="status_503")

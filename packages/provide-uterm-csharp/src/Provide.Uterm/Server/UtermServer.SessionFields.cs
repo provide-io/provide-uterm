@@ -5,6 +5,7 @@
 
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Frames;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Screen;
 using Provide.Uterm.ServerConfig;
@@ -148,18 +149,25 @@ public sealed partial class UtermServer
 
         if (SessionFieldRefusal(body) is { } wrongType) return wrongType;
         var changes = new List<Action<SessionDefinition>>();
-        if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
-        if (changes.Count > 0)
+        Dictionary<string, object?>? replacement = null;
+        if (body.TryGetValue("connector_config", out var given))
         {
-            // Whatever is changed: the whole is judged as it will be.
-            var config = body.TryGetValue("connector_config", out var given) ? ConfigOf(given) : session!.ConnectorConfig;
-            if (await TargetRefusalAsync(ctx, session!.ConnectorType, config).ConfigureAwait(false) is { } elsewhere) return elsewhere;
+            try { replacement = (Dictionary<string, object?>)FrameCodec.JsonToObject(given)!; }
+            catch (ArgumentException) { return DetailError(422, "connector_config contains duplicate keys"); }
+            changes.Add(def => def.ConnectorConfig = replacement);
         }
 
-        var capture = body.ContainsKey("connector_config") && _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Capture : null;
+        if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
+        if (changes.Count == 0)
+            return StatusOrNotFound(sessionId, _deps.Registry.TryGetStatus(sessionId, out var current) ? current : null);
+
+        // Validate the same effective target that will be committed.
+        var target = replacement ?? session!.ConnectorConfig;
+        if (await TargetRefusalAsync(ctx, session!.ConnectorType, target).ConfigureAwait(false) is { } elsewhere) return elsewhere;
+        var capture = replacement is not null && _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Capture : null;
         if (capture is not null)
         {
-            try { capture.ValidateChange(CaptureSettings(ConfigOf(body["connector_config"]))); }
+            try { capture.ValidateChange(CaptureSettings(target)); }
             catch (ArgumentException invalid) { return DetailError(422, invalid.Message); }
         }
 
@@ -172,13 +180,18 @@ public sealed partial class UtermServer
         SessionStatus? Change()
         {
             string? owner = null, newOwner = null;
+            var applied = false;
             var changed = _deps.Registry.PatchSession(sessionId, def =>
             {
+                // Authorization belongs to this instance, even if its id has since been reused.
+                if (!ReferenceEquals(def, session)) return;
+                applied = true;
                 owner = def.Owner;
                 changes.ForEach(change => change(def));
                 newOwner = def.Owner;
             });
-            if (capture is not null && changed is not null)
+            if (!applied || changed is null) return null;
+            if (capture is not null)
             {
                 changed = _deps.Registry.Report(sessionId, status =>
                 {
@@ -209,11 +222,6 @@ public sealed partial class UtermServer
             var display = "";
             if (name.Item1 is not null && LaxValue.Text(name.Item1, out display) is { } problem) return problem;
             changes.Add(def => def.DisplayName = display.Length > 0 ? display : sessionId);
-        }
-
-        if (body.TryGetValue("connector_config", out var config))
-        {
-            changes.Add(def => def.ConnectorConfig = ConfigOf(config));
         }
 
         if (body.ContainsKey("input_mode"))

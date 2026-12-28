@@ -113,6 +113,41 @@ public sealed class Coverage100ServerRestTests
     }
 
     [Fact]
+    public async Task A_registry_applies_metadata_and_leaves_a_replacement_session_untouched()
+    {
+        var registry = new StatuslessRegistry(new InMemorySessionRegistry());
+        await using var server = await C100Server.StartAsync(new C100Server.Options
+        {
+            Deps = (cfg, hub) =>
+            {
+                var deps = C100Server.Default(cfg, hub);
+                foreach (var session in cfg.Sessions) registry.Upsert(session);
+                return new ServerDeps
+                {
+                    Config = cfg, Hub = hub, Auth = deps.Auth, Authz = deps.Authz, Registry = registry,
+                };
+            },
+        });
+        using var admin = server.Http(server.AdminToken);
+        const string path = "/api/sessions/demo";
+        using var changed = await admin.PatchAsync(path, C100Server.Json(new
+        {
+            display_name = "Updated", visibility = "private", tags = new[] { "one" },
+        }));
+        var status = await C100Server.ReadJsonAsync(changed.EnsureSuccessStatusCode());
+        Assert.Equal("Updated", status.GetProperty("display_name").GetString());
+        Assert.Equal("private", status.GetProperty("visibility").GetString());
+        Assert.Equal("one", Assert.Single(status.GetProperty("tags").EnumerateArray()).GetString());
+
+        var replacement = new SessionDefinition { SessionId = C100Server.Session, DisplayName = "Replacement", Owner = "admin" };
+        registry.ReplaceOnPatch = replacement;
+        using var refused = await admin.PatchAsync(path, C100Server.Json(new { display_name = "Ignored", owner = "other", input_mode = "hijack" }));
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        Assert.Equal(("Replacement", "admin", "open"), (replacement.DisplayName, replacement.Owner, replacement.InputMode));
+        Assert.Equal("open", server.Hub.Registry.Get(C100Server.Session)!.InputMode);
+    }
+
+    [Fact]
     public async Task Event_stream_unsubscribes_when_the_client_goes_away()
     {
         await using var s = await C100Server.StartAsync();
@@ -260,7 +295,12 @@ public sealed class Coverage100ServerRestTests
         public SessionStatus? StopSession(string sessionId) => inner.StopSession(sessionId);
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
-        public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change) =>
-            inner.PatchSession(sessionId, change);
+        public SessionDefinition? ReplaceOnPatch { get; set; }
+
+        public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change)
+        {
+            if (ReplaceOnPatch is { } replacement) inner.Upsert(replacement);
+            return inner.PatchSession(sessionId, change);
+        }
     }
 }

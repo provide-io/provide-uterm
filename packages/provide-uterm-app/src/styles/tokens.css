@@ -82,6 +82,11 @@ button {
   transition: background 0.15s, border-color 0.15s, opacity 0.15s;
 }
 
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 button:hover:not(:disabled) {
   background: var(--bg-tertiary);
   border-color: var(--neutral);
@@ -89,11 +94,6 @@ button:hover:not(:disabled) {
 
 button:active:not(:disabled) {
   opacity: 0.8;
-}
-
-button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 input, select {

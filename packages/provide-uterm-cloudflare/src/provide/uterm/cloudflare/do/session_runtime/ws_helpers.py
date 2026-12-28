@@ -174,7 +174,7 @@ class _WsHelperMixin:
 
         key = f"{time.time_ns()}_{secrets.token_hex(4)}"
         with contextlib.suppress(Exception):
-            ws._ut_ws_key = key  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            ws._ut_ws_key = key  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         return key
 
     def _socket_role(self, ws: CFWebSocket) -> str:
@@ -247,9 +247,9 @@ class _WsHelperMixin:
         # In none/dev mode every caller is already treated as admin by design
         # (no per-socket role granularity), so the admin fallback is intentional,
         # not a privilege escalation.
-        if self.config.jwt.mode not in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if self.config.jwt.mode not in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             logger.warning("browser role unavailable (post-hibernation fallback), defaulting to viewer")
-        return "admin" if self.config.jwt.mode in {"none", "dev"} else "viewer"  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return "admin" if self.config.jwt.mode in {"none", "dev"} else "viewer"  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     def _socket_worker_id(self, ws: CFWebSocket) -> str:
         """Return the worker_id from the socket attachment (stored at connect time).
@@ -299,7 +299,7 @@ class _WsHelperMixin:
         self.raw_sockets.pop(ws_id, None)
         self.browser_hijack_owner.pop(ws_id, None)
         self.browser_resume_tokens.pop(ws_id, None)
-        self._flow.forget(ws_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        self._flow.forget(ws_id)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None:
         frame_type = str(payload.get("type") or "")

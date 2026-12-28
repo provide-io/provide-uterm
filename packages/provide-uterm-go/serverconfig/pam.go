@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
 // OwnerOnlyCaptureSocketMode and OwnerAndGroupCaptureSocketMode are the modes
@@ -18,8 +20,8 @@ import (
 // is not imported here, since a config package has no business pulling in the
 // one that binds sockets.
 const (
-	OwnerOnlyCaptureSocketMode     = 0o600
-	OwnerAndGroupCaptureSocketMode = 0o660
+	OwnerOnlyCaptureSocketMode     = defaults.OwnerOnlyCaptureSocketMode
+	OwnerAndGroupCaptureSocketMode = defaults.OwnerAndGroupCaptureSocketMode
 )
 
 // errCaptureSocketModeNotAnInteger is the reference's refusal of a

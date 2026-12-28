@@ -271,6 +271,8 @@ export class SessionRuntimes {
    * new mode when it next starts.
    */
   async setMode(sessionId: string, mode: InputMode): Promise<void> {
+    // If the first start is in progress, it already read the previous mode.
+    await this.#running.get(sessionId)?.tried;
     await this.#ask(sessionId, (connector) => connector.setMode(mode));
   }
 
@@ -304,6 +306,9 @@ export class SessionRuntimes {
     if (connector !== undefined) {
       const applied = connector.reconfigure?.(connectorSettings(definition, this.#rules)) ?? false;
       this.#registry.setState(definition.session_id, { config_pending_restart: !applied });
+    } else if (this.#registry.status(definition.session_id)?.lifecycle_state === "starting") {
+      // The connector is being built with the old settings and cannot take new ones yet.
+      this.#registry.setState(definition.session_id, { config_pending_restart: true });
     }
   }
 
@@ -418,6 +423,7 @@ export class SessionRuntimes {
       // Read each time: a change made since the last attempt counts.
       const definition = this.#registry.definition(sessionId) as SessionDefinition;
       if (running.connector === undefined) {
+        this.#tell(sessionId, running, { config_pending_restart: false });
         const [connector, keeper] = await this.#startConnector(definition, signal);
         running.connector = connector;
         running.keeper = keeper;

@@ -23,14 +23,14 @@ pty = ["provide-uterm>=0.5.6"]
 # HTTP module, which holds the egress guard, and ext.py is reached eagerly from
 # ``provide.uterm.manager`` via app -> process -> process_impl / _monitor.
 manager = [
-    "provide-uterm-server>=0.5.6", "fastapi>=0.143.3", "uvicorn>=0.24", "pydantic>=2.0", "pyyaml>=6.0", "httpx2>=2.10",
+    "provide-uterm-server>=0.5.6", "fastapi>=0.165.2", "uvicorn>=0.24", "pydantic>=2.0", "pyyaml>=6.0", "httpx2>=2.10",
 ]
 # gRPC, for the consoles of litevirt hosts. Not in ``all``, which the root project
 # depends on: whoever has no such host shall not carry it.
 litevirt = ["grpcio>=1.86.1"]
 all = [
     "provide-uterm>=0.5.6", "provide-uterm-server>=0.5.6",
-    "fastapi>=0.143.3", "uvicorn>=0.24", "pydantic>=2.0", "pyyaml>=6.0", "httpx2>=2.10",
+    "fastapi>=0.165.2", "uvicorn>=0.24", "pydantic>=2.0", "pyyaml>=6.0", "httpx2>=2.10",
 ]
 dev = [
     "pytest>=9.0",
@@ -43,7 +43,7 @@ dev = [
     "bandit>=1.9",
     "provide-uterm>=0.5.6",
     "provide-uterm-server>=0.5.6",
-    "fastapi>=0.143.3",
+    "fastapi>=0.165.2",
     "uvicorn>=0.24",
     "pydantic>=2.0",
     "pyyaml>=6.0",

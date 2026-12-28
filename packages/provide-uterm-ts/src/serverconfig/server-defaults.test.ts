@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import * as defaults from "../defaults/capture.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   deepMerge,
@@ -23,6 +24,20 @@ interface DefaultsGolden {
 const golden = loadGolden<DefaultsGolden>("serverdefaults_golden.json");
 
 describe("the server's default configuration", () => {
+  it("uses shared PAM and retained screen defaults", () => {
+    expect(SERVER_CONFIG_DEFAULTS.pam).toMatchObject({
+      mode: defaults.PAM_MODE,
+      auto_session_command: defaults.PAM_AUTO_SESSION_COMMAND,
+      capture_owner: defaults.PAM_CAPTURE_OWNER,
+      capture_owner_hook_timeout_s: defaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S,
+      capture_socket_mode: defaults.OWNER_ONLY_CAPTURE_SOCKET_MODE,
+    });
+    expect(SERVER_CONFIG_DEFAULTS.session_persistence).toMatchObject({
+      previous_keep_days: defaults.PREVIOUS_KEEP_DAYS,
+      previous_scrollback_lines: defaults.PREVIOUS_SCROLLBACK_LINES,
+    });
+  });
+
   it("matches the reference value for value", () => {
     // Transcribed from this corpus once, so it could not have failed the day
     // it was written. Its job is drift: it fails the moment a default changes

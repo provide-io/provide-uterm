@@ -23,39 +23,50 @@ prioritize debuggability over confidentiality.
 - `recording.control_channel_mode = "exclude"` keeps internal control frames
   out of the recording, but it does **not** scrub the data stream.
 
+## Screen history
+
+A recording can contain activity without a screen for every change. In the Python
+server, `recording.screen_interval_s` defaults to `0`. The server records screens
+sent to viewers. A streaming connector such as PAM capture can otherwise leave
+only the opening screen when nobody watches.
+
+To save changed screens between viewer requests, add this setting to the
+existing recording configuration and enable recording for the intended session.
+
+```toml
+[recording]
+screen_interval_s = 0.25
+```
+
+The server waits for a burst of output to settle. During continuous output,
+it samples at the configured interval and skips duplicate screens. Each
+additional snapshot stores a full screen. Check storage limits and retention
+before reducing the interval. This setting does not enable recording by itself.
+
+[Watch the btop investigation](https://uterm.io/demos/replay/) or
+[inspect the sampling tests](../../packages/provide-uterm-server/tests/server/test_runtime_settled_screens.py).
+
 ## What is recorded
 
-The store interface is `RecordingStore` in
-`packages/provide-uterm/src/provide/uterm/recording.py` (ported to Go, C# and Rust
-with the same lifecycle and query semantics — see
-[recording-store-parity.md](./recording-store-parity.md) for diagrams and the
-cross-language map). Each session is written as a sequence of JSONL events:
+The Python hosted server writes events through its
+[session logger](../../packages/provide-uterm/src/provide/uterm/session_logger.py).
+The [store contract](recording-store-parity.md) describes the separate library API.
 
-| Event type                | Source         | Contents                      |
-| ------------------------- | -------------- | ----------------------------- |
-| terminal output (`term`)  | worker → hub   | raw bytes from the PTY/SSH    |
-| terminal input (`input`)  | viewer → hub   | raw keystrokes from the user  |
-| analysis frames           | hub-derived    | annotation/anomaly markers    |
-| metadata (`start`/`end`)  | hub            | session id, principal, times  |
+| Example event | Meaning |
+| --- | --- |
+| `read` | A terminal screen snapshot |
+| `send` | Keys sent to the session, which may be masked |
+| `annotation` | A marker attached to the session timeline |
 
-Control-plane frames (hijack state, presence, snapshots) are **omitted by
-default** because `control_channel_mode = "exclude"`. Setting it to `"wire"`
-preserves them — useful for protocol debugging, never appropriate for storing
-real-user sessions.
+`control_channel_mode = "exclude"` omits wire diagnostics. Screen snapshots
+can still appear as `read` events. Use `"wire"` only for protocol debugging
+in a controlled environment.
 
 ## Implied data sensitivity
 
-Because PTY input is captured verbatim:
-
-- A user typing `sudo` and a password records the password.
-- A user pasting an API key, a `.netrc` entry, an SSH private key, or any
-  other secret records the secret.
-- A user piping `echo "$SECRET" | …` writes the secret into the output stream.
-- A user mistyping a password at the wrong prompt records the partial password.
-
-Treat the recording directory as containing the same trust class as the user's
-own shell history — but multiplied across every operator and viewer who shared
-the session.
+Input masking depends on context, including whether the server recognizes a
+password prompt. A secret entered at another prompt or printed in terminal
+output may still be recorded. Restrict access to recordings accordingly.
 
 ## Operator responsibilities
 
@@ -88,6 +99,7 @@ The recording configuration lives under `recording.*` in
 | `directory`                  | `.uterm-recordings`  | Plain-text JSONL files written here when `store_type = "local"` |
 | `max_bytes`                  | `0` (unlimited)      | Per-session size cap           |
 | `retention_s`                | `0` (indefinite)     | Local `.jsonl` file TTL for sweep task |
+| `screen_interval_s` | `0` | [Additional screen sampling](#screen-history) |
 | `control_channel_mode`       | `"exclude"`          | `"wire"` includes control frames |
 | `redact_sensitive`           | `true`               | Apply default secret redaction patterns before persistence |
 | `store_type`                 | `"local"`            | `local` / `memory` / `null` / `webhook` |

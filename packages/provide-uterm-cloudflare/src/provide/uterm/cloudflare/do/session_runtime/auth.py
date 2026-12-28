@@ -58,15 +58,15 @@ class _AuthMixin:
 
     def _link_on(self, request: object) -> Link | None:
         """The link to this session that a request carries as a cookie, if it is good."""
-        if is_a_shell(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if is_a_shell(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return None
         token = None
         try:
             from http.cookies import SimpleCookie
 
-            cookie_header = str(request.headers.get("cookie") or request.headers.get("Cookie") or "")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            cookie_header = str(request.headers.get("cookie") or request.headers.get("Cookie") or "")  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             cookies = SimpleCookie(cookie_header)
-            cookie_key = f"uterm_tunnel_{self.worker_id}"  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            cookie_key = f"uterm_tunnel_{self.worker_id}"  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             if cookie_key in cookies:
                 token = cookies[cookie_key].value
         except Exception:
@@ -81,12 +81,12 @@ class _AuthMixin:
         for role in ("admin", "viewer"):
             digest = self._digest_of_link(role)
             if digest and verify_token(token, digest):
-                return Link(role, digest, self._session_expires_at) if self._takes_tokens_from(request) else None  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+                return Link(role, digest, self._session_expires_at) if self._takes_tokens_from(request) else None  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         return None
 
     def _digest_of_link(self, role: str) -> str | None:
         """The digest of the token that a link with this role is for now."""
-        digest: str | None = self._control_token_hash if role == "admin" else self._share_token_hash  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        digest: str | None = self._control_token_hash if role == "admin" else self._share_token_hash  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         return digest
 
     def is_link_good(self, link: Link) -> bool:
@@ -96,14 +96,14 @@ class _AuthMixin:
         """
         if link.expires_at is not None and time.time() > link.expires_at:
             return False
-        return bool(self._registry_unreadable or link.digest == self._digest_of_link(link.role))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return bool(self._registry_unreadable or link.digest == self._digest_of_link(link.role))  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     def is_the_agent(self, token: str, request: object) -> bool:
         """Whether whoever comes with *token* is the agent of this tunnel."""
         # Constant-time hash compare against the stored BLAKE2b digest.
         from provide.uterm.tunnel.token_hash import verify_token
 
-        known = self._tunnel_worker_token_hash  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        known = self._tunnel_worker_token_hash  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         return bool(known) and verify_token(token, known) and self._takes_tokens_from(request)
 
     def _takes_tokens_from(self, request: object) -> bool:
@@ -113,14 +113,14 @@ class _AuthMixin:
         ``TUNNEL_IP_BINDING`` is on, they are good only from the address that
         asked for them.
         """
-        expires_at = self._session_expires_at  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        expires_at = self._session_expires_at  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         if expires_at is not None and time.time() > expires_at:
             return False
-        issued_ip = self._issued_ip  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        if not issued_ip or not self.config.tunnel_ip_binding:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        issued_ip = self._issued_ip  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+        if not issued_ip or not self.config.tunnel_ip_binding:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return True
         try:
-            client_ip = request.headers.get("CF-Connecting-IP")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            client_ip = request.headers.get("CF-Connecting-IP")  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         except Exception:
             # Nobody knows where they are, which is not where the tokens are for.
             return False
@@ -143,7 +143,7 @@ class _AuthMixin:
         Returns ``(principal, None)`` when auth succeeds or is not required
         (``none``/``dev`` mode), or ``(None, error_response)`` on failure.
         """
-        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return None, None
         share_role = self._share_role_for_request(request)
         if share_role is not None:
@@ -156,7 +156,7 @@ class _AuthMixin:
                 headers={"content-type": "application/json"},
             )
         try:
-            principal = await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            principal = await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return principal, None
         except JwtValidationError as exc:
             return None, Response(
@@ -194,14 +194,14 @@ class _AuthMixin:
         except Exception as exc:
             if link is None:
                 raise
-            logger.warning("sign-in beside a link not verified worker_id=%s: %s", self.worker_id, type(exc).__name__)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            logger.warning("sign-in beside a link not verified worker_id=%s: %s", self.worker_id, type(exc).__name__)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return Visitor(None, link)
 
     def rights_of(self, visitor: Visitor) -> Rights:
         """What somebody may have of the session as it is now, with what they came with."""
-        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return Rights("admin", there=True, reads=True, only_watches=False)
-        session, name = self.meta, self.worker_id  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        session, name = self.meta, self.worker_id  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         who = visitor.principal
         link = visitor.link if visitor.link is not None and self.is_link_good(visitor.link) else None
         # What is left is the link of a viewer, and everybody is one at least.
@@ -226,13 +226,13 @@ class _AuthMixin:
         session is open to them. One that nobody described is private and has
         no owner.
         """
-        visibility = str(self.meta.get("visibility") or "private")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        visibility = str(self.meta.get("visibility") or "private")  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         if visibility == "public" or role == "admin" or (visibility == "operator" and role == "operator"):
             return True
         if self._share_role_for_request(request) is not None:
             return True
         principal = await self._who_signed_in(request)
-        return principal is not None and access.owns(principal, self.meta)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return principal is not None and access.owns(principal, self.meta)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     async def may_manage_session(self, request: object) -> bool:
         """Whether the caller may say what becomes of the session and its output.
@@ -245,11 +245,11 @@ class _AuthMixin:
         principal = await self._who_signed_in(request)
         if principal is None or not access.may_make_sessions(principal):
             return False
-        return access.may_manage(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return access.may_manage(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     async def may_use_a_shell(self, request: object) -> bool:
         """Whether the caller is an admin of the whole deployment, which is what a shell reaches."""
-        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return True
         principal = await self._who_signed_in(request)
         return principal is not None and access.runs_the_deployment(principal)
@@ -264,7 +264,7 @@ class _AuthMixin:
         if not token:
             return None
         try:
-            return await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         except JwtValidationError:
             return None
 
@@ -273,6 +273,6 @@ class _AuthMixin:
 
         It is whom a hijack is held by.
         """
-        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             return None
         return identity_of(await self._who_signed_in(request))

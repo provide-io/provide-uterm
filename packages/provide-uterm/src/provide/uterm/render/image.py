@@ -142,7 +142,7 @@ def image_to_ansi_frames(
         seen += img.width * img.height
         if seen > MAX_PIXELS or screen not in (None, img.size):
             raise ValueError("image is too large")
-        frame = img.convert("RGBA").resize((px_w, px_h), Image.LANCZOS)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        frame = img.convert("RGBA").resize((px_w, px_h), Image.LANCZOS)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         if frame_idx == 0:
             # Pillow knows how long a picture of a WebP is shown only once it is decoded.
             duration_ms = img.info.get("duration", 0)

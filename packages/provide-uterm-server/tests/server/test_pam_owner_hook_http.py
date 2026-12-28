@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 import struct
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx2
 import pytest
@@ -98,9 +99,34 @@ def test_a_key_gets_the_fingerprint_openssh_gives_it(blob: bytes) -> None:
     ]
 
 
-def test_needless_padding_does_not_change_the_key() -> None:
-    # Python versions disagree on whether strict base64 allows it.
-    assert fingerprint_ssh_keys([_line(KEY) + "="]) == fingerprint_ssh_keys([_line(KEY)])
+@pytest.mark.parametrize("padding", ["=", "=="])
+def test_needless_padding_is_rejected_on_every_python_version(padding: str) -> None:
+    assert fingerprint_ssh_keys([_line(KEY) + padding]) == []
+
+
+def test_a_decoding_failure_does_not_discard_the_next_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = fingerprint_ssh_keys([_line(KEY)])
+    monkeypatch.setattr(base64, "b64decode", Mock(side_effect=[binascii.Error(), KEY]))
+    assert fingerprint_ssh_keys([_line(NAMED), _line(KEY)]) == expected
+
+
+def test_public_key_decoding_remains_strict(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Python versions differ on which extra padding strict mode rejects.
+    decode = Mock(wraps=base64.b64decode)
+    monkeypatch.setattr(base64, "b64decode", decode)
+    assert fingerprint_ssh_keys([_line(KEY)])
+    decode.assert_called_once_with(base64.b64encode(KEY).decode(), validate=True)
+
+
+@pytest.mark.parametrize("size", [0, 1, 256, 257])
+def test_embedded_key_type_length_limit(size: int) -> None:
+    blob = struct.pack(">I", size) + b"x" * size
+    assert pam_owner_hook._extract_key_type(blob) == ("x" * size if size <= 256 else None)
+
+
+@pytest.mark.parametrize("blob", [b"\xff" * 4, struct.pack(">I", 2) + "é".encode(), NAMED[:-1]])
+def test_unsigned_length_and_ascii_are_required(blob: bytes) -> None:
+    assert pam_owner_hook._extract_key_type(blob) is None
 
 
 @pytest.mark.parametrize(
@@ -208,7 +234,12 @@ async def test_the_hook_is_asked_about_the_login(options: dict[str, Any]) -> Non
 
 
 @pytest.mark.parametrize(
-    "names", [("x-uterm-signature", "x-uterm-timestamp"), ("X-UTERM-SIGNATURE", "X-UTERM-TIMESTAMP")]
+    "names",
+    [
+        ("x-uterm-signature", "x-uterm-timestamp"),
+        ("X-Uterm-Signature", "X-Uterm-Timestamp"),
+        ("X-UTERM-SIGNATURE", "X-UTERM-TIMESTAMP"),
+    ],
 )
 async def test_the_signature_headers_may_have_any_case(names: tuple[str, str]) -> None:
     hook = _Hook()
@@ -266,9 +297,12 @@ async def test_the_egress_guard_chooses_where_the_request_goes(monkeypatch: pyte
     assert (await _call(None, egress_proxy_url="http://proxy.example:3128")).owner == "alice"
     guard.assert_awaited_once_with(URL, egress_proxy_url="http://proxy.example:3128")
 
+    assert hook.asked[0] == URL
+    hook.asked = ()
     guard.side_effect = EgressBlockedError("metadata")
     with pytest.raises(HookError, match="^egress_blocked$"):
         await _call(None)
+    assert hook.asked == ()
 
 
 async def test_an_answer_the_client_cannot_read_is_refused() -> None:

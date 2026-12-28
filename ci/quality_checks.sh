@@ -61,14 +61,9 @@ step "mypy (strict)"      ci/typecheck.sh mypy
 step "ty"                 ci/typecheck.sh ty
 step "bandit"             uv run bandit -r packages/*/src/ -ll
 step "xenon"              uv run xenon --max-absolute D --max-modules D --max-average A packages/provide-uterm/src/
-step "vulture"            uv run vulture packages/provide-uterm/src/ packages/provide-uterm/tests/ --ignore-names "since,password,kw,exc_type,tb,interval_s"
-# Ignored advisories (--ignore-vuln), the same list as in
-# scripts/release_governance_check.sh where the package is in both:
-# - CVE-2026-137940 (pillow): a crafted image crashes a program that divides
-#   with PIL.ImageMath. Nothing here uses ImageMath, nor does Pillow itself
-#   outside that module, and no release has a fix yet (13.0.0 is the newest).
-#   Remove this once a fixed Pillow is out.
-step "pip-audit"          uv run python -m pip_audit --local --ignore-vuln CVE-2026-137940
+step "vulture"            uv run vulture packages/provide-uterm/src/ packages/provide-uterm/tests/ --ignore-names "since,password,kw,exc_type,tb,interval_s,pubkey_blob,username"
+source ci/pillow_audit_policy.sh
+step "pip-audit"          audit_with_pillow_policy uv run python -m pip_audit --local
 step "licenses"           uv run python scripts/check_licenses.py
 step "npm-licenses"       uv run python ci/check_npm_licenses.py
 step "performance-smoke"  uv run python scripts/run_performance_smoke.py --iterations 100000 --enforce

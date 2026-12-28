@@ -32,7 +32,7 @@ _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 try:
     from provide.uterm.cloudflare.contracts import MessageLimits, ProtocolError, RuntimeProtocol, parse_stream
 except Exception:  # pragma: no cover
-    from contracts import (  # type: ignore[import-not-found,no-redef]  # pragma: no cover  # ty:ignore[unresolved-import]
+    from contracts import (  # type: ignore[import-not-found,no-redef]  # pragma: no cover  # ty:ignore[import-not-found]
         MessageLimits,
         ProtocolError,
         RuntimeProtocol,
@@ -321,7 +321,7 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
         owner_key = None
         active = runtime.hijack.session
         if active is not None:
-            for ws_id, candidate in list(runtime.browser_sockets.items()):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            for ws_id, candidate in list(runtime.browser_sockets.items()):  # type: ignore[attr-defined]  # ty:ignore[missing-union-attribute]
                 if runtime.browser_hijack_owner.get(ws_id) == active.hijack_id:
                     owner_key = ws_id
                     target_ws = candidate
@@ -336,9 +336,9 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
     # A browser cannot impersonate another participant or supply a queue here.
     frame = {k: v for k, v in frame.items() if k not in {"keys", "queued_keys", "is_owner"}}
     frame["user_id"] = sender_key
-    all_ws = runtime._all_live_sockets()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    all_ws = runtime._all_live_sockets()  # type: ignore[attr-defined]  # ty:ignore[missing-union-attribute]
     for other_ws in all_ws:
-        if runtime._socket_role(other_ws) != "browser":  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if runtime._socket_role(other_ws) != "browser":  # type: ignore[attr-defined]  # ty:ignore[missing-union-attribute]
             continue
         if runtime.ws_key(other_ws) == sender_key or not runtime._meets_people(other_ws):
             continue

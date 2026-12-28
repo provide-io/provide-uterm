@@ -43,3 +43,9 @@ coverage.json
 # OS / editor noise
 .DS_Store
 .idea/
+
+# Wrangler bindings and local state are runtime inputs.
+**/.dev.vars
+**/.dev.vars.*
+**/.wrangler/
+**/python_modules/

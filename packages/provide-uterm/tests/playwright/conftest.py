@@ -93,6 +93,27 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _serve_terminal_assets(page: Page) -> None:
+    """Use the same pinned xterm bytes even when the CDN is unreachable."""
+    # addon-web-links declares an xterm 5 peer. The separate npm alias keeps
+    # the xterm 6 build used by terminal.html explicit and integrity-checkable.
+    modules = Path(__file__).resolve().parents[4] / "node_modules"
+    assets = {
+        "xterm@6.0.0/lib/xterm.js": "playwright-xterm/lib/xterm.js",
+        "xterm@6.0.0/css/xterm.css": "playwright-xterm/css/xterm.css",
+        "addon-fit@0.11.0/lib/addon-fit.js": "@xterm/addon-fit/lib/addon-fit.js",
+        "addon-web-links@0.11.0/lib/addon-web-links.js": "@xterm/addon-web-links/lib/addon-web-links.js",
+    }
+    prefix = "https://cdn.jsdelivr.net/npm/@xterm/"
+
+    def serve(route: Any) -> None:
+        asset = modules / assets[route.request.url.removeprefix(prefix)]
+        route.fulfill(path=asset, headers={"Access-Control-Allow-Origin": "*"})
+
+    for url in assets:
+        page.route(prefix + url, serve)
+
+
 @pytest.fixture(autouse=True)
 def _attach_uterm_auth_headers(page: Page) -> None:
     # The session/terminal UI now lives inside the <uterm-session>/<uterm-terminal>
@@ -145,6 +166,7 @@ def _attach_uterm_auth_headers(page: Page) -> None:
             route.continue_()
 
     page.route("**/*", _inject)
+    _serve_terminal_assets(page)
     # WebSocket upgrades bypass page.route(), so we also drop principal/role
     # cookies. The header-mode auth resolver reads uterm_principal/uterm_role
     # cookies as a fallback when the headers are missing.

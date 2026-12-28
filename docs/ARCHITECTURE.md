@@ -1,16 +1,24 @@
-# provide-uterm Architecture Report
+# uterm architecture
 
-This document provides a comprehensive analysis of the **provide-uterm** ecosystem, detailing its architecture, implementation patterns, core protocols, and advanced capabilities.
+## 1. Which connection carries the data?
 
----
+The server checks session access and routes data between a client and a worker or
+a server-hosted process. The type of session determines what travels over the wire.
 
-## 1. Architectural Vision
-The project is built around the concept of a **Collaborative Control Plane** for terminal sessions. It decouples the terminal I/O from the transport and orchestration, allowing the same terminal "brain" to run on a local server, at the network edge (Cloudflare), or within an AI agent's environment.
+| Task | Browser or client connection | What happens at the server |
+| --- | --- | --- |
+| Type in a terminal | Terminal WebSocket | The hub routes terminal bytes and framed control messages. |
+| Share a port or inspect HTTP | [Tunnel protocol](#6-tunnel-channels) | The tunnel service routes messages by channel. |
+| Use a VNC desktop | [Dedicated binary WebSocket](../README.md#how-the-desktop-reaches-your-browser) | The Python relay opens a separate RFB connection to the registered desktop over TCP or TLS. |
 
----
+See the [session overview](../README.md#how-a-session-works) for the user workflow
+and the [server matrix](protocol-matrix.md) for backend differences.
 
-## 2. Core Innovation: Inline Control Channel
-The most critical low-level component is the **Control Channel Framing** (`control_channel.py`). Unlike traditional systems that use separate WebSockets or side-channels for control, `provide-uterm` multiplexes everything into a single stream using **DLE/STX framing**.
+## 2. Inline terminal control
+
+Terminal output and control messages share a WebSocket. The
+[framing helpers](../packages/provide-uterm/src/provide/uterm/control_channel.py)
+let the receiver distinguish literal terminal bytes from structured events.
 
 ### Protocol Details
 - **DLE** (`0x10`) is the escape character.
@@ -18,8 +26,8 @@ The most critical low-level component is the **Control Channel Framing** (`contr
 - **Control Frames**: Encoded as `DLE STX [8-hex length] : [JSON]`.
 - **Discipline**: Non-terminal WebSocket payloads must be sent through the public framing helpers. CI runs `scripts/check_bare_json_ws_sends.py` to catch bare JSON sends on terminal/control WebSocket paths.
 
-### Why?
-This ensures perfect synchronization between terminal output and metadata (like resizing, presence updates, or annotations). It works identically in Python (server) and TypeScript (browser), preventing the race conditions common in multi-channel terminal proxies.
+The length counts UTF-8 bytes. The receiver uses it to find the end of the
+JSON payload, even if the message spans multiple reads.
 
 ### Control Channel Sequence
 
@@ -81,7 +89,7 @@ Treats collaboration as a first-class citizen rather than an afterthought.
 
 ---
 
-## 6. Communication & Tunneling Protocol
+## 6. Tunnel channels
 The system defines a **Channel-Based Multiplexing** protocol over WebSockets for tunneling. This is distinct from the browser control channel: browser inspect actions are DLE/STX control frames to the hub, and the hub relays authorized inspect actions to tunnel workers on `0x03`.
 
 - `0x00`: **Control** (Resize, heartbeat).

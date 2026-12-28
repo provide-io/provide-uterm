@@ -82,7 +82,7 @@ describe("requireSecureUrl", () => {
   it.each(golden.urls)("$name", (record) => {
     // These channels carry HMAC secrets, auth headers and the keys used to
     // validate admin tokens. Cleartext to a routable host is not a warning.
-    expect(refused(() => requireSecureUrl(record.url ?? undefined, "auth.webhook_idp_url"))).toBe(record.error);
+    expect(refused(() => requireSecureUrl(record.url, "auth.webhook_idp_url"))).toBe(record.error);
   });
 
   it("always allows https", () => {
@@ -518,5 +518,31 @@ describe("the UI defaults", () => {
   it("normalises a path the operator gave loosely", () => {
     expect(cleanPath("app/", UI_DEFAULTS.appPath)).toBe(golden.ui_defaults.normalised_app_path);
     expect(cleanPath("assets/", UI_DEFAULTS.assetsPath)).toBe(golden.ui_defaults.normalised_assets_path);
+  });
+});
+
+describe("PAM capture owner hook", () => {
+  const hook = { capture_owner: "hook", capture_owner_hook_url: "https://example.org/owner" };
+
+  it("names the capture owner hook when rejecting a cleartext URL", () => {
+    expect(() => validatePamConfig({ capture_owner_hook_url: "http://example.org/owner" })).toThrow(
+      "pam.capture_owner_hook_url must use https://",
+    );
+  });
+
+  it.each([0.1, 5])("accepts a configured hook at the %s second boundary", (timeout) => {
+    expect(
+      validateSection("PamConfig", {
+        ...hook,
+        capture_owner_hook_secret: "test", // pragma: allowlist secret
+        capture_owner_hook_timeout_s: timeout,
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([0.09, 5.01])("rejects a timeout outside the inclusive range at %s seconds", (timeout) => {
+    expect(() => validatePamConfig({ capture_owner_hook_timeout_s: timeout })).toThrow(
+      `pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${timeout}`,
+    );
   });
 });

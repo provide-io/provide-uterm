@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
 using Tomlyn.Model;
 using static Provide.Uterm.ServerConfig.SettingKind;
 
@@ -163,9 +164,11 @@ internal static class SettingTable
         {
             ["persist_capture"] = Applied(Flag),
             ["previous_keep_days"] = Applied(Whole)
-                with { Check = v => (long)v is >= 0 and <= 3650 ? null : $"session_persistence.previous_keep_days must be between 0 (keep no previous sessions) and 3650, got: {v}" },
+                with { Check = v => (long)v is >= 0 and <= TerminalDefaults.MaxPreviousKeepDays
+                    ? null : $"session_persistence.previous_keep_days must be between 0 (keep no previous sessions) and {TerminalDefaults.MaxPreviousKeepDays}, got: {v}" },
             ["previous_scrollback_lines"] = Applied(Whole)
-                with { Check = v => (long)v is >= 0 and <= 10000 ? null : $"session_persistence.previous_scrollback_lines must be between 0 and 10000, got: {v}" },
+                with { Check = v => (long)v is >= 0 and <= TerminalDefaults.MaxPreviousScrollbackLines
+                    ? null : $"session_persistence.previous_scrollback_lines must be between 0 and {TerminalDefaults.MaxPreviousScrollbackLines}, got: {v}" },
             ["state_dir"] = Applied(PathText) with { Check = StateDirectory },
         }, Rule: StateDirectoryWhereNeeded),
         ["pam"] = new("PamConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
@@ -293,8 +296,8 @@ internal static class SettingTable
     }
 
     private static string? CaptureSocketMode(object value) =>
-        // 0o600 and 0o660: C# has no octal literal.
-        (long)value is 384 or 432 ? null : "pam.capture_socket_mode must be 0o600 or 0o660, got: " + PamRules.Octal((long)value);
+        (long)value is TerminalDefaults.OwnerOnlyCaptureSocketMode or TerminalDefaults.OwnerAndGroupCaptureSocketMode
+            ? null : "pam.capture_socket_mode must be 0o600 or 0o660, got: " + PamRules.Octal((long)value);
 
     private static void ChainFile(TomlTable audit) => Need(
         audit, "chain_enabled", true, "chain_file",

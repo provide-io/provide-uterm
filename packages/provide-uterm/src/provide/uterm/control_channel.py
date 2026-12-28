@@ -21,7 +21,7 @@ from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.json_nesting import MAX_FRAME_NESTING, nests_deeper
 
 try:
-    import orjson  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+    import orjson  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
 
     def _json_dumps(obj: Any) -> str:
         return cast("str", orjson.dumps(obj).decode("utf-8"))
@@ -29,7 +29,7 @@ try:
     _json_loads: Callable[[str], Any] = orjson.loads
 except ImportError:
     try:
-        import ujson  # type: ignore[import-untyped]  # ty:ignore[unresolved-import]
+        import ujson  # type: ignore[import-untyped]  # ty:ignore[import-not-found]
 
         def _json_dumps(obj: Any) -> str:
             return cast("str", ujson.dumps(obj, ensure_ascii=False))

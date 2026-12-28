@@ -39,6 +39,7 @@ Signing reuses ``webhook_signing.build_webhook_signature`` /
 from __future__ import annotations
 
 import base64
+import binascii
 import functools
 import hashlib
 import json
@@ -121,9 +122,12 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
             continue
         key_type = match.group(1)
         blob_b64 = match.group(2)
+        # Strict decoding alone accepts extra padding on some Python versions.
+        if len(blob_b64) % 4:
+            continue
         try:
-            blob = base64.b64decode(blob_b64)
-        except ValueError:
+            blob = base64.b64decode(blob_b64, validate=True)
+        except binascii.Error:
             continue
         # The blob starts with a 4-byte length prefix, then the key-type string.
         # Check that the embedded type matches the line's; a mismatch drops the key.
@@ -145,12 +149,10 @@ def _extract_key_type(blob: bytes) -> str | None:
     """
 
     length = int.from_bytes(blob[:4])
-    if length > len(blob) - 4:
+    if length > len(blob) - 4 or length > 256:
         return None
-    try:
-        return blob[4 : 4 + length].decode()
-    except UnicodeDecodeError:
-        return None
+    name = blob[4 : 4 + length]
+    return name.decode() if name.isascii() else None
 
 
 def validate_owner(owner: str | None) -> str | None:

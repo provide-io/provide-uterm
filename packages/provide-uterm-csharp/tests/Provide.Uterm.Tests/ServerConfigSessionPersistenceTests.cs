@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Tests;
@@ -25,6 +26,18 @@ public sealed class ServerConfigSessionPersistenceTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void TheDefaultsAreOffWithAThousandRows()
+    {
+        var settings = new UtermServerConfig().SessionPersistence;
+        Assert.False(settings.PersistCapture);
+        Assert.Equal(0, settings.PreviousKeepDays);
+        Assert.Equal(1000, settings.PreviousScrollbackLines);
+        Assert.Equal(TerminalDefaults.PreviousKeepDays, settings.PreviousKeepDays);
+        Assert.Equal(TerminalDefaults.PreviousScrollbackLines, settings.PreviousScrollbackLines);
+        Assert.Null(settings.StateDir);
     }
 
     [Theory]

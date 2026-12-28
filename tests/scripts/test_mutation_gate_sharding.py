@@ -26,6 +26,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -380,3 +381,16 @@ class TestWorkflowWiring:
     def test_the_target_job_runs_the_script_this_file_tests(self) -> None:
         steps = _workflow("ci.yml")["jobs"]["mutation-targets"]["steps"]
         assert any(step.get("run") == "ci/prepare_mutation_args.sh" for step in steps)
+
+
+def test_full_matrix_covers_each_route_once_and_isolates_large_modules() -> None:
+    config = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    paths = config["tool"]["mutmut"]["source_paths"]
+    routes = "src/provide/uterm/server/routes/"
+    expected = [p for p in paths if p != routes]
+    expected.extend(str(p.relative_to(_ROOT)) for p in (_ROOT / routes).rglob("*.py"))
+    matrix = json.loads(subprocess.check_output([sys.executable, "ci/mutation_full_matrix.py"], cwd=_ROOT))
+    assert sorted(p for job in matrix for p in job.split(",")) == sorted(expected)
+    assert routes + "sessions.py" in matrix
+    assert routes + "tunnels.py" in matrix
+    assert len(matrix) <= 256

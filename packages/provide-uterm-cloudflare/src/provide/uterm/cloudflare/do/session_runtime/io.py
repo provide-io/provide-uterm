@@ -236,8 +236,8 @@ class _SessionRuntimeIoMixin:
                 )
             except Exception:
                 with contextlib.suppress(Exception):
-                    ws._ut_role = "worker"  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-                    ws._ut_worker_generation = generation  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+                    ws._ut_role = "worker"  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+                    ws._ut_worker_generation = generation  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
             self._tunnel_changed(old_worker, joining=True)
             self.worker_ws = ws
             self._worker_generation = generation

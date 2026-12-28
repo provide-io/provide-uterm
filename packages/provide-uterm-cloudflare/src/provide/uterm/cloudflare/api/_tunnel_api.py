@@ -413,7 +413,7 @@ async def resolve_share_context(
 async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) -> tuple[str, str, str] | None:
     """Ask the session DO to consume a one-time invite atomically."""
     try:
-        query = parse_qs(urlparse(str(request.url)).query)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        query = parse_qs(urlparse(str(request.url)).query)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         invite = (query.get("invite", [None]) or [None])[0]
     except Exception:
         invite = None

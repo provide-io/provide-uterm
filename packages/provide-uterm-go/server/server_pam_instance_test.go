@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -83,6 +84,32 @@ func TestProcStartTicksIsTheTwentiethField(t *testing.T) {
 		procStat = func(pid int) ([]string, bool) { return row.fields, row.found && pid == 42 }
 		if got, ok := procStartTicks(42); ok != (row.want != 0) || ok && got != row.want {
 			t.Errorf("%s: procStartTicks = %d, %t; want %d", name, got, ok, row.want)
+		}
+	}
+}
+
+func TestProcStartTicksReadsProcStat(t *testing.T) {
+	var want int64
+	if raw, err := os.ReadFile("/proc/self/stat"); err == nil {
+		text := string(raw)
+		want, err = strconv.ParseInt(strings.Fields(text[strings.LastIndex(text, ")")+1:])[19], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		saved := procStat
+		t.Cleanup(func() { procStat = saved })
+		procStat = func(pid int) ([]string, bool) {
+			return strings.Fields("S 1 " + strings.Repeat("0 ", 17) + "8172"), pid == os.Getpid()
+		}
+		want = 8172
+	}
+	if got, ok := procStartTicks(os.Getpid()); !ok || got != want {
+		t.Fatalf("procStartTicks(self) = %d, %t; want %d", got, ok, want)
+	}
+	for _, pid := range []int{0, -1, 1<<22 + 12345} {
+		if _, ok := procStartTicks(pid); ok {
+			t.Fatalf("procStartTicks(%d) reported a start time", pid)
 		}
 	}
 }

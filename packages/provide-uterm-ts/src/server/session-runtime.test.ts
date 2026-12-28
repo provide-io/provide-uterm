@@ -14,7 +14,7 @@
  * the record rather than a drift nobody noticed.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PatternDetector } from "../annotation/index.ts";
 import { SESSION_LIFECYCLES } from "../bridge/index.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
@@ -230,6 +230,30 @@ describe("bringing one session up", () => {
     release();
     await starting;
     expect(observe(registry, "one").lifecycle_state).toBe("running");
+  });
+
+  it("delivers a mode change after startup and defers settings the connector has already read", async () => {
+    const registry = registryOf({ session_id: "one" });
+    let resolve!: () => void;
+    const gate = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const connector: SessionConnector = new FakeConnector({ gate });
+    const setMode = vi.spyOn(connector, "setMode");
+    const runtimes = new SessionRuntimes(registry, new SessionHub(), { build: () => connector });
+    const starting = runtimes.start("one");
+    try {
+      const changing = runtimes.setMode("one", "hijack");
+      runtimes.reconfigure(sessionDefinitionFrom({ session_id: "one", connector_config: { cols: 90 } }, CREATED));
+      expect(setMode).not.toHaveBeenCalled();
+      resolve();
+      await Promise.all([starting, changing]);
+      expect(setMode).toHaveBeenCalledWith("hijack");
+      expect(registry.status("one")?.config_pending_restart).toBe(true);
+    } finally {
+      resolve();
+      await runtimes.stopAll();
+    }
   });
 
   it("does nothing at all for a session it does not hold", async () => {

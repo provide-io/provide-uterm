@@ -6,7 +6,7 @@
 /**
  * The sessions a server knows about, and how a list of them is narrowed.
  *
- * Port of the read half of `provide.uterm.server.registry.SessionRegistry`
+ * Port of the read and update paths of `provide.uterm.server.registry.SessionRegistry`
  * together with the filtering, sorting and paging that
  * `sessions.list` applies on top of it.
  *
@@ -111,6 +111,7 @@ export function filterSessions(
 /** Every session a server was configured with, and the state each is in. */
 export class SessionRegistry {
   readonly #definitions = new Map<string, SessionDefinition>();
+  readonly #writes = new Map<string, Promise<void>>();
   readonly #states = new Map<string, SessionRuntimeState>();
   readonly #lives = new Map<string, symbol>();
   /** Those it was made with, for as long as they are there. */
@@ -123,6 +124,23 @@ export class SessionRegistry {
       this.#configured.add(definition.session_id);
     }
     this.#recordingEnabledByDefault = recordingEnabledByDefault;
+  }
+
+  /** Serialize authorization through commit per session, including asynchronous egress checks. */
+  async write<T>(id: string, change: () => Promise<T>): Promise<T> {
+    const previous = this.#writes.get(id);
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    this.#writes.set(id, promise);
+    await previous;
+    try {
+      return await change();
+    } finally {
+      resolve();
+      if (this.#writes.get(id) === promise) this.#writes.delete(id);
+    }
   }
 
   /** How many sessions there are. What health reports as `active_sessions`. */

@@ -197,10 +197,10 @@ public sealed class SessionPersistenceConfig
     public bool PersistCapture { get; set; }
 
     /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
-    public int PreviousKeepDays { get; set; }
+    public int PreviousKeepDays { get; set; } = TerminalDefaults.PreviousKeepDays;
 
     /// <summary>How many of the rows that have gone off above its last screen are kept with it.</summary>
-    public int PreviousScrollbackLines { get; set; } = 1000;
+    public int PreviousScrollbackLines { get; set; } = TerminalDefaults.PreviousScrollbackLines;
 
     /// <summary>The directory of the files, for the server's user alone.</summary>
     public string? StateDir { get; set; }
@@ -545,7 +545,7 @@ public sealed class PamConfig
     public string? NotifySocket { get; set; }
     public List<long>? RequirePeerUids { get; set; }
     public string? CaptureSocketDir { get; set; }
-    public int CaptureSocketMode { get; set; } = 384;
+    public int CaptureSocketMode { get; set; } = TerminalDefaults.OwnerOnlyCaptureSocketMode;
     public string? RelayUrl { get; set; }
     public string? RelayToken { get; set; }
     public string? CaptureOwnerHookUrl { get; set; }

@@ -329,7 +329,7 @@ class _FetchMixin:
                 return self._gone(path)
         await self.catch_up_shell()
         if upgrade_header == "websocket":
-            from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
 
             socket_role = "browser"
             if path.startswith(("/ws/worker/", "/tunnel/")):

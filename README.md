@@ -1,7 +1,7 @@
-# provide-uterm
+# uterm
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/provide-io/provide-uterm/main/docs/images/uterm-banner.png" alt="provide-uterm" width="420">
+  <img src="https://raw.githubusercontent.com/provide-io/provide-uterm/main/docs/images/uterm-banner.png" alt="uterm" width="420">
 </p>
 
 <p align="center">
@@ -14,83 +14,158 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg" alt="License: AGPL-3.0"></a>
 </p>
 
-Run terminal sessions in a browser, share control with other people, record
-and replay sessions, or automate them from a client library. Hosted servers
-and SDKs are available in Rust, Python, Go, C# and TypeScript.
+**uterm** lets you open a terminal session in a browser, invite a teammate to watch,
+and hand over keyboard control without starting a second shell. With recording enabled,
+you can rewind the session to see which command ran and what it printed.
 
-[Documentation](docs/README.md) · [Compare servers and SDKs](docs/protocol-matrix.md) · [Operations](docs/operations/runbook.md) · [Testing](docs/TESTING.md)
+You can also open a remote desktop through uterm’s VNC relay when you need
+to click through a graphical app or check what an automation did on screen.
 
-## Quick Start
+Hosted servers and SDKs are available in Rust, Python, Go, C# and TypeScript.
 
-### Run the reference server
+[Compare servers and SDKs](docs/protocol-matrix.md) · [Documentation by task](docs/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
+
+## How a session works
+
+Imagine a deployment stalls while a teammate is watching it over SSH.
+With the SSH session running through uterm, you can join the same session,
+see the output, and take over typing. If the issue is in a graphical app,
+open the desktop through the VNC relay instead.
+
+```mermaid
+flowchart LR
+    B["Browser"] <--> U["uterm server"]
+    C["CLI or MCP client"] <--> U
+    U <--> S["Shell or SSH session"]
+    U <--> W["Remote worker"]
+    U <--> V["VNC desktop"]
+```
+
+- **Connect.** The server hosts a named session or connects to a worker.
+  In the browser, xterm.js renders terminal text and noVNC displays a remote desktop.
+- **Share control.** A terminal viewer can follow the output. Operators can
+  share the keyboard or take exclusive control for a limited time.
+- **Review.** With terminal recording enabled, you can step back through
+  saved screens after the command finishes. The desktop demos below use
+  separate browser recordings.
+
+| I want to… | Start here |
+| --- | --- |
+| Watch a teammate and take over typing | [Shared terminal walkthrough](https://uterm.io/?demo=desktop#recordings) |
+| Find a process that already finished | [Watch btop and rewind](https://uterm.io/demos/replay/) |
+| Use a remote desktop in my browser | [VNC setup and diagram](#remote-desktops-over-vnc) |
+| Run uterm locally | [Quick start](#quick-start) |
+| Choose a server implementation | [Deployment](#deployment) |
+
+## Quick start
+
+To try the Python server locally, build the browser assets from this checkout.
+You’ll need Git, Python 3.11 or later, [uv](https://docs.astral.sh/uv/), Node.js 26 or later, and npm 10 or later.
 
 ```bash
-pip install 'provide-uterm-server[server]'
-uterm server --config server.toml
-# Dashboard: http://localhost:27780/app/
+git clone https://github.com/provide-io/provide-uterm.git
+cd provide-uterm
+uv sync --frozen --group dev
+npm ci
+npm run build:frontend
+uv run --frozen uterm server --host 127.0.0.1 --port 27780
 ```
 
-### Embed a terminal in FastAPI
+Open [the local health check](http://127.0.0.1:27780/api/health) in a browser.
+Look for `"ready": true` and `"active_sessions": 1`. The default session is an
+in-memory demo shell. Use the [PTY connector](#terminal-transports) to run
+operating system commands.
 
-```python
-from fastapi import FastAPI
-from provide.uterm.fastapi_utils import mount_terminal_ui
+The [dashboard](http://127.0.0.1:27780/app/) requires authentication. A fresh
+browser can return `401` even when the health check succeeds. The default
+loopback server uses `dev_token` and writes a local credential to
+`~/.cache/uterm/dev_token`. Keep it private. Press **Ctrl+C** to stop the server.
 
-app = FastAPI()
-mount_terminal_ui(app)  # serves at /terminal
+## Remote desktops over VNC
+
+### How the desktop reaches your browser
+
+The Python server bridges **two connections**. Your browser only needs to
+reach uterm. The uterm server needs network access to the desktop’s VNC port.
+The desktop runs the apps and sends screen updates using the Remote Framebuffer
+protocol (RFB).
+
+```mermaid
+flowchart TB
+    B["Browser · noVNC"]
+    U["uterm · Python relay"]
+    D["Desktop host · VNC server"]
+    B <-->|"1 · Binary WebSocket carrying RFB"| U
+    U <-->|"2 · RFB over TCP or TLS"| D
 ```
 
-`mount_terminal_ui` and `WsTerminalProxy` are Python helpers. For the other
-runtimes, see the [server and SDK comparison](docs/protocol-matrix.md).
+1. **Browser to uterm.** The console opens a dedicated WebSocket. An HTTPS
+   page uses `wss://`, and an HTTP page uses `ws://`. The URL identifies the
+   worker, the active control lease (called a `hijack` in the API), and the desktop target.
+2. **uterm to desktop.** The server looks up `target_id` in its configured
+   graphical targets, then opens the upstream socket. In the [lab configuration](scripts/uterm-server.vnc-lab.example.toml),
+   `lab-vnc-plain` uses TCP port 5900 and `lab-vnc-tls` starts TLS on port 5901.
+   Encryption on this connection is configured separately from browser WSS.
 
-### Extend the browser application
+The desktop has its own stream. It does not use the terminal WebSocket,
+the HTTP inspection channel, or a separate `uterm tunnel` command.
 
-Browser consumers can register CSS theme tokens, navigation entries, custom page kinds,
-and one authentication adapter without importing internal source paths:
+### What happens when you click?
 
-```tsx
-import {
-  App,
-  applyThemeTokens,
-  createUtermExtensionRegistry,
-} from "provide-uterm-app";
-
-const extensions = createUtermExtensionRegistry();
-extensions.register({
-  id: "my-console",
-  themeTokens: { "--bg-primary": "#050302" },
-  navigation: [{ id: "reports", label: "Reports", href: "/reports", pageKind: "reports" }],
-  pages: [{ kind: "reports", component: ({ bootstrap }) => <h1>{bootstrap.title}</h1> }],
-  auth: {
-    resolve: async () => ({ subject: "external-user", roles: ["reader"] }),
-    authorize: (identity, capability) =>
-      identity.roles.includes("reader") && capability === "reports.read",
-  },
-});
-
-applyThemeTokens(document.documentElement, extensions.snapshot().themeTokens);
-root.render(<App bootstrap={bootstrap} extensions={extensions} />);
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant U as uterm relay
+    participant D as VNC desktop
+    B->>U: Open WebSocket with worker, lease and target IDs
+    U->>U: Check identity, role and lease ownership
+    alt Access denied
+        U-->>B: Close WebSocket (1008)
+    else Access granted
+        U->>D: Connect to registered target
+        B->>U: Request screen update
+        U->>D: Forward RFB request
+        D-->>U: Updated screen regions
+        U-->>B: Binary WebSocket frames
+        B->>U: Pointer click
+        U->>U: Check input policy
+        alt Input allowed
+            U->>D: Forward click
+            D-->>U: Screen changes
+            U-->>B: Redraw affected pixels
+        else Input denied
+            U->>U: Drop click
+        end
+    end
 ```
 
-The public React package also exports `SessionPage`, `TerminalHost`, `ReplayPage`, and
-`HijackHost`. The framework-neutral `provide-uterm-frontend` package exports
-`TerminalElement`, `UtermSessionElement`, `registerUtermElements`, and the DeckMux types.
-Import `DeckMux` from the explicit `provide-uterm-frontend/deckmux` subpath. Other package
-subpaths expose the terminal and session elements and DeckMux CSS directly.
+An operator or admin needs an active lease for the session. A terminal viewer
+role alone cannot open the relay. The input filter checks keyboard, pointer,
+and clipboard events. Screen updates can continue when input is blocked.
 
-These browser packages are private source packages, not registry artifacts. Supported
-consumers install them from a reviewed local checkout and let a TypeScript-aware bundler
-such as Vite compile the exported source. The consumer verification fixture exercises
-that exact installation, typecheck, JavaScript, and CSS build path.
+<details>
+<summary>WebSocket route and implementation</summary>
 
-### Inspect HTTP traffic with interception
-
-```bash
-pip install 'provide-uterm-server[cli]'
-uterm inspect 3000 --server https://your-server.example.com --intercept
+```text
+/worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id={target_id}
 ```
 
----
+Follow the [browser URL builder](packages/provide-uterm-frontend/src/vnc-url.ts),
+[relay route](packages/provide-uterm-server/src/provide/uterm/server/bridge/routes/ws_gui_vnc.py),
+[target connection](packages/provide-uterm-server/src/provide/uterm/server/vnc_upstream.py),
+and [RFB input filter](packages/provide-uterm/src/provide/uterm/vnc/rfb_filter.py).
+The relay reports close code `1013` if the upstream connection is unavailable.
+
+</details>
+
+### Try a desktop session
+
+The default demo shell has no desktop attached. Start a VNC server and
+register it as an `rfb` target before opening the console for that session.
+
+- [Run the Docker lab](docker/vnc-lab/README.md) and [inspect the example targets](scripts/uterm-server.vnc-lab.example.toml).
+- [Compare VNC relay support by server](docs/security-language-parity.md#human-vnc-relay).
+- Watch [drawing with a mouse](https://uterm.io/features/graphical/#drawing), [a control handoff](https://uterm.io/features/graphical/#handoff), or [nested desktops](https://uterm.io/features/graphical/#nested). These recordings use scripted actions on real desktops.
 
 ## Architecture
 
@@ -139,10 +214,10 @@ graph TB
 
 ### Session Control (Bridge)
 
-The bridge system lets operators observe and take over terminal sessions in real time.
+In shared mode, multiple operators can type. For exclusive control, acquire a temporary lease, send input, then release it so the worker can resume.
 
 - **Roles** — `viewer` (observe only), `operator` (input in shared mode), `admin` (full hijack control)
-- **Hijack leases** — acquire/heartbeat/release with configurable TTL, auto-expire on disconnect
+- **Control leases** — the owner renews the lease with a heartbeat or releases it when done
 - **Input modes** — `hijack` (exclusive, one owner) or `open` (shared, all operators can type)
 - **Session resumption** — browser reconnect restores role and hijack ownership via opaque tokens
 
@@ -169,12 +244,13 @@ Pluggable connectors behind a unified session model:
 
 | Connector | What it does |
 |-----------|-------------|
-| `shell` | Local shell process |
+| `shell` | In-memory demo with built-in commands such as `/help` |
 | `telnet` | Remote telnet (RFC 854) |
 | `ssh` | Remote SSH (asyncssh) |
 | `websocket` | WebSocket upstream |
-| `ushell` | Built-in command shell (shell module in `provide-uterm`), for admins alone: nobody else sees or makes such a session, whoever owns it, and no link opens it |
-| `pty` | Local PTY with PAM auth and LD_PRELOAD capture; its program gets no secrets of the server's environment, only what the session's `env` names; an admin of the server makes such a session |
+| `ushell` | Built-in commands for administrators. Only admins can create, view or join these sessions. |
+| `pty` | Run a local process in a pseudoterminal. An administrator sets the program and its environment. |
+| `pty_capture` | Observe output from an existing terminal through a capture socket. |
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.
 
@@ -215,7 +291,14 @@ graph LR
 - **`uterm inspect`** — HTTP reverse proxy with live traffic inspection
 - **`uterm inspect --intercept`** — pause requests, forward/drop/modify from the browser
 
-See [HTTP Inspection & Interception](https://github.com/provide-io/provide-uterm/blob/main/docs/inspect.md) for the full protocol reference.
+See [HTTP Inspection & Interception](docs/inspect.md) for the full protocol reference.
+
+### Inspect HTTP traffic with interception
+
+```bash
+pip install 'provide-uterm-server[cli]'
+uterm inspect 3000 --server https://your-server.example.com --intercept
+```
 
 ### Collaborative Presence (DeckMux)
 
@@ -278,7 +361,69 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 
 ---
 
+## Embed uterm in an application
+
+### Embed a terminal in FastAPI
+
+```python
+from fastapi import FastAPI
+from provide.uterm.fastapi_utils import mount_terminal_ui
+
+app = FastAPI()
+mount_terminal_ui(app)  # serves at /terminal
+```
+
+This mounts the browser assets. Your application still needs a WebSocket
+endpoint that connects the browser to a terminal session.
+
+<details>
+<summary>Customize the React application or use web components</summary>
+
+### Extend the browser application
+
+Browser consumers can register CSS theme tokens, navigation entries, custom page kinds,
+and one authentication adapter without importing internal source paths:
+
+```tsx
+import {
+  App,
+  applyThemeTokens,
+  createUtermExtensionRegistry,
+} from "provide-uterm-app";
+
+const extensions = createUtermExtensionRegistry();
+extensions.register({
+  id: "my-console",
+  themeTokens: { "--bg-primary": "#050302" },
+  navigation: [{ id: "reports", label: "Reports", href: "/reports", pageKind: "reports" }],
+  pages: [{ kind: "reports", component: ({ bootstrap }) => <h1>{bootstrap.title}</h1> }],
+  auth: {
+    resolve: async () => ({ subject: "external-user", roles: ["reader"] }),
+    authorize: (identity, capability) =>
+      identity.roles.includes("reader") && capability === "reports.read",
+  },
+});
+
+applyThemeTokens(document.documentElement, extensions.snapshot().themeTokens);
+root.render(<App bootstrap={bootstrap} extensions={extensions} />);
+```
+
+The public React package also exports `SessionPage`, `TerminalHost`, `ReplayPage`, and
+`HijackHost`. The framework-neutral `provide-uterm-frontend` package exports
+`TerminalElement`, `UtermSessionElement`, `registerUtermElements`, and the DeckMux types.
+Import `DeckMux` from the explicit `provide-uterm-frontend/deckmux` subpath. Other package
+subpaths expose the terminal and session elements and DeckMux CSS directly.
+
+These browser packages are private source packages, not registry artifacts. Supported
+consumers install them from a reviewed local checkout and let a TypeScript-aware bundler
+such as Vite compile the exported source. The consumer verification fixture exercises
+that exact installation, typecheck, JavaScript, and CSS build path.
+
+</details>
+
 ## Installation
+
+Choose the package for your integration. For the complete local browser build, follow the [quick start](#quick-start).
 
 ```bash
 pip install provide-uterm                  # core only
@@ -315,18 +460,16 @@ Choose a [hosted server](docs/protocol-matrix.md) for direct access to
 local processes and connectors. For an edge deployment, review the
 [Worker feature differences](docs/cloudflare-divergence-matrix.md).
 
-**FastAPI** — full control, named sessions, auth, recording, policy. Deploy anywhere Python runs.
+[Watch one Python client use all five servers](https://uterm.io/?demo=five-servers#recordings).
 
-**Durability note** — the standalone FastAPI server keeps live control-plane state in process memory only. Tunnel tokens/share state, approvals, resume state, webhook registrations, and live session arbitration state are not HA or persistent across restart/failover. Run a single active instance if you use this backend, or choose the Cloudflare Workers/Durable Objects deployment when you need durable multi-node behavior.
+The [Docker Compose example](docker/README.md) has a service for each hosted
+server and a local Python Worker. To start just the Rust server, run
+`docker compose -f docker/docker-compose.yml up --build server-rust`.
+See the [Compose file](docker/docker-compose.yml) for port mappings and configuration.
 
-**Cloudflare Workers** — edge deployment on [Durable Objects](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-cloudflare) with CF Access JWT, KV session registry, WebSocket hibernation.
-
-**Docker** — both backends locally:
-```bash
-docker compose -f docker/docker-compose.yml up
-# FastAPI: http://localhost:27780/app/
-# CF Worker: http://localhost:27788/api/health
-```
+The standalone FastAPI server keeps live sessions, control leases, approvals and
+resume state in memory. Run a single active instance. See the
+[durability guide](docs/ard-fastapi-durability-posture.md) before planning failover.
 
 ---
 
@@ -347,7 +490,7 @@ docker compose -f docker/docker-compose.yml up
 
 ## Control-channel parity benchmarks
 
-Use these commands to run the new cross-runtime decoder parity benchmarks.
+These benchmarks compare how quickly each implementation decodes terminal control frames.
 
 ```bash
 # Quick local check (smaller dataset, faster)

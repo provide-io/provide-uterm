@@ -49,9 +49,9 @@ Repository = "https://github.com/provide-io/provide-uterm"
 # when a lock bump moves either, so a bump is a deliberate regeneration.
 [project.optional-dependencies]
 emulator  = ["pyte>=0.8", "wcwidth>=0.8.4", "unicodedata2>=18.0.0"]
-ssh       = ["asyncssh>=2.24.1"]
+ssh       = ["asyncssh>=2.24.2"]
 client    = ["httpx2>=2.10"]
-all       = ["pyte>=0.8", "wcwidth>=0.8.4", "unicodedata2>=18.0.0", "asyncssh>=2.24.1", "httpx2>=2.10"]
+all       = ["pyte>=0.8", "wcwidth>=0.8.4", "unicodedata2>=18.0.0", "asyncssh>=2.24.2", "httpx2>=2.10"]
 
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}
@@ -66,7 +66,7 @@ where = ["src"]
 
 [dependency-groups]
 dev = [
-    "asyncssh>=2.24.1",
+    "asyncssh>=2.24.2",
     "bandit>=1.9",
     "codespell>=2.4.1",
     "detect-secrets>=1.5.0",

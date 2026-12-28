@@ -20,15 +20,14 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BAD_TOKEN } from "../conformance/transport.ts";
+import * as egress from "../egress/index.ts";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
-import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { stillSessions } from "../testing/sessions.ts";
 import { createServerApp } from "./app.ts";
-import { bootstrapServer, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
-import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE } from "./session-hub.ts";
+import { bootstrapServer } from "./bootstrap.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 
@@ -423,147 +422,179 @@ describe("fetching one session", () => {
   });
 });
 
-describe("bootstrapping", () => {
-  it("reports the package's own version, which is the reference's field for field", () => {
-    // Held against package.json rather than read from it, so nothing in the
-    // request path has to reach a filesystem a Worker does not have — and so
-    // a release that bumped one and not the other fails here.
-    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "package.json"), "utf8")) as {
-      version: string;
-    };
-    expect(SERVER_VERSION).toBe(manifest.version);
+describe("PATCH /api/sessions/{session_id}", () => {
+  function fixture(session: Record<string, unknown> = {}, blockPrivate = false) {
+    const built = bootstrapServer({
+      authMode: "dev_token",
+      now: () => 1_700_000_000,
+      document: {
+        sessions: [{ session_id: "one", owner: "someone", ...session }],
+        security: { block_private_connector_targets: blockPrivate },
+      },
+    });
+    const patch = (body: unknown, token = built.token, id = "one") =>
+      built.app.handle(
+        new Request(`${BASE}/api/sessions/${id}`, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      );
+    return { ...built, patch };
+  }
+
+  it("requires mutation rights and separately requires an admin for any owner field", async () => {
+    const { patch, registry, auth, token } = fixture();
+    const operator = tokenFor(auth, ["operator"]);
+    expect((await patch({}, BAD_TOKEN, "missing")).status).toBe(401);
+    expect((await patch({}, token, "missing")).status).toBe(404);
+    const viewer = await patch({ owner: null }, tokenFor(auth, ["viewer"]));
+    expect(viewer.status).toBe(403);
+    expect(await viewer.json()).toEqual({ detail: "insufficient privileges" });
+    const denied = await patch({ owner: null, visibility: "private", tags: 1 }, operator);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ detail: "admin privileges required to reassign owner" });
+    expect(registry.definition("one")?.visibility).toBe("public");
+    expect((await patch({ tags: ["test"] }, operator)).status).toBe(200);
+    const admin = await patch({
+      owner: "another",
+      visibility: "private",
+      auto_start: "false",
+      recording_enabled: true,
+    });
+    expect(await admin.json()).toMatchObject({
+      owner: "another",
+      visibility: "private",
+      tags: ["test"],
+      auto_start: false,
+      recording_enabled: true,
+    });
+    expect((await patch({ tags: [] }, operator)).status).toBe(403);
   });
 
-  it("refuses dev_token on an address something else could reach", async () => {
-    // A refusal rather than a warning: a warning in a startup log is a thing
-    // nobody reads until afterwards, and by then the stub IdP is listening on
-    // a routable address.
-    expect(() => bootstrapServer({ authMode: "dev_token", document: { server: { host: "0.0.0.0" } } })).toThrow(
-      ServerBootstrapError,
-    );
-    // The exact message, not just the error class: an operator reads this to
-    // know which line of their config to change, and a message emptied down
-    // to the class name would still throw the right type here.
-    expect(() => bootstrapServer({ authMode: "dev_token", document: { server: { host: "0.0.0.0" } } })).toThrow(
-      "auth.mode='dev_token' is only permitted when server.host is a loopback address " +
-        "(127.0.0.1, localhost, or ::1). Got: 0.0.0.0",
-    );
+  it.each([
+    [{ visibility: "bad", tags: [1], input_mode: "wrong" }, "tags must be a list of strings"],
+    [{ visibility: "bad", input_mode: "wrong" }, "Value error, invalid input_mode for one: wrong"],
+    [{ visibility: "bad", tags: [1] }, "tags must be a list of strings"],
+    [{ visibility: "bad" }, "Value error, invalid visibility for one: 'bad'"],
+    [{ connector_config: null }, "connector_config must be an object"],
+  ] as const)("rejects the entire update in validation order for %j", async (body, detail) => {
+    const { patch, registry } = fixture();
+    const original = registry.definition("one");
+    const response = await patch({ owner: "another", display_name: "changed", ...body });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ detail });
+    expect(registry.definition("one")).toBe(original);
   });
 
-  it("allows dev_token on each of the loopback names", () => {
-    for (const host of ["127.0.0.1", "localhost", "::1"]) {
-      expect(() => bootstrapServer({ authMode: "dev_token", document: { server: { host } } })).not.toThrow();
+  it("rejects malformed input and ignores immutable fields without touching the target", async () => {
+    const { patch, registry } = fixture({ connector_type: "telnet", connector_config: { host: "127.0.0.1" } }, true);
+    for (const invalid of [null, [], "string", undefined]) {
+      expect((await patch(invalid)).status).toBe(422);
+    }
+    const original = registry.definition("one");
+    expect((await patch({ connector_type: "shell", session_id: "two" })).status).toBe(200);
+    expect((await patch({ tags: ["new"] })).status).toBe(422);
+    expect(registry.definition("one")).toBe(original);
+  });
+
+  it.each([
+    ["ssh", { client_key_path: "/x" }],
+    ["ssh", { host: "169.254.169.254" }],
+    ["telnet", { host: "127.0.0.1" }],
+    ["websocket", { url: "wss://127.0.0.1/path" }],
+    ["websocket", { url: "https://example.org" }],
+    ["websocket", {}],
+    ["websocket", { url: "ws:///missing" }],
+    ["websocket", { url: "ws://[invalid]" }],
+    ["websocket", { url: "ws://127.0.0.1:invalid/" }],
+    ["telnet", { host: { toString: null } }],
+  ] as const)("checks the %s replacement target before committing", async (connector_type, connector_config) => {
+    const { patch, registry } = fixture({ connector_type }, true);
+    const original = registry.definition("one");
+    const result = await patch({ connector_config, owner: null, connector_type: "shell" });
+    expect(result.status).toBe(422);
+    expect(registry.definition("one")).toBe(original);
+  });
+
+  it("allows a hostless configuration in a server without running connectors", async () => {
+    const { patch } = fixture({ connector_type: "telnet" });
+    const result = await patch({ connector_config: {} });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ config_pending_restart: false });
+  });
+
+  it("propagates unexpected failures without locking the next update out", async () => {
+    const { patch, runtimes, registry } = fixture({ connector_type: "telnet" });
+    const original = registry.definition("one");
+    const guard = vi.spyOn(egress, "assertConnectorTargetAllowed").mockRejectedValueOnce(new Error("unexpected"));
+    try {
+      await expect(patch({ connector_config: { host: "127.0.0.1" } })).rejects.toThrow("unexpected");
+    } finally {
+      guard.mockRestore();
+    }
+    vi.spyOn(runtimes, "reconfigure").mockImplementationOnce(() => {
+      throw "unexpected";
+    });
+    await expect(patch({ connector_config: {} })).rejects.toEqual("unexpected");
+    expect(registry.definition("one")).toBe(original);
+    expect((await patch({ display_name: "second" })).status).toBe(200);
+  });
+
+  it("replaces a stopped connector's full config and serializes concurrent updates", async () => {
+    const { patch, registry } = fixture({
+      connector_type: "ssh",
+      connector_config: { host: "127.0.0.2", port: 22 },
+    });
+    const [first, second] = await Promise.all([
+      patch({ connector_config: { host: "127.0.0.1" } }),
+      patch({ tags: ["a"] }),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ config_pending_restart: false, tags: ["a"] });
+    expect(registry.definition("one")?.connector_config).toEqual({ host: "127.0.0.1" });
+  });
+
+  it("updates the live connector and hub and marks deferred configuration until restart", async () => {
+    const { patch, runtimes, hub, registry } = fixture();
+    await runtimes.start("one");
+    try {
+      const result = await patch({ connector_config: {}, input_mode: "hijack" });
+      expect(await result.json()).toMatchObject({ input_mode: "hijack", config_pending_restart: true });
+      expect(hub.registry.get("one")?.inputMode).toBe("hijack");
+      expect(await runtimes.connector("one")?.getAnalysis()).toContain("hijack");
+      await runtimes.stopAll();
+      await runtimes.start("one");
+      expect(registry.status("one")?.config_pending_restart).toBe(false);
+      expect(await runtimes.connector("one")?.getAnalysis()).toContain("hijack");
+    } finally {
+      await runtimes.stopAll();
     }
   });
 
-  it("allows dev_token on a loopback host written with surrounding whitespace", () => {
-    // The comparison is against a trimmed, lower-cased host. Without the
-    // trim, a document that (however unusually) wrote the bind with
-    // surrounding whitespace would fail the loopback membership check and
-    // refuse to start a perfectly loopback-bound server.
-    expect(() =>
-      bootstrapServer({ authMode: "dev_token", document: { server: { host: " 127.0.0.1 " } } }),
-    ).not.toThrow();
-  });
-
-  it("recognises dev_token written with surrounding whitespace", () => {
-    // Same trim, the other operand: an authMode override of " dev_token "
-    // must still be read as the mode it names.
-    expect(() =>
-      bootstrapServer({ authMode: " dev_token ", document: { server: { host: "127.0.0.1" } } }),
-    ).not.toThrow();
-    expect(bootstrapServer({ authMode: " dev_token ", document: { server: { host: "127.0.0.1" } } }).token).not.toBe(
-      "",
-    );
-  });
-
-  it("refuses the modes that were removed", () => {
-    for (const mode of ["dev", "none"]) {
-      expect(() => bootstrapServer({ authMode: mode })).toThrow(ServerBootstrapError);
+  it("offers the current mode and commits only when the live connector accepts the config", async () => {
+    const { patch, registry, runtimes } = fixture();
+    await runtimes.start("one");
+    try {
+      const connector = runtimes.connector("one");
+      if (!connector) throw new Error("shell failed to start");
+      connector.reconfigure = (config) => {
+        if (config.bad) throw new TypeError("bad setting");
+        expect(config).toEqual({ input_mode: "open" });
+        return true;
+      };
+      const original = registry.definition("one");
+      const failed = await patch({ connector_config: { bad: true }, owner: null, input_mode: "hijack" });
+      expect(failed.status).toBe(422);
+      expect(await failed.json()).toEqual({ detail: "connector_config rejected: bad setting" });
+      expect(registry.definition("one")).toBe(original);
+      expect(await (await patch({ connector_config: {}, input_mode: "hijack" })).json()).toMatchObject({
+        config_pending_restart: false,
+        input_mode: "hijack",
+      });
+    } finally {
+      await runtimes.stopAll();
     }
-    // The exact message too, naming both removed spellings and what to use
-    // instead — not just that some ServerBootstrapError was thrown.
-    expect(() => bootstrapServer({ authMode: "dev" })).toThrow(
-      "AUTH_MODE=dev and 'none' have been removed for security reasons. " +
-        "Use 'dev_token' for local development or 'jwt' for production.",
-    );
-  });
-
-  it("captures a real startup time when no now() is given, so uptime actually grows", async () => {
-    // Every other bootstrap test in this file injects `now`; without one,
-    // startupTime must come from a real clock. uptimeSeconds treats any
-    // non-positive (or undefined) startupTime as "no start recorded" and
-    // reports exactly zero — which a near-instant, correctly-captured
-    // startupTime could *also* round to, so the only assertion that actually
-    // tells the two apart is that uptime keeps moving once real time has
-    // passed.
-    const { app } = bootstrapServer({ document: { auth: JWT_AUTH } });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as { uptime_s: number };
-    expect(health.uptime_s).toBeGreaterThan(0);
-  });
-
-  it("runs in whatever mode the configuration named when nobody overrode it", () => {
-    // The default configuration names `dev_token`, so a bootstrap with no
-    // mode argument is the one a deployment gets.
-    expect(bootstrapServer().auth.mode).toBe("jwt");
-    expect(bootstrapServer({ document: { auth: JWT_AUTH } }).token).toBe("");
-  });
-
-  it("mints no token in a mode that has no stub identity provider", () => {
-    const { token, auth } = bootstrapServer({ document: { auth: JWT_AUTH } });
-    expect(token).toBe("");
-    expect(auth.mode).toBe("jwt");
-  });
-
-  it("collapses dev_token to jwt, so there is one authentication path", () => {
-    const { auth, token } = server();
-    expect(auth.mode).toBe("jwt");
-    expect(token).not.toBe("");
-  });
-
-  it("takes the configured sessions, and health reports where the state is kept", async () => {
-    const { app, registry } = bootstrapServer({
-      document: { auth: JWT_AUTH, sessions: [{ session_id: "one" }] },
-    });
-    expect(registry.definitions().map((one) => one.session_id)).toEqual(["one"]);
-    const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as Record<string, unknown>;
-    expect(health.control_plane_backend).toBe("memory");
-    expect(health.active_sessions).toBe(1);
-  });
-
-  it("hands the hub the REST ceilings the configuration set", () => {
-    // The keys are the operator's, so they have to reach the limiter the
-    // routes charge against — a configured ceiling that stopped at the
-    // document would be a limit nobody applied.
-    const { hub } = bootstrapServer({
-      document: { auth: JWT_AUTH, rest_acquire_rate_limit_per_sec: 2, rest_send_rate_limit_per_sec: 7 },
-    });
-    expect(hub.limiter.restAcquireRate).toBe(2);
-    expect(hub.limiter.restSendRate).toBe(7);
-  });
-
-  it("leaves the hub on its own defaults when the configuration says nothing", () => {
-    const { hub } = bootstrapServer({ document: { auth: JWT_AUTH } });
-    expect(hub.limiter.restAcquireRate).toBe(SESSION_HUB_REST_ACQUIRE_RATE);
-    expect(hub.limiter.restSendRate).toBe(SESSION_HUB_REST_SEND_RATE);
-  });
-
-  it("reads the clock itself when nobody hands it one", () => {
-    const before = Math.trunc(Date.now() / 1000);
-    const { registry } = bootstrapServer({ document: { auth: JWT_AUTH } });
-    const created = Date.parse(registry.definitions()[0]?.created_at as string) / 1000;
-    expect(created).toBeGreaterThanOrEqual(before - 1);
-  });
-
-  it("threads its own clock into the session runtimes it builds", async () => {
-    // SessionRuntimes stamps `stopped_at` from whatever clock it was built
-    // with. If bootstrapServer stopped passing its own `now` through, the
-    // runtimes would fall back to a real wall clock instead — silently
-    // diverging from every other clock this server reports on.
-    const { registry, runtimes } = server(424242);
-    await runtimes.startAutoStart();
-    await runtimes.stopAll();
-    expect(registry.status(registry.definitions()[0]?.session_id ?? "")?.stopped_at).toBe(424242);
   });
 });

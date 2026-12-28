@@ -6,27 +6,29 @@
 import { useState } from "react";
 import type { RecordingEntryView } from "../../api/types";
 import { ansiToSegments } from "../../utils/ansiToHtml";
+import { formatElapsed } from "./replayTime";
 
 interface ScreenPreviewProps {
   entry: RecordingEntryView | null;
+  origin: number | null;
   index: number;
 }
 
-export function ScreenPreview({ entry, index }: ScreenPreviewProps) {
+export function ScreenPreview({ origin, entry, index }: ScreenPreviewProps) {
   const [rendered, setRendered] = useState(true);
 
   if (!entry) {
     return <div style={{ color: "var(--text-secondary)", fontFamily: "var(--font-sans)" }}>No entries loaded.</div>;
   }
 
-  const ts = entry.ts != null ? formatTime(entry.ts) : "—";
+  const elapsed = formatElapsed(entry.ts, origin);
   const screen = entry.screen || "(no screen data)";
 
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
         <span className="screen-caption" style={{ marginBottom: 0 }}>
-          Screen snapshot at event #{index + 1} ({ts})
+          Screen snapshot at event #{index + 1} ({elapsed} elapsed)
         </span>
         <div className="flex-spacer" />
         <div style={{ display: "flex", gap: 2 }}>
@@ -79,11 +81,4 @@ function parseInlineStyle(css: string): React.CSSProperties {
     }
   }
   return style;
-}
-
-function formatTime(ts: number): string {
-  const h = Math.floor(ts / 3600);
-  const m = Math.floor((ts % 3600) / 60);
-  const s = Math.floor(ts % 60);
-  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }

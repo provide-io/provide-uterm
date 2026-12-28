@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -28,6 +30,15 @@ def test_api_sessions_list(client):
     response = client.get("/api/sessions")
     assert response.status_code == 200
     assert isinstance(response.json(), list)
+
+
+def test_health_reports_pam_user_for_capture_configs_without_an_owner_setting() -> None:
+    from provide.uterm.server.routes.health import server_features
+
+    pam = SimpleNamespace(mode="capture", capture_socket_mode=0o600)
+    features = server_features(SimpleNamespace(pam=pam))
+    assert "sessions.capture.owner.pam_user" in features
+    assert "sessions.capture.owner.hook" not in features
 
 
 def test_api_health_route(client):

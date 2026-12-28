@@ -66,7 +66,7 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> An
     token has run out since it was looked at is somebody without a role.
     """
     principal = await _auth_mod._decode_jwt_principal(request, config)
-    if principal is None and config.jwt.mode == "jwt":  # ty:ignore[unresolved-attribute]
+    if principal is None and config.jwt.mode == "jwt":  # ty:ignore[missing-attribute]
         return _NOBODY
     return principal
 
@@ -160,13 +160,13 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
     path = path_of(request)
 
     # Every route that changes something takes the cookie somebody signed in with.
-    url = str(request.url)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    url = str(request.url)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
     if changes_state(str(getattr(request, "method", "GET"))) and is_cross_site(request, url):
         return json_response({"error": "cross_site_blocked"}, status=403)
 
     # Public routes (no auth).
     if path == "/api/health":
-        return json_response({"ok": True, "service": "provide-uterm-cloudflare", "environment": config.environment})  # ty:ignore[unresolved-attribute]
+        return json_response({"ok": True, "service": "provide-uterm-cloudflare", "environment": config.environment})  # ty:ignore[missing-attribute]
     if path.startswith("/api/lifecycle/"):
         auth_error = await _require_jwt(request, config)
         if auth_error is not None:
@@ -230,13 +230,13 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
                 cookie = _share_token_cookie_header(request, sid, token)
                 if cookie is not None:
                     headers["Set-Cookie"] = cookie
-                return Response(None, status=302, headers=headers)  # ty:ignore[call-non-callable]
+                return Response(None, status=302, headers=headers)  # ty:ignore[not-callable]
             share_context = await _resolve_share_context(request, env, sid, config)
             if share_context is None:
                 return json_response({"error": "not_found", "session_id": sid}, status=404)
             page, _share_role = share_context
             target = f"/app/{page}/{quote(sid)}"
-            return Response(None, status=302, headers={"location": target})  # ty:ignore[call-non-callable]
+            return Response(None, status=302, headers={"location": target})  # ty:ignore[not-callable]
 
         share_context = await _resolve_share_context(request, env, str(spa[1]["session_id"]), config)
         if share_context is not None:
@@ -296,7 +296,7 @@ async def _api_tunnels(request: object, env: object, config: CloudflareConfig) -
             from api._tunnel_api import handle_tunnels
 
     principal = await _decode_jwt_principal(request, config)
-    return await handle_tunnels(request, env, principal, usual_ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[unresolved-attribute]
+    return await handle_tunnels(request, env, principal, usual_ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[missing-attribute]
 
 
 async def _api_tunnel_revoke(request: object, env: object, config: CloudflareConfig, tunnel_id: str) -> Response:
@@ -322,14 +322,14 @@ async def _api_tunnel_rotate(request: object, env: object, config: CloudflareCon
             from api._tunnel_api import handle_tunnel_rotate_tokens
 
     principal = await _decode_jwt_principal(request, config)
-    return await handle_tunnel_rotate_tokens(request, env, tunnel_id, principal, ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[unresolved-attribute]
+    return await handle_tunnel_rotate_tokens(request, env, tunnel_id, principal, ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[missing-attribute]
 
 
 async def _api_pam_events(request: object, env: object, config: CloudflareConfig) -> Response:
     try:
         from provide.uterm.cloudflare.api._pam import handle_pam_event
     except ImportError:  # pragma: no cover
-        from api._pam import handle_pam_event  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
+        from api._pam import handle_pam_event  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
 
     return await handle_pam_event(request, env, await _decode_jwt_principal(request, config))
 

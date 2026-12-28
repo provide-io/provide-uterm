@@ -13,7 +13,7 @@
 
 import { parseWsUrl } from "../connectors/index.ts";
 import { assertConnectorTargetAllowed, EgressBlockedError, type Resolver } from "../egress/index.ts";
-import { bracketsAreValid, netlocOf, pyStr } from "../pycompat/index.ts";
+import { bracketsAreValid, netlocOf } from "../pycompat/index.ts";
 
 /** How strictly targets are judged. */
 export interface SessionEgressPolicy {
@@ -27,7 +27,7 @@ function websocketHost(url: unknown): string {
   if (url === undefined || url === null) {
     throw new EgressBlockedError("websocket connector requires connector_config.url");
   }
-  const text = pyStr(url);
+  const text = String(url);
   if (!bracketsAreValid(netlocOf(text))) {
     throw new EgressBlockedError("websocket connector_config.url is not a valid URL");
   }
@@ -38,7 +38,11 @@ function websocketHost(url: unknown): string {
   if (host === "") {
     throw new EgressBlockedError("websocket connector_config.url must include a host");
   }
-  return host;
+  // Check the same URL and hostname the live connector will dial.
+  if (!URL.canParse(text)) {
+    throw new EgressBlockedError("websocket connector_config.url is not a valid URL");
+  }
+  return new URL(text).hostname.replace(/^\[|\]$/g, "");
 }
 
 /** The host a connector is pointed at, or nothing for one that dials nobody. */
@@ -52,7 +56,7 @@ function targetHost(connectorType: string, config: Readonly<Record<string, unkno
   if (connectorType === "ssh" && (config.client_key_path ?? null) !== null) {
     throw new EgressBlockedError("ssh connector_config.client_key_path is not supported");
   }
-  return (config.host ?? null) === null ? undefined : pyStr(config.host);
+  return (config.host ?? null) === null ? undefined : String(config.host);
 }
 
 /**

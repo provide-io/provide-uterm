@@ -11,6 +11,7 @@ import json
 import subprocess  # nosec
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 ALLOWED_LICENSES: frozenset[str] = frozenset(
     {
@@ -76,10 +77,36 @@ DEV_ONLY_SKIP: frozenset[str] = frozenset(
 )
 
 
-def _get_installed_licenses() -> list[dict[str, str]]:
+Package = TypedDict(
+    "Package",
+    {
+        "Name": str,
+        "Version": str,
+        "License-Expression": str,
+        "License-Classifier": str,
+        "License-Metadata": str,
+    },
+)
+
+
+def _declared_license(pkg: Package) -> str:
+    """Preserve pip-licenses 5's mixed-source precedence.
+
+    Version 6 joins all sources, including full license texts. Prefer the SPDX
+    expression, then classifiers, then free-form metadata. Keep expressions and
+    classifier lists intact so an allowed substring cannot hide a violation.
+    """
+    if pkg["License-Expression"] != "UNKNOWN":
+        return pkg["License-Expression"]
+    if pkg["License-Classifier"] != "UNKNOWN":
+        return pkg["License-Classifier"]
+    return pkg["License-Metadata"]
+
+
+def _get_installed_licenses() -> list[Package]:
     pip_licenses = Path(sys.executable).parent / "pip-licenses"
     result = subprocess.run(
-        [str(pip_licenses), "--format=json"],
+        [str(pip_licenses), "--format=json", "--from=all"],
         capture_output=True,
         text=True,
     )
@@ -96,7 +123,7 @@ def main() -> int:
 
     for pkg in packages:
         name = pkg["Name"]
-        license_str = pkg["License"]
+        license_str = _declared_license(pkg)
         if name in DEV_ONLY_SKIP:
             skipped.append(name)
             continue

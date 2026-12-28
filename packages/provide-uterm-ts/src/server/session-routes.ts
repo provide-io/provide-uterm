@@ -15,7 +15,14 @@ import { SESSION_LIFECYCLES } from "../bridge/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { pyStr, pyStrip } from "../pycompat/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
+import {
+  type AppServices,
+  type FeatureRoute,
+  type RouteCall,
+  refusal,
+  type ServerFeature,
+  sharedRoute,
+} from "./feature.ts";
 import { INPUT_MODES } from "./hijack-routes.ts";
 import { QueryReader, validationFailure } from "./query-params.ts";
 import { finiteNumber, jsonObject } from "./request-body.ts";
@@ -33,6 +40,7 @@ import {
 } from "./session-access.ts";
 import { filterSessions, type SessionListQuery } from "./session-registry.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
+import { sessionUpdate } from "./session-update.ts";
 
 /** What a mode nobody defined is refused with. It names both permitted values. */
 export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
@@ -103,39 +111,6 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
     const status = await app.sessions.create({ ...body, tenant_id: principal.tenant_id });
     auditEvent(app, call, "session.create", status.session_id);
     return status;
-  });
-}
-
-async function update(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = await changeableSession(app, call, "session.control.update");
-  if (session instanceof Response) {
-    return session;
-  }
-  const body = await jsonObject(call.request);
-  if (body instanceof Response) {
-    return body;
-  }
-  const programs =
-    "connector_config" in body ? await programsRefused(app, call.principal, session.connector_type) : undefined;
-  const refused = programs ?? tenantNamed(body);
-  if (refused !== undefined) {
-    return refused;
-  }
-  const allowOwnerChange = "owner" in body;
-  if (allowOwnerChange && !(await app.hub.authorization.isAdmin(call.principal))) {
-    return refusal(403, "admin privileges required to reassign owner");
-  }
-  const { session_id: sessionId, owner: from } = session;
-  return answered(async () => {
-    try {
-      return await app.sessions.update(sessionId, body, { allowOwnerChange });
-    } finally {
-      // Also when something after it failed: the owner is the new one.
-      const to = app.registry.definition(sessionId)?.owner;
-      if (allowOwnerChange && to !== undefined && to !== from) {
-        auditEvent(app, call, "session.owner_change", sessionId, { from, to });
-      }
-    }
   });
 }
 
@@ -292,15 +267,22 @@ async function analyze(app: AppServices, call: RouteCall): Promise<Response> {
   return Response.json({ session_id: session.session_id, analysis });
 }
 
+/** Check the current permissions and change the session as one operation, even across a lookup. */
+function sessionWrite(capability: string, handle: FeatureRoute["handle"]): FeatureRoute {
+  return sharedRoute(capability, (app, call) =>
+    app.registry.write(call.params.session_id as string, () => handle(app, call)),
+  );
+}
+
 export const SESSIONS: ServerFeature = {
   routes: [
     sharedRoute("sessions.list", list),
     sharedRoute("sessions.get", get),
     sharedRoute("sessions.create", create),
-    sharedRoute("sessions.update", update),
+    sessionWrite("sessions.update", sessionUpdate),
     sharedRoute("sessions.delete", remove),
     sharedRoute("sessions.bulk_delete", bulkRemove),
-    sharedRoute("sessions.set_mode", setMode),
+    sessionWrite("sessions.set_mode", setMode),
     // Whoever may start a session may stop it, too.
     control("sessions.connect", "session.control.connect", (app, id) => app.sessions.start(id)),
     control("sessions.disconnect", "session.control.connect", (app, id) => app.sessions.stop(id)),

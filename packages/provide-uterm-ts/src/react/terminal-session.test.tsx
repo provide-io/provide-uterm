@@ -7,7 +7,7 @@
 // they pay for a DOM.
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
 import { type Session, type SessionSocket, statusLabel, TerminalSession, useSession } from "./index.ts";
@@ -64,13 +64,21 @@ function fakeSocket(): SessionSocket & {
  * and every assertion after would be about the past.
  */
 function renderSession(socket: SessionSocket, viewerId?: string) {
-  let session: Session | undefined;
-  function Harness(): null {
-    session = useSession({ connect: () => socket, ...(viewerId === undefined ? {} : { viewerId }) });
-    return null;
-  }
-  const view = render(<Harness />);
-  return { view, session: () => session as Session };
+  const view = renderHook(() => useSession({ connect: () => socket, viewerId }));
+  return { view, session: () => view.result.current };
+}
+
+function SessionView({
+  socket,
+  viewerId,
+  title,
+}: {
+  socket: SessionSocket;
+  viewerId?: string | undefined;
+  title?: string;
+}) {
+  const session = useSession({ connect: () => socket, viewerId });
+  return <TerminalSession session={session} title={title} />;
 }
 
 describe("driving a session from a socket", () => {
@@ -210,11 +218,7 @@ describe("what a session looks like", () => {
   /** A session view rendered over a socket the test drives. */
   function renderView(viewerId?: string) {
     const socket = fakeSocket();
-    function App(): React.JSX.Element {
-      const session = useSession({ connect: () => socket, ...(viewerId === undefined ? {} : { viewerId }) });
-      return <TerminalSession session={session} title="a shell" />;
-    }
-    const view = render(<App />);
+    const view = render(<SessionView socket={socket} viewerId={viewerId} title="a shell" />);
     return { socket, view };
   }
 
@@ -356,10 +360,7 @@ describe("what a session looks like", () => {
 
   it("renders without a title", () => {
     const socket = fakeSocket();
-    function App(): React.JSX.Element {
-      return <TerminalSession session={useSession({ connect: () => socket })} />;
-    }
-    render(<App />);
+    render(<SessionView socket={socket} />);
     expect(screen.getByLabelText("terminal session")).toBeTruthy();
     expect(screen.queryByRole("heading")).toBeNull();
   });

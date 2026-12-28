@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.config import default_server_config
 
 
@@ -43,3 +44,14 @@ def test_default_server_config_session_tags_exact() -> None:
     assert session.tags == ["shell", "reference"], (
         f"Default session tags must be ['shell', 'reference'], got {session.tags!r}"
     )
+
+
+def test_capture_and_retention_defaults() -> None:
+    config = default_server_config()
+    assert config.pam.mode == TerminalDefaults.PAM_MODE
+    assert config.pam.auto_session_command == TerminalDefaults.PAM_AUTO_SESSION_COMMAND
+    assert config.pam.capture_owner == TerminalDefaults.PAM_CAPTURE_OWNER
+    assert config.pam.capture_owner_hook_timeout_s == TerminalDefaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S
+    assert config.pam.capture_socket_mode == TerminalDefaults.OWNER_ONLY_CAPTURE_SOCKET_MODE
+    assert config.session_persistence.previous_keep_days == TerminalDefaults.PREVIOUS_KEEP_DAYS
+    assert config.session_persistence.previous_scrollback_lines == TerminalDefaults.PREVIOUS_SCROLLBACK_LINES

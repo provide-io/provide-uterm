@@ -11,6 +11,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -489,11 +491,23 @@ func TestCaptureConnectorInputFrameEmptyPayloadWithdrawsPath(t *testing.T) {
 	c := startedPamCaptureConn(t)
 	c.mu.Lock()
 	c.stdinSocketPath = "/run/old.stdin.sock"
+	writer, reader := net.Pipe()
+	t.Cleanup(func() { _ = reader.Close() })
+	if err := reader.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	c.stdinWriter = writer
 	c.mu.Unlock()
 	c.capture.enqueue(CaptureFrame{Channel: ChannelInput, Data: []byte{}, PeerPid: 1234})
 	c.PollMessages()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.stdinWriter != nil {
+		t.Fatal("withdrawal kept the previous writer")
+	}
+	if _, err := reader.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("withdrawn writer still open: %v", err)
+	}
 	if c.stdinSocketPath != "" {
 		t.Fatalf("stdinSocketPath = %q, want empty (withdrawn)", c.stdinSocketPath)
 	}
@@ -612,5 +626,23 @@ func TestCaptureSharedInputVectors(t *testing.T) {
 				t.Fatalf("ParseInputPath = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestCaptureProcessTree(t *testing.T) {
+	if _, ok := loginPidFromSessionID("pam-user-capture-999999999999999999999-10"); ok {
+		t.Fatal("accepted overflowing pid")
+	}
+	// The processgroup parser discards the command name before handing us these fields.
+	for _, tc := range []struct {
+		stat  string
+		found bool
+	}{
+		{"S 25", true}, {"S", false}, {"S ?", false}, {"S 1", false}, {"S 41", false},
+	} {
+		fakeProc(t, map[int]string{25: "S 10", 41: tc.stat})
+		if got := isDescendantOf(41, 10); got != tc.found {
+			t.Errorf("stat %q: got %t, want %t", tc.stat, got, tc.found)
+		}
 	}
 }

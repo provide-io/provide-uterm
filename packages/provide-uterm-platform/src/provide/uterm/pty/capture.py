@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 
 from provide.uterm.pty.socket_utils import bind_with_mode, validate_socket_path
 
@@ -116,8 +117,8 @@ _MAX_FRAME_BYTES = 16 * 1024 * 1024  # 16 MiB
 # (the shim, a session supervisor) run as another: the group comes from a
 # setgid directory, so nothing here chowns. No other mode is accepted, since a
 # world bit would hand the terminal to every local user.
-OWNER_ONLY_SOCKET_MODE = 0o600
-OWNER_AND_GROUP_SOCKET_MODE = 0o660
+OWNER_ONLY_SOCKET_MODE = TerminalDefaults.OWNER_ONLY_CAPTURE_SOCKET_MODE
+OWNER_AND_GROUP_SOCKET_MODE = TerminalDefaults.OWNER_AND_GROUP_CAPTURE_SOCKET_MODE
 _SOCKET_MODES = (OWNER_ONLY_SOCKET_MODE, OWNER_AND_GROUP_SOCKET_MODE)
 
 

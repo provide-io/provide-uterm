@@ -42,7 +42,8 @@ uv export --no-emit-workspace --format requirements-txt > "${REQUIREMENTS}"
 # The export is fully pinned, so `--no-deps` is accurate; `--disable-pip` stops
 # pip-audit building a throwaway virtualenv to resolve with, which it does even
 # for a pinned file and which fails where ensurepip cannot run.
-uvx pip-audit --desc --no-deps --disable-pip \
+source ci/pillow_audit_policy.sh
+audit_with_pillow_policy uvx pip-audit --desc --no-deps --disable-pip \
     --requirement "${REQUIREMENTS}" \
     --ignore-vuln PYSEC-2025-183 \
     --ignore-vuln CVE-2026-137940 \

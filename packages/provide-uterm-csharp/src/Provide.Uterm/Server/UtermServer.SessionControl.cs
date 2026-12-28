@@ -154,6 +154,7 @@ public sealed partial class UtermServer
         }
 
         var st = change();
+        if (st is null) return null;
         if (_hosted.TryGetValue(sessionId, out var hosted)) await hosted.TellAsync(connector => connector.SetMode(mode)).ConfigureAwait(false);
         await _deps.Hub.Router.SetInputModeAsync(sessionId, mode, ct).ConfigureAwait(false);
         return st;

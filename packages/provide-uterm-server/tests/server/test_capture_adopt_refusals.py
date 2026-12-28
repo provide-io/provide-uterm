@@ -87,6 +87,7 @@ class _Scan:
         for pid in (1, 9999):
             (self.directory / f"uterm-cap-{pid}.login").write_text("not json")
         assert await self.run() == (0, 3)
+        self.logger.info.assert_called_with("pam_capture_adopt_scan_complete adopted=%d skipped=%d", 0, 3)
 
 
 @pytest.fixture
@@ -137,7 +138,7 @@ async def test_a_record_that_goes_away_is_skipped(scan: _Scan, monkeypatch: pyte
     monkeypatch.setattr(capture_adopt, "_read_record", MagicMock(side_effect=FileNotFoundError))
     assert await scan.run() == (0, 1)
     scan.opened.assert_not_awaited()
-    assert scan.logger.warning.mock_calls == []
+    scan.logger.warning.assert_not_called()
     await scan.counts_one_and_goes_on()
 
 
@@ -375,9 +376,10 @@ async def test_a_login_whose_session_was_not_made_is_not_counted_as_adopted(
     assert await scan.run() == (1, 2)
 
 
-async def test_only_writing_is_what_others_may_not_do(scan: _Scan) -> None:
+async def test_read_and_execute_permissions_do_not_make_a_record_writable(scan: _Scan) -> None:
     scan.record.chmod(0o755)
     assert await scan.run() == (1, 0)
+    scan.opened.assert_awaited_once()
 
 
 async def test_one_bad_record_does_not_stop_the_rest(scan: _Scan) -> None:
