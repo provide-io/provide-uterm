@@ -278,7 +278,13 @@ def _typescript_route_violations(root: Path) -> list[str]:
     """Check shared operation names and the complete runtime-tested Node route list."""
     source = root / "packages/provide-uterm-ts/src"
     page = root / "docs/protocol/typescript.md"
-    registry = (source / "api-routes/routes.ts").read_text(encoding="utf-8")
+    registry_path = source / "api-routes/routes.ts"
+    access_path = source / "server/route-access.test.ts"
+    missing = [path for path in (registry_path, access_path, page) if not path.is_file()]
+    if missing:
+        return [f"{path}: missing Node route input" for path in missing]
+
+    registry = registry_path.read_text(encoding="utf-8")
     operations = re.findall(r'operation: "([^"]+)",\s*method: "([^"]+)",\s*template: "([^"]+)"', registry)
     routes = {f"{method} {path}": name for name, method, path in operations}
     if not routes or len(routes) != len(operations) or len(set(routes.values())) != len(routes):
@@ -287,7 +293,7 @@ def _typescript_route_violations(root: Path) -> list[str]:
     # The runtime tests compare these independent lists with app.routes, including
     # optional gateway routes, asset mounts and upgrades. Do not infer mounts from
     # the shared API alone. It excludes Node-specific handlers and WebSockets.
-    access = (source / "server/route-access.test.ts").read_text(encoding="utf-8")
+    access = access_path.read_text(encoding="utf-8")
     mounted: set[str] = set()
     for group in ("PUBLIC", "SHORT_LINK", "FILES", "GUARDED", "OF_GATEWAYS", "SOCKETS"):
         match = re.search(rf"^const {group}\s*=\s*\[([^\]]*)\];", access, re.MULTILINE)

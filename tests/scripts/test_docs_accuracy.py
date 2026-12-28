@@ -85,3 +85,18 @@ def test_route_drift(tmp_path: Path, change: str) -> None:
             }[change]
         )
     assert docs._typescript_route_violations(tmp_path)
+
+
+@pytest.mark.parametrize("missing", ["api-routes/routes.ts", "server/route-access.test.ts", "guide"])
+def test_missing_route_input_is_reported(tmp_path: Path, missing: str) -> None:
+    src = tmp_path / "packages/provide-uterm-ts/src"
+    paths = {
+        "api-routes/routes.ts": src / "api-routes/routes.ts",
+        "server/route-access.test.ts": src / "server/route-access.test.ts",
+        "guide": tmp_path / "docs/protocol/typescript.md",
+    }
+    for key, path in paths.items():
+        if key != missing:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+    assert docs._typescript_route_violations(tmp_path) == [f"{paths[missing]}: missing Node route input"]
