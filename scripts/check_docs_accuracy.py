@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+from urllib.parse import unquote
 
 from repo_paths import submodule_dirs
 
@@ -23,7 +25,7 @@ MIN_MUTATION_RE = re.compile(r"--min-mutation-score\s+100(?:\.0)?\b")
 TOOL_COUNT_SUFFIXES = frozenset({".md", ".py", ".go", ".ts", ".mjs", ".json"})
 
 #: Directory names never walked. Vendored trees, build output and caches make
-#: claims that are not this repo's to make, and `archive` holds documents whose
+#: claims that are not this repo's to make, and dated reports hold observations whose
 #: numbers are a record of what was true when they were written -- updating
 #: those to today's count would destroy the thing they exist to preserve.
 TOOL_COUNT_PRUNE = frozenset(
@@ -36,7 +38,6 @@ TOOL_COUNT_PRUNE = frozenset(
         ".venv",
         ".wrangler",
         "__pycache__",
-        "archive",
         "build",
         "coverage",
         "dist",
@@ -72,28 +73,37 @@ def _iter_markdown_files(root: Path) -> list[Path]:
     return sorted(set(files))
 
 
-def _slugify_heading(text: str) -> str:
-    lowered = text.strip().lower()
-    cleaned = re.sub(r"[^\w\s-]", "", lowered)
-    collapsed = re.sub(r"\s+", "-", cleaned)
-    collapsed = re.sub(r"-{2,}", "-", collapsed)
-    return collapsed.strip("-")
+def _visible_markdown(content: str) -> str:
+    """Ignore examples, including repeated and unclosed fences."""
+    visible = []
+    fence = ""
+    for line in content.splitlines():
+        if fence:
+            if re.fullmatch(re.escape(fence[0]) + "{" + str(len(fence)) + ",}", line.strip()):
+                fence = ""
+            continue
+        opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening.group(1)
+        else:
+            visible.append(line)
+    return "\n".join(visible)
 
 
 def _extract_anchors(content: str) -> set[str]:
     anchors: set[str] = set()
-    in_fence = False
-    for line in content.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
+    for line in _visible_markdown(content).splitlines():
         match = HEADING_RE.match(line)
         if match is None:
             continue
-        anchors.add(_slugify_heading(match.group(2)))
+        title = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", match.group(2))
+        base = re.sub(r"[^\w -]", "", title.strip().lower()).replace(" ", "-")
+        slug = base
+        suffix = 0
+        while slug in anchors:
+            suffix += 1
+            slug = f"{base}-{suffix}"
+        anchors.add(slug)
     return anchors
 
 
@@ -151,27 +161,7 @@ def _style_violations(path: Path, content: str) -> list[str]:
 
 def _link_violations(path: Path, content: str, anchor_map: dict[Path, set[str]]) -> list[str]:
     violations: list[str] = []
-    # Build a set of character offsets that fall inside code fences so we can
-    # skip links that appear in code blocks (e.g. f-strings, markdown examples).
-    fenced_ranges: list[tuple[int, int]] = []
-    in_fence = False
-    fence_start = 0
-    for line in content.splitlines(keepends=True):
-        stripped = line.lstrip()
-        if stripped.startswith(("```", "~~~")):
-            if in_fence:
-                fenced_ranges.append((fence_start, content.index(line, fence_start) + len(line)))
-                in_fence = False
-            else:
-                fence_start = content.index(line)
-                in_fence = True
-
-    def _in_fence(pos: int) -> bool:
-        return any(start <= pos < end for start, end in fenced_ranges)
-
-    for match in LINK_RE.finditer(content):
-        if _in_fence(match.start()):
-            continue
+    for match in LINK_RE.finditer(_visible_markdown(content)):
         link = match.group(1)
         if _is_external_link(link):
             continue
@@ -186,13 +176,14 @@ def _link_violations(path: Path, content: str, anchor_map: dict[Path, set[str]])
             raw_path, anchor = link.split("#", 1)
         else:
             raw_path = link
+        raw_path = unquote(raw_path)
         target_path = path if raw_path == "" else (path.parent / raw_path).resolve()
         if not target_path.exists():
             violations.append(f"{path}: missing link target {link}")
             continue
         if anchor:
             anchors = anchor_map.get(target_path, set())
-            if anchor not in anchors:
+            if unquote(anchor) not in anchors:
                 violations.append(f"{path}: missing anchor #{anchor} in {target_path}")
     return violations
 
@@ -277,6 +268,35 @@ def _tool_count_violations(root: Path) -> list[str]:
                     f"{path}:{line_no}: says {match.group(0)!r} but there are"
                     f" {total} @mcp.tool registrations ({breakdown})"
                 )
+    return violations
+
+
+def _typescript_route_violations(root: Path) -> list[str]:
+    """Compare the Node server's mounted operations and verbs to the matrix."""
+    source = root / "packages/provide-uterm-ts/src"
+    matrix = root / "docs/protocol-matrix.md"
+    app = (source / "server/app.ts").read_text(encoding="utf-8")
+    registry = (source / "api-routes/routes.ts").read_text(encoding="utf-8")
+    section = matrix.read_text(encoding="utf-8").partition("## TypeScript runtime status")[2].split("\n## ")[0]
+    declaration = re.search(r"SERVED_CAPABILITIES[^=]*=\s*\[([^]]+)\]", app)
+    if not declaration:
+        return [f"{matrix}: cannot locate SERVED_CAPABILITIES in app.ts"]
+    mounted = set(re.findall(r'"([^"]+)"', declaration[1]))
+    routes = {
+        name: f"{method} {path}"
+        for name, method, path in re.findall(
+            r'operation: "([^"]+)",\s*method: "([^"]+)",\s*template: "([^"]+)"', registry
+        )
+    }
+    rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \|", section, re.MULTILINE)
+    documented = dict(rows)
+    if not mounted or not rows or len(documented) != len(rows):
+        return [f"{matrix}: empty or duplicate TypeScript runtime entries"]
+    violations = []
+    for name in sorted(mounted | documented.keys()):
+        if name not in mounted or name not in routes or routes[name] != documented.get(name):
+            expected = routes.get(name, "missing route definition") if name in mounted else "unmounted"
+            violations.append(f"{matrix}: {name} expected {expected}, found {documented.get(name)}")
     return violations
 
 
@@ -413,7 +433,12 @@ def _architecture_diagram_violations(path: Path, content: str) -> list[str]:
 
 
 def check_docs(root: Path) -> list[str]:
-    markdown_files = _iter_markdown_files(root)
+    styled = {path.resolve() for path in _iter_markdown_files(root)}
+    markdown_files = set(styled)
+    if (root / ".git").exists():
+        # Avoid vendored documentation in virtual environments and node_modules.
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "*.md"], cwd=root, text=True)
+        markdown_files.update(root / name for name in tracked.split("\0") if name)
     anchor_map: dict[Path, set[str]] = {}
     contents: dict[Path, str] = {}
     for file_path in markdown_files:
@@ -424,10 +449,12 @@ def check_docs(root: Path) -> list[str]:
 
     violations: list[str] = []
     for resolved_path, content in contents.items():
-        violations.extend(_style_violations(resolved_path, content))
+        if resolved_path in styled:
+            violations.extend(_style_violations(resolved_path, content))
         violations.extend(_link_violations(resolved_path, content, anchor_map))
         violations.extend(_claim_violations(resolved_path, content))
         violations.extend(_architecture_diagram_violations(resolved_path, content))
+    violations.extend(_typescript_route_violations(root))
     violations.extend(_structural_claim_violations(root))
     violations.extend(_tool_count_violations(root))
     return sorted(violations)

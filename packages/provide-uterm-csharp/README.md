@@ -5,11 +5,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # provide-uterm-csharp
 
-C# port of the provide-uterm terminal session platform, wire-compatible with
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+C# port of the uterm terminal session platform, wire-compatible with
 the Python reference and aligned with the Go port's package map. Target
 framework: **.NET 10**.
 
 ## Compatibility contract
+
+This guide describes the current checkout. For a released build, check its tag.
+Compare [access controls and VNC](../../docs/security-language-parity.md)
+and [live conformance](../../conformance/live/README.md) across runtimes.
 
 Python remains the behavioral oracle. Wire formats and observable text
 transforms are proven with differential corpora (same goldens as Go under
@@ -66,13 +72,15 @@ CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
 
 ```bash
 cd packages/provide-uterm-csharp
-export DOTNET_ROOT="$(brew --prefix dotnet)/libexec"   # Homebrew layout
 make build-binaries
 ./bin/uterm --help
-./bin/uterm server --host 127.0.0.1 --port 8780
 ./bin/uterm-manager --help
-make quality-gate   # build + test + coverage floor + binaries
+./bin/uterm server --host 127.0.0.1 --port 27780
 ```
+
+Check `http://127.0.0.1:27780/api/health` in another terminal and stop the
+server with Ctrl+C. For MCP tooling, use the [Python client](../provide-uterm-client/README.md)
+or [Go binaries](../provide-uterm-go/README.md).
 
 ## Quality gate
 
@@ -84,7 +92,7 @@ Coverage excludes only pure Unicode/charset lookup tables (data-only),
 generated code and the native Unix PTY P/Invoke (`Pty/PtyTransport`,
 `Pty/NativeUnixPty`, whose remaining arms are libc failure returns) — see
 `ci/coverage_gate.py`. Everything else, including the live telnet/SSH/WebSocket
-transports, gateways, RFB client and MCP endpoint, is measured and covered by
+transports, gateways and RFB client, is measured and covered by
 loopback tests. The gate floor is `COVER_THRESHOLD=100.0` on Linux. The Windows
 job passes its own lower floor because the Unix-only lines in the denominator
 cannot run there (see `csharp-quality-windows` in `.github/workflows/ci.yml`).

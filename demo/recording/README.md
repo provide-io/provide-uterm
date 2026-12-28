@@ -67,3 +67,5 @@ MP4 files are generated locally.
 | `browser_trim.mp4` | Highlight clip (Python server UI) |
 | [terminal.cast](terminal.cast) | Library-level Python cast (matrix) |
 | [screenshots/](screenshots/) | Browser stills from full-stack demo |
+
+[All recordings](../README.md) · [Documentation](../../docs/README.md) · [Recorder](../../scripts/demos/record_recording.py)

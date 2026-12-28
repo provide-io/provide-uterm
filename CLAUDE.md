@@ -58,7 +58,7 @@ make quality-gate            # == bash ci/quality_checks.sh
 uv run python scripts/run_pytest_gate.py -q
 
 # Mutation testing (validates test quality, min score 100%)
-uv run python scripts/run_mutation_gate.py --changed-only
+uv run python scripts/run_mutation_gate.py --min-mutation-score 100 --changed-only
 
 # Linting & formatting
 uv run ruff check --fix
@@ -77,9 +77,9 @@ npm run lint:frontend
 # Playwright browser tests
 uv run pytest -m playwright
 
-# Docker (both backends)
-docker compose -f docker/docker-compose.yml up
-# FastAPI: localhost:27780, CF Worker: localhost:27788
+# Python, Go and C# smoke configurations on ports 27780 through 27782
+docker compose -f docker/docker-compose.yml up --build server server-go server-csharp
+# Worker setup is in packages/provide-uterm-cloudflare/README.md
 ```
 
 ## Architecture

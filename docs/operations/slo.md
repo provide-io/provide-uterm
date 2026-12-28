@@ -1,6 +1,6 @@
 # Service SLOs
 
-These SLO targets are the release baseline for hosted terminal control-plane deployments.
+Use these targets during [release review](../release-governance.md). The thresholds are operational policy. Configure monitoring separately.
 
 ## User-facing latency SLOs
 
@@ -34,8 +34,7 @@ These SLO targets are the release baseline for hosted terminal control-plane dep
 ## RC-captured baseline (v0.4.0-rc3)
 
 Live numbers measured against the reference server on the rc3 cut.
-Treat these as the current production-equivalent ceiling; later RCs
-that regress past them need an explicit waiver.
+These are historical reference values. Capture a new baseline for each release and deployment.
 
 | Probe | p95 | p99 | Source |
 |---|---|---|---|
@@ -53,7 +52,7 @@ before landing.
 
 Page on-call when *any* of these fire in production for >5 min:
 
-- Browser WS connect p95 > 500 ms (≈ 20× current baseline; symptom
+- Browser WS connect p95 > 500 ms (≈ 20× historical baseline; symptom
   of uvicorn/asgi backpressure or DNS issues upstream).
 - Browser WS hello p95 > 100 ms (≈ 30× baseline; symptom of TermHub
   state-machine contention or a slow consumer holding the bridge lock).
@@ -65,7 +64,7 @@ Page on-call when *any* of these fire in production for >5 min:
   actively scanning the WS surface from a disallowed origin — could
   be a stale tab or a real probe).
 - HTTP 5xx rate > 0.1% over a 5-min window.
-- Rollback drill in staging fails (run nightly via cron; alert on
+- Rollback drill in staging fails (schedule this separately; alert on
   non-zero exit code).
 
 Each alert should link to the relevant section in
@@ -73,24 +72,26 @@ Each alert should link to the relevant section in
 
 ## How to refresh
 
-Run the probes locally against a live `uterm server`:
+Use an isolated, loopback-only test server with a disposable session.
+The [load probe](../../scripts/load_profile.py) and [restart drill](../../scripts/rollback_drill.py)
+send trusted headers when given `--principal`. The default example server
+uses `dev_token` and will not accept those headers as authentication.
+Use a dedicated header-auth lab with the default header names. Never expose
+an endpoint that trusts caller-supplied identity headers publicly.
+
+Set `BASE_URL` and `SESSION_ID` to the lab URL and disposable session.
+Check `/readyz` first. The second command restarts the session.
 
 ```bash
-uv run uterm server --config scripts/uterm-server.example.toml &
-SERVER_PID=$!
-trap 'kill $SERVER_PID' EXIT
-
-# Wait for /api/health = 200, then:
 uv run python scripts/load_profile.py \
-  --base-url http://127.0.0.1:8780 \
-  --worker-id provide-shell --concurrency 5 --rounds 5
+  --base-url "$BASE_URL" --worker-id "$SESSION_ID" \
+  --principal probe --role admin --concurrency 5 --rounds 5
 
 uv run python scripts/rollback_drill.py \
-  --base-url http://127.0.0.1:8780 \
-  --session-id provide-shell \
-  --out-dir artifacts/rollback-drill
+  --base-url "$BASE_URL" --session-id "$SESSION_ID" \
+  --principal probe --role admin --out-dir artifacts/rollback-drill
 ```
 
-Append the output to `artifacts/load-profile/` and
-`artifacts/rollback-drill/` respectively. Compare against the table
-above; document any regression in the RC review.
+Save the load probe output alongside the drill artifacts for review.
+Compare the same metrics across runs. A fast hello alone does not
+establish snapshot delivery or command round-trip latency.

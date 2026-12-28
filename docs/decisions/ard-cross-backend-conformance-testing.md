@@ -15,7 +15,7 @@ FastAPI and Cloudflare both expose provide-uterm session APIs, browser flows, an
 The drift happens for predictable reasons:
 
 - The implementations are split across different runtimes and storage models.
-- Some behaviors are intentionally different, such as FastAPI WebSocket hijack control versus Cloudflare REST-only hijack control.
+- The [backend matrix](../cloudflare-divergence-matrix.md) distinguishes shared WebSocket controls from backend-specific features such as the FastAPI VNC relay.
 - Backend-specific tests tend to validate each implementation in isolation instead of asserting the same user-visible contract.
 - Shared behavior is described in docs like `docs/protocol-matrix.md`, but the docs are not executable and do not stop regressions.
 
@@ -132,12 +132,13 @@ Start with the highest-risk sequences:
 
 ### 4. Assert backend-specific differences explicitly
 
-The suite should not hide intentional differences. For example:
+Check shared behavior first. Both FastAPI and the Cloudflare Worker advertise
+`hello.hijack_control` as `ws` and handle `hijack_request`, `hijack_release`
+and `hijack_step`.
 
-- FastAPI supports WebSocket hijack control.
-- Cloudflare rejects WS hijack frames and requires REST hijack routes.
-
-Those differences should be encoded as expected outcomes, not treated as failures.
+For a deliberate difference, check the [browser VNC relay](../../README.md#remote-desktops-over-vnc).
+FastAPI mounts it. The Worker has no corresponding route. Record each expected
+outcome in the scenario so a regression in either direction is visible.
 
 ### 5. Run conformance in CI
 

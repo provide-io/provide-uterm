@@ -1,6 +1,6 @@
 # Hijack Protocol Matrix
 
-This matrix defines the backend capability contract consumed by `hijack.js`.
+Use this matrix with the [architecture overview](ARCHITECTURE.md) and [browser client](../packages/provide-uterm-frontend/src/session-element.ts).
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 and the `Y`/`N` qualifiers are defined once in
@@ -13,25 +13,28 @@ the scope/de-scope source of truth for multi-language security parity.
 
 ## TypeScript runtime status
 
-`packages/provide-uterm-ts` is a high-coverage `partial` runtime port, not a
-served backend and not yet a third backend column for this matrix. The served
-server backends are Python (FastAPI), Go, C#, and Cloudflare. Completed
-protocol, policy, hub, connector, gateway, authentication, and configuration
-libraries are tested as libraries; only these four shared HTTP capabilities
-are currently integrated into its running Node server:
+The [Node server](../packages/provide-uterm-ts/src/server/app.ts) is a
+`partial` backend. Its `SERVED_CAPABILITIES` list and
+[route tests](../packages/provide-uterm-ts/src/server/app.test.ts) identify
+eight mounted [shared HTTP routes](../packages/provide-uterm/src/provide/uterm/api_routes.py).
 
 | Capability | TypeScript route |
 |---|---|
 | `sessions.list` | `GET /api/sessions` |
 | `sessions.get` | `GET /api/sessions/{session_id}` |
+| `sessions.update` | `PATCH /api/sessions/{session_id}` |
 | `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
 | `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
+| `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
+| `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
+| `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
 
-The Node server also exposes health/liveness/readiness probes and REST hijack
-lease actions, but it does not yet serve browser or worker WebSockets, the
-complete session lifecycle, the hijack events poll, or every shared HTTP
-route. Consequently it must not be read as supporting the FastAPI or
-Cloudflare columns below.
+The server separately mounts `/api/health`, `/healthz`, `/readyz`,
+`POST /api/sessions/{session_id}/viewers/revoke`,
+`POST /worker/{id}/input_mode` and the [REST lease actions](../packages/provide-uterm-ts/src/server/hijack-routes.ts)
+(acquire, heartbeat, snapshot, send, step and release). Browser and worker
+WebSockets, the full session lifecycle and the hijack events poll remain
+outside this set. See the [TypeScript roadmap](roadmap/typescript-port-roadmap.md).
 
 Before TypeScript joins the Python/Go/C# multi-backend Playwright matrix, it
 must serve authenticated `/ws/worker/{worker_id}/term` and
@@ -106,16 +109,8 @@ advertise live fan-out until the Node server mounts the route module.
 
 ## Hijack control
 
-This table recorded a Cloudflare divergence that had stopped being true: it
-advertised `hijack_control=rest` and a `use_rest_hijack_api` refusal for the
-three WS hijack frames. The Worker emits `"ws"` from all three of its hello
-paths and serves all three frames, and that refusal code exists nowhere in the
-tree — the doc was its only occurrence. Pinned now by
-`packages/provide-uterm-cloudflare/tests/test_edge_divergence_matrix.py`, so the
-next drift fails a test rather than sitting here. `mcp_supported` and
-`vnc_supported` are *omitted* from the Worker's hello rather than sent as
-`false`; the frame schema defaults them to `false` for a consumer that reads
-them positionally.
+Both backends advertise WebSocket lease controls. Treat missing MCP or
+VNC flags as unsupported. See the [Worker regression tests](../packages/provide-uterm-cloudflare/tests/test_edge_divergence_matrix.py).
 
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
@@ -137,16 +132,16 @@ them positionally.
 
 ## Session resumption
 
-Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; always enabled on the CF backend (SQLite-backed).
+The [FastAPI application](../packages/provide-uterm-server/src/provide/uterm/server/app/factory_impl.py) supplies a control-plane resume store to TermHub. A standalone hub can omit it. Cloudflare enables browser resume by default. See [hibernation and resume](operations/cf-hibernate-resume-ux.md).
 
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
-| `hello.resume_supported` | `true` when store configured, else absent | `true` always |
+| `hello.resume_supported` | `true` when a store is configured, otherwise `false` | follows `RESUME_ENABLED` for browsers (default `true`) |
 | `hello.resume_token` | opaque token (256-bit, urlsafe) | opaque token (256-bit, urlsafe) |
 | `hello.resumed` | `true` on successful resume | `true` on successful resume |
-| WS frame `{"type":"resume","token":"…"}` | served (first message after connect) | served (any browser message) |
-| Token TTL | configurable via `resume_ttl_s` (default 300s) | configurable via `resume_ttl_s` (default 300s) |
-| Token storage | `InMemoryResumeStore` (default) or pluggable | DO SQLite `resume_tokens` table |
+| WS frame `{"type":"resume","token":"…"}` | served (send first on reconnect) | served (any browser message) |
+| Token TTL | `resume_ttl_s` (default 300s) | `RESUME_TTL_S` (default 300s, minimum 30s) |
+| Token storage | `ControlPlaneResumeStore` in the application, pluggable on the hub | DO SQLite `resume_tokens` table |
 | Token lifetime after disconnect | preserved until TTL | preserved until TTL |
 | Invalid/expired token behavior | silently ignored, fresh session stands | silently ignored, fresh session stands |
 | Hijack ownership recovery | yes, if lease still active and no new owner | yes, if lease still active and no new owner |
@@ -159,9 +154,9 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
 - Unsupported WS control paths must degrade to REST when `hijack_control=rest`.
 - If `hello.resume_supported` is `true` and a stored token exists, the client must send `{"type":"resume","token":"…"}` as its first message after connect.
 - The client must update its stored token on every hello (initial and resumed) — tokens are rotated on each resume.
-- FastAPI resume tokens are opaque session handles. By default they restore the
-  prior browser role from the token; consumers that need identity-aware resume
-  checks must provide `on_resume` validation when constructing `TermHub`.
+- FastAPI [limits the resumed role](../packages/provide-uterm-server/src/provide/uterm/server/bridge/routes/browser_handlers.py)
+  to the permissions of the current connection. The application also checks
+  for a missing or recreated session before accepting a resume.
 
 ### Transport close (client side)
 
@@ -258,13 +253,15 @@ and pinned as row 11 of
 
 ### HTTP inspection (channel 0x03)
 
+See [Inspect](inspect.md) for examples and the [proxy encoder](../packages/provide-uterm-server/src/provide/uterm/tunnel/http_proxy.py) for body classification. Empty bodies report size only.
+
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
 | Channel 0x03 broadcast | `hub.broadcast()` + `hub.append_event()` | `runtime.broadcast_worker_frame()` |
 | HTTP req/res JSON | Parsed, tagged `_channel: "http"`, broadcast to browsers | same |
 | Invalid JSON handling | Logged as warning, dropped | same |
-| Body < 256KB | Included as `body_b64` (base64) | same (agent-side encoding) |
-| Body > 256KB | `body_truncated: true`, no `body_b64` | same |
+| Nonempty nonbinary body up to 256 KiB | Included as `body_b64` (base64) | same (agent-side encoding) |
+| Nonbinary body over 256 KiB | `body_truncated: true`, no `body_b64` | same |
 | Binary content | `body_binary: true`, no `body_b64` | same |
 | Inspect view | `/app/inspect/{id}` — live request list + detail | same |
 
@@ -374,6 +371,8 @@ so read and type into the terminal.
 - C# has no capture connector.
 
 ### Capture sessions across a restart
+
+Previous-session screens and timestamped recordings have separate storage settings. See [recording data handling](operations/recording-data-handling.md) and [store parity](operations/recording-store-parity.md).
 
 `[session_persistence]` (Python and Go; TypeScript and C# accept and bound the
 keys, with the same refusals, and keep nothing). A PAM capture session, one
@@ -550,7 +549,7 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|
 | `GET /api/health` | served (no auth) | served (no auth) |
-| Response: `status` | `"ok"` or `"unavailable"` | `"ok"` (via `ok: true`) |
+| Response: `status` | `"ok"` or `"unavailable"` | omitted, check `ok: true` |
 | Response: `version` | package version string | not included |
 | Response: `uptime_s` | seconds since server start | not included |
 | Response: `active_sessions` | count from session registry | not included |
@@ -567,7 +566,7 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 | Content-Security-Policy | strict: full CSP; dev: not set | same |
 | Strict-Transport-Security | strict: `max-age=63072000; includeSubDomains`; dev: not set | same |
 | X-Frame-Options | strict: `DENY`; dev: not set | same |
-| X-Content-Type-Options | always `nosniff` | same |
+| X-Content-Type-Options | `nosniff` by default | same |
 | Referrer-Policy | strict: `strict-origin-when-cross-origin`; dev: not set | same |
 | Permissions-Policy | strict: `camera=(), microphone=(), geolocation=()`; dev: not set | same |
 | Per-header override | config field (None=default, ""=suppress, "value"=custom) | env var (same semantics) |
@@ -575,6 +574,8 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 | WebSocket 101 bypass | headers not applied to WS upgrades | same |
 
 ## DeckMux (collaborative presence)
+
+Compare the [core presence service](../packages/provide-uterm/src/provide/uterm/deckmux/_service.py) with the [Worker message relay](../packages/provide-uterm-cloudflare/src/provide/uterm/cloudflare/api/ws_routes.py). A presence message alone does not establish a lease.
 
 Real-time collaborative presence for terminal sessions. Enabled per session with `presence: true`.
 
@@ -584,10 +585,10 @@ Real-time collaborative presence for terminal sessions. Enabled per session with
 | `presence_update` relay | TermHub broadcast | DO broadcast |
 | `presence_sync` on join | sent from hub mixin | sent from DO |
 | `presence_leave` on disconnect | sent from hub mixin | sent from DO |
-| `control_request` / `control_transfer` | via hijack lease system | via DO lease state |
-| Auto-transfer (idle owner) | background check in hub | event-driven in DO |
-| Keystroke queue | in-memory buffer | in-memory buffer |
-| Hibernation recovery | N/A (always running) | ephemeral re-announce |
+| `control_request` / `control_transfer` | DeckMux handover notifications | relays requests to the current browser lease owner |
+| Auto-transfer (idle owner) | core transfer helper only | no automatic handoff in the relay |
+| Keystroke queue | in-memory display queue | relayed to other browsers |
+| Hibernation recovery | N/A (process lifecycle) | ephemeral re-announce |
 | Identity (JWT users) | from principal claims | from JWT claims |
 | Identity (anonymous) | deterministic adjective+animal | same |
 | Edge indicators | frontend-only | same |
@@ -606,16 +607,10 @@ Real-time collaborative presence for terminal sessions. Enabled per session with
 | Server -> Browser | `control_transfer` | `from_user_id`, `to_user_id`, `reason`, `queued_keys` |
 | Server -> Browser | `auto_transfer_warning` | `seconds_remaining` |
 
-These are the seven message types defined in
-`packages/provide-uterm/src/provide/uterm/deckmux/_protocol.py`. Control is
-*requested* via a `control_request` and *granted* via a single
-`control_transfer` whose `reason` is one of `handover`, `auto_idle`,
-`admin_takeover`, or `lease_expired`; there are no separate
-handover/deny/notification/denied message types — those flows are handled by the
-hijack lease system. `auto_transfer_warning` is the only idle-warning
-Server -> Browser message.
-
-All messages use the existing control channel (DLE+STX JSON framing). 200ms client-side debounce on presence updates. The deckmux module is part of the `provide-uterm` core package.
+The [protocol helpers](../packages/provide-uterm/src/provide/uterm/deckmux/_protocol.py)
+define seven message names. `presence_update` travels in both directions.
+A message definition does not guarantee that both backends emit it.
+Use the [lease controls](#hijack-control) for exclusive terminal input.
 
 ## Accuracy note
 

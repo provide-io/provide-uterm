@@ -24,7 +24,7 @@ let the receiver distinguish literal terminal bytes from structured events.
 - **DLE** (`0x10`) is the escape character.
 - **Data**: Raw terminal bytes have their `DLE` bytes doubled (`0x10 0x10`) to escape them.
 - **Control Frames**: Encoded as `DLE STX [8-hex length] : [JSON]`.
-- **Discipline**: Non-terminal WebSocket payloads must be sent through the public framing helpers. CI runs `scripts/check_bare_json_ws_sends.py` to catch bare JSON sends on terminal/control WebSocket paths.
+- **Discipline**: Non-terminal WebSocket payloads must be sent through the public framing helpers. The [static framing check](TESTING.md#static-protocol-checks) catches bare JSON sends on terminal/control WebSocket paths.
 
 The length counts UTF-8 bytes. The receiver uses it to find the end of the
 JSON payload, even if the message spans multiple reads.
@@ -46,87 +46,83 @@ sequenceDiagram
 
 ---
 
-## 3. Package Ecosystem
+## 3. Package ecosystem
 
-| Package | Purpose | Key Technologies | Architectural Role |
-| :--- | :--- | :--- | :--- |
-| **`provide-uterm`** (Core) | Shared terminal primitives and ANSI processing. | Python 3.11+, `pyte`, `aiosqlite`. | The **"Brain"**. Implements screen state, ANSI decoding, and the `DeckMux` collaboration logic. |
-| **`provide-uterm-server`** | The orchestration hub (**TermHub**). | FastAPI, `uvicorn`, `websockets`. | The **Reference Hub**. Orchestrates sessions, manages RBAC/Leases, and provides the reference self-hosted backend. |
-| **`provide-uterm-cloudflare`** | Serverless Edge backend. | Cloudflare Workers, Durable Objects (DO). | The **Edge Hub**. Provides a distributed version of TermHub with each session isolated in a Durable Object. |
-| **`provide-uterm-client`** | Programmatic access and AI tools. | `httpx`, `mcp`. | The **Interface Layer**. Provides the Python SDK and MCP tools for AI agents. |
-| **`provide-uterm-platform`** | Host-side interaction (PTY/Agent). | Local PTYs, PAM auth. | The **Agent Tier**. Manages local process lifecycle and bridges real PTYs to the virtual control plane. |
-| **`provide-uterm-frontend`** | Browser-based terminal UI. | TypeScript, `xterm.js`, Vanilla CSS. | The **User Interface**. Implements the `DeckMux` UI and terminal rendering. |
-| **`provide-uterm-annotation`** | Streaming secret detection + redaction. | Python, regex pattern sets. | The **Redaction Tier**. Detects and redacts credentials/secrets in terminal streams (boundary-aware streaming), enforced at 100% coverage with its own CI job. |
-| **`provide-uterm-app`** | Application shell. | TypeScript, React, Vite. | The **App Shell**. Composes the frontend widgets (terminal, hijack, inspect, presence) into the routed single-page application. |
+| Package | Responsibility |
+| --- | --- |
+| [Core](../packages/provide-uterm/) | ANSI processing, control frames, optional terminal emulator, recording and DeckMux primitives |
+| [Server](../packages/provide-uterm-server/) | FastAPI application, TermHub, hosted connectors, session registry, authorization and leases |
+| [Client](../packages/provide-uterm-client/) | Python SDK, HTTP and WebSocket transports and the stdio MCP server |
+| [Platform](../packages/provide-uterm-platform/) | PTYs, PAM integration, native capture and process management |
+| [Cloudflare](../packages/provide-uterm-cloudflare/) | Worker entry point and per-session Durable Objects |
+| [Annotation](../packages/provide-uterm-annotation/) | Pattern detection, annotations and redaction helpers |
+| [Frontend](../packages/provide-uterm-frontend/) | TypeScript terminal widgets, xterm.js rendering and DeckMux |
+| [App](../packages/provide-uterm-app/) | React routes for the dashboard, session views, Inspect and Replay |
 
----
+The [backend comparison](parity-labels.md#backend-status) also covers Go, C#
+and the subset of HTTP routes mounted by the TypeScript server.
 
-## 4. Deep-Dive Implementation Analysis
+## 4. Terminal state and collaboration
 
-### ANSI Engine (`ansi.py`)
-A sophisticated normalization engine that handles legacy "dialects" (BBS pipe codes, tilde codes, TWGS brace tokens) and upgrades them to modern 256-color or TrueColor. It ensures that output from older systems is rendered with high fidelity in modern browsers.
+The [hub](../packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/)
+tracks connected workers and browsers, routes messages and manages exclusive
+input leases. The worker or hosted connector supplies screen snapshots.
+For example, a PTY capture connector can render a stream into a screen with
+the [terminal emulator](../packages/provide-uterm/src/provide/uterm/emulator.py).
 
-### TermHub (`hub/core.py`)
-The central orchestration engine in the server package. It uses a service-composition architecture to manage:
-- **State Management**: Tracking active workers and browsers.
-- **Messaging**: Routing data between participants.
-- **Hijack Ownership**: Managing exclusive control leases for terminal input.
+[DeckMux](protocol-matrix.md#deckmux-collaborative-presence) adds presence,
+selection and typing information. The session input mode and lease owner
+determine who can send input. A queued keystroke display alone does not
+confirm delivery to the process.
 
-### DeckMux (Collaboration Layer)
-Treats collaboration as a first-class citizen rather than an afterthought.
-- **Presence**: Real-time visibility into observers with adjective-animal naming and deterministic HSL colors.
-- **Transfer Manager**: Manages the "Lease" logic. When an operator is idle, control can automatically transfer or be requested.
-- **Keystroke Queuing**: Allows observers to "type ahead" while waiting for control, with their input displayed as ephemeral overlays for others.
+## 5. Security and authorization
 
----
-
-## 5. Security & Authorization
-- **Pluggable Authorization (`authorization.py`)**:
-    - **LocalProvider**: Standard RBAC with roles: `viewer`, `operator`, `admin`.
-    - **WebhookProvider**: Delegates every decision to an external API, allowing integration into large enterprise systems.
-- **Tunnel Security**: Uses in-memory tokens for binary tunnels, supporting IP binding and automatic token rotation/sweeping to prevent unauthorized access to session streams.
-- **Terminal output egress**: A browser enters the hub membership table only after its live terminal WebSocket is authenticated and authorized. That live viewer stream preserves the exact gameplay screen by default; deployments can configure an output policy gate to apply role-scoped redaction. Diagnostic egress is a separate, stricter boundary: the public event ring, EventBus, SSE, events API, and MCP event tools always receive write-time-redacted terminal content. Server-owned supervised operations use a private, byte-bounded raw stream that is not exposed by a route.
-
----
+The [authorization service](../packages/provide-uterm-server/src/provide/uterm/server/authorization.py)
+uses local decisions or delegates to a configured webhook. See the
+[security comparison](security-language-parity.md) for backend-specific controls.
+The live terminal stream, diagnostic events and recordings have different
+audiences and redaction settings. Review the [recording data guide](operations/recording-data-handling.md)
+before enabling storage or sharing a session.
 
 ## 6. Tunnel channels
-The system defines a **Channel-Based Multiplexing** protocol over WebSockets for tunneling. This is distinct from the browser control channel: browser inspect actions are DLE/STX control frames to the hub, and the hub relays authorized inspect actions to tunnel workers on `0x03`.
 
-- `0x00`: **Control** (Resize, heartbeat).
-- `0x01`: **Terminal** (Raw PTY bytes).
-- `0x02`: **TCP Forwarding** (Raw socket data).
-- `0x03`: **HTTP Inspection** (Structured JSON for captured requests/responses).
+A [tunnel message](protocol-matrix.md#wire-format) starts with a channel byte
+and a flags byte. Channels carry control (0x00), terminal output (0x01), TCP
+(0x02) and [HTTP inspection](inspect.md) (0x03). Browser Inspect actions reach
+the hub as terminal control frames. The FastAPI hub forwards authorized
+actions on the tunnel HTTP channel. See the [edge limitations](cloudflare-divergence-matrix.md)
+before choosing a backend.
 
----
+## 7. Cloudflare Durable Objects
 
-## 7. Edge Backend: Cloudflare Durable Objects
-The `provide-uterm-cloudflare` package allows the control plane to run entirely serverless at the network edge.
-- **Durable Objects (DO)**: Each terminal session is orchestrated by a single DO instance.
-- **SQLite Persistence**: DOs use attached SQLite storage to persist session metadata, chat, and annotations, ensuring high performance without a central database bottleneck.
+The Worker routes sessions to Durable Objects. The
+[hibernation and resume guide](operations/cf-hibernate-resume-ux.md) explains
+what can be restored from SQLite and socket attachments. Compare the
+[FastAPI durability decision](decisions/ard-fastapi-durability-posture.md)
+when choosing where to keep state.
 
----
+## 8. Model Context Protocol
 
-## 8. AI Agent Integration: Model Context Protocol (MCP)
-AI models (like Claude) can securely participate in terminal sessions using the **Model Context Protocol (MCP)**.
-- **MCP Server**: Exposes tools for session discovery, hijack control, snapshot capture, and collaboration.
-- **Collaborative AI**: An agent can not just "read" the terminal, but also place visual **annotations** on the screen or participate in the **DeckMux chat** to coordinate with human operators.
+The [MCP server](../packages/provide-uterm-client/src/provide/uterm/ai/)
+exposes session discovery, snapshot reads, lease operations, fan-out,
+annotations and graphical controls. Both tool authorization and server-side
+permissions apply. A collaborative handoff can use `hijack_release` before
+another client acquires exclusive input.
 
----
+## 9. Multi-session fan-out
 
-## 9. Fleet Orchestration: Multi-Session Fan-Out
-The Fan-Out controller allows an authenticated global administrator to broadcast input to N target sessions simultaneously. Session-scoped administrators and operators cannot invoke fan-out.
-- **Divergence Detection**: Uses `difflib.SequenceMatcher` ratio (gestalt pattern-matching similarity) to compare output deltas across sessions, immediately flagging servers where the response differs from the majority.
-- **Sequential Mode**: Supports rolling deployments with automatic halting on detected failures.
+A global administrator can send input to a group in parallel or in sequence.
+The Python [divergence check](../packages/provide-uterm-server/src/provide/uterm/server/bridge/fanout/_divergence.py)
+compares successful outputs with the output having the highest average
+similarity. It flags differences below the configured threshold. See
+[fan-out authorization](security-language-parity.md#fan-out-authorization-and-governance)
+for per-member checks and policy support.
 
----
+## 10. Example flow through a PTY
 
-## 10. End-to-End Data Flow
-1. **Browser Input**: Terminal input is DLE-escaped data; browser-originated controls are DLE/STX-framed JSON.
-2. **Hub Ingestion**: The Hub decodes the stream and validates the `hijack` lease.
-3. **Worker Dispatch**: Input bytes are forwarded to the Worker (Agent).
-4. **Agent/PTY**: The local agent writes the bytes to the UNIX PTY.
-5. **Execution & Output**: The PTY emits ANSI output, which the agent captures.
-6. **Snapshot & Broadcast**: The Hub updates its emulator, captures a screen snapshot, and broadcasts raw bytes and metadata to all observers via the `DeckMux` layer.
+The browser sends escaped data. The hub checks input permissions and, in
+exclusive mode, lease ownership. A worker writes accepted input to the PTY
+and sends output and control frames back to the hub.
 
 ```mermaid
 flowchart LR
@@ -135,7 +131,7 @@ flowchart LR
     Worker["Worker / Agent"]
     PTY["UNIX PTY"]
     Observers["Other Observers<br/>(DeckMux)"]
-    Browser -->|DLE/STX input| Hub
+    Browser -->|DLE-escaped data| Hub
     Hub -->|forwarded input| Worker
     Worker --> PTY
     PTY -->|ANSI output| Worker
@@ -143,8 +139,3 @@ flowchart LR
     Hub -->|broadcast| Browser
     Hub -->|broadcast| Observers
 ```
-
----
-
-## Conclusion
-`provide-uterm` is a **Terminal Orchestration Platform** that abstracts the terminal into a stateful, collaborative, and programmable data plane. It bridges human operators, automated orchestration, and AI agents into a single, cohesive, and fully audited environment.

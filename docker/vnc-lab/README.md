@@ -9,6 +9,8 @@ Graphical VNC (RFB) lab target for local demos and docker-marked e2e, in the
 same spirit as the Alpine OpenSSH fixture (`uterm-test-ssh`) used by fan-out
 SSH tests.
 
+[Browser relay diagram](../../README.md#remote-desktops-over-vnc) · [Recorded lab](../../demo/vnc-lab/README.md) · [Container guide](../README.md)
+
 ## What it provides
 
 | Piece | Detail |

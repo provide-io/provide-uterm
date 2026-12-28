@@ -7,17 +7,17 @@ This change set hardens three internal areas without changing external HTTP, WS,
 - Worker subprocesses now launch in their own process session/group.
 - All manager teardown paths route through one shared stop helper.
 - POSIX shutdown sends `SIGTERM` to the process group, waits, then escalates to `SIGKILL`.
-- Windows shutdown keeps the graceful terminate path and escalates to `taskkill /T /F`.
+- Windows shutdown uses `taskkill /T /F` before waiting for exit. See the [process helper](../../packages/provide-uterm-platform/src/provide/uterm/manager/process_impl_spawn.py).
 
 Operational impact:
 
-- An agent that spawns descendants is now torn down as a tree instead of only killing the direct parent PID.
+- Shutdown targets the process tree. Check separately for descendants that leave the group.
 - The heartbeat timeout, bust-respawn, prune, and explicit kill paths now use the same shutdown behavior.
 
 ## Hijack REST parity
 
 - FastAPI and Cloudflare now share prompt-id extraction, prompt-regex validation, prompt/snapshot matching, and common hijack snapshot/events response builders.
-- The shared regex limit is standardized at `200` characters.
+- The [shared helper](../../packages/provide-uterm-server/src/provide/uterm/server/bridge/rest_helpers.py) limits expected regular expressions to 200 characters. See [Cloudflare differences](../cloudflare-divergence-matrix.md) for backend-specific behavior.
 
 Operational impact:
 
@@ -36,11 +36,6 @@ Operational impact:
 
 ## Verification
 
-- Targeted manager, hijack, websocket, and Cloudflare tests pass.
-- Touched modules pass `mypy`.
-- A POSIX integration test verifies that `kill_agent()` stops a parent process and its spawned child subtree.
-
-## Known limitation
-
-- Manual runtime verification was performed on Darwin/POSIX only.
-- Windows remains covered by the unit path in this pass, not by live process-tree execution.
+Follow the [testing guide](../TESTING.md) for manager, bridge and Cloudflare tests.
+Exercise process-tree shutdown on each supported operating system. A POSIX
+test alone does not establish Windows behavior.

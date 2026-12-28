@@ -1,11 +1,6 @@
 # Image Assets
 
-This directory is the canonical home for provide-uterm visual assets used by:
-
-- `README.md` (PyPI/GitHub rendered banner)
-- the public site at [`site-uterm-io`](https://github.com/provide-io/site-uterm-io)
-- distributed skill docs
-- plugin metadata/docs
+The [project README](../../README.md) displays the [uterm banner](uterm-banner.png). The website maintains its own assets.
 
 ## Source of truth
 
@@ -25,7 +20,7 @@ Use these square variants for icons/thumbnails:
 Regenerate all derived sizes from the banner source:
 
 ```bash
-scripts/generate_image_assets.sh
+bash scripts/generate_image_assets.sh
 ```
 
 The script is cross-platform:
