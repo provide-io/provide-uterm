@@ -48,4 +48,4 @@ explain decisions, proposals or earlier versions.
 - [Feature designs](design/) separate implemented behavior from proposed APIs for approvals, fan-out and recording.
 - **Proposals and plans** include the [feature roadmap](roadmap/feature-roadmap.md), [TypeScript roadmap](roadmap/typescript-port-roadmap.md), [specifications](roadmap/) and [implementation plans](superpowers/).
 - **Engineering notes** include [process lifecycle](operations/process-tree-hijack-typing-note.md), [a TradeWars deployment design](operations/tradewars-xterm-wss-architecture.md), [deferred coverage](engineering/coverage-deferred.md), [file sizes](engineering/max-loc-debt.md) and [mutation triage](engineering/mutmut-survivors-triage.md).
-- **Historical material** includes the [v0.4.0 review](security-considerations.md), [dated reports](reports/) and [archive](archive/README.md).
+- **Historical material** includes the [v0.4.0 review](security-considerations.md) and [dated reports](reports/).
