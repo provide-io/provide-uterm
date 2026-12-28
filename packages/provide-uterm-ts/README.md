@@ -5,7 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # provide-uterm-ts
 
-A high-coverage `partial` runtime port of the provide-uterm terminal session
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+A high-coverage `partial` runtime port of the uterm terminal session
 platform. Its completed libraries are wire-compatible with the Python
 reference and are held to 100% line, branch, and function coverage. The
 integrated Node server is **not** a served backend — the served server
@@ -19,7 +21,7 @@ It is distinct from the two browser packages:
 
 | Package | Scope |
 |---|---|
-| `provide-uterm-frontend` | Browser widgets (lit + xterm.js), shipped to the SPA |
+| [provide-uterm-frontend](../provide-uterm-frontend/README.md) | Browser widgets (lit + xterm.js), shipped to the SPA |
 | `provide-uterm-app` | Browser SPA shell (React) |
 | **`provide-uterm-ts`** | **`partial` runtime port: completed libraries plus an incomplete Node server, client, and CLI** |
 
@@ -30,12 +32,13 @@ wire-format, terminal, policy, hub, connector, gateway, authentication, and
 configuration libraries can be complete and fully tested without every one of
 them being reachable through the running server.
 
-The Node server currently binds these seven shared HTTP capabilities:
+The Node server currently binds these eight shared HTTP capabilities:
 
 | Capability | Route |
 |---|---|
 | `sessions.list` | `GET /api/sessions` |
 | `sessions.get` | `GET /api/sessions/{session_id}` |
+| `sessions.update` | `PATCH /api/sessions/{session_id}` |
 | `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
 | `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
 | `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
@@ -44,11 +47,16 @@ The Node server currently binds these seven shared HTTP capabilities:
 
 It also serves `/api/health`, `/healthz`, and `/readyz`, plus the REST hijack
 lease operations (`acquire`, `heartbeat`, `snapshot`, `send`, `step`, and
-`release`). Session create/update/delete and the remaining lifecycle/data
-routes, the hijack events poll, REST rate-limit wiring, and browser/worker
-WebSocket endpoints are still outstanding.
+`release`). The [lease handlers](src/server/hijack-routes.ts) enforce REST
+rate limits for acquire, send and step. Session creation and deletion,
+the hijack events poll and browser/worker WebSocket endpoints are still
+outstanding.
 
 ## Compatibility contract
+
+This guide describes the current checkout. For a released build, check its tag.
+Compare [access controls and VNC](../../docs/security-language-parity.md)
+and [live conformance](../../conformance/live/README.md) across runtimes.
 
 The Python packages remain the reference implementation. Every module that
 touches a wire format or an observable text transformation is proven against
@@ -78,7 +86,10 @@ Parity-label definitions: [`docs/parity-labels.md`](../../docs/parity-labels.md)
 
 ## Development
 
+Run from the repository root with Node.js 26+ and npm 10+.
+
 ```bash
+npm ci
 npm run test:ts            # vitest
 npm run test:ts:coverage   # vitest + 100% line/branch/function gate
 npm run typecheck:ts       # tsc 7, strict
@@ -105,14 +116,7 @@ source is noted in a comment beside the assertion.
 
 `src/conformance/` is this port's driver for the cross-language live harness
 (`conformance/live/PROTOCOL.md`). Node strips the types, so it runs from
-source:
-
-```bash
-node packages/provide-uterm-ts/bin/uterm-conformance.mjs \
-  client --base-url URL --token TOKEN --scenario FILE
-```
-
-Both roles are runnable:
+source. The harness runs both roles with disposable test credentials:
 
 ```bash
 node packages/provide-uterm-ts/bin/uterm-conformance.mjs serve --auth dev_token
@@ -128,9 +132,7 @@ status code the library drops — so a 401, a 403 and a 404 stay three different
 observations.
 
 The **server** role stands the current partial `src/server/` integration up on
-an ephemeral port (bind zero,
-report what the operating system gave you — nothing in this repository may
-name a port), announces its base URL and a token, and serves until stdin
+an ephemeral port, announces its base URL and a token, and serves until stdin
 closes or the process is signalled. The token is minted by the `dev_token`
 stub identity provider and verified by the ordinary `jwt` path, so a forged
 one is refused by exactly the code a production deployment runs.

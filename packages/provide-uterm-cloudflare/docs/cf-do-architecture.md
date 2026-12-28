@@ -1,5 +1,7 @@
 # Cloudflare Durable Object Architecture
 
+[Deploy the Worker](../README.md) · [Edge differences](../../../docs/cloudflare-divergence-matrix.md) · [Tunnel details](cf-do-architecture-part2.md)
+
 ## Overview
 
 Each terminal session in the CF deployment runs inside a `SessionRuntime` Durable Object.
@@ -11,7 +13,7 @@ and snapshots in SQLite, and publishes events to all connected browsers.
 graph LR
     B1[Browser A] -->|WS /ws/browser/…| DW[Default Worker]
     B2[Browser B] -->|WS /ws/browser/…| DW
-    B1 -->|REST /hijack/…| DW
+    B1 -->|REST /worker/…/hijack/…| DW
     DW -->|DO stub| DO[SessionRuntime DO]
     W[TermBridge worker] -->|WS /ws/worker/…| DW
     DO <-->|KV.put/delete| KV[(SESSION_REGISTRY KV)]
@@ -318,72 +320,28 @@ status under `session:{worker_id}`.
 
 ## Hijack Lease Lifecycle
 
-1. `POST /hijack/{id}/acquire` → `HijackCoordinator.acquire()` creates a
-   `HijackSession` in memory, `persist_lease()` writes it to SQLite and schedules
-   an alarm at `lease_expires_at`.
-2. Browser WS key is recorded in `browser_hijack_owner[ws_key] = hijack_id`.
-3. `POST /hijack/{id}/send` → validates owner, calls `push_worker_input()`.
-4. `POST /hijack/{id}/release` (or alarm expiry) → `HijackCoordinator.release()`,
-   `clear_lease()` NULLs the SQLite row, `push_worker_control("resume")` un-pauses
-   the worker.
-5. On browser disconnect: `_remove_ws()` clears `browser_hijack_owner[ws_key]`.
-   The lease itself remains active — another browser can re-acquire.
-
----
+1. `POST /worker/{worker_id}/hijack/acquire` creates a time-limited lease.
+   The Durable Object persists the lease and schedules expiry.
+2. Use the returned `hijack_id` in
+   `POST /worker/{worker_id}/hijack/{hijack_id}/send` to send input.
+3. Release control with `POST /worker/{worker_id}/hijack/{hijack_id}/release`.
+   The alarm handles expired leases. A browser reconnect must revalidate
+   ownership before it can resume sending input.
 
 ## Resume Tokens
 
-When a browser connects, `fetch()` creates a resume token in SQLite and includes
-it in the hello message. The browser stores it in `sessionStorage`.
+With resume enabled, the browser receives a one-time token in the initial
+`hello`. On reconnect it sends `{"type":"resume","token":"…"}`. The
+[resume handler](../src/provide/uterm/cloudflare/api/ws_routes.py) checks
+expiry and worker identity, consumes the old token and caps the stored role
+at the newly authenticated role. A previous owner can reclaim control only
+if the effective role is admin and the session and lease still allow it.
+A successful resume returns a fresh token. An expired or unknown token
+leaves the new authenticated connection in place.
 
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant DO as SessionRuntime DO
-    participant DB as DO SQLite
-
-    Note over B,DO: Initial connect
-    B->>DO: WS connect /ws/browser/{id}/term
-    DO->>DB: create_resume_token(token, worker_id, role, ttl)
-    DO->>B: hello {resume_supported: true, resume_token: "abc…"}
-    B->>B: sessionStorage.setItem("uterm_resume_id", "abc…")
-
-    Note over B,DO: WS drops (network blip / CF idle timeout)
-    B--xDO: connection lost
-
-    Note over B,DO: Reconnect
-    B->>DO: WS connect (new socket)
-    DO->>DB: create_resume_token(token2, …)  [fresh token for new session]
-    DO->>B: hello {resume_supported: true, resume_token: "tmp…", resumed: false}
-    B->>DO: {"type": "resume", "token": "abc…"}
-    DO->>DB: get_resume_token("abc…")  [validate + TTL check]
-    DO->>DB: revoke_resume_token("abc…")
-    DO->>DO: serializeAttachment("browser:admin:worker-id")  [restore role]
-    DO->>DB: create_resume_token(token3, worker_id, role, ttl)
-    DO->>B: hello {resumed: true, role: "admin", resume_token: "xyz…"}
-    DO->>B: hijack_state
-    DO->>B: last_snapshot
-    B->>B: sessionStorage.setItem("uterm_resume_id", "xyz…")
-```
-
-On reconnect, the browser sends `{"type": "resume", "token": "…"}` as its first
-message. `_handle_resume()` in `ws_routes.py`:
-
-1. Looks up the token in `SqliteStateStore.get_resume_token()` (returns `None`
-   if expired or already revoked).
-2. Validates `record["worker_id"] == runtime.worker_id` (prevents cross-session replay).
-3. Revokes the old token (`DELETE` from `resume_tokens`).
-4. Updates the socket's `serializeAttachment` with the restored role.
-5. Issues a new token.
-6. Sends a `hello` with `resumed: True` + new token + hijack state + snapshot.
-
-Invalid or expired tokens are silently ignored — the browser keeps its fresh
-anonymous session from the initial hello.
-
-Token TTL is fixed at 300s (5 minutes). The value is read via
-`getattr(self.config, "resume_ttl_s", 300)`, but `CloudflareConfig` has no
-`resume_ttl_s` field, so the 300s default always applies — there is currently
-no config field or env var to override it.
+[`CloudflareConfig`](../src/provide/uterm/cloudflare/config.py) defaults
+`RESUME_TTL_S` to 300 seconds with a minimum of 30. Set `RESUME_ENABLED=false`
+to disable resume. See [hibernation and resume checks](../../../docs/operations/cf-hibernate-resume-ux.md).
 
 ---
 
@@ -399,25 +357,12 @@ and raw sockets.
 
 ## Auth Flow
 
-```
-fetch(request)
-  ├── /ws/worker/…  → compare_digest(token, worker_bearer_token)   [constant-time]
-  └── everything else → _resolve_principal(request)
-        └── mode=jwt      → decode_jwt() → JWKS fetch → principal or 401
-```
-
-`browser_role_for_request()` is called after auth passes to derive the role
-from the JWT claim.
-
-Worker connections use a shared secret (`WORKER_BEARER_TOKEN`) rather than a JWT.
-In `jwt` mode, `from_env()` raises `ValueError` if this secret is not set.
-
-> **As-built:** `jwt` is the only reachable auth mode. `config.from_env()`
-> raises `ValueError` for any `AUTH_MODE` other than `jwt` (the worker is
-> always internet-facing), so the legacy `dev`/`none` branches that still
-> exist in `do/session_runtime/auth.py` (`_resolve_principal` and
-> `browser_role_for_request` returning `"admin"`) are dead code no valid
-> config can reach.
+The Worker requires `AUTH_MODE=jwt` and a separate `WORKER_BEARER_TOKEN`
+for the worker WebSocket. For ordinary browser connections, the
+[authentication handler](../src/provide/uterm/cloudflare/do/session_runtime/auth.py)
+resolves the principal and browser role. Tunnel invitations have a separate
+[cookie flow](cf-do-architecture-part2.md#tunnel-access). See the
+[deployment guide](../README.md#auth-modes) for role defaults.
 
 ---
 
@@ -485,9 +430,5 @@ Channels are independent — `uterm inspect` uses channels 0x01 (terminal log) a
 
 ### HTTP Inspection Protocol (Channel 0x03)
 
-The `uterm inspect` command runs a local HTTP reverse proxy. For each proxied request:
-
-
-
-## Continued
-See [cf-do-architecture-part2.md](./cf-do-architecture-part2.md).
+The `uterm inspect` command runs a local HTTP reverse proxy.
+See [message examples and tunnel access](cf-do-architecture-part2.md).
