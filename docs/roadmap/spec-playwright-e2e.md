@@ -1,5 +1,7 @@
 # Specification: Playwright E2E Automation Suite
 
+> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+
 ## Overview
 While the project has high unit and integration coverage, an end-to-end (E2E) UI testing framework is needed to catch visual regressions, DOM layout issues, and full-stack orchestration bugs (e.g., typing in the browser -> websocket -> DO -> PTY -> broadcast back to browser).
 

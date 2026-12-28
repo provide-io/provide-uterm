@@ -253,7 +253,7 @@ Re-record:
 uv run python -m scripts.demos.record_recording_matrix
 ```
 
-Rust has no recording demo program.
+The library demos cover Python, Go and C#. See the [HTTP contract tests](#test-the-http-contract) for Rust and TypeScript.
 
 See [demo/recording/README.md](../../demo/recording/README.md).
 

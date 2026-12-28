@@ -1,5 +1,7 @@
 # Specification: Exponential-Backoff Reconnection Strategy
 
+> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+
 ## Overview
 When a websocket connection drops, the frontend client attempts to reconnect. Without a properly jittered exponential backoff, a massive regional drop could result in all clients attempting to reconnect simultaneously, creating a thundering herd that overwhelms the backend.
 

@@ -5,11 +5,17 @@
 Both Workers use a Durable Object per session. A Worker can hibernate while
 a WebSocket stays open, so clients must tolerate a fresh runtime on wake.
 Start with the hosted comparison, then check the differences between Python
-and TypeScript before moving a deployment.
+and TypeScript before moving a deployment. See [hibernation and resume](operations/cf-hibernate-resume-ux.md)
+for recovery and [Worker security](cloudflare-security.md) for browser request checks.
+
+Use the [scenario contract](../spec/session_lifecycle_security_scenarios.json)
+with the [backend status labels](parity-labels.md) to interpret lifecycle
+capabilities. Cases 3 and 4 cover shared [lease controls](protocol/sessions.md#hijack-control)
+and the flags a client can expect in `hello`.
 
 ## Matrix
 
-| Feature | Hosted FastAPI | Edge Worker |
+| Feature | Hosted FastAPI | Python Worker |
 |---|---|---|
 | Authentication | Multiple modes | JWT only |
 | SSH gateway login and VNC | Available | No routes |
@@ -69,7 +75,9 @@ corresponding test in the same commit. Preserve case identifiers so links
 from other guides continue to work. Explain the reason for each difference
 and keep regression coverage when two implementations converge.
 
-Run the local tests offline with in-memory SQLite and WebSocket stubs.
+Run the [Python Worker matrix checks](../packages/provide-uterm-cloudflare/tests/test_edge_divergence_matrix.py)
+offline with in-memory SQLite and WebSocket stubs. The second command runs
+the [TypeScript Worker tests](../packages/provide-uterm-ts/src/cloudflare/).
 
 ```bash
 uv run --frozen --package provide-uterm-cloudflare --extra dev \

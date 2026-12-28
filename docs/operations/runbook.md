@@ -1,6 +1,6 @@
 # On-Call Runbook
 
-This runbook is for incident triage of the hosted terminal server.
+This runbook is for incident triage of the Python FastAPI server. See [service objectives](slo.md) and the [release checklist](../release-governance.md) for promotion decisions.
 
 ## Alert thresholds
 
@@ -18,11 +18,17 @@ This runbook is for incident triage of the hosted terminal server.
 
 1. Confirm service health:
    - `GET /healthz` (public minimal health probe)
-   - `GET /api/health` (unauthenticated rich health probe: 503 until ready, then 200 with version/uptime/active_sessions/control_plane_backend/features)
+   - `GET /readyz` (readiness, 503 while unavailable)
+   - `GET /api/health` (unauthenticated rich health probe: 503 until ready, then 200 with `version`, `uptime_s`, `active_sessions`, `control_plane_backend` and `features`)
 2. Confirm durability posture:
    - `GET /api/durability/capabilities` (authenticated)
-   - If `ha_safe` is `false`, verify the deployment has only one active instance of the server.
-   - In sqlite mode, treat `tunnel_tokens`, `webhook_registrations`, and `fanout_groups` in `process_local_state` as restart/failover-lost state.
+   - If `ha_safe` is `false`, verify the deployment has only one active FastAPI control-plane instance.
+   - The [capability report](../../packages/provide-uterm-server/src/provide/uterm/server/app/control_plane.py)
+     lists resume tokens as durable with SQLite, along with registered SSH keys
+     when an [SSH gateway](../decisions/ard-ssh-gateway-login.md) is configured.
+     In memory mode, registered keys are process-local. Tunnel tokens, webhook registrations,
+     fan-out groups, approvals, leases, arbitration and registry runtime state remain
+     process-local. [PAM capture persistence](recording-data-handling.md#session-persistence) is separate.
 3. Pull request counters:
    - `GET /api/metrics` (authenticated)
    - Focus counters:
@@ -91,7 +97,7 @@ is embedded in a program which fills the key store itself.
 
 ### Reconnect instability
 
-1. Run `scripts/failure_injection.py` against staging.
+1. Use the [authenticated load and restart probes](slo.md#how-to-refresh) against an isolated test session. A restart interrupts the session.
 2. Compare reconnect p95/p99 against SLO targets.
 3. If p99 exceeds target, pause promotion and triage connector lifecycle regressions.
 
@@ -100,7 +106,12 @@ is embedded in a program which fills the key store itself.
 1. Check `GET /api/durability/capabilities`.
 2. If the lost state appears in `process_local_state`, this is expected for the FastAPI backend after restart or failover.
 3. Keep the FastAPI deployment single-active. Do not add active-active replicas behind a load balancer to recover this state.
-4. For HA durability of these state categories, move the deployment to the durable backend rather than relying on sqlite mode alone.
+4. Both memory and SQLite report `ha_safe=false`. Recreate required state through the application's normal workflows. Check the [Cloudflare differences](../cloudflare-divergence-matrix.md) before considering another backend.
+
+### Audit integrity alarm
+
+Preserve the log and saved checkpoint, then follow [audit verification](../worm-audit.md).
+The server can continue accepting requests after a mismatch.
 
 ## Rollback trigger
 

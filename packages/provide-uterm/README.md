@@ -1,6 +1,8 @@
 # provide-uterm
 
-Core shared package for the [provide-uterm](../../README.md) platform. It
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+Core shared package for the [uterm](../../README.md) platform. It
 contains terminal I/O primitives, screen parsing, replay helpers, detection,
 rendering, and small operator-facing utilities used by the split companion
 packages.
@@ -18,10 +20,12 @@ packages.
 ## Installation
 
 ```bash
-pip install 'provide-uterm[all]'
+python -m pip install 'provide-uterm[all]'
 ```
 
-See the [main README](../../README.md) for extras and quick start guides.
+The published core package requires Python 3.11 or later. Its `all` extra
+includes emulator, SSH and HTTP dependencies. For the server CLI and browser
+assets, follow the [source quick start](../../README.md#quick-start).
 
 ## Split Packages
 
@@ -34,7 +38,11 @@ See the [main README](../../README.md) for extras and quick start guides.
 
 ## Related Packages
 
-This package depends on several companion packages via workspace symlinks. See the [package ecosystem table](../../README.md#package-ecosystem) for the full list.
+The companion packages share the `provide.uterm` namespace. See the
+[package ecosystem](../../README.md#package-ecosystem) for the workspace layout,
+the [client guide](../provide-uterm-client/README.md) to query a server and
+[screen history](../../docs/operations/recording-data-handling.md#screen-history)
+to understand what Replay can display.
 
 ## License
 

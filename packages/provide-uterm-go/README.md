@@ -5,11 +5,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # provide-uterm-go
 
-Go port of the provide-uterm terminal session platform, wire-compatible with
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+Go port of the uterm terminal session platform, wire-compatible with
 the Python implementation. Module path:
 `github.com/provide-io/provide-uterm/packages/provide-uterm-go`.
 
 ## Compatibility contract
+
+This guide describes the current checkout. For a released build, check its tag.
+Compare [access controls and VNC](../../docs/security-language-parity.md)
+and [live conformance](../../conformance/live/README.md) across runtimes.
 
 The Python packages remain the reference implementation. Every Go package
 that touches a wire format or observable text transformation is proven
@@ -78,23 +84,25 @@ Highlights:
 
 ## Build & run
 
+Start at the repository root with the Go version in [go.mod](go.mod) and Make.
+
 ```bash
 cd packages/provide-uterm-go
-make build-binaries                       # builds bin/{uterm,uterm-mcp,uterm-manager}
-./bin/uterm --help                        # mirrors the Python `uterm` subcommand tree
-./bin/uterm server --config server.toml   # runs the reference hosted server
-./bin/uterm-mcp --url http://localhost:8780   # MCP server over stdio, 28 tools
-./bin/uterm-manager                       # standalone agent-fleet swarm manager
-make quality-gate                         # fmt-check/vet/lint/race/coverage over all packages
+make build-binaries
+./bin/uterm --help
+./bin/uterm server --host 127.0.0.1 --port 27780
 ```
 
-Every CLI subcommand is real, not stubbed: `uterm server`, `uterm proxy`,
-`listen` (gateway telnet/SSH listener), `share`/`tunnel`/`inspect` (via
-`tunnelclient`: byte-faithful frame codec, coder/websocket, creack/pty PTY
-capture, http-proxy + intercept), `watch` (TUI), and `audit` all run. `uterm
-server` accepts the same TOML config, serves the same REST/WS routes, and
-speaks the same wire protocol as the Python server (proven by an in-process
-e2e test running a real Go worker ↔ hub ↔ browser).
+Check `http://127.0.0.1:27780/api/health` in another terminal. Stop the
+server with Ctrl+C before running the gates below. The build also creates
+`bin/uterm-manager` and the stdio server `bin/uterm-mcp`. For a protected
+server, configure authentication in your MCP client. A URL alone does not
+grant access.
+
+See [CLI tools](../../README.md#cli-tools) for proxy, listener, tunnel and
+inspection workflows. Compare the [Python client](../provide-uterm-client/README.md)
+and [C# server](../provide-uterm-csharp/README.md) for interop.
+
 > **Terminal UI proxy embed** (`mount_terminal_ui` / FastAPI `WsTerminalProxy` router mount) is **Python-only** (permanent de-scope).
 > Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path;
 > `--frontend-dir` names a built frontend to serve the terminal page from.

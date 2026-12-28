@@ -1,13 +1,12 @@
 # Recording — Data Handling & Known Behavior
 
-This document describes how `provide-uterm` persists session recordings, what the
+This document describes how the Python FastAPI server persists session recordings, what the
 defaults imply for sensitive data, and what operators are expected to configure
 before enabling recording in any environment that handles real user traffic.
 
-It is intentionally a documented *known behavior* rather than a list of bugs:
-the design centralizes recording in a single store interface so operators can
-swap in encryption / retention / redaction backends, but the in-tree defaults
-prioritize debuggability over confidentiality.
+The [recording store](recording-store-parity.md) determines where the data
+goes. Check the selected store and its retention and access controls before
+collecting sensitive data.
 
 ## TL;DR
 
@@ -15,7 +14,7 @@ prioritize debuggability over confidentiality.
 - When enabled with the default `LocalFileRecordingStore`, sessions are written
   as **plaintext JSONL** to disk under `recording.directory`
   (default: `.uterm-recordings/`).
-- **PTY input/output is recorded.** Default secret-redaction patterns are
+- **Recording can include keys and rendered screens.** Default secret-redaction patterns are
   applied before persistence (`recording.redact_sensitive = true`), but this is
   best-effort and should not be treated as a complete DLP solution.
 - Local recording file retention can be enforced with `recording.retention_s`
@@ -73,7 +72,7 @@ output may still be recorded. Restrict access to recordings accordingly.
 When recording is enabled in any non-development environment, the operator is
 expected to:
 
-1. **Choose a non-default store.** `LocalFileRecordingStore` is intended for
+1. **Choose appropriate storage.** `LocalFileRecordingStore` is intended for
    single-host development. `RecordingStore` is a protocol; a production
    deployment should provide an implementation that:
    - Writes to encrypted-at-rest storage (KMS/HSM-backed object store, encrypted
@@ -83,15 +82,14 @@ expected to:
 2. **Restrict filesystem access** if the local store is used. The directory
    should be `0700` and owned by the server process user only.
 3. **Communicate the recording posture to users.** Operators must inform end
-   users that sessions are being recorded — both as a legal/compliance baseline
-   and so users self-redact (e.g., paste secrets via files instead of typing).
+   users when recording is enabled. Keep sensitive content out of recorded sessions.
 4. **Set retention.** `recording.retention_s` defaults to `0` (indefinite);
    pick a value compatible with the policies above.
 
 ## Configuration reference
 
-The recording configuration lives under `recording.*` in
-`packages/provide-uterm-server/src/provide/uterm/server/config_schema.py`:
+The [server configuration schema](../../packages/provide-uterm-server/src/provide/uterm/server/config_schema.py)
+defines the following `[recording]` settings.
 
 | Knob                         | Default              | Notes                          |
 | ---------------------------- | -------------------- | ------------------------------ |
@@ -99,18 +97,17 @@ The recording configuration lives under `recording.*` in
 | `directory`                  | `.uterm-recordings`  | Plain-text JSONL files written here when `store_type = "local"` |
 | `max_bytes`                  | `0` (unlimited)      | Per-session size cap           |
 | `retention_s`                | `0` (indefinite)     | Local `.jsonl` file TTL for sweep task |
-| `screen_interval_s` | `0` | [Additional screen sampling](#screen-history) |
 | `control_channel_mode`       | `"exclude"`          | `"wire"` includes control frames |
 | `redact_sensitive`           | `true`               | Apply default secret redaction patterns before persistence |
 | `store_type`                 | `"local"`            | `local` / `memory` / `null` / `webhook` |
-| `webhook_url`                | unset                | Required when `store_type = "webhook"` |
+| `webhook_url`                | unset                | Set this for webhook delivery. Without a URL, the [store factory](../../packages/provide-uterm-server/src/provide/uterm/server/app/factory_components.py) falls back to local files. |
 | `screen_interval_s`          | `0` (off)            | Also record the screen of a session nobody is reading (a PAM capture) once its output settles, at most every N s; 0, or >= 0.25. Each is a whole rendered screen (`screen`, `raw`, `raw_bytes_b64`, about 18 KB at 80x24 in truecolor) and counts toward `max_bytes` |
 
-### Capture sessions across a restart (`[session_persistence]`)
+## Session persistence
 
-PAM capture sessions (`pam.mode = "capture"`) can be kept on disk too. A
-table of its own rather than `[sessions]`, which is the list of static session
-definitions:
+To keep PAM capture sessions (`pam.mode = "capture"`) across a restart,
+configure `[session_persistence]`. The separate `[sessions]` section names
+static session definitions.
 
 | Knob                         | Default              | Notes                          |
 | ---------------------------- | -------------------- | ------------------------------ |
@@ -139,25 +136,15 @@ to a synced temporary file renamed into place. One is read back only if it is
 a regular file this user owns, no larger than 16 MiB, of a format this build
 reads, and of the shape and JSON types the server writes, a definition key
 another build of the same format added or dropped aside
-([Capture sessions across a restart](../protocol/capture.md#capture-sessions-across-a-restart)); any other
-file, or a directory that is not `0700` and this user's, is skipped with a
-warning.
+([capture recovery protocol](../protocol/capture.md#capture-sessions-across-a-restart)).
+The server warns and skips other files and directories with the wrong owner or mode.
 
 `session_retention_s` lives at the top level of `UtermServerConfig` and applies
 to stopped session definitions in the in-memory registry; recording file TTL is
 controlled separately by `recording.retention_s`.
 
-## Future work
+## Related controls
 
-The `RecordingStore` protocol is the right hook point. Forward-looking work
-that would change the defaults rather than the contract:
-
-- An optional input redactor (regex denylist applied to `input` frames before
-  persistence) configured under `recording.input_redact_patterns`.
-- A retention floor when `enabled_by_default = true` (e.g., refuse to start
-  the server with both flags set unless `session_retention_s > 0`).
-- A first-party encrypted store implementation.
-
-These are tracked as design follow-ups, not regressions: today's behavior
-is intentional and operators are expected to bridge the gap with the steps
-above.
+See [audit verification](../worm-audit.md) for the separate audit chain,
+[webhook payloads](../EXTENSIBILITY.md) for external data flows, and the
+[runbook](runbook.md) for restart triage.

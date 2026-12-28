@@ -1,47 +1,48 @@
-```json
+# Cloudflare tunnels and HTTP inspection
+
+[Durable Object architecture](cf-do-architecture.md) · [Deploy the Worker](../README.md) · [Inspect traffic](../../../docs/inspect.md)
+
+## Example request and response on channel 0x03
+
+```jsonl
 {"type":"http_req","id":"r1","ts":1711000000.0,
  "method":"POST","url":"/api/login",
  "headers":{"content-type":"application/json"},
- "body_size":42,"body_b64":"eyJ1c2VyIjoiYWRtaW4ifQ=="}
+ "body_size":16,"body_b64":"eyJ1c2VyIjoiYWRtaW4ifQ=="}
 
 {"type":"http_res","id":"r1","ts":1711000000.089,
  "status":200,"status_text":"OK",
  "headers":{"content-type":"application/json"},
- "body_size":18,"body_b64":"eyJ0b2tlbiI6ImFiYyJ9",
+ "body_size":15,"body_b64":"eyJ0b2tlbiI6ImFiYyJ9",
  "duration_ms":89}
 ```
 
-**Body rules:** < 256KB → base64 inline; > 256KB → `body_truncated: true`; binary content
-types (image/*, audio/*, etc.) → `body_binary: true`. The actual proxy transparently
-forwards the full body regardless of size.
+For a nonempty text body up to 256 KiB, the proxy includes `body_b64`.
+Larger text bodies set `body_truncated`. Binary content sets `body_binary`.
+These fields describe the inspection copy.
 
-### Token Security
+## Tunnel access
 
-Three tokens generated per tunnel session (`POST /api/tunnels`):
+`POST /api/tunnels` returns a worker bearer token and separate `share_url`
+and `control_url` links. Each link carries a one-time `?invite=` value.
+The Worker exchanges the invite for an HttpOnly cookie for the viewer or
+operator. Treat both links as credentials. See the [tunnel API](../src/provide/uterm/cloudflare/api/_tunnel_api.py)
+and [cookie handling](../src/provide/uterm/cloudflare/entry/share_tokens.py).
 
-| Token | Purpose | Transport | Grants |
-|-------|---------|-----------|--------|
-| `worker_token` | Agent WSS auth | Bearer header | Tunnel connection |
-| `share_token` | View URL | Query param or cookie | viewer role |
-| `control_token` | Operator URL | Query param or cookie | operator role |
+- At creation `ttl_s` defaults to one hour and is limited to 60–86,400 seconds.
+- Owners and admins can revoke access with `DELETE /api/tunnels/{id}/tokens`
+  or rotate credentials with `POST /api/tunnels/{id}/tokens/rotate`.
 
-**Hardening:**
-- **TTL**: Default 1 hour, configurable via `TunnelConfig.token_ttl_s`
-- **Revocation**: `DELETE /api/tunnels/{id}/tokens`
-- **Rotation**: `POST /api/tunnels/{id}/tokens/rotate` → new tokens, old invalidated
-- **Timing-safe**: All comparisons use `secrets.compare_digest()`
-- **Enumeration**: Share routes return 404 for both "not found" and "invalid token"
-- **Cookie transport**: `token_transport: "both"` sets HttpOnly cookie + query param
-- **IP binding**: Optional (`TunnelConfig.ip_binding`), validates source IP on access
-- **Audit logging**: Structured logs on create/validate/expire/revoke/rotate
+## CLI commands
 
-### CLI Commands
+Set `SERVER` to your server URL and `TUNNEL_ID` to the inspection tunnel ID.
+Use the [Python CLI](../../../README.md#cli-tools) with the required access.
 
-```
-uterm share [cmd]              # Share terminal (channel 0x01)
-uterm tunnel <port>            # Forward TCP port (channel 0x02)
-uterm inspect <port>           # HTTP proxy + inspection (channels 0x01 + 0x03)
-uterm watch <id-or-url>        # TUI viewer for existing tunnel (read-only, Textual)
+```bash
+uterm share --server "$SERVER" -- htop
+uterm tunnel 8080 --server "$SERVER"
+uterm inspect 3000 --server "$SERVER"
+uterm watch "$TUNNEL_ID" --server "$SERVER"
 ```
 
 ### Browser Views
@@ -51,7 +52,7 @@ uterm watch <id-or-url>        # TUI viewer for existing tunnel (read-only, Text
 | `/app/session/{id}` | Terminal viewer | Channel 0x01 via hijack widget |
 | `/app/operator/{id}` | Terminal + controls | Channel 0x01 via hijack widget |
 | `/app/inspect/{id}` | HTTP request list + detail | Channel 0x03 via direct WS |
-| `/s/{id}?token=...` | Share viewer (CF) | Channel 0x01, token-authenticated |
+| `/s/{id}?invite=...` | Share or control link (CF) | One-time invite exchange |
 
 ### Key Files
 

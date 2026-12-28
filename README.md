@@ -309,7 +309,7 @@ Real-time collaborative features on any terminal session:
 - **Pinned cursors** — click a line to pin your position, visible to all watchers
 - **Control transfer** — request/handover/auto-transfer with keystroke queue buffering
 
-Enable per-session with `presence: true`. Works on both FastAPI and CF backends at parity.
+Enable per-session with `presence: true`. Works on both FastAPI and CF backends with [backend-specific recovery behavior](docs/protocol/sessions.md#deckmux-collaborative-presence).
 
 ### AI/MCP Integration
 
@@ -319,11 +319,11 @@ Enable per-session with `presence: true`. Works on both FastAPI and CF backends 
 uterm-mcp  # starts MCP server for Claude, GPT, or any MCP-compatible agent
 ```
 
-Tools include `session_create`, `session_read`, `session_subscribe`, `hijack_begin`, `hijack_send`, `hijack_step`, `hijack_release`, and more. See [provide-uterm-client](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-client).
+Tools include `session_create`, `session_read`, `session_subscribe`, `hijack_begin`, `hijack_send`, `hijack_step`, `hijack_release`, and more. See [provide-uterm-client](packages/provide-uterm-client).
 
 ### Agent Management
 
-Orchestrate fleets of terminal workers:
+Install `provide-uterm-platform[manager]` to run the [standalone worker manager](packages/provide-uterm-platform/src/provide/uterm/manager/cli.py). It accepts `--host`, `--port` and `--log-level`.
 
 ```bash
 uterm-manager --host 127.0.0.1 --port 2272
@@ -333,7 +333,7 @@ By itself it watches the agents that register with it. To start agents as well, 
 
 It wants the token in `UTERM_MANAGER_API_TOKEN`, if there is one. Without it, it listens on this machine only, and answers what is asked for under a name of this machine. A web page has to be its own or of a site in `UTERM_CORS_ORIGINS`. A manager that stops ends its workers.
 
-Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-platform).
+Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](packages/provide-uterm-platform).
 
 ---
 
@@ -358,6 +358,8 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | `tunnel PORT` | Forward TCP port via tunnel |
 | `inspect PORT` | HTTP traffic inspection (add `--intercept` for pause/edit) |
 | `watch` | TUI for watching HTTP tunnel traffic |
+| `audit verify PATH` | [Verify an audit log](docs/worm-audit.md) |
+| `server` | [Start the hosted server](#quick-start) |
 
 ---
 
@@ -423,13 +425,16 @@ that exact installation, typecheck, JavaScript, and CSS build path.
 
 ## Installation
 
-Choose the package for your integration. For the complete local browser build, follow the [quick start](#quick-start).
+Choose the package for your integration. For the browser dashboard, follow the
+[source quick start](#quick-start). The published 0.5.6 server wheel lacks
+the built frontend assets. Installing server extras alone cannot supply them.
+The tables describe the manifests in this checkout.
 
 ```bash
 pip install provide-uterm                  # core only
 pip install 'provide-uterm[emulator]'      # + pyte screen emulation
 pip install 'provide-uterm-server[cli]'    # CLI tools (uterm, incl. `uterm server`)
-pip install 'provide-uterm-server[server]' # hosted server
+pip install 'provide-uterm-server[server,cli]' # server and CLI dependencies
 pip install 'provide-uterm-client[all]'    # client + MCP tools
 ```
 
@@ -437,9 +442,9 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 | Extra | Installs | Required for |
 |-------|----------|-------------|
-| `[emulator]` | pyte | Screen state tracking |
+| `[emulator]` | pyte, wcwidth, unicodedata2 | Screen state tracking |
 | `[ssh]` | asyncssh | SSH transport |
-| `[client]` | httpx | HTTP client |
+| `[client]` | httpx2 | HTTP client |
 | `[all]` | everything above | Full core feature set |
 
 **provide-uterm-server extras:**
@@ -447,10 +452,11 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 | Extra | Installs | Required for |
 |-------|----------|-------------|
 | `[server]` | fastapi, uvicorn, pyjwt, websockets | Reference server |
-| `[cli]` | fastapi, uvicorn, websockets, textual, httpx | CLI tools |
-| `[tunnel]` | httpx, uvicorn, websockets, fastapi | Tunnel sharing |
+| `[cli]` | fastapi, uvicorn, websockets, textual, httpx2 | CLI tools |
+| `[tunnel]` | httpx2, uvicorn, websockets, fastapi | Tunnel sharing |
 | `[gateway]` | asyncssh, websockets | Telnet/SSH gateways |
-| `[all]` | everything above | Full server feature set |
+| `[annotation]` | provide-uterm-annotation | Pattern detection and annotations |
+| `[all]` | Everything above and emulator dependencies | Full server feature set |
 
 ---
 
@@ -472,6 +478,11 @@ stay in memory. With SQLite on disk, resume tokens and registered SSH gateway
 keys can survive a restart. See [FastAPI durability](docs/decisions/ard-fastapi-durability-posture.md)
 for the deployment check.
 
+
+For the [Python container smoke test](docker/README.md), run
+`docker compose -f docker/docker-compose.yml up --build server`.
+The mounted configuration tests startup with JWT authentication. For the
+Worker, follow the [Wrangler setup](packages/provide-uterm-cloudflare/README.md#local-development).
 
 ---
 

@@ -22,3 +22,5 @@ MP4 files are generated locally.
 | `viewer.mp4` | Viewer's browser perspective |
 | `operator_trim.mp4` | Highlight clip |
 | [terminal.cast](terminal.cast) | Terminal session (asciinema) |
+
+[All recordings](../README.md) · [Documentation](../../docs/README.md) · [Recorder](../../scripts/demos/record_hijack.py)

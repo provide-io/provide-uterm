@@ -10,8 +10,6 @@ repository links here instead of re-explaining them, so a cell means the same
 thing in `docs/protocol-matrix.md`, `docs/security-language-parity.md`, the
 roadmaps, and the per-package READMEs.
 
-Last updated: 2026-12-26.
-
 ## Vocabulary
 
 **`served`** — a **running server** of that implementation answers the
@@ -37,8 +35,7 @@ status.
 
 **`N/A`** — the capability **does not exist in that implementation's
 architecture**, so the question does not apply: Cloudflare has no fan-out
-surface at all; CF Access identity has no meaning on a self-hosted FastAPI
-deployment. `N/A` is never a polite spelling of "not done yet" — that is
+surface in the Worker. `N/A` is never a polite spelling of "not done yet" — that is
 `unserved`, or a roadmap item.
 
 **`Y` / `N`** — boolean answer to the row's own assertion, for rows that ask a
@@ -72,13 +69,15 @@ Two rules that follow from the ladder:
 
 ## Backend status
 
-Served server backends are **Python (FastAPI), Go, C#, Rust, TypeScript, and
-Cloudflare**. Node says neither who is at the other end of a Unix socket nor
-starts a terminal as another account, so the TypeScript server refuses to start
-with `pam.require_peer_uids`, believes no keystroke socket that a capture library
-names, and runs sessions as its own account only (`unsupported`).
-[TypeScript route reference](./protocol/typescript.md#typescript-runtime-status) enumerates
-what it mounts.
+The five hosted servers are **Python (FastAPI), Go, C#, Rust and TypeScript
+(Node.js)**. Cloudflare has two Worker implementations, one in Python and
+one in TypeScript. See the [protocol matrix](protocol-matrix.md) for the
+capabilities of each deployment.
+
+The [Node server](protocol/typescript.md#typescript-runtime-status) runs
+sessions under its own account. It refuses `pam.require_peer_uids` at startup
+and ignores keystroke socket paths supplied by a capture library. These
+specific operations are `unsupported` on Node.
 
 | Implementation | Server backend status | Where the claim is enforced |
 |---|---|---|
@@ -90,8 +89,8 @@ what it mounts.
 | Cloudflare, TypeScript (`packages/provide-uterm-ts/src/cloudflare`) | `served` | `typescript-worker`: scenarios, the session-lifecycle contract and the end-to-end tests of the Python Worker in a local workerd; `npm-quality` and `ts-mutation-gate` |
 | TypeScript (`packages/provide-uterm-ts`) | `served` | `live-matrix` and `multi-backend-playwright` (`typescript`); `npm-quality` and `ts-mutation-gate`; `ci/docker_language_smoke.sh` |
 
-The TypeScript driver is registered in both roles in
-`conformance/live/harness/registry.py`: its client runs against every backend,
+The [live harness](../conformance/live/harness/registry.py) registers
+TypeScript in both roles. Its client runs against every hosted server,
 and every client runs against its server.
 
 ## Where the labels are used
@@ -103,7 +102,7 @@ and every client runs against its server.
 - [`typescript-port-roadmap.md`](roadmap/typescript-port-roadmap.md) — per-module
   status of the TypeScript port.
 - [`feature-roadmap.md`](roadmap/feature-roadmap.md) — feature-level status.
-- `docs/cloudflare-divergence-matrix.md` — intentional Cloudflare-vs-FastAPI
+- [Cloudflare divergence matrix](cloudflare-divergence-matrix.md) — intentional Cloudflare-vs-FastAPI
   differences, each with its pinning test.
 
 ## Keeping labels honest

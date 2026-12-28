@@ -4,25 +4,27 @@
 
 `uterm inspect` is an HTTP reverse proxy that forwards traffic to a local port while capturing structured request/response data for live viewing in the browser. With `--intercept`, requests pause before forwarding, letting you forward, drop, or modify them.
 
-**Use cases:**
-- API debugging — see exact payloads, headers, timing
-- Security testing — intercept and tamper with auth flows
-- AI agent supervision — pause and review agent API calls before they hit production
+Use a local test service with synthetic data. Headers and bodies can contain
+private information. Restrict access to the inspection session and its share
+link. Review [session data handling](operations/recording-data-handling.md)
+and [authorization hooks](EXTENSIBILITY.md#4-pluggable-authorization).
 
 ## Quick Start
 
 ```bash
-# Observe HTTP traffic on port 3000
-uterm inspect 3000 --server https://your-server.example.com
+# Set SERVER to your tunnel server URL. Start a test service on port 3000.
+uterm inspect 3000 --server "$SERVER" --listen-port 8300
 
-# With interception enabled
-uterm inspect 3000 --server https://your-server.example.com --intercept
-
-# Custom timeout and drop on timeout
-uterm inspect 8080 --server URL --intercept --intercept-timeout 60 --intercept-timeout-action drop
+# From another terminal, send traffic through the proxy.
+curl http://127.0.0.1:8300/
 ```
 
-The proxy binds to a local port (auto-assigned by default, or `--listen-port PORT`). Send your HTTP traffic to the proxy port instead of directly to the target.
+The [Python CLI](../packages/provide-uterm-server/src/provide/uterm/cli/inspect.py)
+binds to loopback. Choose an explicit proxy port so callers know where to
+connect. The target port printed at startup is the upstream service.
+To pause requests, add `--intercept`. The default timeout forwards them.
+Use `--intercept-timeout 60 --intercept-timeout-action drop` to drop a
+request after one minute without a decision.
 
 ## CLI Flags
 
@@ -34,17 +36,23 @@ The proxy binds to a local port (auto-assigned by default, or `--listen-port POR
 | `--intercept` | off | Pause requests for browser action |
 | `--intercept-timeout SEC` | 30 | Seconds to wait for browser action |
 | `--intercept-timeout-action` | forward | Action on timeout: `forward` or `drop` |
-| `--token TOKEN` | — | Bearer token for API auth |
+| `--token TOKEN` | — | Bearer token for API auth, overrides the token file |
+| `--token-file PATH` | Application token file | Read the bearer token from a file |
 | `--display-name NAME` | http:PORT | Override session display name |
 
 ## Browser UI
 
-Open the inspect page in your browser (the share URL is printed at startup). The UI shows:
+Open the inspect page. The CLI prints a viewing link when supplied by the server. Use an authorized operator session to control interception. The UI shows:
 
 - **Request list** — method, URL, status, duration, size for each request
-- **Detail panel** — click a request to see full headers and decoded body
-- **Inspect toggle** — ON/OFF. When OFF, proxy forwards silently (no frames sent to browser)
+- **Detail panel** — click a request to see captured headers and available body data
+- **Inspect toggle** — ON/OFF. When OFF, inspection and request pauses are disabled
 - **Intercept toggle** — ON/OFF. When ON, requests pause with a PAUSED badge
+
+The [body encoder](../packages/provide-uterm-server/src/provide/uterm/tunnel/http_proxy.py)
+includes `body_size` in bytes. Binary content types set `body_binary`.
+Other bodies over 256 KiB set `body_truncated`. Neither includes
+`body_b64`. This limit applies to displayed data, not forwarded payloads.
 
 ### Intercept Workflow
 
@@ -70,14 +78,14 @@ The inspect feature crosses two protocol layers:
 ```json
 {"type": "http_req", "id": "r1", "ts": 1234567890.0, "method": "POST",
  "url": "/api/data", "headers": {"content-type": "application/json"},
- "body_size": 42, "body_b64": "eyJ0ZXN0IjogdHJ1ZX0=", "intercepted": true}
+ "body_size": 14, "body_b64": "eyJ0ZXN0IjogdHJ1ZX0=", "intercepted": true}
 ```
 
 **`http_res`** — captured response:
 ```json
 {"type": "http_res", "id": "r1", "ts": 1234567890.1, "status": 200,
  "status_text": "OK", "headers": {"content-type": "application/json"},
- "body_size": 15, "body_b64": "eyJvayI6IHRydWV9", "duration_ms": 12.3}
+ "body_size": 12, "body_b64": "eyJvayI6IHRydWV9", "duration_ms": 12.3}
 ```
 
 **`http_intercept_state`** — current intercept/inspect mode:
@@ -90,10 +98,16 @@ The inspect feature crosses two protocol layers:
 
 Browsers send these payloads as DLE/STX control frames to the hub. The hub relays authorized messages to the tunnel worker as `CHANNEL_HTTP` frames.
 
-**`http_action`** — resolve a paused request:
+Resolve each paused request with one `http_action` frame. The following examples are alternatives.
 ```json
 {"type": "http_action", "id": "r1", "action": "forward"}
+```
+
+```json
 {"type": "http_action", "id": "r1", "action": "drop"}
+```
+
+```json
 {"type": "http_action", "id": "r1", "action": "modify",
  "headers": {"X-Injected": "value"}, "body_b64": "bmV3IGJvZHk="}
 ```
@@ -101,6 +115,9 @@ Browsers send these payloads as DLE/STX control frames to the hub. The hub relay
 **`http_intercept_toggle`** / **`http_inspect_toggle`**:
 ```json
 {"type": "http_intercept_toggle", "enabled": true}
+```
+
+```json
 {"type": "http_inspect_toggle", "enabled": false}
 ```
 

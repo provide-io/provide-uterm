@@ -5,22 +5,26 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # TypeScript port roadmap
 
-Tracks `packages/provide-uterm-ts`, the port of the platform to TypeScript on
-Node, against the Python reference. Its server is one of the `served` backends.
+The [Node server](../../packages/provide-uterm-ts/README.md#the-server) is
+one of the five hosted servers in this checkout. The package also includes
+the [TypeScript Worker](../../packages/provide-uterm-ts/README.md#the-cloudflare-worker).
+Compare these targets with the Python reference in the
+[protocol matrix](../protocol-matrix.md). The dated milestones below
+describe earlier stages of the port.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 are defined once in [`docs/parity-labels.md`](../parity-labels.md).
 
-Last updated: 2026-12-26.
+Original roadmap dated 2026-07-31.
 
 ## Contract
 
 The Python reference generates differential corpora. For security limits
 the ports also share reviewed acceptance and rejection cases in `spec/`.
 The [tunnel checks](../protocol/tunnels.md#input-limits-and-failure-behavior)
-exercise registration, gateway redirects, inspection and watch controls. See `packages/provide-uterm-ts/README.md` for the
-workflow and `.ci/check_goldens.sh` for the drift gate that keeps the
-corpora honest. That gate covers every port, not just this one.
+exercise registration, gateway redirects, inspection and watch controls.
+See the [package workflow](../../packages/provide-uterm-ts/README.md#compatibility-contract)
+and the [corpus drift check](../../.ci/check_goldens.sh) for all five ports.
 
 Definition of done for a module:
 
@@ -45,42 +49,44 @@ Definition of done for a module:
 
 ## Integrated runtime status
 
-`uterm-ts server` serves what the reference serves, but for what the runtime
-cannot do, which is below;
-[TypeScript route reference](../protocol/typescript.md#typescript-runtime-status) enumerates
-its routes and sockets, and the package README says how to run it. `uterm-ts` has
-every command of `uterm`. Every setting of the shared configuration is applied,
-refused at startup, or warned about there (`src/server/setting-support-table.ts`);
-the package README lists the refused ones.
+The [TypeScript route reference](../protocol/typescript.md#typescript-runtime-status)
+lists the HTTP routes and WebSockets served by `uterm-ts server`. Follow the
+[registered features](../../packages/provide-uterm-ts/src/server/features.ts)
+and [shared HTTP definitions](../../packages/provide-uterm-ts/src/api-routes/routes.ts)
+to find the handlers. The CLI covers the `uterm` commands. See the
+[command differences](../../packages/provide-uterm-ts/README.md#the-other-commands)
+and [manager options](../../packages/provide-uterm-ts/README.md#the-manager).
 
-Node says neither who is at the other end of a Unix socket nor starts a terminal
-as another account. Therefore
+The [settings table](../../packages/provide-uterm-ts/src/server/setting-support-table.ts)
+records which settings apply, trigger a warning or prevent startup.
+Node runs terminals under the server account and cannot check Unix socket
+peer UIDs. These limits affect PAM and login capture.
 
-- `pam.require_peer_uids` is refused at startup;
-- a capture library that names a socket of its own for keystrokes (channel
-  `0x06`) is not believed;
-- a session runs as the server's own account, and so does the shell that
-  `pam.auto_session` opens beside a login: other people's logins get none.
+- Startup refuses `pam.require_peer_uids`.
+- The server ignores a keystroke socket path from the capture library
+  (channel `0x06`). Set `connector_config.stdin_socket_path` explicitly.
+- `pam.auto_session` can open a shell only for the server's own account.
 
 ## Runtime dependencies
 
-Approved 2026-07-28, but for `js-yaml`, which came with the manager on
-2026-12-25. Each unblocks a subsystem that cannot be written against
-the standard library alone.
+See the [package manifest](../../packages/provide-uterm-ts/package.json)
+for the dependency versions used in this checkout.
 
 | Package | Subsystem | Note |
 |---|---|---|
 | `ws` | WebSocket server | Node has a WebSocket *client* but no server |
 | `ssh2` | SSH transport and gateway | |
 | `@modelcontextprotocol/sdk` | MCP tools | The protocol's own SDK |
+| `@provide-io/telemetry` | Diagnostics and request context | Used in Node, the Worker and both browser packages. See [telemetry](#telemetry). |
+| `@jsquash/jpeg` and `@jsquash/webp` | Image rendering | JPEG and WebP decoding |
 | `smol-toml` | TOML server config | Spec-complete and dependency-free |
 | `js-yaml` (added 2026-12-25) | Configurations of the manager's workers | They are YAML 1.1 as PyYAML reads it. `manager/worker-setup.ts` narrows its schema to that |
 | `node-pty` (approved 2026-07-29) | PTY connector | Native, with ready builds. Pinned to a beta, see below |
 | `react` / `react-dom` (19) | React bindings | The goal names React. Kept off the default entry, so a CLI or a worker never loads a user-interface library; reachable as `provide-uterm-ts/react` |
 | `@noble/hashes` | Tunnel token hashing | Node's `createHash` offers only BLAKE2b-512, and truncating it gives a different digest — BLAKE2b mixes the output length into its parameter block. Audited and dependency-free |
 
-These are Node-facing. Nothing a Cloudflare Worker imports may reach them —
-the same bar `api-routes` already meets for the browser SPA.
+The Worker and browser bundles must avoid Node-only dependencies. They can
+share portable modules such as the HTTP route table and the telemetry SDK.
 
 **No HTTP router.** An earlier revision of this file recommended `hono`. That
 recommendation is withdrawn: this port now has `api-routes`, which matches a
@@ -95,14 +101,9 @@ rest.
 **VNC** stays hand-rolled — there is no server-side RFB package worth taking,
 and the Go and C# ports hand-roll it too.
 
-**Tunnel token hashing is resolved — no dependency needed.** The Durable
-Object authenticates share and control cookies against stored
-`blake2b(digest_size=32)` digests. Node's `crypto` exposes BLAKE2b only as
-`blake2b512`, and truncating that is *not* the same value — the digest length
-is part of BLAKE2b's parameter block, so the two disagree from the first byte.
-`pycompat/blake2b` implements RFC 7693 with a configurable output length and
-is pinned against CPython for eighteen inputs, including either side of the
-128-byte block boundary. `serverauth/token-hash` is the store on top of it.
+**Tunnel tokens.** The [tunnel library](../../packages/provide-uterm-ts/src/tunnel/token-hash.ts)
+uses `@noble/hashes`. The [server authentication module](../../packages/provide-uterm-ts/src/serverauth/token-hash.ts)
+uses `pycompat/blake2b`. Both use the reference's 32-byte digest format.
 
 **`node-pty` is approved and working** (2026-07-29). It is pinned to exactly
 `1.2.0-beta.19`, and goes to `1.2.0` when that is released. The last release,
@@ -112,13 +113,13 @@ had started some 500 sessions left none for anybody. `src/pty/spawn.test.ts` cou
 them. The beta has ready builds for Linux as well, and its `spawn-helper` may be run
 as it is unpacked, so that no install script is needed.
 
-**React.** There is no React anywhere in the reference: the Python frontend
-is vanilla TypeScript with xterm.js, and neither the Go nor the C# port has a
-frontend at all. So `src/react` is not ported from anything — it is new work,
-written to reproduce the existing frontend's *behaviour* over the frames and
-control channel already ported here, and tested on its own terms rather than
-against a corpus that cannot exist. It is the only part of the package that
-needs a DOM, and it is deliberately not re-exported from the default entry.
+**React.** `provide-uterm-ts/react` exposes React bindings for the same
+frames and control channel as the browser widgets. The default package
+entry stays independent of the DOM. The [React application](../../packages/provide-uterm-app/)
+and [Lit widgets](../../packages/provide-uterm-frontend/README.md) live
+in their own workspaces.
+
+## Module status
 
 Ordered bottom-up by dependency. The Python column names the reference
 module; the Go column names the sibling package for cross-checking.
@@ -208,17 +209,11 @@ module; the Go column names the sibling package for cross-checking.
 
 #### Cloudflare Durable Objects
 
-Python and TypeScript only: neither the Go nor the C# port has any Cloudflare
-surface.
-
-**This is additive.** The Python Worker stays exactly as it is — same
-deployment, same vendored `python_modules`, same `.ci/vendor_cf_worker.sh` and
-its CI guard. The TypeScript implementation is a second, independent one at
-parity with it, not a migration path away from it. Nothing about the existing
-Worker changes.
-
-It needs no new dependency: what it uses of the Workers runtime is declared in
-`src/cloudflare/workerd.ts`, and `wrangler` is already in the repo.
+Python and TypeScript provide independent Workers. The
+[Python Worker](../../packages/provide-uterm-cloudflare/README.md)
+uses the vendored `python_modules` tree built by `.ci/vendor_cf_worker.sh`.
+The TypeScript Worker declares its runtime interfaces in
+[`src/cloudflare/workerd.ts`](../../packages/provide-uterm-ts/src/cloudflare/workerd.ts).
 
 Parity is measured the same way as everywhere else in this port, by a
 differential corpus recorded from the Python implementation, and in a local
@@ -244,12 +239,10 @@ free of any `pycompat` import for this reason — that package reaches for
 Node's `Buffer`, which has no place in a browser bundle. Anything else the
 SPA takes from the runtime port has to clear the same bar.
 
-The SPA already handles all six `page_kind` values the server bootstraps:
-`connect`, `dashboard`, `inspect`, `operator`, `replay` and `session`. That
-was verified by diffing the `case` arms in `App.tsx` against every
-`page_kind` literal in the server, not by reading the component tree — an
-earlier revision of this file claimed the SPA was incomplete on the strength
-of a truncated directory listing, which was simply wrong.
+The [application](../../packages/provide-uterm-app/src/App.tsx) handles
+seven built-in page kinds, `connect`, `dashboard`, `inspect`, `operator`,
+`replay`, `session` and `ssh-keys`. For installed Lit elements, use the
+[independent consumer configuration](../../packages/provide-uterm-frontend/README.md#using-the-package-with-vite).
 
 Two lit pages remain outside the SPA on purpose: `vnc.html` and
 `panels.html` are separate static entry points with their own bundles, not
@@ -263,11 +256,7 @@ starts routing to them.
 `typescript` is a backend of the CI jobs `multi-backend-playwright` and
 `live-matrix`, as a server that runs from source.
 
-## Traps for the modules still to be ported
-
-Found by auditing shipped work against the reference rather than by a failing
-test. Neither is a bug in the port today; both are bugs waiting for whoever
-writes the module named.
+## Implementation notes
 
 ### A lease's expiry is monotonic in memory and wall-clock on disk
 
@@ -333,7 +322,7 @@ has to reproduce them deliberately rather than inherit them.
 
 ## Known cross-port misalignments
 
-### A malformed prompt rule behaves differently in all three ports
+### Malformed prompt rules in Python, Go and TypeScript
 
 `{"regex": 123}` — a rules file with a non-string regex:
 
@@ -352,8 +341,7 @@ documented default rather than ending a session over a cosmetic field. And a
 (no exclusion), `"null"` in TypeScript.
 
 All are recorded in `detector_golden.json`. Fixing them means agreeing on one
-behaviour — most likely "record a compile failure and skip" — across all four
-ports at once.
+behaviour across all five ports.
 
 Found while porting. Neither is a missing feature; both are worth settling.
 
@@ -365,7 +353,7 @@ name the same instant the second *verifies*. Confirmed against the Python
 reference, and shared by Go and C#. Not reachable for the JSON bodies the
 governance webhook actually sends (they begin with `{`), but the scheme is
 ambiguous in principle; the fix — length-prefixing or hex-encoding the
-timestamp — has to land in all four ports together. The TypeScript port
+timestamp — has to land in all five ports together. The TypeScript port
 matches the current behaviour and pins it with a test that says why.
 
 **SSH placement.** Go and C# put the SSH client in `transports/` and the SSH
@@ -392,7 +380,7 @@ learn about another implementation:
 |---|---|---|
 | `spec/behavior_vectors.json` | `policy_cases` consumed directly by the TS suite | **done** |
 | `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | **done** |
-| `docs/security-language-parity.md` | add a TypeScript column | **done** |
+| [Security controls](../security-language-parity.md) | cover Node and the TypeScript Worker | **done** |
 | `docs/protocol-matrix.md` | add a TypeScript column | **done** — the comparison links to the Node route reference, and a section enumerates what the server mounts |
 | `conformance/live` | run the live scenarios against the TS server | **done** — a leg of the `live-matrix` CI job |
 | `scripts/check_max_loc.py` | 777-line cap covers `.ts` | **done** |

@@ -1,22 +1,21 @@
 # provide-uterm-cloudflare
 
-Cloudflare Workers companion package for [`provide-uterm`](../../README.md). Runs the provide-uterm control plane on Cloudflare Workers using Durable Objects, with a fleet-wide session registry backed by Workers KV.
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+This package runs the Python [uterm](../../README.md) control plane on
+Cloudflare Workers. The [TypeScript Worker](../provide-uterm-ts/README.md#the-cloudflare-worker)
+is a separate implementation. Compare their [runtime differences](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
 
 ## What it does
 
 Each terminal session gets its own Durable Object (`SessionRuntime`). The DO arbitrates WebSocket traffic between the runtime worker connector and browser clients, stores hijack leases and snapshots in SQLite, and publishes events to all connected browsers. A fleet-wide session list is maintained in Workers KV.
 
-## Installation
+## Prepare a checkout
 
-```bash
-pip install provide-uterm-cloudflare
-```
-
-Or install from the monorepo with `uv`:
-
-```bash
-uv pip install -e packages/provide-uterm-cloudflare
-```
+Deploy from this branch or the release tag you intend to run. Wrangler needs
+the repository build scripts, UI and package sources. Follow the [local setup](#local-development)
+through the vendor step first. See [edge security](../../docs/cloudflare-security.md)
+and [runtime internals](docs/cf-do-architecture.md).
 
 ### Deploy
 
@@ -26,41 +25,46 @@ the directory of the `main` file, so anchoring it there preserves the full
 `provide/uterm/cloudflare/` tree in the bundle and the worker's qualified imports
 resolve as-is.
 
-The Pyodide runtime also needs a flat vendor tree of the pure-Python deps the
-worker imports (`structlog`, `provide.telemetry`, and the `provide.uterm.*`
-modules). `pywrangler sync` produces a layout the worker can't import, so build it
-with the helper script, then deploy with `wrangler` directly (not `pywrangler
-deploy`, which would re-sync and overwrite the tree). Both the frontend and the tree
-come from the commit that is deployed, the frontend first. The pages load the files
-that its manifest names; without a build they answer `503`:
+Pyodide needs a flat vendor tree of the pure-Python dependencies
+(`structlog`, `provide.telemetry` and the `provide.uterm.*` modules). Build
+the frontend first, then run the [vendor helper](../../.ci/vendor_cf_worker.sh)
+from the same checkout. Without the built assets, pages return `503`.
+Use Wrangler directly because `pywrangler deploy` would replace the vendor
+tree with a layout this Worker cannot import.
+
+Before deploying, configure your own Worker name, KV namespace, issuer,
+audience, JWKS URL and role policy in [wrangler.toml](wrangler.toml). The
+checked-in values identify a specific deployment. Authenticate Wrangler with
+your own account and run from `packages/provide-uterm-cloudflare`.
 
 ```bash
-npm ci && npm run build:frontend                      # build the pages' files
-bash .ci/vendor_cf_worker.sh                          # build python_modules/
-cd packages/provide-uterm-cloudflare
-CLOUDFLARE_API_TOKEN=… npx wrangler deploy            # publish
-
-# Required secrets (AUTH_MODE is jwt-only; the worker 500s without these):
-npx wrangler secret put WORKER_BEARER_TOKEN           # >=32 high-entropy chars
-npx wrangler secret put WEBHOOK_SECRET_KEY            # base64 AES-256 key
-
-# Who is an admin; without one nobody has a shell:
-npx wrangler secret put JWT_ADMIN_EMAILS              # their addresses, with commas between them
+npx wrangler deploy --dry-run
+npx wrangler secret put WORKER_BEARER_TOKEN
+npx wrangler secret put WEBHOOK_SECRET_KEY
+npx wrangler secret put JWT_ADMIN_EMAILS
+npx wrangler deploy
 ```
+
+Use an independent high-entropy worker token of at least 32 characters. Set
+`WEBHOOK_SECRET_KEY` to a base64-encoded 32-byte key for application-level
+encryption of stored webhook signing secrets. Without that key the Worker
+stores signing secrets without this additional encryption.
+Set `JWT_ADMIN_EMAILS` to a comma-separated list of administrator addresses.
+Only administrators can use `ushell`.
 
 ## Key features
 
 - **Durable Object per session** — `SessionRuntime` DO holds all session state (leases, snapshots, event sequence) in SQLite.
-- **Fleet-wide session registry** — `SESSION_REGISTRY` Workers KV namespace; `GET /api/sessions` returns all active sessions across the fleet. Whoever creates a session says there who may see it. A session that nobody described, or whose entry cannot be read, is an admin's only.
-- **CF Access JWT auth** — validates Cloudflare Access JWTs via JWKS; `JWT_DEFAULT_ROLE` env var assigns a role when the JWT carries no role claim, and `JWT_ADMIN_EMAILS` says who is an admin by their address.
-- **Hijack REST API** — `POST /hijack/{id}/acquire`, `POST /hijack/{id}/send`, `POST /hijack/{id}/release`, `GET /hijack/{id}/snapshot`.
-- **WebSocket proxy** — three WS endpoints per session:
-  - `/ws/worker/{worker_id}/term` — runtime worker protocol (JSON frames)
-  - `/ws/browser/{worker_id}/term` — browser/operator protocol (JSON frames)
+- **Fleet-wide session registry** — `GET /api/sessions` lists visible records in `SESSION_REGISTRY`, including waiting sessions. Only administrators can access a session whose entry is missing or unreadable.
+- **CF Access JWT auth** — the Worker validates JWTs via JWKS. `JWT_DEFAULT_ROLE` supplies a fallback role and `JWT_ADMIN_EMAILS` grants admin access by address.
+- **Hijack REST API** — start with `POST /worker/{worker_id}/hijack/acquire`. Use the returned `hijack_id` under `/worker/{worker_id}/hijack/{hijack_id}/` for `POST send`, `POST release` and `GET snapshot`.
+- **WebSocket proxy** — three terminal endpoints per session
+  - `/ws/worker/{worker_id}/term` — runtime worker data and control frames
+  - `/ws/browser/{worker_id}/term` — browser data and control frames
   - `/ws/raw/{worker_id}/term` — raw stream mode for `uterm listen`, the telnet gateway
 - **Hibernation-safe** — uses CF WebSocket Hibernation API; state survives DO sleep/wake cycles.
-- **WS session resumption** — browser reconnects reclaim their role and hijack ownership via one-time tokens stored in DO SQLite; see `docs/cf-do-architecture.md`.
-- **Quick-connect** — `POST /api/connect` creates sessions in KV; SPA serves the connect form at `/app/connect`. Supports shell, websocket, and ushell connector types.
+- **WS session resumption** — reconnecting browsers can present a one-time token. The current role limits what they can reclaim. See [resume settings](../../docs/operations/cf-hibernate-resume-ux.md).
+- **Quick-connect** — `POST /api/connect` creates sessions in KV; SPA serves the connect form at `/app/connect`. The `ushell` demo runs inside the Durable Object. A KV record alone cannot start an operating system shell.
 
 ## Presence and finished tunnels
 
@@ -122,7 +126,7 @@ the same commit. The gaps below are the ones that are not yet settled either way
 - The quick-connect form creates sessions in KV but the CF worker cannot run
   shell/SSH/telnet connectors itself — a worker process must bridge in via WS.
 - The hijack REST surface is intended to match the FastAPI contract, but there
-  are still backend-parity gaps; treat `docs/protocol-matrix.md` as the target
+  are still backend-parity gaps; treat the [protocol matrix](../../docs/protocol-matrix.md) as the target
   contract, not a guarantee that every edge case is identical today. Cells in
   that matrix use the labels defined in
   [`docs/parity-labels.md`](../../docs/parity-labels.md).
@@ -134,14 +138,18 @@ directory with separate disposable values for `WORKER_BEARER_TOKEN` and
 `WEBHOOK_SECRET_KEY`. Use your own JWT issuer, audience and JWKS URL for login.
 Keep this file out of version control.
 
-From the repository root, with the workspace dependencies installed, run
+From the repository root with Python 3.11+, uv, Node.js 26+ and npm 10+, run
 
 ```bash
+uv sync --frozen --group dev
+npm ci
 npm run build:frontend
-uv run bash .ci/vendor_cf_worker.sh
+uv run --frozen bash .ci/vendor_cf_worker.sh
 cd packages/provide-uterm-cloudflare
 npx wrangler dev
 ```
+
+Check `http://127.0.0.1:8788/api/health` when using the configured local port.
 
 ### Docker alternative
 
@@ -159,20 +167,21 @@ Once Wrangler is ready, run `curl --fail http://127.0.0.1:27788/api/health`.
 
 ## Tests
 
-Unit tests (no network required):
+From the repository root, run the Worker tests separately from the network suite.
 
 ```bash
-uv run pytest tests/ -v
+uv run --frozen pytest packages/provide-uterm-cloudflare/tests -m 'not e2e'
 ```
 
-E2E tests against a local `wrangler dev` instance or the live worker:
+For the local end-to-end suite, complete the build above and provide a valid
+`CF_E2E_JWT` for the lab through your environment. The fixture starts its
+own local Worker. Tests requiring authentication can skip without the JWT.
 
 ```bash
-E2E=1 uv run pytest -m e2e -v
-REAL_CF=1 REAL_CF_URL=https://provide-uterm-cloudflare.neurotic.workers.dev uv run pytest -m e2e -v
+uv run --frozen pytest packages/provide-uterm-cloudflare/tests -m e2e
 ```
 
 ## Related
 
-- Main package: [`provide-uterm`](../../README.md)
-- Terraform for KV provisioning: `terraform/`
+- Main package: [uterm](../../README.md)
+- [Terraform for KV provisioning](terraform/)

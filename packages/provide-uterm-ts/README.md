@@ -5,11 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # provide-uterm-ts
 
-The TypeScript port of the provide-uterm terminal session platform: libraries
-that are wire-compatible with the Python reference, held to 100% line, branch,
-and function coverage, and on top of them the command `uterm-ts` and a server
-(`served`; [what it serves](#the-server)). It runs on Node.js >= 26
-(`engines.node`) and is built with TypeScript 7.
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+The TypeScript runtime includes a [hosted Node server](#the-server), the
+`uterm-ts` CLI, client libraries and a [Cloudflare Worker](#the-cloudflare-worker).
+The Node server is one of five `served` backends alongside Python, Go, C#
+and Rust. This workspace uses Node.js 26+ and TypeScript 7.
 
 Label vocabulary (`served`, `unserved`, `unsupported`, `partial`, `N/A`):
 [`docs/parity-labels.md`](../../docs/parity-labels.md).
@@ -18,21 +19,30 @@ It is distinct from the two browser packages:
 
 | Package | Scope |
 |---|---|
-| `provide-uterm-frontend` | Browser widgets (lit + xterm.js), shipped to the SPA |
-| `provide-uterm-app` | Browser SPA shell (React) |
+| [provide-uterm-frontend](../provide-uterm-frontend/README.md) | Browser widgets (lit + xterm.js), shipped to the SPA |
+| [provide-uterm-app](../provide-uterm-app/) | Browser SPA shell (React) |
 | **`provide-uterm-ts`** | **Runtime port: libraries, client, the server `uterm-ts server`, and a Cloudflare Worker** |
 
 ## The server
 
+From the repository root, install the workspace dependencies and replace
+`FILE` with the path to a [server configuration](../../scripts/uterm-server.example.toml).
+
 ```bash
+npm ci
 node packages/provide-uterm-ts/bin/uterm-ts.mjs server --config FILE
 ```
 
-`--host` and `--port` say otherwise than the file; port 0 picks a free one. It
-says on standard error where it listens and, in `dev_token` mode, which file
-holds the token (`~/.cache/uterm/dev_token`, or `UTERM_DEV_TOKEN_PATH`).
-SIGINT or SIGTERM stops it. `UTERM_TEST_MODE=1` lets every WebSocket in as an
-admin's, for browser tests only.
+`--host` and `--port` override the configuration. Port 0 selects a free port.
+The server prints its address to stderr. In `dev_token` mode it also prints
+the token file location (`~/.cache/uterm/dev_token` or `UTERM_DEV_TOKEN_PATH`).
+Stop the process with SIGINT or SIGTERM. Reserve `UTERM_TEST_MODE=1` for
+isolated browser tests because it grants admin access to every WebSocket.
+
+For the browser UI, [build the frontend](../provide-uterm-frontend/README.md#build-and-test)
+and pass its output directory with `--frontend-dir`. See the
+[route reference](../../docs/protocol/typescript.md#typescript-runtime-status)
+for the complete HTTP and WebSocket surface.
 
 It serves:
 
@@ -42,7 +52,8 @@ It serves:
   `annotate` of each, with those the configuration names and `auto_start`;
 - what a session shows: `snapshot`, `events`, `events/watch`, `events/stream`,
   `recording`, `recording/entries` and `recording/download`;
-- the hijack lease under `/worker/{id}/hijack`, with its events, and
+- the [hijack lease](src/server/hijack-routes.ts) under `/worker/{id}/hijack`,
+  with events and REST rate limits for acquire, send and step, and
   `/worker/{id}/input_mode` and `/worker/{id}/disconnect_worker`;
 - `POST /api/sessions/{id}/viewers/revoke` and the held commands under
   `/api/approvals`;
@@ -216,11 +227,11 @@ It starts from the example configurations of the repository,
 
 ## The Cloudflare Worker
 
-`wrangler.toml` describes a Worker, `src/cloudflare/entry.ts`, with a Durable
-Object for each session. It has the routes, the wire format, the bindings and
-the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
-take over a deployment of that. What it deliberately does otherwise is in
-[`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
+The [TypeScript Worker](src/cloudflare/entry.ts) in [wrangler.toml](wrangler.toml)
+uses one Durable Object per session. It shares the wire format, bindings
+and storage tables with the [Python Worker](../provide-uterm-cloudflare/README.md).
+Review the [Worker differences](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker)
+before changing deployments.
 
 On `POST /api/connect`, set `presence` to `true` to let browsers see each
 other and request an advisory turn. A turn never changes input permissions or
@@ -276,6 +287,14 @@ session-lifecycle contract, and the end-to-end tests of the Python Worker.
 
 ## Compatibility contract
 
+This guide describes the current checkout. For a released build, check its tag.
+Compare [access controls and VNC](../../docs/security-language-parity.md)
+and [live conformance](../../conformance/live/README.md) across runtimes.
+
+The runtime, Worker and browser workspaces use `@provide-io/telemetry` 0.12.0.
+Embedding applications configure the SDK. See [telemetry behavior](../../docs/roadmap/typescript-port-roadmap.md#telemetry)
+for command-line output, diagnostics and request context.
+
 The Python packages remain the reference implementation. Every module that
 touches a wire format or an observable text transformation is proven against
 CPython with a **differential corpus**: a `testdata/gen_*_golden.py` script
@@ -304,7 +323,10 @@ Parity-label definitions: [`docs/parity-labels.md`](../../docs/parity-labels.md)
 
 ## Development
 
+Run from the repository root with Node.js 26+ and npm 10+.
+
 ```bash
+npm ci
 npm run test:ts            # vitest
 npm run test:ts:coverage   # vitest + 100% line/branch/function gate
 npm run typecheck:ts       # tsc 7, strict
@@ -331,14 +353,7 @@ source is noted in a comment beside the assertion.
 
 `src/conformance/` is this port's driver for the cross-language live harness
 (`conformance/live/PROTOCOL.md`). Node strips the types, so it runs from
-source:
-
-```bash
-node packages/provide-uterm-ts/bin/uterm-conformance.mjs \
-  client --base-url URL --token TOKEN --scenario FILE
-```
-
-Both roles are runnable:
+source. The harness runs both roles with disposable test credentials:
 
 ```bash
 node packages/provide-uterm-ts/bin/uterm-conformance.mjs serve --auth dev_token
@@ -353,11 +368,9 @@ expectation is the harness's to judge. It goes through the real
 status code the library drops — so a 401, a 403 and a 404 stay three different
 observations.
 
-The **server** role stands `src/server/` up on
-an ephemeral port (bind zero,
-report what the operating system gave you — nothing in this repository may
-name a port), announces its base URL and a token, and serves until stdin
-closes or the process is signalled. The token is minted by the `dev_token`
+The **server** role starts [the Node server](src/server/) on an ephemeral
+port, announces its base URL and a token, and serves until stdin closes
+or the process receives a signal. The token is minted by the `dev_token`
 stub identity provider and verified by the ordinary `jwt` path, so a forged
 one is refused by exactly the code a production deployment runs.
 

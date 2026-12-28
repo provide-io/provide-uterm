@@ -74,16 +74,16 @@ suite(s) to `pytest_add_cli_args_test_selection` and the containing tree to `als
 
 ```bash
 # Full perimeter (slow — runs the entire source_paths list):
-uv run python scripts/run_mutation_gate.py
+uv run python scripts/run_mutation_gate.py --min-mutation-score 100
 
 # Only files changed vs HEAD that fall under a mutation root (what CI runs):
-uv run python scripts/run_mutation_gate.py --changed-only
+uv run python scripts/run_mutation_gate.py --min-mutation-score 100 --changed-only
 
 # Only staged changes (useful in a pre-push check):
-uv run python scripts/run_mutation_gate.py --changed-only --staged-only
+uv run python scripts/run_mutation_gate.py --min-mutation-score 100 --changed-only --staged-only
 
 # Compare against a different base ref (e.g. the PR base):
-uv run python scripts/run_mutation_gate.py --changed-only --base-ref origin/main
+uv run python scripts/run_mutation_gate.py --min-mutation-score 100 --changed-only --base-ref origin/main
 ```
 
 `--changed-only` computes the changed `.py` files under `DEFAULT_MUTATION_ROOTS`
@@ -187,7 +187,7 @@ write one targeted assertion per survivor rather than broad "exercise" tests.
    mutants come back as phantom survivors. Check the collected-item count: a
    few hundred items is the scoped selection, several thousand is the fallback.
 4. Add the containing source + test tree(s) to `also_copy`.
-5. Run `uv run python scripts/run_mutation_gate.py` (or `--changed-only` while
+5. Run `uv run python scripts/run_mutation_gate.py --min-mutation-score 100` (or `--changed-only` while
    iterating) and drive survivors to zero. `--paths` takes the same form as
    `source_paths`; passing a repo-relative `packages/...` path where the entry
    is `src/...` misses `scoped_test_selection` and measures against the wrong

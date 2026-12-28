@@ -2,15 +2,16 @@
 
 [Documentation](README.md) / [Compare servers](protocol-matrix.md) / [Worker differences](cloudflare-divergence-matrix.md)
 
-The hosted column covers Rust, Python, Go, C# and Node. Both Workers share
-the edge behavior below unless a row distinguishes them.
+The hosted column covers Python (FastAPI), Go, C#, Rust and TypeScript
+(Node.js). The Workers column covers both the Python and TypeScript
+Cloudflare Workers unless a row distinguishes them.
 
 ## Identity and access
 
 | Control | Hosted servers | Workers |
 |---|---|---|
 | Sign-in | App JWT, development token, API key, trusted header or identity webhook | JWT only |
-| Cloudflare Access | Go, C#, Rust and Node verify Access JWTs. FastAPI uses app JWTs. | Verified Access JWT |
+| Cloudflare Access | All five can verify Access JWTs. FastAPI accepts fewer token sources. | Verified Access JWT |
 | Roles | Viewer, operator, admin | Same |
 | Identity and authorization webhooks | Separate providers, signed responses when configured | Durable Object policy |
 | Fan-out | Per-session authorization on every send | Unavailable |
@@ -19,13 +20,14 @@ the edge behavior below unless a row distinguishes them.
 | CDN integrity | Configurable xterm integrity on CDN tags | Worker SPA shell |
 
 An unsigned Access email header never establishes identity. For verified
-Access on Go, C#, Rust and Node, the lookup order is `CF-Access-JWT-Assertion`,
-the `CF_Authorization` cookie, bearer token, then app cookie.
-See [configuration examples](#how-to-enable-optional-surfaces).
+JWTs, see [token sources and configuration](#how-to-enable-optional-surfaces).
+For Worker browser requests, see [cookie and origin checks](cloudflare-security.md).
 
-A setting for a protection that the TypeScript server does not implement stops it
-at startup, rather than being ignored; the
-[package README](../packages/provide-uterm-ts/README.md#settings) lists them.
+The Node server combines [JWT verification](../packages/provide-uterm-ts/src/server/identity.ts)
+with [role and scope checks](../packages/provide-uterm-ts/src/server/authorization.ts).
+Its [bootstrap](../packages/provide-uterm-ts/src/server/bootstrap.ts) restricts
+`dev_token` to loopback and refuses unsupported protections at startup.
+See [TypeScript settings](../packages/provide-uterm-ts/README.md#settings).
 
 ## Fan-out authorization and governance
 
@@ -71,7 +73,7 @@ client result again after the run. All five servers announce
 
 Policy, authorization-mutation, capture, storage, and deadline behavior is
 defined by `spec/fanout_security_scenarios.json` and executed across the native
-adapters by `scripts/run_fanout_security_scenarios.py`.
+adapters by the [fan-out scenario runner](../scripts/run_fanout_security_scenarios.py).
 
 ## Session lifecycle security
 
@@ -120,9 +122,8 @@ terminal channel, so TCP (`0x02`) is not demultiplexed. The transport the
 fragmentation scenario drives is therefore `unserved` there even though the
 agent endpoint is served — see
 [Tunnel endpoints](./protocol/tunnels.md#tunnel-endpoints) for the endpoint
-side and row 11 of
-[`cloudflare-divergence-matrix.md`](./cloudflare-divergence-matrix.md) for the
-pinned divergence.
+side and [Worker tunnel transport](protocol/worker-cases.md#11-tunnel-transport)
+for the pinned divergence.
 
 ## JSON from outside
 
@@ -134,17 +135,24 @@ malformed JSON is at the same place. The corpus is `jsonnesting`.
 
 ## Intentional de-scopes (not bugs)
 
-1. **CF Access email header on Go/C#/Rust** — Do **not** trust `Cf-Access-Authenticated-User-Email`. That header is client-forgeable without Access in front. Correct pattern: accept only cryptographically verified JWT material (`Authorization: Bearer`, `CF-Access-JWT-Assertion`, or `CF_Authorization` cookie). Regression: spoofed Access email must not change `subject_id`.
+1. **CF Access email header** — The JWT resolvers ignore `Cf-Access-Authenticated-User-Email`. Only a verified token can establish the Access subject.
 
 2. **Self-hosted SPA without CDN** — When the frontend is baked under `/assets` or `index.html`, Subresource Integrity for third-party CDNs is N/A. Configure CDN + integrity only when loading remote xterm.
 
-3. **Litevirt gRPC on C#** — Python, Rust and TypeScript relay and attach to both litevirt and RFB targets, Go relays litevirt and attaches to both; C# has RFB TCP targets only and answers 501 to an attach to a litevirt one. Python needs the extra `provide-uterm-platform[litevirt]` (gRPC) for it, and says so with a 501 when a server without it is asked. TLS is always verified; `insecure_no_tls` is only for a host that is the server's own machine.
-
 ## How to enable optional surfaces
 
-### CF Access verified JWT (Go / C# / Rust)
+### CF Access verified JWT
 
-Full worked example: `scripts/uterm-server.cf-access.example.toml`.
+See the [Access example](../scripts/uterm-server.cf-access.example.toml).
+Python [fills empty issuer and JWKS settings](../packages/provide-uterm-server/src/provide/uterm/server/config_schema.py)
+from the team domain. Its [local JWT resolver](../packages/provide-uterm-server/src/provide/uterm/server/auth.py)
+checks a bearer token first and then the configured `token_cookie`.
+Go, C#, Rust and Node use the first available token in this order.
+
+1. `Authorization: Bearer`
+2. `CF-Access-JWT-Assertion`
+3. `CF_Authorization` cookie
+4. Configured application cookie (`uterm_token` by default)
 
 ```toml
 [auth]
@@ -156,11 +164,9 @@ jwt_algorithms = ["RS256"]
 jwt_default_role = "viewer"
 ```
 
-Token source order (first wins): Bearer → `CF-Access-JWT-Assertion` → `CF_Authorization` cookie → `uterm_token` cookie.
-
 C# validates RS256 via JWKS (`JwtJwksUrl` / team-domain auto-fill) or RSA public PEM; HS256 remains for `dev_token` only. The key set is fetched through the egress guard, believed for 300 s, and fetched again for an unknown key id at most every 30 s.
 
-### Authz webhook (Python / Go / C# / Rust)
+### Authz webhook (all five hosted servers)
 
 ```toml
 [governance]
@@ -189,11 +195,16 @@ Every page links these. The URLs are the defaults; the hashes have none, and wit
 WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 ```
 
-- **Python**: `filter_rfb_client_input` / `run_human_relay_streams`; FastAPI WS route (authz + lease ownership; litevirt `ProxyVNC` or RFB TCP dial)
-- **C#**: `RfbInputFilter` + `HumanRelay`; ASP.NET WS route (RFB TCP dial)
-- **Go**: `vnc.ServeHumanRelay` (litevirt ProxyVNC) mounted on the same path
-- **Rust**: `src/server/routes_platform/vnc.rs` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
-- **TypeScript**: `src/server/vnc-socket.ts` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
+All five hosted servers support GUI attach and the browser relay over raw
+RFB TCP or LiteVirt `ProxyVNC`. Python requires the
+`provide-uterm-platform[litevirt]` extra for gRPC and returns 501 when
+that dependency is missing. LiteVirt verifies TLS by default. Reserve
+`insecure_no_tls` for loopback targets.
+
+- Python uses `filter_rfb_client_input` and `run_human_relay_streams`.
+- [C#](../packages/provide-uterm-csharp/src/Provide.Uterm/Server/UtermServer.HumanVnc.cs) uses `RfbInputFilter` and `HumanRelay`.
+- [Go](../packages/provide-uterm-go/server/bridge_rest_gui_vnc.go) uses `vnc.ServeHumanRelay`.
+- [Rust](../packages/provide-uterm-rust/src/server/routes_platform/vnc.rs) and [TypeScript](../packages/provide-uterm-ts/src/server/vnc-socket.ts) serve the same socket path.
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
 
@@ -211,4 +222,4 @@ Security regressions for these surfaces live in:
 - Rust: `src/serverauth/tests/` (identity, webhook authz and IdP, egress), `tests/security_identity.rs`, `tests/security_output.rs`, `tests/security_requests.rs` and `tests/ssh_credentials.rs` (the shared security corpora), `tests/server_platform_vnc.rs`, `tests/server_hijack_gui.rs`, `tests/server_pages.rs` (SRI), `tests/server_pages_fanout.rs`, `tests/fanout_approvals.rs`
 - Fan-out: `conformance/live/scenarios/010_fanout_strict_admission.json`,
   `spec/fanout_security_scenarios.json`, and
-  `scripts/run_fanout_security_scenarios.py`
+  [fan-out scenario runner](../scripts/run_fanout_security_scenarios.py)

@@ -1,5 +1,7 @@
 # Specification: Graphical Target Hardening
 
+> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+
 ## Overview
 
 A graphical target points the server at a remote console (`memory`, `rfb`,

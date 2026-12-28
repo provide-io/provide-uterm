@@ -6,6 +6,8 @@ All five languages ship a server and a client library. You can mix client and
 server languages. Choose a runtime first, then check the platform constraints
 and integrations below.
 
+See the [architecture overview](ARCHITECTURE.md) and the [full Node route list](protocol/typescript.md#node-route-inventory).
+
 ## Compare hosted servers
 
 | Feature | Rust | Python | Go | C# | TypeScript |

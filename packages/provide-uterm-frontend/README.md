@@ -1,18 +1,28 @@
 # provide-uterm-frontend
 
-Browser UI for the [provide-uterm](../../README.md) platform. Vanilla TypeScript — no React, no framework.
+[Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
+
+Browser widgets for [uterm](../../README.md), built with TypeScript, Lit,
+xterm.js and noVNC. This private workspace exports source modules. The
+[React application](../provide-uterm-app/) hosts the widgets. For the Node
+runtime see [provide-uterm-ts](../provide-uterm-ts/README.md).
 
 ## Views
+
+These are default Python server paths. Follow the [source quick start](../../README.md#quick-start)
+for build and authentication details. The [VNC relay](../../README.md#remote-desktops-over-vnc)
+requires a configured desktop and a backend that supports it.
 
 | View | Route | Purpose |
 |------|-------|---------|
 | Dashboard | `/app/` | Session list, status overview |
-| Session | `/app/session/{id}` | Read-only terminal viewer |
+| Session | `/app/session/{id}` | Terminal session viewer |
 | Operator | `/app/operator/{id}` | Full operator console with sidebar |
 | Inspect | `/app/inspect/{id}` | HTTP traffic inspection with intercept |
 | Connect | `/app/connect` | Quick-connect to new sessions |
 | Replay | `/app/replay/{id}` | Session replay viewer |
-| VNC console | `/_terminal/vnc.html` | First-party RFB client (noVNC) via human VNC relay |
+| VNC console | `/_terminal/vnc.html` | noVNC browser client via the VNC relay |
+| Panels | `/_terminal/panels.html` | Arrange multiple desktop views |
 
 ## Components
 
@@ -21,7 +31,7 @@ Browser UI for the [provide-uterm](../../README.md) platform. Vanilla TypeScript
 | `hijack.ts` | HijackWidget — xterm.js terminal with hijack controls |
 | `terminal.ts` | Terminal rendering and page wiring |
 | `vnc-page.ts` / `vnc-url.ts` | VNC console page + binary WS URL helpers |
-| `app/widgets/hijack-widget-host.ts` | Hosts the hijack widget and wires control-transfer events |
+| [React HijackHost](../provide-uterm-app/src/components/widgets/HijackHost.tsx) | Hosts the hijack widget and wires control-transfer events |
 | `app/deckmux/` | DeckMux overlay — avatar bar, edge indicators, control transfer |
 
 ## Embedding the terminal elements
@@ -99,23 +109,27 @@ The package exports TypeScript source. When Vite 8 bundles it from
 The application tsconfig alone does not cover installed dependencies.
 See the [independent consumer configuration](../../tests/fixtures/browser-consumer/vite.config.ts).
 
-## Build
+## Build and test
+
+From the repository root with Node.js 26+ and npm 10+, run
 
 ```bash
-npm ci                  # install dependencies
-npm run build:frontend  # output to src/provide/uterm/frontend/
+npm ci
+npm run build:frontend
+npm run typecheck:frontend
+npm test --workspace=packages/provide-uterm-frontend
+npm run test:browser-consumer
 ```
 
-Output is served by the FastAPI server or CF Worker as static assets.
+The last command installs, type-checks and bundles the independent consumer.
+The [browser fixture](../../tests/fixtures/browser-consumer/) uses both
+elements from the installed package.
 
-## Tests
-
-472 vitest tests.
-
-```bash
-cd packages/provide-uterm-frontend
-npx vitest run
-```
+The build writes the widgets, application and asset manifest under
+`packages/provide-uterm-server/src/provide/uterm/server/frontend/`.
+For the [Cloudflare Worker](../provide-uterm-cloudflare/README.md), follow
+the additional vendoring steps. See also [FastAPI embedding](../../README.md#embed-a-terminal-in-fastapi)
+and [HTTP inspection](../../docs/inspect.md).
 
 ## License
 

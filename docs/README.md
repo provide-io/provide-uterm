@@ -26,6 +26,8 @@ code examples, open the package for your language.
 
 ## Operate a deployment
 
+The [operations index](operations/README.md) links to setup and incident response guides.
+
 - **Access and policy** — [Security guide](security-considerations.md), [language differences](security-language-parity.md) and [program API keys](operations/runbook.md#logging-a-program-in-api-keys).
 - **Observability** — [Health and telemetry](protocol/operations.md), [service objectives](operations/slo.md) and [incident response](operations/runbook.md).
 - **Recording** — [Data handling](operations/recording-data-handling.md), [storage options](operations/recording-store-parity.md) and [audit integrity](worm-audit.md).
@@ -43,4 +45,4 @@ code examples, open the package for your language.
 - **Decisions** cover [SSH login](decisions/ard-ssh-gateway-login.md), [startup](decisions/ard-startup-broadcast-window.md), [connection refusal](decisions/ard-websocket-auth-refusal.md) and [conformance testing](decisions/ard-cross-backend-conformance-testing.md).
 - **Design proposals** describe [recording](design/ard-session-audit-compliance-recording.md), [approval workflows](design/ard-command-approval-workflows.md) and [fan-out](design/ard-multi-session-fanout.md).
 - **Engineering notes** track [file sizes](engineering/max-loc-debt.md), [coverage](engineering/coverage-deferred.md) and [mutation tests](engineering/mutmut-survivors-triage.md).
-- **Planning and history** include the [roadmaps](roadmap/) and [archive](archive/). Check the [comparison](protocol-matrix.md) for implemented features.
+- **Planning and history** include the [roadmaps](roadmap/) and [reports](reports/). Check the [comparison](protocol-matrix.md) for implemented features.

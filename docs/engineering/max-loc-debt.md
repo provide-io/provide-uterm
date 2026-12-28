@@ -1,8 +1,8 @@
 # Max-LOC debt
 
-The 777-line cap (`scripts/check_max_loc.py`, run by `ci/quality_checks.sh`)
-applies to `.py`, `.cs` and `.go` alike. It previously scanned Python only,
-which is why the largest files in the repo are C#: nothing was measuring them.
+The [line-count checker](../../scripts/check_max_loc.py) enforces a 777-line
+limit on `.py`, `.cs`, `.go`, `.ts` and `.rs` files by default. The
+[size baseline](../../.ci/max-loc-baseline.json) records existing exceptions.
 
 ## How the ratchet works
 
@@ -15,14 +15,17 @@ To pay one down: split the file, then lower or delete its baseline entry in the
 same change. Never raise an entry — if a file needs to grow past its number, it
 needs splitting instead.
 
-## Currently deferred
+## Current exceptions
 
-| File | Lines | Why it is still here |
-|---|---:|---|
-| `provide-uterm-csharp/tests/.../CoverageTo95Tests.cs` | 1196 | Coverage-driven test batches accreted by wave. Best split along the same batch lines the Makefile already uses. |
-| `provide-uterm-csharp/.../Vt/CharsetTables.cs` | 1051 | Generated character tables. A size cap measures nothing actionable here; a reviewer would never read it. Candidate for a permanent generated-file exclusion rather than a split. |
-| `scripts/record_uterm_vnc_demo_video.py` | 900 | Pre-existing waiver, carried over from when the check was Python-only. |
-| `provide-uterm-csharp/tests/.../CoverageTo97Wave5Tests.cs` | 783 | Six lines over; the cheapest one to clear. |
+See [the tracked limits](../../.ci/max-loc-baseline.json) for the complete
+list of paths and permitted sizes. From the repository root, use the same
+baseline as the [quality gate](../../ci/quality_checks.sh).
+
+```bash
+python3 scripts/check_max_loc.py --max-lines 777 --baseline .ci/max-loc-baseline.json
+```
+
+Omitting the baseline reports every file over the cap, including existing exceptions.
 
 ## Paid down (2026-08-01)
 
@@ -59,7 +62,7 @@ moved verbatim.
 
 Build output and third-party trees, because a cap on them measures nothing a
 reviewer can act on: `bin/`, `obj/` (C# build output), `vendor/` (Go),
-`node_modules/`, `.venv/`, `__pycache__/`, `dist/`, `build/`, `mutants/`, and
+`node_modules/`, `python_modules/`, `.venv/`, `__pycache__/`, `dist/`, `build/`, `mutants/`, and
 `.worktrees/`.
 
 Note that `bin`/`obj` are matched as *any* path component, so a source directory
