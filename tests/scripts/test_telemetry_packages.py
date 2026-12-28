@@ -69,6 +69,26 @@ def test_all_javascript_distributions_resolve_the_same_sdk() -> None:
         assert packages[directory]["dependencies"][name] == VERSION
 
 
+def test_browser_consumer_locks_the_workspace_sdk() -> None:
+    """A consumer installed outside the workspace cannot rely on hoisted modules."""
+    fixture = ROOT / "tests/fixtures/browser-consumer/package-lock.json"
+    resolved = json.loads(fixture.read_text())["packages"]
+    sdk = "node_modules/@provide-io/telemetry"
+    assert [pkg["version"] for path, pkg in resolved.items() if path.endswith(sdk)] == [VERSION]
+
+
+@pytest.mark.parametrize("suffix", ["app", "frontend", "ts"])
+def test_browser_consumer_tracks_local_manifests(suffix: str) -> None:
+    name = f"provide-uterm-{suffix}"
+    fixture = ROOT / "tests/fixtures/browser-consumer/package-lock.json"
+    installed = json.loads(fixture.read_text())["packages"][f"node_modules/{name}"]
+    manifest = json.loads((PACKAGES / name / "package.json").read_text())
+    for field in ("version", "dependencies", "optionalDependencies", "peerDependencies"):
+        assert installed.get(field) == manifest.get(field), field
+    expected_bins = {key: path.removeprefix("./") for key, path in manifest.get("bin", {}).items()}
+    assert installed.get("bin", {}) == expected_bins
+
+
 def test_go_and_dotnet_declare_the_same_sdk() -> None:
     go = PACKAGES / "provide-uterm-go"
     module = f"github.com/provide-io/provide-telemetry/go v{VERSION}"
