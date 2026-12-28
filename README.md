@@ -422,7 +422,7 @@ graph LR
 
 **FastAPI** — full control, named sessions, auth, recording, policy. Deploy anywhere Python runs.
 
-**Durability note** — the standalone FastAPI server keeps live control-plane state in process memory only. Tunnel tokens/share state, approvals, resume state, webhook registrations, and live session arbitration state are not HA or persistent across restart/failover. Run a single active instance if you use this backend, or choose the Cloudflare Workers/Durable Objects deployment when you need durable multi-node behavior.
+**Run one active FastAPI process.** The default control plane keeps state in memory. SQLite can persist resume tokens. Pending approvals, live leases, tunnel tokens, webhook registrations and fan-out groups still disappear on restart. Check [what survives a restart](docs/decisions/ard-fastapi-durability-posture.md) before choosing a deployment.
 
 **Cloudflare Workers** — edge deployment on [Durable Objects](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-cloudflare) with CF Access JWT, KV session registry, WebSocket hibernation.
 

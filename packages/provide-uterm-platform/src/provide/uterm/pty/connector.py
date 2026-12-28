@@ -125,7 +125,7 @@ class PTYConnector:
         # Tier-A output backpressure: when the hub/DO signals ``flow_pause`` we stop
         # reading the PTY master so the kernel buffer fills and the child blocks on
         # write() (XOFF). Distinct from hijack ``_paused`` so the two never interfere.
-        # See docs/ard-cloudflare-backpressure.md.
+        # See docs/decisions/ard-cloudflare-backpressure.md.
         self._flow_paused = False
         self._buffer = ""
         # Persistent incremental UTF-8 decoder: os.read(..., 4096) can split a

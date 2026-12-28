@@ -7,7 +7,7 @@
 
 Kill-suite only -- both functions were, until this refactor, closures nested
 directly inside ``@router.post``-decorated endpoints. mutmut skips decorated
-functions outright (see docs/mutmut-survivors-triage.md Wave 9 and the
+functions outright (see docs/engineering/mutmut-survivors-triage.md Wave 9 and the
 ``routes/`` regression it describes), so the file had exactly zero mutants
 and no mutant list has ever been generated for it. They have now been pulled
 out to module-level ``_set_input_mode``/``_disconnect_worker`` functions so

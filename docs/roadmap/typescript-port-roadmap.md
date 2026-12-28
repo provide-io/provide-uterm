@@ -12,7 +12,7 @@ surface, and this port is **not** one of the served server backends — those ar
 Python (FastAPI), Go, C#, and Cloudflare.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
-are defined once in [`docs/parity-labels.md`](./parity-labels.md).
+are defined once in [`docs/parity-labels.md`](../parity-labels.md).
 
 Last updated: 2026-07-31.
 

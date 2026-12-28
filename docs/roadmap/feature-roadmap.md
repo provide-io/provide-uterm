@@ -3,7 +3,7 @@
 Prioritized by novelty and competitive differentiation.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
-are defined once in [`docs/parity-labels.md`](./parity-labels.md). The served
+are defined once in [`docs/parity-labels.md`](../parity-labels.md). The served
 server backends are Python (FastAPI), Go, C#, and Cloudflare; TypeScript is a
 `partial` port.
 
@@ -43,11 +43,11 @@ Image-to-ANSI-art converter (static + animated GIF/APNG). Terminal-native visual
 
 - **DeckMux Collaborative Presence** — Current protocol: `docs/protocol-matrix.md`
 - **HTTP Interception (Phase 4)**
-- **Session Audit Recording** (Core) — ARD: `docs/ard-session-audit-compliance-recording.md`
+- **Session Audit Recording** (Core) — ARD: `docs/design/ard-session-audit-compliance-recording.md`
 - **Shared REST Contracts** — Drastically reduced drift between Server and Cloudflare backends.
 - **Protocol Versioning** — Explicit handshake negotiation between nodes.
 
 ## Architecture Decisions
 
-- **FastAPI backend durability posture** — `docs/ard-fastapi-durability-posture.md`
-- **Backend authz conformance testing** — `docs/ard-cross-backend-conformance-testing.md`
+- **FastAPI backend durability posture** — `docs/decisions/ard-fastapi-durability-posture.md`
+- **Backend authz conformance testing** — `docs/decisions/ard-cross-backend-conformance-testing.md`

@@ -117,7 +117,7 @@ logger = get_logger(__name__)
 
 # The seven route bodies below are kept out of the decorated closures and
 # delegate to these module-level, undecorated implementations because mutmut
-# skips decorated functions entirely (see docs/mutmut-survivors-triage.md
+# skips decorated functions entirely (see docs/engineering/mutmut-survivors-triage.md
 # Wave 9) — without this split, ~400 lines of lease logic generate zero
 # mutants.
 

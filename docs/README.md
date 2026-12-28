@@ -28,6 +28,7 @@ before choosing a backend. [Parity labels](parity-labels.md) explain the support
 
 ## Operate a deployment
 
+- **Plan for restarts.** Check [FastAPI durability](decisions/ard-fastapi-durability-posture.md) before adding workers or replicas.
 - **Monitor and respond.** Start with [service objectives](operations/slo.md), [the on-call runbook](operations/runbook.md) and [telemetry hooks](EXTENSIBILITY.md).
 - **Manage recordings.** Review [sensitive data and retention](operations/recording-data-handling.md) and [audit log verification](worm-audit.md).
 - **Report a security issue.** Follow the [disclosure policy](../SECURITY.md).
@@ -43,7 +44,8 @@ before choosing a backend. [Parity labels](parity-labels.md) explain the support
 Use the matrix and operations guides above to check shipped behavior. These documents
 explain decisions, proposals or earlier versions.
 
-- **Design decisions** cover [recording](ard-session-audit-compliance-recording.md), [fan-out](ard-multi-session-fanout.md), [approval](ard-command-approval-workflows.md), [durability](ard-fastapi-durability-posture.md), [connection refusal](ard-websocket-auth-refusal.md), [startup](ard-startup-broadcast-window.md), [backpressure](ard-cloudflare-backpressure.md) and [conformance](ard-cross-backend-conformance-testing.md).
-- **Proposals and plans** include the [feature roadmap](feature-roadmap.md), [TypeScript roadmap](typescript-port-roadmap.md), [specifications](roadmap/) and [implementation plans](superpowers/).
-- **Engineering notes** include [process lifecycle](operations/process-tree-hijack-typing-note.md), [a TradeWars deployment design](operations/tradewars-xterm-wss-architecture.md), [deferred coverage](coverage-deferred.md), [file sizes](max-loc-debt.md) and [mutation triage](mutmut-survivors-triage.md).
+- [Architecture decisions](decisions/) explain the tradeoffs behind server behavior and link to verification.
+- [Feature designs](design/) separate implemented behavior from proposed APIs for approvals, fan-out and recording.
+- **Proposals and plans** include the [feature roadmap](roadmap/feature-roadmap.md), [TypeScript roadmap](roadmap/typescript-port-roadmap.md), [specifications](roadmap/) and [implementation plans](superpowers/).
+- **Engineering notes** include [process lifecycle](operations/process-tree-hijack-typing-note.md), [a TradeWars deployment design](operations/tradewars-xterm-wss-architecture.md), [deferred coverage](engineering/coverage-deferred.md), [file sizes](engineering/max-loc-debt.md) and [mutation triage](engineering/mutmut-survivors-triage.md).
 - **Historical material** includes the [v0.4.0 review](security-considerations.md), [dated reports](reports/) and [archive](archive/README.md).

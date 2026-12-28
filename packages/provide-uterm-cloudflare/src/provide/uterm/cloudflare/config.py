@@ -134,7 +134,7 @@ class LimitsConfig:
     max_input_chars: int = 10_000
     max_events_per_worker: int = 2_000
     max_buffer_bytes: int = 1_048_576
-    # Tier-A backpressure (see docs/ard-cloudflare-backpressure.md). When a
+    # Tier-A backpressure (see docs/decisions/ard-cloudflare-backpressure.md). When a
     # browser's un-ACKed inflight bytes exceed the high-water mark the producer is
     # paused (XOFF); it resumes once inflight falls below the low-water mark. A
     # browser silent for longer than the grace window is excluded from the

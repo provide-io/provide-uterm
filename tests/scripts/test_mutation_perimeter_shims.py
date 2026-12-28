@@ -22,7 +22,7 @@ mutants stay enforced" -- was not applied. So the perimeter listed the router
 service, CLAUDE.md described the router service as enforced, and 1402 lines of
 router had never had a single mutant generated against them. It surfaced only
 because a fix touched ``router_broadcast.py`` and the changed-only gate selected
-nothing (``docs/mutmut-survivors-triage.md`` Wave 10).
+nothing (``docs/engineering/mutmut-survivors-triage.md`` Wave 10).
 
 A shim on the perimeter is fine -- it costs nothing and keeps the import path
 documented. Listing it *instead of* what it re-exports from is the failure. So:
@@ -44,7 +44,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 #:
 #: It held ``app.factory_impl`` between 2026-09-02 and 2026-09-03: this guard
 #: found it on the commit that introduced the guard, and it was closed to
-#: ``killed==100`` the next day. See ``docs/mutmut-survivors-triage.md``.
+#: ``killed==100`` the next day. See ``docs/engineering/mutmut-survivors-triage.md``.
 _KNOWN_UNENFORCED: frozenset[str] = frozenset()
 
 #: A module is a re-export shim when its body is nothing but imports, ``__all__``,

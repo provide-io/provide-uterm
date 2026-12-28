@@ -34,7 +34,7 @@ and two scenario files.
 
 Capability claims today live in prose across at least
 `docs/ARCHITECTURE.md`, `docs/protocol-matrix.md`,
-`docs/security-language-parity.md`, `docs/typescript-port-roadmap.md` and
+`docs/security-language-parity.md`, `docs/roadmap/typescript-port-roadmap.md` and
 several ARDs. Nothing checks any of them against the code.
 
 The live matrix already reports unsupported cells. On run `30860934627`

@@ -88,7 +88,7 @@ appears nowhere in the C# tree — there is no unmounted module to call
 fan-out code is the REST controller module (`src/fanout/controller.ts`), which
 no server mounts, and no browser-WS send path was written at all. Both are
 roadmap gaps — see
-[`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
+[`feature-roadmap.md`](roadmap/feature-roadmap.md) § Multi-Session Fan-Out.
 
 `conformance/live/scenarios/010_fanout_strict_admission.json` executes the
 strict-default REST contract across the served Python, Go, and C# backends

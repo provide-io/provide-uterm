@@ -72,7 +72,7 @@ git commit -m "test(ts): restore strict coverage gate"
 **Files:**
 - Modify: `.github/workflows/ci.yml`
 - Modify: `packages/provide-uterm-ts/README.md`
-- Modify: `docs/typescript-port-roadmap.md`
+- Modify: `docs/roadmap/typescript-port-roadmap.md`
 - Modify: `docs/protocol-matrix.md`
 - Modify: `docs/roadmap/uterm-code-review-remediation.md`
 
