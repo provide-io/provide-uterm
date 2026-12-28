@@ -21,7 +21,7 @@ const (
 	maxRows    = 1_000
 
 	// What a connection may send of its environment, in all its shells together: so many
-	// variables, and so many bytes of names and values. A client may send them at any time.
+	// variables, and so many bytes of names and values. Each shell sets its variables before starting.
 	maxVariables        = 32
 	maxEnvironmentBytes = 1024
 )

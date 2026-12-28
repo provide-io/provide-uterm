@@ -1348,6 +1348,15 @@
    "ends": true
   }
  ],
+ "environment_timing": [
+  {
+   "first": 31,
+   "late_name": "COLORTERM",
+   "late_value": "truecolor",
+   "accepted": false,
+   "next": 1
+  }
+ ],
  "scenarios": [
   {
    "name": "one key, from its adding to its removal",

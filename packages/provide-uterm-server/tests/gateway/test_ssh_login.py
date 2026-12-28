@@ -7,8 +7,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from secrets import token_hex
-from typing import TYPE_CHECKING, Any, cast
+from string import ascii_letters
+from typing import Any, cast
 from unittest import mock
 
 import asyncssh
@@ -19,9 +22,6 @@ from provide.uterm.gateway.server_client import NoAnswerError, NoSshLoginError, 
 from provide.uterm.gateway.ssh_server import Doorway, peer_address
 
 from .live import LOOPBACK, ROOT, live, new_key
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 GREETING = "Signed in as alice (operator)\r\n"
 PROMPT = "user> "
@@ -296,38 +296,65 @@ async def test_nothing_is_compressed(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("each", "shells", "ended"),
+    ("count", "size", "shells", "ended"),
     [
-        ([(b"A", b"")] * 32, 1, False),
-        ([(b"A", b"")] * 33, 1, True),
-        ([(b"A", b"x" * 1023)], 1, False),
-        ([(b"A", b"x" * 1024)], 1, True),
-        ([(b"A", b"x" * 511), (b"A", b"x" * 511)], 1, False),
-        # It is the whole connection that has so much, in however many shells.
-        ([(b"A", b"")] * 16, 2, False),
-        ([(b"A", b"")] * 17, 2, True),
+        (32, 0, 1, False),
+        (33, 0, 1, True),
+        (1, 1023, 1, False),
+        (1, 1024, 1, True),
+        (2, 511, 1, False),
+        (16, 0, 2, False),
+        (17, 0, 2, True),
     ],
 )
 async def test_a_connection_takes_so_much_of_an_environment(
-    tmp_path: Path, each: list[tuple[bytes, bytes]], shells: int, ended: bool
+    tmp_path: Path, count: int, size: int, shells: int, ended: bool
 ) -> None:
     key = new_key()
+    # Distinct one-byte names survive AsyncSSH's environment mapping. The
+    # second shell repeats them against the same connection allowance.
+    env = dict.fromkeys(ascii_letters[:count], "x" * size)
     async with live(tmp_path) as at:
         await at.add_key(key)
         async with at.connect(key, user="") as conn:
-            shown = []
-            for _ in range(shells):
-                shell = await conn.create_process(term_type="xterm")
-                for name, value in each:
-                    # As a client may at any time, and as often as it likes.
-                    shell.channel._send_request(b"env", asyncssh.packet.String(name), asyncssh.packet.String(value))
-                shown.append(shell)
-            if ended:
-                async with asyncio.timeout(10):
-                    await conn.wait_closed()
-            else:
-                for shell in shown:
-                    await _until(shell.stdout, "leave: ")
+            with mock.patch.object(ssh_server, "logger") as logger:
+                for index in range(shells):
+                    if ended and index == shells - 1:
+                        async with asyncio.timeout(10):
+                            with pytest.raises((asyncssh.ChannelOpenError, asyncssh.DisconnectError)):
+                                await conn.create_process(term_type="xterm", env=env)
+                            await conn.wait_closed()
+                        logger.warning.assert_any_call("gateway_too_much_environment")
+                    else:
+                        shell = await conn.create_process(term_type="xterm", env=env)
+                        await _until(shell.stdout, "leave: ")
+
+
+def test_repeated_names_count_toward_the_connection_allowance() -> None:
+    allowance = ssh_server.Allowance()
+    for _ in range(32):
+        assert allowance.take(b"LANG", b"C")
+    assert not allowance.take(b"LANG", b"C")
+
+
+async def test_late_variables_leave_room_for_the_next_shell(tmp_path: Path) -> None:
+    corpus = Path(__file__).parents[3] / "provide-uterm-ts" / "testdata" / "gatewaylogin_golden.json"
+    (row,) = json.loads(corpus.read_text("utf-8"))["environment_timing"]
+    key = new_key()
+    async with live(tmp_path) as at:
+        await at.add_key(key)
+        async with at.connect(key, user="") as conn, asyncio.timeout(30):
+            first = await conn.create_process(term_type="xterm", env={f"V{i}": "C" for i in range(row["first"])})
+            await _until(first.stdout, "leave: ")
+            # AsyncSSH only exposes environment options at process creation.
+            accepted = await first.channel._make_request(
+                b"env", asyncssh.packet.String(row["late_name"]), asyncssh.packet.String(row["late_value"])
+            )
+            assert accepted is row["accepted"]
+            second = await conn.create_process(term_type="xterm", env={f"V{i}": "C" for i in range(row["next"])})
+            await _until(second.stdout, "leave: ")
+            first.stdin.write("2\r")
+            await _until(first.stdout, PROMPT)
 
 
 async def test_a_log_has_no_fingerprint_or_address(tmp_path: Path) -> None:

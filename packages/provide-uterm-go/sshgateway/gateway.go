@@ -261,6 +261,9 @@ func (c *connection) shell(ctx context.Context, offered ssh.NewChannel) {
 		done, begin := false, func() {}
 		switch request.Type {
 		case "env":
+			if started {
+				break
+			}
 			var one variable
 			done = ssh.Unmarshal(request.Payload, &one) == nil
 			if !c.takes(one.Name, one.Value) {

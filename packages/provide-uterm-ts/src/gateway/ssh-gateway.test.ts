@@ -24,7 +24,12 @@ import { CANNOT_ASK, LOST, NO_SSH_LOGIN, NOT_LET_IN, VISIT_TIMES } from "./ssh-v
 
 vi.mock("../telemetry/index.ts", { spy: true });
 
-const { terminals: TERMINALS, environments: ENVIRONMENTS } = loadGolden<{
+const {
+  terminals: TERMINALS,
+  environments: ENVIRONMENTS,
+  environment_timing: TIMING,
+} = loadGolden<{
+  environment_timing: { first: number; late_name: string; late_value: string; accepted: boolean; next: number }[];
   terminals: { columns: number; rows: number; scrolled: number }[];
   environments: { name: string; variables: { name: string; value_bytes: number }[]; taken: number; ends: boolean }[];
 }>("gatewaylogin_golden.json");
@@ -60,6 +65,15 @@ async function readAll(port: number): Promise<string> {
   return read;
 }
 
+/** ssh2 only offers client environment options at shell startup. */
+function lateVariable(shell: Shell, name: string, value: string): void {
+  const { outgoing, _client: sender } = shell.channel as unknown as {
+    outgoing: { id: number };
+    _client: { _protocol: { env(channel: number, name: string, value: string, wantReply: boolean): void } };
+  };
+  sender._protocol.env(outgoing.id, name, value, false);
+}
+
 describe("a connection", () => {
   it("is not compressed", async () => {
     const { gateway, key } = await withAlice();
@@ -91,22 +105,30 @@ describe("a connection", () => {
     expect(await Promise.race([shell.then(() => "open"), isClosed])).toBe(stays ? "open" : "closed");
   });
 
-  it.each(ENVIRONMENTS)("says of its environment at any time: $name", async ({ variables: said, ends }) => {
+  it.each(ENVIRONMENTS)(
+    "keeps a running shell open after late environment updates: $name",
+    async ({ variables: said }) => {
+      const { gateway, key } = await withAlice();
+      const { client } = await call(gateway.port, with_(key));
+      const isClosed = once(client, "close").then(() => "closed");
+      const shell = await Shell.open(client);
+      await shell.until(PROMPT);
+      for (const { name, value_bytes: length } of said) lateVariable(shell, name, "x".repeat(length));
+      shell.channel.write("echo there\r");
+      expect(await Promise.race([shell.until("there").then(() => "open"), isClosed])).toBe("open");
+    },
+  );
+
+  it.each(TIMING)("leaves room for the next shell after a late update", async (row) => {
     const { gateway, key } = await withAlice();
     const { client } = await call(gateway.port, with_(key));
-    const isClosed = once(client, "close").then(() => "closed");
-    const shell = await Shell.open(client);
-    await shell.until(PROMPT);
-    // What a client may send, though this one offers no way to do it once the shell is there.
-    const { outgoing, _client: sender } = shell.channel as unknown as {
-      outgoing: { id: number };
-      _client: { _protocol: { env(channel: number, name: string, value: string, wantReply: boolean): void } };
-    };
-    for (const { name, value_bytes: length } of said) {
-      sender._protocol.env(outgoing.id, name, "x".repeat(length), false);
-    }
-    shell.channel.write("echo there\r");
-    expect(await Promise.race([shell.until("there").then(() => "open"), isClosed])).toBe(ends ? "closed" : "open");
+    const first = await Shell.open(client, {}, variables(row.first, 4 * row.first));
+    await first.until(PROMPT);
+    lateVariable(first, row.late_name, row.late_value);
+    const second = await Shell.open(client, {}, variables(row.next, 4 * row.next));
+    await second.until(PROMPT);
+    first.channel.write("echo there\r");
+    expect(await first.until("there")).toContain("there");
   });
 
   it("may say no more in several shells than in one", async () => {

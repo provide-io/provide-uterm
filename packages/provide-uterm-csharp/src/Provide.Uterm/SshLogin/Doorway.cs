@@ -63,8 +63,8 @@ internal sealed class Doorway
 }
 
 /// <summary>
-/// What is left to a connection of its environment, in all its shells together. A client may
-/// send variables at any time, and one that was sent before counts again.
+/// Startup variables share one allowance across shells on a connection.
+/// Each occurrence of a name counts toward the limit.
 /// </summary>
 internal sealed class Allowance
 {

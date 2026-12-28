@@ -99,3 +99,9 @@ def test_a_connection_ends_with_the_variable_that_is_too_much() -> None:
         sizes = [len(sent["name"]) + sent["value_bytes"] for sent in row["variables"]]
         fits = [number for number in range(len(sizes) + 1) if number <= 32 and sum(sizes[:number]) <= 1024]
         assert (row["taken"], row["ends"]) == (max(fits), max(fits) < len(sizes)), row["name"]
+
+
+def test_late_variables_leave_room_for_the_next_shell() -> None:
+    assert CORPUS["environment_timing"] == [
+        {"first": 31, "late_name": "COLORTERM", "late_value": "truecolor", "accepted": False, "next": 1}
+    ]

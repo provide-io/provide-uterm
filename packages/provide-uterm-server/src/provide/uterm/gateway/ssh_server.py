@@ -43,7 +43,7 @@ MAX_COLUMNS = 1_000
 MAX_ROWS = 1_000
 
 #: What a connection may send of its environment, in all its shells together: so many
-#: variables, and so many bytes of names and values. A client may send them at any time.
+#: variables, and so many bytes of names and values. Each shell sets its variables before starting.
 MAX_ENVIRONMENT_VARIABLES = 32
 MAX_ENVIRONMENT_BYTES = 1024
 

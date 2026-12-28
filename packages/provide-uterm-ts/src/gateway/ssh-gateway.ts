@@ -214,6 +214,7 @@ class GatewayConnection {
     const size = { rows: 0 };
     let term: string | undefined;
     const env: Record<string, string> = {};
+    let started = false;
     session.on("pty", (accept, _reject, info) => {
       size.rows = info.rows;
       term = info.term.slice(0, MAX_DESCRIPTION_LENGTH);
@@ -224,6 +225,10 @@ class GatewayConnection {
       accept?.();
     });
     session.on("env", (accept, reject, { key, val }) => {
+      if (started) {
+        reject?.();
+        return;
+      }
       if (this.#saysTooMuch(key, val)) {
         logger().warn({ address: this.#address }, "gateway_too_much_environment");
         this.#socket.end();
@@ -242,6 +247,7 @@ class GatewayConnection {
         // Asked for again on a channel that has its shell.
         return;
       }
+      started = true;
       const colorMode = (deriveColormode(term, env) ?? "passthrough") as ColorMode;
       const visited = this.#visit(channel, new ChannelTerminal(channel, this.#ended.signal, size, colorMode)).finally(
         () => this.#around.visits.delete(visited),

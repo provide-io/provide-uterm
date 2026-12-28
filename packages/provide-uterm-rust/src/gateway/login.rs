@@ -360,7 +360,7 @@ fn is_wanted(name: &str) -> bool {
 }
 
 /// What is left to a connection of its environment, in all its shells together.
-/// A client may send variables at any time.
+/// Only requests made before the respective shell starts count.
 #[derive(Default)]
 struct Allowance {
     variables: usize,
@@ -578,6 +578,9 @@ impl server::Handler for Handler {
         value: &str,
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        if self.started.contains(&channel) {
+            return Self::answer(channel, false, session);
+        }
         if !self.environment.take(name, value) {
             get_logger(Some(LOGGER)).warn("gateway_too_much_environment");
             // Ends the connection.
