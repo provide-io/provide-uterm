@@ -1,8 +1,9 @@
 # Recording store — multi-language parity
 
 This document describes the **portable `RecordingStore` contract** shared by
-Python, Go, and C#, how the pieces fit together, and how to re-record the
-library-level demos.
+Python, Go and C# and how to re-record their library demos. The session
+instance section also covers TypeScript. For the scope of other ports, see
+the [protocol matrix](../protocol-matrix.md).
 
 Operator-facing data handling (PII, retention, defaults) remains in
 [recording-data-handling.md](./recording-data-handling.md). The ARD for
@@ -325,7 +326,7 @@ flowchart TB
     API --> UI
   end
 
-  subgraph thin [Thin HTTP — all languages]
+  subgraph thin [Thin HTTP — three demo implementations]
     HAPI[annotate + meta/entries/download]
   end
 

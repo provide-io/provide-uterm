@@ -1,8 +1,8 @@
 # tradewars.space — browser xterm → WSS architecture
 
-**Status:** design / as-built notes
+**Status:** Example deployment design. The domain and external game components illustrate a proposed topology.
 **Date:** 2026-07-12
-**Related:** TWX `feat/uterm-embed` (local front doors), provide-uterm TermHub browser WS
+**Related:** [Architecture](../ARCHITECTURE.md), [Cloudflare differences](../cloudflare-divergence-matrix.md) and [recording data handling](recording-data-handling.md)
 
 ## Problem
 
@@ -68,7 +68,7 @@ flowchart TB
    - Authenticates (cookie / bearer) before upgrade; injects principal for RBAC.
 
 3. **Hub (provide-uterm TermHub)**
-   - Routes browser ↔ worker; leases (viewer / operator / admin); control frames
+   - Routes browser ↔ worker; applies role and input-mode checks and handles leases and control frames
      (DLE/STX) mixed with raw terminal bytes.
    - Optional recording (JSONL) via the thin HTTP surface:
      `GET …/recording`, `…/entries`, `…/download`, `POST …/annotate`.
@@ -167,14 +167,14 @@ when the edge and session state should colocate.
 | Python routes | `provide-uterm-server` `routes/sessions.py` |
 | Go thin recording + sessions | `provide-uterm-go/server` |
 | C# thin recording + sessions | `Provide.Uterm.Server.UtermServer` |
-| TWX WSS upstream / local doors | TWX `feat/uterm-embed` (not pushed with provide-uterm) |
+| TWX WSS upstream / local doors | External TWX implementation |
 | Recording contract | [recording-store-parity.md](./recording-store-parity.md) |
 
 ## Acceptance criteria
 
 1. From https://tradewars.space, xterm connects only via **`wss://` on the public host** (or documented same-site API host).
 2. Keystrokes and screen updates feel interactive (single WS, not REST polling).
-3. Auth gates the upgrade; viewers cannot inject input without operator/admin lease.
+3. Auth gates the upgrade; viewers remain read-only. Check shared input and exclusive control separately.
 4. Optional session recording is readable via the **thin HTTP surface** on the same hub language as deployed.
 5. Local TWX WS/SSH/TCP remain available for desktop/dev without being the public origin path.
 
