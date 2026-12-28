@@ -163,6 +163,18 @@ class TestTheWalkSkipsWhatGitIgnores:
         (venv / "vendored.py").write_text("y = 2\n", encoding="utf-8")
         return tmp_path
 
+    def test_checkout_under_worktrees_still_checks_its_own_files(self, tmp_path: Path) -> None:
+        root = tmp_path / ".worktrees" / "feature"
+        root.mkdir(parents=True)
+        self._repo(root)
+        nested = root / ".worktrees" / "other"
+        nested.mkdir(parents=True)
+        (nested / "other.py").touch()
+        (root / "__init__.py").touch()
+
+        found = spdx_headers.find_python_files(root, skip_globs=("**/.worktrees/**", "**/__init__.py"))
+        assert found == [root / "real.py"]
+
     def test_an_ignored_virtualenv_is_not_walked(self, tmp_path: Path) -> None:
         found = spdx_headers.find_python_files(self._repo(tmp_path))
 
