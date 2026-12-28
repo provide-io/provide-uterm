@@ -287,19 +287,25 @@ func TestNothingIsLostOfAProgramThatEndsAtOnce(t *testing.T) {
 }
 
 func TestSupplementaryGroups(t *testing.T) {
-	me := &ResolvedUser{UID: os.Getuid(), GID: os.Getgid()}
+	// A container runner can have a numeric UID with no account entry.
+	// Resolve a known account and keep its primary group distinct from 4242.
+	primary := 1234
+	account, err := NewUidMap(nil, false).Resolve("nobody", ResolveOpts{RunAsGID: &primary})
+	if err != nil {
+		t.Fatal(err)
+	}
 	orig := userGroupIDs
 	t.Cleanup(func() { userGroupIDs = orig })
 
 	userGroupIDs = func(*user.User) ([]string, error) { return nil, errSeam }
-	if got := supplementaryGroups(me); got != nil {
+	if got := supplementaryGroups(account); got != nil {
 		t.Fatalf("groups = %v, want nil on a lookup failure", got)
 	}
 
-	gid := strconv.Itoa(me.GID)
+	gid := strconv.Itoa(primary)
 	userGroupIDs = func(*user.User) ([]string, error) { return []string{gid, "not-a-gid", "4242", "4242"}, nil }
-	got := supplementaryGroups(me)
-	if len(got) != 2 || int(got[0]) != me.GID || got[1] != 4242 {
+	got := supplementaryGroups(account)
+	if len(got) != 2 || int(got[0]) != primary || got[1] != 4242 {
 		t.Fatalf("groups = %v, want primary then 4242, deduplicated", got)
 	}
 }
