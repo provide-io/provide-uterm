@@ -14,6 +14,8 @@ mod server_ws_kit;
 
 use std::sync::Arc;
 
+use axum::body::Body;
+use axum::http::Request;
 use provide_uterm::hub::{new_real_clock, RestHijackRequest};
 use provide_uterm::server::{
     MemoryRegistry, ServerBuilder, ServerCore, WebhookOptions, WebhookRegistry,
@@ -24,17 +26,25 @@ use provide_uterm::serverconfig::{
 };
 use provide_uterm::tunnel::{hash_token, MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
-use server_support::{config, golden, session, token, TestServer, WORKER_TOKEN};
+use server_support::{config, golden, session, token, within, TestServer, WORKER_TOKEN};
 use server_ws_kit::Peer;
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
+use tower::ServiceExt as _;
 
 /// A server with a session of `kind` that is shared by a tunnel, and with its
 /// worker.
 struct Tunnelled {
     server: TestServer,
-    _worker: WebSocketStream<TcpStream>,
+    worker: WebSocketStream<TcpStream>,
     _profiles: tempfile::TempDir,
+}
+
+impl Tunnelled {
+    async fn stop(self) {
+        drop(self.worker);
+        self.server.stop().await;
+    }
 }
 
 async fn tunnelled(kind: &str) -> Tunnelled {
@@ -74,10 +84,19 @@ async fn tunnelled(kind: &str) -> Tunnelled {
         };
         server.registry.insert(session);
     }
-    let worker = server.websocket("/ws/worker/s1/term", WORKER_TOKEN).await;
+    let worker = server
+        .websocket("/ws/worker/s1/term", WORKER_TOKEN)
+        .await
+        .unwrap();
+    within(async {
+        while !server.server.state().hub.has_worker_socket("s1") {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
     Tunnelled {
         server,
-        _worker: worker.unwrap(),
+        worker,
         _profiles: directory,
     }
 }
@@ -122,14 +141,30 @@ async fn status(kind: &str, request: &Value, headers: &[(&'static str, String)])
         let taken = server.send("POST", acquire, admin, Some(&json!({}))).await;
         path = path.replace("{lease}", taken.json()["hijack_id"].as_str().unwrap());
     }
-    let mut headers = borrowed(headers);
-    headers.push(("content-type", "application/json"));
     let body = match &request["body"] {
         Value::Null => String::new(),
         body => body.to_string(),
     };
     let method = request["method"].as_str().unwrap();
-    server.raw(method, &path, &headers, &body).await.status
+    // Each row still gets a fresh server and live worker. Dispatch the HTTP
+    // table through its router without a second connection for every cell.
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", server.address.to_string())
+        .header("content-type", "application/json")
+        .header("content-length", body.len());
+    for (name, value) in borrowed(headers) {
+        builder = builder.header(name, value);
+    }
+    let request = builder.body(Body::from(body)).unwrap();
+    let reply = within(server.server.handler().oneshot(request))
+        .await
+        .unwrap();
+    let status = reply.status().as_u16();
+    drop(reply);
+    tunnelled.stop().await;
+    status
 }
 
 /// The role in the `hello` of a browser's socket, if it is let in.
@@ -137,10 +172,11 @@ async fn role(kind: &str, headers: &[(&'static str, String)]) -> Value {
     let tunnelled = tunnelled(kind).await;
     let server = &tunnelled.server;
     let path = "/ws/browser/s1/term";
-    let Ok(browser) = server.websocket_with(path, &borrowed(headers)).await else {
-        return Value::Null;
+    let greeting = match server.websocket_with(path, &borrowed(headers)).await {
+        Ok(browser) => Peer::new(browser).try_next().await.ok(),
+        Err(_) => None,
     };
-    let greeting = Peer::new(browser).try_next().await;
+    tunnelled.stop().await;
     greeting.map_or(Value::Null, |mut hello| hello["role"].take())
 }
 
@@ -152,6 +188,7 @@ async fn listed(kind: &str, headers: &[(&'static str, String)], what: &str, id: 
         .server
         .raw("GET", &path, &borrowed(headers), "")
         .await;
+    tunnelled.stop().await;
     if reply.status != 200 {
         return Value::Null;
     }
@@ -213,9 +250,6 @@ async fn a_console_shows_itself_to_whoever_drives_the_session() {
             let (who, link) = (&case["who"], &case["link"]);
             let tunnelled = tunnelled(kind).await;
             let hub = &tunnelled.server.server.state().hub;
-            while !hub.has_worker_socket("s1") {
-                tokio::task::yield_now().await;
-            }
             let lease = RestHijackRequest {
                 owner: "page".to_owned(),
                 lease_s: 60,
@@ -240,6 +274,7 @@ async fn a_console_shows_itself_to_whoever_drives_the_session() {
                 _ if driven || role == "admin" => "upstream unavailable",
                 _ => "insufficient privileges",
             };
+            tunnelled.stop().await;
             assert_eq!(answer, want, "{kind}: {who}, {link}");
         }
     }
