@@ -171,10 +171,17 @@ were derived — see the package doc and the introducing commit).
 See [Go diagnostics](../../docs/operations/go-diagnostics.md) for scoped lifecycle checks, goroutine labels and opt-in trace capture.
 
 ```bash
-make quality-gate   # fmt-check, vet, golangci-lint, race tests, coverage = 100%
+make diagnostics-check  # focused race tests for timing, leak checks and tracing
+make quality-gate       # formatting, vet, lint, full race tests and coverage
+make build-binaries     # uterm, uterm-manager and uterm-mcp
 ```
 
-Every statement in the cover profile is executed: the floor is
+The [Makefile](Makefile) pins golangci-lint for local runs and CI. To use an
+installed binary, run `make lint GOLANGCI_LINT=golangci-lint`. Use
+`GOWORK=off` if a parent workspace selects a different module.
+
+The [coverage check](ci/coverage.awk) compares the raw statement counts before
+rounding, so one missed statement fails even if Go displays 100.0%. The floor is
 `COVER_THRESHOLD=100.0`, measured after filtering `cmd/`, `benchmarks/` and the
 `vnc/gen/` protoc output (see the `cover` target for why each is out). OS,
 socket and encoder failure arms are reached through package-level seams that
@@ -199,7 +206,9 @@ make interop-test   # live Go client -> a real `uv run uterm server` (Python)
 Drives a real Python server over the wire from the Go client
 (`client.HijackClient`/`client.ControlWSClient`): REST + hijack lease
 round-trip, then a browser control-WS round-trip. Skips gracefully when `uv`
-or the Python deps are absent. Kept out of `quality-gate` because it needs a
+or the Python deps are absent in a local checkout. Set
+`UTERM_REQUIRE_GO_INTEROP=1` to fail on unavailable prerequisites in either
+direction, as the two dedicated CI steps do. Kept out of `quality-gate` because it needs a
 Python toolchain; CI's `go-quality` job runs it, plus the mirror-direction
 proof — a real Python client driving a real built `./cmd/uterm` binary —
 via `packages/provide-uterm-client/tests/test_go_server_interop.py`
