@@ -1,7 +1,5 @@
 # Security surface parity — Python / Go / C# / Cloudflare / TypeScript
 
-Last updated: 2026-07-31.
-
 This matrix is the **authoritative product-scope statement** for security
 controls that are not automatically identical across languages. Wire
 goldens and `spec/behavior.json` cover framing/policy strings; this doc
@@ -11,24 +9,26 @@ human-relay, and fan-out authorization/governance**.
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 and the `Y`/`N` qualifiers are defined once in
 [`docs/parity-labels.md`](./parity-labels.md). The served server backends are
-Python (FastAPI), Go, C#, and Cloudflare; TypeScript is a `partial` port and
-is `unserved` for every server surface below.
+Python (FastAPI), Go, C#, and Cloudflare; the [Node server](protocol-matrix.md#typescript-runtime-status) is a `partial` port.
 
 | Surface | Python FastAPI | Cloudflare Worker | Go | C# | Notes |
 |---|:---:|:---:|:---:|:---:|---|
 | App JWT / dev_token / API key | Y | JWT only | Y | Y | Shared model |
-| **CF Access email header as identity** | N (not used on FastAPI) | **Y, JWT-only** (unsigned email header **rejected**) | **N by design** | **N by design** | Never trust spoofable Access email headers |
-| **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
+| **CF Access email header as identity** | N (not used on FastAPI) | N (identity comes from the verified JWT) | **N by design** | **N by design** | Never trust spoofable Access email headers |
+| **CF Access verified JWT sources** | Y (bearer or configured token cookie) | Y (bearer or `CF_Authorization` cookie) | **Y** (bearer, `CF-Access-JWT-Assertion`, `CF_Authorization` cookie, app cookie) | **Y** (same order) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
 | Local RBAC authz | Y | Y | Y | Y | viewer/operator/admin |
 | **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | Wired via `governance.authz_webhook_url` |
 | IdP webhook + signed response | Y | N/A | Y | Y (IdP URL config) | Distinct from authz webhook |
 | SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | **Y** (fallback shell when `Ui.XtermCdnIntegrity` set) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
 | Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Cross-language |
-| Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Cross-language |
+| Hijack `pending` blocks WS acquire | Y | N/A (separate Worker lease implementation) | Y | Y | Cross-language |
 
-TypeScript has no column in this table: its `partial` Node server serves none
-of these controls, so every cell would read `unserved`.
+The Node server uses [JWT principal resolution](../packages/provide-uterm-ts/src/serverauth/principal.ts)
+and [local role and scope checks](../packages/provide-uterm-ts/src/server/authorization.ts)
+on its mounted session routes. Its [bootstrap](../packages/provide-uterm-ts/src/server/bootstrap.ts)
+supports loopback `dev_token`. Team-domain defaults alone do not provide JWKS
+verification. For Worker browser requests see the [cookie and origin checks](cloudflare-security.md).
 
 ## Fan-out authorization and governance
 
@@ -86,7 +86,7 @@ not launched.
 
 Policy, authorization-mutation, capture, storage, and deadline behavior is
 defined by `spec/fanout_security_scenarios.json` and executed across the native
-adapters by `scripts/run_fanout_security_scenarios.py`.
+adapters by the [fan-out scenario runner](../scripts/run_fanout_security_scenarios.py).
 
 ## Session lifecycle security
 
@@ -145,7 +145,11 @@ pinned divergence.
 
 ### CF Access verified JWT (Go / C#)
 
-Full worked example: `scripts/uterm-server.cf-access.example.toml`.
+See the [Access example](../scripts/uterm-server.cf-access.example.toml).
+Python also [fills empty issuer and JWKS settings](../packages/provide-uterm-server/src/provide/uterm/server/config_schema.py)
+from the team domain. Its [local JWT resolver](../packages/provide-uterm-server/src/provide/uterm/server/auth.py)
+reads a bearer token or the configured `token_cookie`. The dedicated Access
+assertion header and cookie order below apply to Go and C#.
 
 ```toml
 [auth]
@@ -205,4 +209,4 @@ Security regressions for these surfaces live in:
 - C#: `CfAccessJwtTests`, `JwksJwtTests`, `WebhookAuthorizationTests`, `RfbInputFilterTests`, `HumanRelayTests`, GUI inject principal-bind, shell SRI
 - Fan-out: `conformance/live/scenarios/010_fanout_strict_admission.json`,
   `spec/fanout_security_scenarios.json`, and
-  `scripts/run_fanout_security_scenarios.py`
+  [fan-out scenario runner](../scripts/run_fanout_security_scenarios.py)

@@ -10,8 +10,6 @@ repository links here instead of re-explaining them, so a cell means the same
 thing in `docs/protocol-matrix.md`, `docs/security-language-parity.md`, the
 roadmaps, and the per-package READMEs.
 
-Last updated: 2026-08-15.
-
 ## Vocabulary
 
 **`served`** — a **running server** of that implementation answers the
@@ -37,8 +35,7 @@ status.
 
 **`N/A`** — the capability **does not exist in that implementation's
 architecture**, so the question does not apply: Cloudflare has no fan-out
-surface at all; CF Access identity has no meaning on a self-hosted FastAPI
-deployment. `N/A` is never a polite spelling of "not done yet" — that is
+surface in the Worker. `N/A` is never a polite spelling of "not done yet" — that is
 `unserved`, or a roadmap item.
 
 **`Y` / `N`** — boolean answer to the row's own assertion, for rows that ask a
@@ -73,10 +70,8 @@ Two rules that follow from the ladder:
 ## Backend status
 
 Served server backends are **Python (FastAPI), Go, C#, and Cloudflare**.
-TypeScript is a **partial** port and is `unserved` for every server surface its
-Node server does not mount — the integrated set is enumerated in
-`docs/roadmap/typescript-port-roadmap.md`. It must not be described as a full or served
-backend anywhere in this repository.
+TypeScript is a **partial** port. Check the mounted routes in
+[the protocol matrix](protocol-matrix.md#typescript-runtime-status).
 
 | Implementation | Server backend status | Where the claim is enforced |
 |---|---|---|
@@ -84,14 +79,14 @@ backend anywhere in this repository.
 | Go | `served` | `live-matrix` and `multi-backend-playwright` (`go`); `go-quality`; `ci/docker_language_smoke.sh` |
 | C# | `served` | `live-matrix` and `multi-backend-playwright` (`csharp`); `csharp-quality`; `ci/docker_language_smoke.sh` |
 | Cloudflare (Worker + Durable Object) | `served` | `packages/provide-uterm-cloudflare/tests` in the default pytest testpaths; `.ci/check_cf_vendor_tree.sh`; the `cf` service in `docker/docker-compose.yml` |
-| TypeScript (`packages/provide-uterm-ts`) | `partial` — libraries complete and differentially tested; the Node server mounts four session capabilities, the operational probes, and the REST hijack lease actions, and nothing else | `npm-quality` and `ts-mutation-gate`; deliberately **absent** from the `live-matrix` and `multi-backend-playwright` backend matrices in `.github/workflows/ci.yml` |
+| TypeScript (`packages/provide-uterm-ts`) | `partial` — the Node server mounts eight shared session routes, probes, viewer revocation, worker input mode and REST lease actions | `npm-quality` and `ts-mutation-gate`; deliberately **absent** from the `live-matrix` and `multi-backend-playwright` backend matrices in `.github/workflows/ci.yml` |
 
 The TypeScript driver is registered in both roles in
 `conformance/live/harness/registry.py`, so its **client** exercises the served
 backends. Its server announces no named hijack or fan-out capability, so
 capability-gated scenarios report `unsupported` rather than passing. The entry
 criteria for adding `typescript` to the backend matrices are listed in
-`docs/roadmap/typescript-port-roadmap.md`.
+[the TypeScript roadmap](roadmap/typescript-port-roadmap.md).
 
 ## Where the labels are used
 
@@ -102,7 +97,7 @@ criteria for adding `typescript` to the backend matrices are listed in
 - [`typescript-port-roadmap.md`](roadmap/typescript-port-roadmap.md) — per-module
   status of the partial TypeScript port.
 - [`feature-roadmap.md`](roadmap/feature-roadmap.md) — feature-level status.
-- `docs/cloudflare-divergence-matrix.md` — intentional Cloudflare-vs-FastAPI
+- [Cloudflare divergence matrix](cloudflare-divergence-matrix.md) — intentional Cloudflare-vs-FastAPI
   differences, each with its pinning test.
 
 ## Keeping labels honest
