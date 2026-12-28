@@ -183,7 +183,7 @@ func TestFlightServeContext(t *testing.T) {
 	// Serve starts the recorder and installs its request context before Accept.
 	err := serveWith(t, ts, func() (net.Conn, error) {
 		rec := httptest.NewRecorder()
-		ts.srv.httpSrv.Server.Handler.ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
+		ts.srv.httpSrv.Handler.ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
 		if rec.Code != http.StatusOK {
 			return nil, errors.New("health request failed")
 		}
