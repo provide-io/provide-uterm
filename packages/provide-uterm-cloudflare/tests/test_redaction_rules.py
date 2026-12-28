@@ -31,7 +31,7 @@ def test_the_rules_are_the_same() -> None:
     assert [(rule.pattern, rule.replacement) for rule in default_rules()] == list(RULES)
 
 
-@pytest.mark.parametrize(("secret", "marker"), zip(SECRETS, [marker for _, marker in RULES], strict=True))
+@pytest.mark.parametrize(("secret", "marker"), list(zip(SECRETS, (marker for _, marker in RULES), strict=True)))
 def test_each_secret_is_replaced(secret: str, marker: str) -> None:
     text = f"before {secret} after"
     assert redact(text) == f"before {marker} after" == StreamRedactor(default_rules()).redact(text)
