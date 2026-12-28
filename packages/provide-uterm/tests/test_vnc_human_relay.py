@@ -450,23 +450,29 @@ def test_a_console_with_a_picture_that_stands_still_ends_with_its_client() -> No
 def test_a_writer_wakes_up_though_its_socket_is_half_shut() -> None:
     """macOS refuses to shut down both ways of a socket when one is shut already."""
     ours, theirs = socket.socketpair()
-    writer = ours.makefile("wb", buffering=0)
+    interrupted = threading.Event()
 
     def fill() -> None:
-        with pytest.raises(OSError):  # which one is the system's affair
+        # Write on the same descriptor, independently of the file object
+        # that hang_up closes. Only a socket shutdown can wake this writer.
+        chunk = bytes(65_536)
+        try:
             while True:
-                writer.write(bytes(65_536))
+                ours.sendall(chunk)
+        except OSError:
+            interrupted.set()
 
-    blocked = threading.Thread(target=fill, daemon=True)
-    blocked.start()
-    time.sleep(0.2)
-    theirs.shutdown(socket.SHUT_WR)
-    hang_up(writer)  # type: ignore[arg-type]
-    blocked.join(5)
-    assert not blocked.is_alive()
-    assert writer.closed
-    ours.close()
-    theirs.close()
+    with ours, theirs, ours.makefile("wb", buffering=0) as writer:
+        blocked = threading.Thread(target=fill, daemon=True)
+        blocked.start()
+        theirs.settimeout(5)
+        assert theirs.recv(1) == b"\x00"
+        theirs.shutdown(socket.SHUT_WR)
+        hang_up(writer)  # type: ignore[arg-type]
+        blocked.join(5)
+        assert not blocked.is_alive()
+        assert interrupted.is_set()
+        assert writer.closed
 
 
 def test_what_the_console_sends_after_its_client_is_gone_is_read() -> None:
