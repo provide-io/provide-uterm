@@ -18,8 +18,14 @@ needs splitting instead.
 ## Current exceptions
 
 See [the tracked limits](../../.ci/max-loc-baseline.json) for the complete
-list of paths and permitted sizes. Run `python3 scripts/check_max_loc.py`
-from the repository root to check the working tree.
+list of paths and permitted sizes. From the repository root, use the same
+baseline as the [quality gate](../../ci/quality_checks.sh).
+
+```bash
+python3 scripts/check_max_loc.py --max-lines 777 --baseline .ci/max-loc-baseline.json
+```
+
+Omitting the baseline reports every file over the cap, including existing exceptions.
 
 ## Paid down (2026-08-01)
 
