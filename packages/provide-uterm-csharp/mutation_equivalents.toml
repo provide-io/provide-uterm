@@ -366,3 +366,15 @@ code = "var answer = await PinnedHttp.SendCheckedAsync(_http, request, egressPro
 original = "false"
 replacement = "true"
 reason = "ConfigureAwait boolean — see the DnsHostResolver entry for the shared reasoning."
+
+[[stryker_equivalent]]
+file = "ServerConfig/Load.cs"
+mutator = "Linq method mutation (First() to FirstOrDefault())"
+code = "var place = malformed.Diagnostics.First(d => d.Kind == DiagnosticMessageKind.Error).Span.Start;"
+original = "malformed.Diagnostics.First"
+replacement = "malformed.Diagnostics.FirstOrDefault"
+reason = """\
+Tomlyn 2.11.2 defines DocumentSyntax.HasErrors as the presence of an error \
+in that document's Diagnostics bag. Load enters this branch only when \
+HasErrors is true and reads the same bag immediately. Both methods therefore \
+return the same first error and report the same line and column."""
