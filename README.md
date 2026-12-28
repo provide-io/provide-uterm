@@ -1,7 +1,7 @@
-# provide-uterm
+# uterm
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/provide-io/provide-uterm/main/docs/images/uterm-banner.png" alt="provide-uterm" width="420">
+  <img src="https://raw.githubusercontent.com/provide-io/provide-uterm/main/docs/images/uterm-banner.png" alt="uterm" width="420">
 </p>
 
 <p align="center">
@@ -14,19 +14,18 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg" alt="License: AGPL-3.0"></a>
 </p>
 
-A terminal access and control platform. Creates, transports, secures, shares, records, replays, and arbitrates terminal sessions across browsers, WebSockets, telnet, SSH, local PTYs, and remote workers.
+**uterm** lets you open a terminal session in a browser, invite a teammate to watch,
+and hand over keyboard control without starting a second shell. With recording enabled,
+you can rewind the session to see which command ran and what it printed.
 
-> xterm.js is the screen. Provide Terminal is the whole system around the screen.
-
-```
-Terminal UI         Session Control       Collaborative Presence
-HTTP Inspection     AI/MCP Tools          Tunnel Sharing
-Session Replay      Multi-Backend         Agent Management
-```
-
----
+[Watch a session](https://uterm.io/?demo=desktop#recordings) · [Investigate a CPU spike with btop](https://uterm.io/demos/replay/) · [Quick start](#quick-start) · [Compare server implementations](#deployment)
 
 ## Architecture
+
+The browser uses xterm.js to render terminal output and collect keystrokes.
+The uterm server connects the session to a shell or remote worker, checks who
+can view or control it, and records activity when enabled. CLI clients and
+MCP tools can interact with the same session.
 
 ```mermaid
 graph TB
@@ -34,7 +33,7 @@ graph TB
         UI["Terminal UI<br/>Operator Dashboard<br/>Inspect View"]
     end
 
-    subgraph Server ["Server (FastAPI or CF Worker)"]
+    subgraph Server ["uterm server"]
         Hub["TermHub Bridge<br/><i>roles, leases, presence</i>"]
         Runtime["Session Host<br/><i>lifecycle, recording, policy</i>"]
         Connectors["Connectors<br/><i>shell, telnet, ssh, pty, ushell</i>"]
@@ -74,6 +73,7 @@ graph TB
 ### Embed a terminal in FastAPI
 
 ```python
+from fastapi import FastAPI
 from provide.uterm.fastapi_utils import mount_terminal_ui
 
 app = FastAPI()
@@ -297,13 +297,15 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 ## Deployment
 
-**Served server backends** — Python (FastAPI), Go, C#, and Cloudflare
-Workers/Durable Objects. The TypeScript package `provide-uterm-ts` is a
-**partial** runtime port: its libraries are complete and differentially tested,
-but its Node server mounts only part of the shared HTTP contract, so it is not
-a served backend. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
-mean one thing each across every parity table — see
-[Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md).
+**On `main`**, you can host sessions with Python (FastAPI), Go, C#, or
+Cloudflare Workers with Durable Objects. The [protocol matrix](docs/protocol-matrix.md)
+describes which features each backend supports on this branch.
+
+**In the [five-server development build](https://github.com/provide-io/provide-uterm/blob/14ed884e2117815255e49b303b88b991c61ce1e5/docs/protocol-matrix.md)**,
+Python, Go, C#, Rust, and TypeScript (Node.js) can all host sessions.
+[Watch one Python client use all five servers](https://uterm.io/?demo=five-servers#recordings).
+
+The diagram below shows the two deployments in the local Docker Compose example.
 
 ```mermaid
 graph LR
