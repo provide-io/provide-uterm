@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted
+Accepted as a testing strategy. [FastAPI tests](../../packages/provide-uterm-server/tests/server/test_conformance_parity.py)
+and [Cloudflare tests](../../packages/provide-uterm-cloudflare/tests/test_conformance_parity.py)
+exercise backend-specific cases. The [live interop matrix](../../conformance/live/README.md)
+covers client/server combinations separately. A passing matrix alone cannot
+establish Cloudflare coverage for every scenario proposed below.
 
 ## Problem
 
@@ -17,9 +21,9 @@ The drift happens for predictable reasons:
 
 Without a shared conformance harness, a change can look correct in one backend and still break authz, share-token handling, or hijack/resume semantics in the other.
 
-## Current Behavior
+## Scope at the time of the decision
 
-Today the most important cross-backend surfaces are:
+For this decision, the most important cross-backend surfaces are:
 
 - Session visibility and access control.
 - Share-token and cookie-based access to session and inspect views.
