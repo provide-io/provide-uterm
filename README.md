@@ -388,7 +388,7 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 |-------|----------|-------------|
 | `[server]` | fastapi, uvicorn, pyjwt, websockets | Reference server |
 | `[cli]` | fastapi, uvicorn, websockets, textual, httpx2 | CLI tools |
-| `[tunnel]` | httpx, uvicorn, websockets, fastapi | Tunnel sharing |
+| `[tunnel]` | httpx2, uvicorn, websockets, fastapi | Tunnel sharing |
 | `[gateway]` | asyncssh, websockets | Telnet/SSH gateways |
 | `[annotation]` | provide-uterm-annotation | Pattern detection and annotations |
 | `[all]` | Everything above and emulator dependencies | Full server feature set |

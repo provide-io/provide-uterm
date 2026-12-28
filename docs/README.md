@@ -38,7 +38,7 @@ before choosing a backend. [Parity labels](parity-labels.md) explain the support
 
 ## Build and test
 
-- [Architecture](ARCHITECTURE.md) and [component diagrams](diagrams/) and [image assets](images/README.md)
+- [Architecture](ARCHITECTURE.md), [component diagrams](diagrams/) and [image assets](images/README.md)
 - [Test setup](TESTING.md), [live conformance](../conformance/live/README.md), [fuzz testing](../conformance/fuzz/README.md) and [benchmarks](benchmarks/README.md)
 - [Live test protocol](../conformance/live/PROTOCOL.md), [egress guard](../conformance/EGRESS_GUARD.md) and [mutation testing](../MUTATION_PATTERNS.md)
 

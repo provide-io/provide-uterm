@@ -15,15 +15,11 @@ To pay one down: split the file, then lower or delete its baseline entry in the
 same change. Never raise an entry — if a file needs to grow past its number, it
 needs splitting instead.
 
-## Currently deferred
+## Current exceptions
 
-| File | Lines | Why it is still here |
-|---|---:|---|
-| `provide-uterm-csharp/tests/.../CoverageTo95Tests.cs` | 1196 | Coverage-driven test batches accreted by wave. Best split along the same batch lines the Makefile already uses. |
-| `provide-uterm-csharp/.../Vt/CharsetTables.cs` | 1051 | Generated character tables. A size cap measures nothing actionable here; a reviewer would never read it. Candidate for a permanent generated-file exclusion rather than a split. |
-| `scripts/record_uterm_vnc_demo_video.py` | 900 | Pre-existing waiver, carried over from when the check was Python-only. |
-| `provide-uterm-go/embed/embed.go` | 831 | Embedded asset wiring. |
-| `provide-uterm-csharp/tests/.../CoverageTo97Wave5Tests.cs` | 783 | Six lines over; the cheapest one to clear. |
+See [the tracked limits](../../.ci/max-loc-baseline.json) for the complete
+list of paths and permitted sizes. Run `python3 scripts/check_max_loc.py`
+from the repository root to check the working tree.
 
 ## Paid down (2026-08-01)
 
