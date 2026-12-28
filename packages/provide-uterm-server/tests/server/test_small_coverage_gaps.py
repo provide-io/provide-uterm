@@ -85,7 +85,7 @@ class TestRuntimeRecvTaskCancelled:
 
         # Build a fake connector
         connector = AsyncMock()
-        connector.is_connected.return_value = True
+        connector.is_connected = MagicMock(return_value=True)
         connector.set_mode = AsyncMock(return_value=[])
         connector.get_snapshot = AsyncMock(return_value={"type": "snapshot", "screen": "", "cursor": {"x": 0, "y": 0}})
         connector.poll_messages = AsyncMock(return_value=[])
@@ -136,6 +136,8 @@ class TestRuntimeRecvTaskCancelled:
             stop_task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await stop_task
+        connector.is_connected.assert_called()
+        assert call_count == 1
 
 
 # ---------------------------------------------------------------------------

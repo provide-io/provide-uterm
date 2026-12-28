@@ -200,6 +200,7 @@ async def test_an_unread_capture_session_records_what_it_painted() -> None:
         return output.pop(0) if output else []
 
     connector = AsyncMock()
+    connector.is_connected = MagicMock(return_value=True)
     connector.set_mode = AsyncMock(return_value=[])
     connector.get_snapshot = AsyncMock(
         side_effect=[{"type": "snapshot", "screen": ""}, {"type": "snapshot", "screen": "hello"}]
@@ -221,6 +222,7 @@ async def test_an_unread_capture_session_records_what_it_painted() -> None:
             return ""
 
     await rt._bridge_session(_Ws())
+    connector.is_connected.assert_called()
     # The opening screen, then the painted one, though no viewer asked.
     assert _recorded(rt) == ["", "hello"]
 
@@ -263,7 +265,8 @@ async def test_a_failed_screen_is_logged_redacted() -> None:
     rt = _runtime()
     rt._error_redactor = MagicMock(return_value="[redacted]")
     connector = _connector([])
-    connector.get_snapshot = AsyncMock(side_effect=RuntimeError("https://user:hunter2@host"))
+    detail = "private connector diagnostic"
+    connector.get_snapshot = AsyncMock(side_effect=RuntimeError(detail))
     clock = _Clock()
     with (
         patch("provide.uterm.server.runtime.time.monotonic", clock),
@@ -272,5 +275,7 @@ async def test_a_failed_screen_is_logged_redacted() -> None:
         rt._note_output()
         clock.now += INTERVAL
         await rt._record_settled_screen(connector)
-    rt._error_redactor.assert_called_once_with("https://user:hunter2@host")
-    assert "hunter2" not in str(log.warning.call_args)
+    rt._error_redactor.assert_called_once_with(detail)
+    log.warning.assert_called_once()
+    assert log.warning.call_args.args[-1] == "[redacted]"
+    assert detail not in str(log.warning.call_args)

@@ -105,11 +105,12 @@ async def test_the_browsers_of_a_session_have_one_pace(
 @pytest.mark.parametrize("only_watches", [False, True])
 async def test_who_only_watches_is_not_told_who_is_there(only_watches: bool) -> None:
     hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "viewer")
-    hub.deckmux_on_browser_connect = connect = AsyncMock()  # type: ignore[attr-defined]
+    hub.deckmux_on_browser_connect = connect = AsyncMock(return_value=None)  # type: ignore[attr-defined]
     websocket = AsyncMock()
     websocket.state = SimpleNamespace(uterm_only_watches=only_watches, uterm_principal=None)
     websocket.receive_text.side_effect = websockets_impl.WebSocketDisconnect()
     async with asyncio.timeout(5):
         await _ws_browser_term(hub, websocket, "w1")
     assert connect.await_count == (0 if only_watches else 1)
+    websocket.receive_text.assert_awaited_once()
     assert ('"presence_enabled":true' in websocket.send_text.await_args_list[0].args[0]) is not only_watches

@@ -120,19 +120,17 @@ class TestWebhookIdpFailure:
 
     async def test_a_webhook_that_is_down_vouches_for_nobody(self) -> None:
         from types import SimpleNamespace
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import patch
 
+        from provide.uterm.server import _http
         from provide.uterm.server.auth import WebhookIdentityProvider
 
         idp = WebhookIdentityProvider("https://example.com/auth")
         conn = SimpleNamespace(headers={}, cookies={})
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.__aenter__.return_value = instance
-            instance.post = AsyncMock(side_effect=RuntimeError("network down"))
-            mock_client_cls.return_value = instance
+        with patch.object(_http, "send_checked", autospec=True, side_effect=RuntimeError("network down")) as send:
             result = await idp.resolve_principal(conn)  # type: ignore[arg-type]
-        # Finding #7: webhook down → None (caller drops to anonymous/401).
+        send.assert_awaited_once()
+        assert send.await_args.args == ("POST", idp.url)
         assert result is None
 
 
