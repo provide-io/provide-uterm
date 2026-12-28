@@ -249,7 +249,12 @@ func TestNothingButAKnownKeyLogsIn(t *testing.T) {
 	short, err := rsa.GenerateKey(rand.Reader, 2048)
 	small := signer(t, short, err)
 	stranger := newKey(t)
-	certificate := &ssh.Certificate{Key: stranger.PublicKey(), CertType: ssh.UserCert, ValidBefore: ssh.CertTimeInfinity}
+	certificate := &ssh.Certificate{
+		Key:             stranger.PublicKey(),
+		CertType:        ssh.UserCert,
+		ValidPrincipals: []string{"logs"},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
 	if err := certificate.SignCert(rand.Reader, known); err != nil {
 		t.Fatal(err)
 	}
@@ -320,8 +325,14 @@ func TestTheSeventhKeyEndsTheConnection(t *testing.T) {
 	}
 	f.in(t, "logs", append(strangers[:maxKeysTried-1:maxKeysTried-1], known)...)
 	_, banners, err := f.connects(t, "logs", ssh.PublicKeys(append(strangers, known)...))
-	if err == nil || len(banners) != maxKeysTried || !strings.Contains(err.Error(), "too many authentication failures") {
-		t.Error(err, len(banners))
+	// The gateway closes the connection when the next distinct key is offered.
+	if !errors.Is(err, io.EOF) || len(banners) != maxKeysTried {
+		t.Fatal(err, len(banners))
+	}
+	for i, key := range strangers {
+		if !strings.Contains(banners[i], ssh.FingerprintSHA256(key.PublicKey())) {
+			t.Errorf("unexpected refusal at position %d", i+1)
+		}
 	}
 }
 

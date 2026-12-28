@@ -32,16 +32,20 @@ func TestAServerThatTakesNothing(t *testing.T) {
 	over := make(chan struct{})
 	defer close(over)
 	client := connected(t, func(context.Context, *websocket.Conn) { <-over })
+	// Hold the WebSocket writer so the first send owns the client's turn
+	// regardless of socket buffer sizes or scheduling.
+	current, err := client.current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := current.Writer(t.Context(), websocket.MessageBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close() }()
 	sent := make(chan error, 1)
-	go func() {
-		for {
-			if err := client.SendData(context.Background(), make([]byte, 1<<16), ChannelData); err != nil {
-				sent <- err
-				return
-			}
-		}
-	}()
-	time.Sleep(300 * time.Millisecond)
+	go func() { sent <- client.SendData(t.Context(), []byte("pending"), ChannelData) }()
+	waitFor(t, func() bool { return len(current.writing) == 1 })
 	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if err := client.SendEOF(short, ChannelData); !errors.Is(err, context.DeadlineExceeded) {
