@@ -11,7 +11,7 @@
  * The port is meant to log through `provide.telemetry`, as the Python
  * reference and the Go port do, and `@provide-io/telemetry` is the right
  * dependency. It cannot be loaded from Node as published — see the "Blocked:
- * telemetry" section of `docs/typescript-port-roadmap.md` for the
+ * telemetry" section of `docs/roadmap/typescript-port-roadmap.md` for the
  * reproduction and the upstream fix — so this is a deliberate stand-in, not a
  * decision to roll our own.
  *

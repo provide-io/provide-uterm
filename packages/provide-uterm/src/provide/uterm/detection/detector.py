@@ -59,7 +59,7 @@ class PromptDetector:
         patterns: list[dict[str, Any]],
         *,
         normalizer: Callable[[str], str] | None = None,
-        strict: bool = False,  # pragma: no mutate  # trampoline-masked default (see docs/mutmut-survivors-triage.md): mutmut's wrapper passes the original default positionally, so strict=False->True is unkillable.
+        strict: bool = False,  # pragma: no mutate  # trampoline-masked default (see docs/engineering/mutmut-survivors-triage.md): mutmut's wrapper passes the original default positionally, so strict=False->True is unkillable.
     ) -> None:
         """Initialize prompt detector.
 

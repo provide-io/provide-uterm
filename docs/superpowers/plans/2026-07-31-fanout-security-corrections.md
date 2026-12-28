@@ -19,7 +19,7 @@ snapshot. Output capture is prepared before send. Mutable group records are
 cloned at Go/C# store boundaries and grants mutate atomically. One shared JSON
 scenario fixture drives native adapter suites and a top-level result comparator.
 
-**Contract authority:** `docs/ard-multi-session-fanout.md` is authoritative:
+**Contract authority:** `docs/design/ard-multi-session-fanout.md` is authoritative:
 create, list, delete, send, and grant are global-admin-only. Any older operator
 wording is corrected, not implemented.
 
@@ -448,7 +448,7 @@ git commit -m "test(conformance): execute fanout security scenarios"
 **Files:**
 - Modify: `conformance/live/harness/matrix.py`
 - Modify: `tests/conformance/live/test_matrix.py`
-- Modify: `docs/ard-multi-session-fanout.md`
+- Modify: `docs/design/ard-multi-session-fanout.md`
 - Modify: `docs/security-language-parity.md`
 - Modify: `docs/protocol-matrix.md`
 - Modify: `docs/roadmap/uterm-code-review-remediation.md`

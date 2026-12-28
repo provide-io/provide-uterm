@@ -56,7 +56,7 @@ Implementations: `InMemoryRecordingStore` (tests), `FileRecordingStore` (JSONL o
 > **Multi-language ports:** Go (`packages/provide-uterm-go/recording`) and C#
 > (`Provide.Uterm.Recording`) implement the same store contract. Query parity
 > includes `limit=0` → default 200, clamp 1..500, and negative `offset` → skip
-> nothing. See [recording-store-parity.md](./operations/recording-store-parity.md)
+> nothing. See [recording-store-parity.md](../operations/recording-store-parity.md)
 > for method maps, mermaid diagrams, and the asciinema demo matrix.
 
 ### Event Schema

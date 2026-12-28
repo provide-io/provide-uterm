@@ -6,7 +6,7 @@ library-level demos.
 
 Operator-facing data handling (PII, retention, defaults) remains in
 [recording-data-handling.md](./recording-data-handling.md). The ARD for
-compliance recording is [ard-session-audit-compliance-recording.md](../ard-session-audit-compliance-recording.md).
+compliance recording is [ard-session-audit-compliance-recording.md](../design/ard-session-audit-compliance-recording.md).
 
 ## TL;DR
 
@@ -354,6 +354,6 @@ flowchart TB
 ## Related docs
 
 - [Recording data handling](./recording-data-handling.md) — operators, PII, retention
-- [ARD: Session audit recording](../ard-session-audit-compliance-recording.md) — goals / as-built notes
+- [ARD: Session audit recording](../design/ard-session-audit-compliance-recording.md) — goals / as-built notes
 - [Architecture](../ARCHITECTURE.md) — system overview
 - [tradewars.space xterm → WSS](./tradewars-xterm-wss-architecture.md) — public browser edge vs local TWX doors

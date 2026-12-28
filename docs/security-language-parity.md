@@ -68,7 +68,7 @@ appears nowhere in the C# tree. TypeScript's fan-out code is the REST
 controller module (`src/fanout/controller.ts`) and likewise has no browser-WS
 send path. Neither is `N/A` — both ports have a browser socket and a fan-out
 controller, they simply have not been wired together. See
-[`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
+[`feature-roadmap.md`](roadmap/feature-roadmap.md) § Multi-Session Fan-Out.
 
 The dormant-member option changes creation only. A dormant ID that later
 registers is still resolved and authorized against the principal who performs

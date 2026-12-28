@@ -75,7 +75,7 @@ Two rules that follow from the ladder:
 Served server backends are **Python (FastAPI), Go, C#, and Cloudflare**.
 TypeScript is a **partial** port and is `unserved` for every server surface its
 Node server does not mount — the integrated set is enumerated in
-`docs/typescript-port-roadmap.md`. It must not be described as a full or served
+`docs/roadmap/typescript-port-roadmap.md`. It must not be described as a full or served
 backend anywhere in this repository.
 
 | Implementation | Server backend status | Where the claim is enforced |
@@ -91,7 +91,7 @@ The TypeScript driver is registered in both roles in
 backends. Its server announces no named hijack or fan-out capability, so
 capability-gated scenarios report `unsupported` rather than passing. The entry
 criteria for adding `typescript` to the backend matrices are listed in
-`docs/typescript-port-roadmap.md`.
+`docs/roadmap/typescript-port-roadmap.md`.
 
 ## Where the labels are used
 
@@ -99,9 +99,9 @@ criteria for adding `typescript` to the backend matrices are listed in
   consumed by the client.
 - [`security-language-parity.md`](./security-language-parity.md) — authoritative
   product scope for security controls that differ by language.
-- [`typescript-port-roadmap.md`](./typescript-port-roadmap.md) — per-module
+- [`typescript-port-roadmap.md`](roadmap/typescript-port-roadmap.md) — per-module
   status of the partial TypeScript port.
-- [`feature-roadmap.md`](./feature-roadmap.md) — feature-level status.
+- [`feature-roadmap.md`](roadmap/feature-roadmap.md) — feature-level status.
 - `docs/cloudflare-divergence-matrix.md` — intentional Cloudflare-vs-FastAPI
   differences, each with its pinning test.
 

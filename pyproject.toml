@@ -361,7 +361,7 @@ source_paths = [
     #   into the pytest selection below — without that mutmut runs none of them in
     #   the mutants tree. Keep new handlers covered there: the decorator no longer
     #   hides them. Full history, per-file numbers, and the async-hang caveat the
-    #   de-decoration revived: docs/mutmut-survivors-triage.md Wave 9.
+    #   de-decoration revived: docs/engineering/mutmut-survivors-triage.md Wave 9.
     "src/provide/uterm/server/routes/",
     #
     # webhooks.py — RE-ENABLED at killed==100 (2026-06-02). The deferral was a REAL

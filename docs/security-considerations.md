@@ -61,7 +61,7 @@ The columns map to:
 | JWT signature validation (cloudflare) | ✅ | `provide.uterm.cloudflare.auth.jwt`; with this RC also preflight-rejects non-http(s) JWKS schemes. |
 | JWT expiry + nbf enforcement | ⚠ | Confirm `pyjwt` is invoked with `options={"verify_exp": True, "verify_nbf": True}` at every call site. |
 | Session timeouts on idle | ⚠ | Hijack leases time out via transfer manager. Browser WS sessions: confirm idle eviction. |
-| Tunnel token rotation | ✅ | In-memory, IP-bound, time-rotated (`docs/feature-roadmap.md`). |
+| Tunnel token rotation | ✅ | In-memory, IP-bound, time-rotated (`docs/roadmap/feature-roadmap.md`). |
 | Tunnel token in URL params | ⚠ | If tokens ever appear in URLs (vs Authorization header) they leak through Referer / proxy logs. Audit. |
 | Password / kbd-interactive fallback policy | ✅ | `--require-authorized-keys` opt-in rejects unknown pubkeys outright. |
 | Anonymous mode | ✅ | Server-side `auth.mode="dev"` and `"none"` are removed. Local development uses `dev_token`, which mints a local JWT and still exercises JWT auth. |

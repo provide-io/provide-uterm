@@ -46,7 +46,7 @@ async def _set_input_mode(hub: TermHub, worker_id: str, input_mode: str) -> Any:
     """Switch *worker_id* to *input_mode*; the body of ``POST /worker/{id}/input_mode``.
 
     Kept out of the decorated route so mutmut, which skips decorated
-    functions, can mutate it (see docs/mutmut-survivors-triage.md Wave 9).
+    functions, can mutate it (see docs/engineering/mutmut-survivors-triage.md Wave 9).
     """
     # input_mode is validated by Pydantic to be "hijack" or "open" via the
     # regex pattern on InputModeRequest, so the cast is sound.

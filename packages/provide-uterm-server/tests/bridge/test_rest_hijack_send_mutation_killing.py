@@ -21,7 +21,7 @@ the 120-character ``keys`` truncation); the three positional arguments to
 ``hub.get_fresh_hijack_expiry``; or the field names/values of the final
 success dict. ``_hijack_send`` was pulled out of the ``@router.post``-decorated
 closure it used to live in (mutmut skips decorated functions -- see
-``docs/mutmut-survivors-triage.md`` Wave 9), so none of that had ever been
+``docs/engineering/mutmut-survivors-triage.md`` Wave 9), so none of that had ever been
 measured; under mutmut 3.8 (2026-09-23) it had 119 survivors.
 
 Every hub collaborator below is a strict fake mirroring the real

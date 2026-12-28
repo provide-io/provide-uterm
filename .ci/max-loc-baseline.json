@@ -3,7 +3,7 @@
     "Ratchet for files already over the 777-line cap when the check began covering",
     "their language. An entry permits the recorded size and no more, so these can",
     "shrink but never grow, and any NEW oversized file fails the gate.",
-    "An entry is a deferral, not an exemption: see docs/max-loc-debt.md."
+    "An entry is a deferral, not an exemption: see docs/engineering/max-loc-debt.md."
   ],
   "allow_over_limit": {
     "packages/provide-uterm-csharp/src/Provide.Uterm/Vt/CharsetTables.cs": 1051,

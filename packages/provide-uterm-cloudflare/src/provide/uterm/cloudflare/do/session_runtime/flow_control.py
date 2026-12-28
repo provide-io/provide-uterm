@@ -15,7 +15,7 @@ signals resume (hysteresis avoids flapping).
 
 A browser that has gone silent — no ACK within ``ack_grace_s`` — is excluded from
 the decision, so a stuck or non-ACKing client can never pause the producer
-forever (see the "silent-client trap" in ``docs/ard-cloudflare-backpressure.md``).
+forever (see the "silent-client trap" in ``docs/decisions/ard-cloudflare-backpressure.md``).
 
 This is pure logic with no Cloudflare/Pyodide dependency; ``SessionRuntime`` wires
 it into the broadcast and ACK-ingestion paths (Tier A).
