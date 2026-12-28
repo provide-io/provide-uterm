@@ -11,7 +11,7 @@ import (
 	"os"
 	"slices"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 // TestArrivalsCorpus replays hub_connection_golden § arrivals: which of several
@@ -40,46 +40,43 @@ func TestArrivalsCorpus(t *testing.T) {
 		t.Fatal("no arrivals")
 	}
 	for _, row := range corpus.Arrivals {
-		h, _ := newTestHub(t, nil)
-		connections := map[string]*fakeWorkerWS{}
-		refused := []string{}
-		for _, step := range row.Steps {
-			if connections[step.Connection] == nil {
-				connections[step.Connection] = &fakeWorkerWS{}
+		synctest.Test(t, func(t *testing.T) {
+			h, _ := newTestHub(t, nil)
+			connections := map[string]*fakeWorkerWS{}
+			refused := []string{}
+			for _, step := range row.Steps {
+				if connections[step.Connection] == nil {
+					connections[step.Connection] = &fakeWorkerWS{}
+				}
+				ws := connections[step.Connection]
+				if step.Action == "end" {
+					h.DeregisterWorker(bg(), "w1", ws)
+					continue
+				}
+				_, err := h.RegisterWorkerWithTransport(bg(), "w1", ws, false, step.Arrival)
+				if errors.Is(err, ErrWorkerReplaced) {
+					refused = append(refused, step.Connection)
+					CloseReplaced(bg(), ws) // as the routes do
+				} else if err != nil {
+					t.Errorf("%s: %v", row.Name, err)
+				}
 			}
-			ws := connections[step.Connection]
-			if step.Action == "end" {
-				h.DeregisterWorker(bg(), "w1", ws)
-				continue
+			if !slices.Equal(refused, row.Refused) {
+				t.Errorf("%s: refused %q, want %q", row.Name, refused, row.Refused)
 			}
-			_, err := h.RegisterWorkerWithTransport(bg(), "w1", ws, false, step.Arrival)
-			if errors.Is(err, ErrWorkerReplaced) {
-				refused = append(refused, step.Connection)
-				CloseReplaced(bg(), ws) // as the routes do
-			} else if err != nil {
-				t.Errorf("%s: %v", row.Name, err)
+			if !h.IsActiveWorker(bg(), "w1", connections[row.Stands]) {
+				t.Errorf("%s: %s does not stand", row.Name, row.Stands)
 			}
-		}
-		if !slices.Equal(refused, row.Refused) {
-			t.Errorf("%s: refused %q, want %q", row.Name, refused, row.Refused)
-		}
-		if !h.IsActiveWorker(bg(), "w1", connections[row.Stands]) {
-			t.Errorf("%s: %s does not stand", row.Name, row.Stands)
-		}
-		for name, ws := range connections {
-			closed := func() []closeFrame {
+			synctest.Wait() // CloseReplaced runs in the background.
+			for name, ws := range connections {
 				ws.mu.Lock()
-				defer ws.mu.Unlock()
-				return slices.Clone(ws.closes)
+				closed := slices.Clone(ws.closes)
+				ws.mu.Unlock()
+				if !slices.Equal(closed, row.Closed[name]) {
+					t.Errorf("%s: %s was told %v, want %v", row.Name, name, closed, row.Closed[name])
+				}
 			}
-			// Told in the background.
-			for i := 0; i < 1000 && len(closed()) < len(row.Closed[name]); i++ {
-				time.Sleep(time.Millisecond)
-			}
-			if !slices.Equal(closed(), row.Closed[name]) {
-				t.Errorf("%s: %s was told %v, want %v", row.Name, name, closed(), row.Closed[name])
-			}
-		}
+		})
 	}
 }
 

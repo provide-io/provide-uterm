@@ -41,8 +41,8 @@ func TestBodyLengthsCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	web := httptest.NewServer(handler)
-	defer web.Close()
+	web := httptest.NewTestServer(t, handler)
+	client := web.Client()
 	rows := 0
 	for _, row := range corpus.Lengths {
 		if row.App != "manager" {
@@ -57,7 +57,7 @@ func TestBodyLengthsCorpus(t *testing.T) {
 		if row.Who != nil {
 			request.Header.Set("Authorization", "Bearer operator")
 		}
-		answer, err := http.DefaultClient.Do(request)
+		answer, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}

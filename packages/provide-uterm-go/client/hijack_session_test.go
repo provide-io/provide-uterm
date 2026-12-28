@@ -168,7 +168,8 @@ func TestCustomEntityPrefix(t *testing.T) {
 func TestBaseURLTrailingSlashStripped(t *testing.T) {
 	fs := newFakeServer(t)
 	fs.on("GET", "/api/health", fakeResponse{status: 200, body: map[string]any{"ok": true}})
-	c := NewHijackClient(fs.srv.URL+"/", WithHTTPClient(&http.Client{}))
+	hc := fs.srv.Client()
+	c := NewHijackClient(fs.srv.URL+"/", WithHTTPClient(hc))
 	if _, err := c.Health(ctx()); err != nil {
 		t.Fatal(err)
 	}

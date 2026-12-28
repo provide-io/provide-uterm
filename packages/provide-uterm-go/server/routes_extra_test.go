@@ -27,24 +27,18 @@ import (
 func TestSSEStream(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
+	client := httpSrv.Client()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", httpSrv.URL+"/api/sessions/s1/events/stream", http.NoBody)
 	req.Header.Set("X-Subject", "admin1")
 	req.Header.Set("X-Role", "admin")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("stream do: %v", err)
 	}
-	// Cleanup order matters: cancel the request + close the body FIRST so the
-	// SSE handler's context fires, THEN close the server (which waits for the
-	// handler to return).
-	defer func() {
-		cancel()
-		_ = resp.Body.Close()
-		httpSrv.Close()
-	}()
+	defer func() { _ = resp.Body.Close() }()
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("sse content-type: %q", ct)
 	}

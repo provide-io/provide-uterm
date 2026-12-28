@@ -26,7 +26,7 @@ import (
 // registerTunnelWS wires GET/WS /tunnel/{worker_id} — binary tunnel protocol
 // (Python tunnel/fastapi_routes.register_tunnel_routes).
 func (s *Server) registerTunnelWS(mux *routetable.Table) {
-	mux.HandleFunc("/tunnel/{worker_id}", s.handleTunnelWS)
+	mux.HandleFunc("/tunnel/{worker_id}", observe("ws.tunnel", s.handleTunnelWS))
 }
 
 // tunnelWorkerAuthorized reports whether the caller of r may be workerID's

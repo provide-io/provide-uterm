@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/base64"
 	"log/slog"
+	"runtime/pprof"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -365,6 +366,7 @@ func (l *SessionLogger) flushLocked() error {
 // store failure must not kill the flusher: the batch stays buffered and the
 // next tick retries it.
 func (l *SessionLogger) periodicFlush(stop <-chan struct{}, done chan<- struct{}) {
+	pprof.SetGoroutineLabels(pprof.WithLabels(context.Background(), pprof.Labels("uterm.operation", "recording.flush")))
 	defer close(done)
 	ticker := time.NewTicker(l.flushInterval)
 	defer ticker.Stop()

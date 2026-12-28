@@ -381,11 +381,10 @@ func TestWebhookPostSignatureUsesFullTimestampPrecision(t *testing.T) {
 		sig string
 	}
 	got := make(chan delivery, 1)
-	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	probe := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got <- delivery{ts: r.Header.Get("X-Uterm-Timestamp"), sig: r.Header.Get("X-Uterm-Signature")}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	t.Cleanup(probe.Close)
 
 	const fixedNow = 1700000000.123456
 	c := newCounters()
@@ -395,6 +394,7 @@ func TestWebhookPostSignatureUsesFullTimestampPrecision(t *testing.T) {
 		RetryDelays: []time.Duration{},
 		Now:         func() float64 { return fixedNow },
 	})
+	m.client = probe.Client()
 	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL, secret: "shh"}, loopbackAddress, map[string]any{"type": "output"})
 
 	select {
@@ -575,13 +575,12 @@ func TestWebhookDeliveryUnreachableDestinationIsRetried(t *testing.T) {
 func TestWebhookDeliveryRetriesBeforeGivingUp(t *testing.T) {
 	var attempts int
 	var mu sync.Mutex
-	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	probe := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		attempts++
 		mu.Unlock()
 		w.WriteHeader(http.StatusBadGateway)
 	}))
-	t.Cleanup(probe.Close)
 
 	c := newCounters()
 	m := NewWebhookRegistry(WebhookOptions{
@@ -589,6 +588,7 @@ func TestWebhookDeliveryRetriesBeforeGivingUp(t *testing.T) {
 		OnMetric:                  c.inc,
 		RetryDelays:               []time.Duration{time.Millisecond, time.Millisecond},
 	})
+	m.client = probe.Client()
 	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL}, loopbackAddress, map[string]any{"type": "output"})
 
 	mu.Lock()

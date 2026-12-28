@@ -7,7 +7,9 @@ package bridge
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -18,7 +20,7 @@ func TestHijackableNotHijackedReturnsImmediately(t *testing.T) {
 	if h.IsHijacked() {
 		t.Fatal("should not be hijacked by default")
 	}
-	if err := h.AwaitIfHijacked(context.Background()); err != nil {
+	if err := h.AwaitIfHijacked(t.Context()); err != nil {
 		t.Fatalf("await while not hijacked should return nil, got %v", err)
 	}
 }
@@ -37,77 +39,88 @@ func TestHijackableSetHijackedIdempotent(t *testing.T) {
 }
 
 func TestHijackableBlocksThenResumes(t *testing.T) {
-	h := NewHijackable(nil)
-	h.SetHijacked(true)
-	done := make(chan error, 1)
-	go func() { done <- h.AwaitIfHijacked(context.Background()) }()
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		h.SetHijacked(true)
+		done := make(chan error, 1)
+		go func() { done <- h.AwaitIfHijacked(t.Context()) }()
 
-	select {
-	case <-done:
-		t.Fatal("await should block while hijacked")
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	h.SetHijacked(false)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("await should return nil after resume, got %v", err)
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("await should block while hijacked")
+		default:
 		}
-	case <-time.After(time.Second):
-		t.Fatal("await did not return after resume")
-	}
+
+		h.SetHijacked(false)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("await should return nil after resume, got %v", err)
+			}
+		default:
+			t.Fatal("await did not return after resume")
+		}
+	})
 }
 
 func TestHijackableAwaitContextCancel(t *testing.T) {
-	h := NewHijackable(nil)
-	h.SetHijacked(true)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- h.AwaitIfHijacked(ctx) }()
-	cancel()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("await should return ctx error on cancel")
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		h.SetHijacked(true)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- h.AwaitIfHijacked(ctx) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("await should return ctx error on cancel")
+			}
+		default:
+			t.Fatal("await did not observe cancellation")
 		}
-	case <-time.After(time.Second):
-		t.Fatal("await did not observe cancellation")
-	}
+	})
 }
 
 func TestHijackableStepTokens(t *testing.T) {
-	h := NewHijackable(nil)
-	// No-op when not hijacked.
-	h.RequestStep(2)
-	if h.StepTokens() != 0 {
-		t.Fatal("request_step is a no-op when not hijacked")
-	}
-	h.SetHijacked(true)
-	h.RequestStep(2)
-	if h.StepTokens() != 2 {
-		t.Fatalf("expected 2 tokens, got %d", h.StepTokens())
-	}
-	// Two checkpoint passes consume both tokens without blocking.
-	if err := h.AwaitIfHijacked(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.AwaitIfHijacked(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if h.StepTokens() != 0 {
-		t.Fatalf("expected 0 tokens after two passes, got %d", h.StepTokens())
-	}
-	// A third pass blocks again.
-	blocked := make(chan error, 1)
-	go func() { blocked <- h.AwaitIfHijacked(context.Background()) }()
-	select {
-	case <-blocked:
-		t.Fatal("third pass should block")
-	case <-time.After(50 * time.Millisecond):
-	}
-	h.SetHijacked(false)
-	<-blocked
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		// No-op when not hijacked.
+		h.RequestStep(2)
+		if h.StepTokens() != 0 {
+			t.Fatal("request_step is a no-op when not hijacked")
+		}
+		h.SetHijacked(true)
+		h.RequestStep(2)
+		if h.StepTokens() != 2 {
+			t.Fatalf("expected 2 tokens, got %d", h.StepTokens())
+		}
+		// Two checkpoint passes consume both tokens without blocking.
+		if err := h.AwaitIfHijacked(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.AwaitIfHijacked(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if h.StepTokens() != 0 {
+			t.Fatalf("expected 0 tokens after two passes, got %d", h.StepTokens())
+		}
+		// A third pass blocks again.
+		blocked := make(chan error, 1)
+		go func() { blocked <- h.AwaitIfHijacked(t.Context()) }()
+		synctest.Wait()
+		select {
+		case <-blocked:
+			t.Fatal("third pass should block")
+		default:
+		}
+		h.SetHijacked(false)
+		<-blocked
+	})
 }
 
 func TestHijackableRequestStepCapsAndFloors(t *testing.T) {
@@ -139,90 +152,119 @@ func TestHijackableCleanupHijack(t *testing.T) {
 }
 
 func TestHijackableWatchdogFires(t *testing.T) {
-	h := NewHijackable(nil)
-	fired := make(chan struct{}, 1)
-	h.StartWatchdog(WatchdogOptions{
-		StuckTimeout:  time.Millisecond,
-		CheckInterval: time.Millisecond, // floored to 500ms
-		OnStuck:       func() { fired <- struct{}{} },
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		var fires atomic.Int32
+		h.StartWatchdog(WatchdogOptions{
+			StuckTimeout:  time.Millisecond,
+			CheckInterval: time.Millisecond,
+			OnStuck:       func() { fires.Add(1) },
+		})
+		defer h.StopWatchdog()
+		h.StartWatchdog(WatchdogOptions{StuckTimeout: time.Second, OnStuck: func() {}})
+		// A requested shorter interval is floored to half a second.
+		synctest.Sleep(500*time.Millisecond - time.Nanosecond)
+		if fires.Load() != 0 {
+			t.Fatal("watchdog fired before the minimum interval")
+		}
+		synctest.Sleep(time.Nanosecond)
+		if fires.Load() != 1 {
+			t.Fatalf("first tick fired %d times", fires.Load())
+		}
+		h.StopWatchdog()
+		synctest.Sleep(time.Second)
+		if fires.Load() != 1 {
+			t.Fatal("watchdog fired after stop")
+		}
 	})
-	// Second call is a no-op while one is running.
-	h.StartWatchdog(WatchdogOptions{StuckTimeout: time.Second, OnStuck: func() {}})
-	select {
-	case <-fired:
-	case <-time.After(3 * time.Second):
-		t.Fatal("watchdog did not fire")
-	}
-	h.StopWatchdog()
-	h.StopWatchdog() // idempotent
 }
 
 func TestHijackableWatchdogSuppressedWhileHijacked(t *testing.T) {
-	h := NewHijackable(nil)
-	h.SetHijacked(true)
-	fired := make(chan struct{}, 1)
-	h.StartWatchdog(WatchdogOptions{
-		StuckTimeout:  time.Millisecond,
-		CheckInterval: time.Millisecond, // floored to 500ms
-		OnStuck:       func() { fired <- struct{}{} },
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		h.SetHijacked(true)
+		var fires atomic.Int32
+		h.StartWatchdog(WatchdogOptions{
+			StuckTimeout:  2 * time.Second,
+			CheckInterval: time.Second,
+			OnStuck:       func() { fires.Add(1) },
+		})
+		defer h.StopWatchdog()
+		synctest.Sleep(time.Minute)
+		if fires.Load() != 0 {
+			t.Fatal("watchdog fired while hijacked")
+		}
+		h.SetHijacked(false)
+		synctest.Sleep(time.Second)
+		if fires.Load() != 0 {
+			t.Fatal("hijacked time counted toward timeout")
+		}
+		synctest.Sleep(time.Second)
+		if fires.Load() != 1 {
+			t.Fatal("watchdog did not resume")
+		}
 	})
-	// One tick passes; while hijacked the watchdog resets progress instead of
-	// firing.
-	select {
-	case <-fired:
-		t.Fatal("watchdog must not fire while hijacked")
-	case <-time.After(700 * time.Millisecond):
-	}
-	h.StopWatchdog()
 }
 
 func TestHijackableWatchdogNotStuckYet(t *testing.T) {
-	h := NewHijackable(nil)
-	fired := make(chan struct{}, 1)
-	// StuckTimeout longer than the tick interval → the poll sees idle < timeout
-	// and continues without firing.
-	h.StartWatchdog(WatchdogOptions{
-		StuckTimeout:  10 * time.Second,
-		CheckInterval: time.Millisecond, // floored to 500ms
-		OnStuck:       func() { fired <- struct{}{} },
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		var fires atomic.Int32
+		h.StartWatchdog(WatchdogOptions{
+			StuckTimeout:  10 * time.Second,
+			CheckInterval: time.Second,
+			OnStuck:       func() { fires.Add(1) },
+		})
+		defer h.StopWatchdog()
+		synctest.Sleep(9 * time.Second)
+		h.NoteProgress()
+		synctest.Sleep(10*time.Second - time.Nanosecond)
+		if fires.Load() != 0 {
+			t.Fatal("progress did not postpone the timeout")
+		}
+		synctest.Sleep(time.Nanosecond)
+		if fires.Load() != 1 {
+			t.Fatal("watchdog missed the new deadline")
+		}
 	})
-	select {
-	case <-fired:
-		t.Fatal("watchdog should not fire before the stuck timeout")
-	case <-time.After(700 * time.Millisecond):
-	}
-	h.StopWatchdog()
 }
 
 func TestHijackableWatchdogDefaults(t *testing.T) {
-	h := NewHijackable(nil)
-	// Zero options select the 120s / 5s defaults; start then stop to cover the
-	// default-assignment branches without waiting for a fire.
-	h.StartWatchdog(WatchdogOptions{})
-	h.StopWatchdog()
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		var fires atomic.Int32
+		h.StartWatchdog(WatchdogOptions{OnStuck: func() { fires.Add(1) }})
+		defer h.StopWatchdog()
+		synctest.Sleep(time.Second)
+		h.NoteProgress()
+		// Progress at +1s moves the 120s timeout past the +120s poll.
+		synctest.Sleep(124*time.Second - time.Nanosecond)
+		if fires.Load() != 0 {
+			t.Fatal("default watchdog fired early")
+		}
+		synctest.Sleep(time.Nanosecond)
+		if fires.Load() != 1 {
+			t.Fatal("missing default watchdog tick at 125s")
+		}
+	})
 }
 
 func TestHijackableWatchdogCallbackPanicRecovered(t *testing.T) {
-	h := NewHijackable(nil)
-	fired := make(chan struct{}, 1)
-	h.StartWatchdog(WatchdogOptions{
-		StuckTimeout:  time.Millisecond,
-		CheckInterval: time.Millisecond,
-		OnStuck: func() {
-			select {
-			case fired <- struct{}{}:
-			default:
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHijackable(nil)
+		var fires atomic.Int32
+		h.StartWatchdog(WatchdogOptions{StuckTimeout: time.Second, CheckInterval: time.Second, OnStuck: func() {
+			fires.Add(1)
+			if fires.Load() == 1 {
+				panic("boom")
 			}
-			panic("boom")
-		},
+		}})
+		defer h.StopWatchdog()
+		synctest.Sleep(2 * time.Second)
+		if fires.Load() != 2 {
+			t.Fatalf("got %d callbacks, want another tick after panic", fires.Load())
+		}
 	})
-	select {
-	case <-fired:
-	case <-time.After(3 * time.Second):
-		t.Fatal("watchdog did not fire")
-	}
-	// A panic in the callback must not crash the watchdog goroutine.
-	h.StopWatchdog()
 }
 
 func TestHijackableNoteProgress(t *testing.T) {

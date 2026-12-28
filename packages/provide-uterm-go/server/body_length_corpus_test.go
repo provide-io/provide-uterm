@@ -32,8 +32,8 @@ func TestBodyLengthsCorpus(t *testing.T) {
 	decodeCorpus(t, "jsonnesting", "lengths", &rows)
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
-	server := httptest.NewServer(ts.srv.Handler())
-	defer server.Close()
+	server := httptest.NewTestServer(t, ts.srv.Handler())
+	client := server.Client()
 	for _, row := range rows {
 		if row.App != "server" {
 			continue
@@ -49,7 +49,7 @@ func TestBodyLengthsCorpus(t *testing.T) {
 				request.Header.Set(name, value)
 			}
 		}
-		answer, err := http.DefaultClient.Do(request)
+		answer, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -87,8 +87,8 @@ func TestRunBindError(t *testing.T) {
 func TestSSEStreamWithFilters(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("f1", "admin1", "public")
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-	defer httpSrv.Close()
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
+	client := httpSrv.Client()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -96,7 +96,7 @@ func TestSSEStreamWithFilters(t *testing.T) {
 		"GET", httpSrv.URL+"/api/sessions/f1/events/stream?event_types=snapshot,term&pattern=foo", http.NoBody)
 	req.Header.Set("X-Subject", "admin1")
 	req.Header.Set("X-Role", "admin")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("stream: %v", err)
 	}

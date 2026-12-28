@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/rust-port-next
       - "rc/**"
   workflow_dispatch:
   schedule:
@@ -331,9 +332,8 @@ jobs:
           cache-dependency-path: "packages/provide-uterm-go/go.sum"
       # Full Go gate: gofmt check, go vet, golangci-lint, race tests, and the
       # 100% statement-coverage check. Same single source of truth as local
-      # runs (packages/provide-uterm-go/Makefile). golangci-lint is invoked
-      # via `go run` so the version is pinned without a separate action.
-      - run: make -C packages/provide-uterm-go quality-gate GOLANGCI_LINT="go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0"
+      # runs. The Go Makefile pins the linter version.
+      - run: make -C packages/provide-uterm-go quality-gate
       # Explicit build of all 3 shipped binaries — quality-gate's race/cover
       # steps build packages implicitly but never surface a broken `cmd/`
       # build on its own; this makes that failure mode visible by name.
@@ -352,12 +352,16 @@ jobs:
       # server` and drives it from the Go client over REST + the WS control
       # channel. Kept out of quality-gate because it needs Python (see Makefile).
       - run: make -C packages/provide-uterm-go interop-test
+        env:
+          UTERM_REQUIRE_GO_INTEROP: "1"
       # Reverse-direction live interop proof: build a real Go `uterm server`
       # binary and drive it from the real Python client library over REST + the
       # WS control channel. This job already has both Go and the synced Python
       # env, so it is the natural home. --no-cov because this single file cannot
       # meet the client package's 100% coverage gate on its own.
       - run: uv run pytest packages/provide-uterm-client/tests/test_go_server_interop.py -m go_interop --no-cov
+        env:
+          UTERM_REQUIRE_GO_INTEROP: "1"
 
   # Build each language-server image and curl /healthz (directory-mounted smoke config).
   # Thin script under ci/ — no long inline shell (repo CI script policy).

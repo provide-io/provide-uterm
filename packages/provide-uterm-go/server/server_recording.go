@@ -21,9 +21,9 @@ import (
 // recording.Store in Deps.Recording (a NullStore when unconfigured), gated by
 // CanReadRecording after the session-exists check.
 func (s *Server) registerRecordingRoutes(mux *routetable.Table) {
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.shared(s.handleRecordingMeta))
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.shared(s.handleRecordingEntries))
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.shared(s.handleRecordingDownload))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.shared(timedOperation("recording.meta", s.handleRecordingMeta)))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.shared(timedOperation("recording.entries", s.handleRecordingEntries)))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.shared(observe("recording.download", s.handleRecordingDownload)))
 }
 
 // RecordingFlusher is implemented by a registry whose sessions buffer what they

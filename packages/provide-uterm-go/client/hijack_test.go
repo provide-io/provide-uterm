@@ -47,8 +47,7 @@ type fakeResponse struct {
 func newFakeServer(t *testing.T) *fakeServer {
 	t.Helper()
 	fs := &fakeServer{t: t, routes: map[string]fakeResponse{}}
-	fs.srv = httptest.NewServer(http.HandlerFunc(fs.handle))
-	t.Cleanup(fs.srv.Close)
+	fs.srv = httptest.NewTestServer(t, http.HandlerFunc(fs.handle))
 	return fs
 }
 
@@ -100,6 +99,7 @@ func (fs *fakeServer) last() recordedRequest {
 }
 
 func (fs *fakeServer) client(opts ...Option) *HijackClient {
+	opts = append(opts, WithHTTPClient(fs.srv.Client()))
 	return NewHijackClient(fs.srv.URL, opts...)
 }
 

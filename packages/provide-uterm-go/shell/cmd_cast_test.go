@@ -27,10 +27,9 @@ func makeCastText(version int, events [][2]any) string {
 // serveText starts a server returning body, wired to a dispatcher.
 func serveText(t *testing.T, body string) (*CommandDispatcher, string) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(body))
 	}))
-	t.Cleanup(srv.Close)
 	d := newDispatcher(nil)
 	d.web = srv.Client().Transport
 	return d, srv.URL

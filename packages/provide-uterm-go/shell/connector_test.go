@@ -332,8 +332,8 @@ func TestConnectorReplacesAnimation(t *testing.T) {
 
 func TestConnectorHandleInputAnimated(t *testing.T) {
 	// Drive the AnimatedResult branch of HandleInput via a real cast command.
-	_, url := serveText(t, makeCastText(2, [][2]any{{0.0, "castframe\r\n"}, {0.05, "more\r\n"}}))
-	c := NewUshellConnector("s1", ConnectorConfig{})
+	d, url := serveText(t, makeCastText(2, [][2]any{{0.0, "castframe\r\n"}, {0.05, "more\r\n"}}))
+	c := NewUshellConnector("s1", ConnectorConfig{Web: d.web})
 	c.Start()
 	c.PollMessages()
 	frames := c.HandleInput(context.Background(), "cast --fps 1000 "+url+"\r")
