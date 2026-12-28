@@ -77,6 +77,7 @@ def reference_server(tmp_path_factory: pytest.TempPathFactory) -> Generator[str,
     config.server.port = port
     config.server.public_base_url = base_url
     config.recording.enabled_by_default = True
+    config.sessions[0].presence = True
     # Not the folder all of them have: a server that starts replaces the recording another one's page shows.
     config.recording.directory = tmp_path_factory.mktemp("recordings")
     app = create_server_app(config)

@@ -73,8 +73,8 @@ visibility = "public"
 owner = "dev-user"
 """
 
-#: The dashboard suite takes the server as it comes, its default session
-#: included, and says who it is in the headers its fixtures add.
+#: The dashboard verifies that a presence update keeps the original socket.
+#: Only this fixture opts the reference shell into viewer counts.
 REFERENCE_CONFIG = f"""
 [auth]
 mode = "header"
@@ -83,6 +83,15 @@ worker_bearer_token = "{WORKER_BEARER}"
 
 [recording]
 enabled_by_default = true
+
+[[sessions]]
+session_id = "provide-shell"
+display_name = "Provide Shell"
+connector_type = "shell"
+input_mode = "open"
+auto_start = true
+tags = ["shell", "reference"]
+presence = true
 """
 
 
