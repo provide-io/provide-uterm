@@ -26,6 +26,38 @@ def test_whatever_opens_a_browser_runs_after_everything_else(seed: int) -> None:
         timeout=120,
         check=True,
     )
-    with_browser = ["playwright" in line for line in listed.stdout.splitlines() if line.startswith("packages/")]
-    assert any(with_browser)
+    # The vendor notice after collection also starts with "packages/".
+    files = (
+        line.split("::", 1)[0] for line in listed.stdout.splitlines() if line.startswith("packages/") and "::" in line
+    )
+    with_browser = ["playwright" in file for file in files]
+    assert any(with_browser) and not all(with_browser)
     assert with_browser == sorted(with_browser)
+
+
+@pytest.mark.parametrize("select_browser", [False, True])
+def test_core_and_browser_jobs_select_their_own_tests(select_browser: bool) -> None:
+    """Use a browser file that relies on the directory hook for its marker."""
+    plain = "tests/test_package_lazy_attr.py"
+    pages = "tests/playwright/test_server.py"
+    listed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "--no-cov",
+            "-qq",
+            *(["-m", "playwright"] if select_browser else []),
+            plain,
+            pages,
+        ],
+        cwd=REPOSITORY_ROOT / "packages" / "provide-uterm",
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert listed.returncode == 0, listed.stdout + listed.stderr
+    files = {line.split("::", 1)[0] for line in listed.stdout.splitlines() if line.startswith("tests/")}
+    assert files == {pages if select_browser else plain}

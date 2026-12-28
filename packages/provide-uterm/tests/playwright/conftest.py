@@ -52,9 +52,15 @@ def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
 _BROWSER_TEST_LIMIT_S = 180
 
 
+def pytest_itemcollected(item: pytest.Item) -> None:
+    """Mark this directory's tests before pytest applies the -m expression."""
+    if item.get_closest_marker("playwright") is None:
+        item.add_marker(pytest.mark.playwright)
+
+
 @pytest.hookimpl(trylast=True)
-def pytest_collection_modifyitems(items: list) -> None:
-    """Mark all PT playwright tests and move ALL playwright-marked tests to the end.
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Move all selected Playwright tests to the end.
 
     This ensures playwright tests (which start real browsers and async servers)
     always run after all other tests, regardless of how pytest discovers them.
@@ -63,13 +69,6 @@ def pytest_collection_modifyitems(items: list) -> None:
     It has to be the last to order them: pytest itself puts all that share a
     browser next to the first test with an argument ``page``, whatever that is.
     """
-    marker = pytest.mark.playwright
-    # First pass: add marker to PT playwright tests by path.
-    for item in items:
-        if "tests/playwright/" in str(item.fspath):
-            item.add_marker(marker)
-    # Second pass: move ALL playwright-marked items (PT + CF + any other package)
-    # to the end so they never corrupt asyncio state for other tests.
     playwright_items = []
     other_items = []
     for item in items:
