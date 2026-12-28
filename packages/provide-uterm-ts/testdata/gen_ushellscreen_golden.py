@@ -68,6 +68,7 @@ KEPT: list[tuple[str, list[str]]] = [
     ("home does not clear", ["a\r\n", f"b{_HOME}c"]),
     ("half cleared", ["a", "\x1b[2J", "b"]),
     ("a moving picture", ["text\r\n", _picture(RED), _picture(BLUE), _picture(RED), "$ "]),
+    ("the next frame has no color", [_HOME + RED + "x" + PLAIN, _HOME + "x"]),
     ("a moving picture after a clear", [CLEAR_SCREEN, _picture(RED), _picture(BLUE)]),
     ("typed over a moving picture", [_picture(RED), "x", _picture(BLUE), _picture(RED)]),
     ("pictures of two sizes", [_picture(RED), _picture(BLUE, columns=2), _picture(BLUE, rows=1)]),
@@ -85,12 +86,19 @@ KEPT: list[tuple[str, list[str]]] = [
 MADE: list[tuple[str, list[tuple[str, int]]]] = [
     ("as much as is kept", [("a", KEPT_CHARS)]),
     ("a character more", [("a", KEPT_CHARS), ("b", 1)]),
+    ("the cut follows the first newline", [("\n", 1), ("a", KEPT_CHARS)]),
     ("from the beginning of a line", [("a\n", 2), ("b", KEPT_CHARS - 1)]),
     ("a line that just fits", [("a\n", 2), ("b", KEPT_CHARS)]),
     ("a line that just does not", [("a\n", 2), ("b", KEPT_CHARS + 1)]),
     ("the first line there is", [("a", 9), ("\n", 1), ("b", 9), ("\n", 1), ("c", KEPT_CHARS - 15)]),
+    ("the last BMP code point scrolls away", [("\uffff", 1), ("z", KEPT_CHARS)]),
+    ("a short screen with long characters", [("\N{GRINNING FACE}", KEPT_CHARS // 2 + 1)]),
     ("characters outside the first plane", [("a", 1), ("\N{GRINNING FACE}", KEPT_CHARS)]),
     ("the frames of a picture that is too large", [(_HOME + "x" * (KEPT_CHARS // 2) + "\r\n", 1)] * 3),
+    (
+        "a cropped screen loses the frame offset",
+        [("a", KEPT_CHARS - 5), (_HOME + RED + "x" + PLAIN, 1), (_HOME + "x", 1)],
+    ),
     ("a picture over a full screen", [("a", KEPT_CHARS), (_picture(RED), 1), (_picture(BLUE), 1)]),
 ]
 SESSIONS: list[tuple[str, list[dict[str, Any]]]] = [

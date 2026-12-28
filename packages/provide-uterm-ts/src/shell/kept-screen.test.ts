@@ -32,6 +32,21 @@ describe("what is kept of a shell's output", () => {
     expect([KEPT_LINES, KEPT_CHARS, CLEAR_SCREEN]).toEqual([CORPUS.lines, CORPUS.chars, CORPUS.clear]);
   });
 
+  it("skips a backward scan when the screen already fits and stops at the first character otherwise", () => {
+    const pairs = KEPT_CHARS / 2 + 1;
+    const read = vi.spyOn(String.prototype, "codePointAt");
+    try {
+      new KeptScreen().add("a".repeat(KEPT_CHARS));
+      expect(read.mock.calls.length).toBe(0);
+
+      // The UTF-16 length exceeds the budget, but every pair represents one character.
+      new KeptScreen().add("😀".repeat(pairs));
+      expect(read.mock.calls.length).toBeLessThanOrEqual(pairs);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it.each(CORPUS.kept.filter(({ steps }) => steps !== undefined))("is as in the reference: $name", ({ steps }) => {
     const kept = new KeptScreen();
     for (const [output, expected] of steps ?? []) {

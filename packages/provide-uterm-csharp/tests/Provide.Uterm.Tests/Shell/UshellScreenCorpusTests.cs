@@ -49,7 +49,7 @@ public sealed class UshellScreenCorpusTests
     [Fact]
     public void Output_is_kept_as_far_as_it_can_still_be_seen()
     {
-        foreach (var row in Rows(Screens, "kept", 30))
+        foreach (var row in Rows(Screens, "kept", 35))
         {
             var (name, kept) = (Text(row, "name"), new KeptScreen());
             if (row.TryGetProperty("made", out var made))

@@ -158,6 +158,19 @@
       ]
     },
     {
+      "name": "the next frame has no color",
+      "steps": [
+        [
+          "\u001b[H\u001b[31mx\u001b[0m",
+          "\u001b[H\u001b[31mx\u001b[0m"
+        ],
+        [
+          "\u001b[Hx",
+          "\u001b[Hx"
+        ]
+      ]
+    },
+    {
       "name": "a moving picture after a clear",
       "steps": [
         [
@@ -389,6 +402,21 @@
       "sha256": "2d9f1cf65fff448ac61b0c5d290a7024ead9d31cd45e93371a4c2c6ce348a4c7"
     },
     {
+      "name": "the cut follows the first newline",
+      "made": [
+        [
+          "\n",
+          1
+        ],
+        [
+          "a",
+          163840
+        ]
+      ],
+      "length": 163840,
+      "sha256": "bf2c8780842a00ae13e71a95b6aebc1067d5a064be3b8e672dbef907fd0862f2"
+    },
+    {
       "name": "from the beginning of a line",
       "made": [
         [
@@ -461,6 +489,32 @@
       "sha256": "246078aeaa765da81797f68e8f75f6f092282887c10cd1c4e91d3d0675562c1a"
     },
     {
+      "name": "the last BMP code point scrolls away",
+      "made": [
+        [
+          "￿",
+          1
+        ],
+        [
+          "z",
+          163840
+        ]
+      ],
+      "length": 163840,
+      "sha256": "3fa83f74ade84220ce13bd250ed34b3d40b1dbf088d85114734bbe4cff79c5b0"
+    },
+    {
+      "name": "a short screen with long characters",
+      "made": [
+        [
+          "😀",
+          81921
+        ]
+      ],
+      "length": 81921,
+      "sha256": "57db5b99bc64e85f74cca8eccc6dd9fce7b1844bfc41f549d8ee2c493e08b36b"
+    },
+    {
       "name": "characters outside the first plane",
       "made": [
         [
@@ -493,6 +547,25 @@
       ],
       "length": 81925,
       "sha256": "a2c1213ea2dbf847f0c2d0a37c2e90b8e9d0db9647a93b9848060dabbe079e5b"
+    },
+    {
+      "name": "a cropped screen loses the frame offset",
+      "made": [
+        [
+          "a",
+          163835
+        ],
+        [
+          "\u001b[H\u001b[31mx\u001b[0m",
+          1
+        ],
+        [
+          "\u001b[Hx",
+          1
+        ]
+      ],
+      "length": 163840,
+      "sha256": "38f61c3350422875e5a6509fd14d6fade6789269333041dd520cd82ea6b6ab42"
     },
     {
       "name": "a picture over a full screen",

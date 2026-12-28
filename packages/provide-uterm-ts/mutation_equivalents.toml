@@ -1,60 +1,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Documented equivalent-mutant allowlist for the TypeScript mutation gate
-# (StrykerJS, see stryker.config.mjs).
+# The TypeScript mutation gate accepts one documented proof for each equivalent
+# Stryker change. See ci/mutation_gate.py for the exact content key and scorer.
+# File, mutator, stripped source line, original span and replacement identify
+# the change. Include occurrence for duplicates, counting from 1 across the
+# entire report for that file. Line and column alone can refer to several
+# changes and shift when unrelated code moves.
 #
-# It mirrors the Python-side `mutation_equivalents.toml` and the Go-side
-# `packages/provide-uterm-go/mutation_equivalents.toml`: some mutants are
-# *equivalent* -- the mutated code is behaviorally identical to the original
-# for every input reachable through the public API, so no test can ever
-# distinguish them. Such mutants survive forever and would pin an
-# otherwise-perfect file below 100%.
-#
-# Each [[equivalent]] entry is keyed by CONTENT, not by coordinates:
-#
-#   file        perimeter file, as Stryker's report names it
-#   mutator     Stryker's mutator name
-#   code        the source line, stripped -- also what makes an entry reviewable
-#   original    the exact span Stryker replaced
-#   replacement what it replaced the span with
-#   occurrence  1-based among mutants in that file identical in all of the above
-#               (omitted when 1)
-#
-# It was file + line + column + mutator until 2026-08-12. That key was neither
-# stable nor unique. Not stable: line numbers belong to everything ABOVE a
-# mutant, so an unrelated insertion invalidated every entry below it, and since
-# this file is a mutation support file, renumbering it forces a full-perimeter
-# run. Not unique: five coordinates here were each covering more than one
-# distinct mutant, so a single reason was excusing several -- and a NEW mutant
-# arriving at those coordinates would have been excused without anyone writing
-# a reason for it. Content keys are shift-invariant and one-per-mutant. Editing
-# the mutated line DOES invalidate its entry, which is the point: the
-# equivalence argument was about that code.
-#
-# Rules mirror the other two ports' gates:
-#   - `reason` MUST justify WHY the mutation is behaviorally equivalent. "I
-#     could not write a test" is NOT a reason -- that is a missing test, not
-#     equivalence.
-#   - A survivor is NEVER excused here just because it is inconvenient to
-#     kill; every entry below was verified either by direct execution (e.g.
-#     checking JS's own string/number coercion semantics in a REPL) or by a
-#     structural proof about the surrounding code (documented in the reason).
-#   - A stale entry (its mutant was killed, or its line was edited) is reported
-#     as a WARNING by ci/mutation_gate.py -- never a failure, because a mutant
-#     that stopped surviving is good news. Prune them when they appear.
-#   - The two validators.ts Regex entries came from the collision unpacking
-#     described above, where one reason had been standing in for both mutants.
-#     Each now carries its own argument for its own replacement, confirmed by
-#     execution on 2026-08-12 rather than by reading: the anchored and
-#     unanchored forms DO differ on arbitrary strings, so a fuzz checked that
-#     no hostname `URL` can construct is one of them.
-#
-# StrykerJS has its own first-class mutant-exclusion mechanism
-# (`stryker.config.mjs`'s `mutate` ranges, or per-mutant `// Stryker disable`
-# comments) but neither fits this repo's established pattern of a single,
-# auditable, reasoned allowlist alongside the source it excuses -- this file
-# uses that shape instead, exactly as the Go port does.
+# Explain why every reachable input has the same observable behavior. Add a
+# regression test whenever the change can affect the result. Review each
+# replacement independently, including regex variants at the same location.
+# Preserve the public API constraints the proof relies on. When the gate
+# reports stale entries, check the source and remove obsolete proofs.
 
 [[equivalent]]
 file = "src/egress/egress.ts"
@@ -777,3 +735,35 @@ reason = """\
 It is there for the compiler. Without agents of its own the process resolves \
 none, so `local` is undefined and the other half of the condition holds.\
 """
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "ConditionalExpression"
+code = "const covers = shape !== undefined && cleared < 0 && this.#picture?.shape === shape;"
+original = "cleared < 0"
+replacement = "true"
+reason = "After a clear, shown begins with ESC[2J, so the HOME check gives an undefined shape. The first covers condition already rejects it."
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "EqualityOperator"
+code = "const covers = shape !== undefined && cleared < 0 && this.#picture?.shape === shape;"
+original = "cleared < 0"
+replacement = "cleared <= 0"
+reason = "Only a clear at index zero differs. CLEAR_SCREEN begins with ESC[2J, so shown cannot begin with HOME and shape is undefined."
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "ConditionalExpression"
+code = "this.#picture = shape !== undefined && this.#text === whole ? { at, shape } : undefined;"
+original = "shape !== undefined"
+replacement = "true"
+reason = "A cached undefined shape can never match a defined picture. An output with no shape fails the first covers condition. Each add replaces the cache."
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "EqualityOperator"
+code = "kept = text.slice(line < 0 ? from : line + 1);"
+original = "line < 0"
+replacement = "line <= 0"
+reason = "The search starts at from - 1 with from positive. A newline at zero requires from equal to one, so both slice offsets are one."

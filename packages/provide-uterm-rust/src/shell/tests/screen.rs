@@ -23,7 +23,7 @@ fn what_is_kept() {
         (&KEPT_LINES.into(), &KEPT_CHARS.into())
     );
     let rows = corpus["kept"].as_array().unwrap();
-    assert_eq!(rows.len(), 30);
+    assert_eq!(rows.len(), 35);
     let mut differ = Vec::new();
     for row in rows {
         let mut kept = KeptScreen::default();
