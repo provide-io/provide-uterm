@@ -111,12 +111,15 @@ async def test_input_that_has_to_wait_is_no_output(monkeypatch: pytest.MonkeyPat
     assert conn.is_connected()
 
 
-def test_a_terminal_that_cannot_be_read_has_nothing_to_say(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(connector_module.os, "read", MagicMock(side_effect=OSError(5, "gone")))
+@pytest.mark.parametrize(("error", "connected"), [(BlockingIOError(), True), (OSError(5, "gone"), False)])
+def test_a_terminal_that_cannot_be_read_has_nothing_to_say(
+    monkeypatch: pytest.MonkeyPatch, error: OSError, connected: bool
+) -> None:
+    monkeypatch.setattr(connector_module.os, "read", MagicMock(side_effect=error))
     conn = _conn()
     _connected(conn, 7)
     assert conn._read_available() == b""
-    assert not conn.is_connected()
+    assert conn.is_connected() is connected
 
 
 @pytest.mark.parametrize(("left", "took"), [([], False), ([b"last ", b"words"], True)])
