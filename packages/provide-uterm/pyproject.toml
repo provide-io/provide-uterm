@@ -56,6 +56,9 @@ all       = ["pyte>=0.8", "wcwidth>=0.8.4", "unicodedata2>=18.0.0", "asyncssh>=2
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}
 
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "VERSION" }, { file = "README.md" }]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -72,6 +72,9 @@ uterm-cf = "provide.uterm.cloudflare.cli:main"
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}
 
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "VERSION" }, { file = "README.md" }]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = true

@@ -63,6 +63,9 @@ uterm-manager = "provide.uterm.manager.cli:main"
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}
 
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "VERSION" }]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
