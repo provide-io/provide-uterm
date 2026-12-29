@@ -21,10 +21,20 @@ from provide.uterm.client import connect_test_ws
 from provide.uterm.control_channel import ControlFrameDecoder, DataChunk
 from provide.uterm.server.bridge.hub import TermHub, screen_for_one
 from provide.uterm.server.bridge.hub.screen_for_one import is_for_those_who_wait
+from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame, _dispatch_worker_frame
 from provide.uterm.server.runtime_helpers import answer_to
 
 ID = "w1"
+
+
+@pytest.mark.parametrize("tunnel", [False, True], ids=["hosted", "tunnel"])
+def test_detaching_a_worker_forgets_only_a_tunnels_screen(tunnel: bool) -> None:
+    snapshot = {"type": "snapshot", "screen": "last frame"}
+    state = WorkerTermState(worker_ws=AsyncMock(), is_tunnel_worker=tunnel, last_snapshot=snapshot)
+    state.detach_worker()
+    assert state.worker_ws is None
+    assert state.last_snapshot == (None if tunnel else snapshot)
 
 
 def said(ws: AsyncMock) -> list[Any]:
@@ -338,3 +348,60 @@ async def test_cancel_pending_timeout(stop: str, screen_alarm: asyncio.Event) ->
     with pytest.raises(asyncio.CancelledError):
         await timer
     assert state.screen_timeout is None
+
+
+async def test_a_committed_screen_cancels_the_pending_retry(screen_alarm: asyncio.Event) -> None:
+    hub = TermHub(join_screen_timeout="retry")
+    await hub.register_worker(ID, AsyncMock())
+    viewer = await joined(hub)
+    state = hub.registry.require(ID)
+    timer = state.screen_timeout
+    assert timer is not None and viewer in state.awaiting_screen
+    try:
+        await hub.router.commit_snapshot_event(ID, {"type": "snapshot", "screen": "current"})
+        assert state.screen_timeout is None
+        assert not state.awaiting_screen
+    finally:
+        screen_alarm.set()
+        await asyncio.gather(timer, return_exceptions=True)
+
+
+async def test_keep_requests_a_screen_without_scheduling_a_timeout(screen_alarm: asyncio.Event) -> None:
+    hub = TermHub(join_screen_timeout="keep")
+    worker = AsyncMock()
+    await hub.register_worker(ID, worker)
+    await joined(hub)
+    (question,) = said(worker)
+    assert question["type"] == "snapshot_req"
+    assert hub.registry.require(ID).screen_timeout is None
+
+
+@pytest.mark.parametrize("changed", ["worker", "timer", "neither"])
+async def test_retry_belongs_to_its_original_worker_and_timer(
+    changed: str, monkeypatch: pytest.MonkeyPatch, screen_alarm: asyncio.Event
+) -> None:
+    now = 10.0
+    monkeypatch.setattr(screen_for_one, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: 7.0))
+    hub = TermHub(join_screen_timeout="retry")
+    worker = AsyncMock()
+    await hub.register_worker(ID, worker)
+    await joined(hub)
+    state = hub.registry.require(ID)
+    timer = state.screen_timeout
+    assert timer is not None
+    if changed == "worker":
+        state.worker_ws = AsyncMock()
+    elif changed == "timer":
+        state.screen_timeout = None
+    send = AsyncMock()
+    monkeypatch.setattr(hub, "send_worker", send)
+    now += screen_for_one.SCREEN_QUESTION_LOST_S
+    screen_alarm.set()
+    await timer
+    if changed == "neither":
+        assert state.screen_asked_at == now
+        send.assert_awaited_once()
+        assert send.await_args is not None
+        assert send.await_args.kwargs["expected_worker"] is worker
+    else:
+        send.assert_not_awaited()

@@ -289,3 +289,16 @@ async def test_what_is_for_the_people_is_not_for_one_that_only_watches(kind: str
     # Where a cursor is, is not held for one that is still being greeted.
     held = [] if kind == "presence_update" else told
     assert _delivered(starting) == [*held, "/api/1"]
+
+
+async def test_selected_recipients_apply_to_live_and_pending_delivery() -> None:
+    hub = await _hub()
+    first, second = AsyncMock(), AsyncMock()
+    for active in (first, second):
+        await hub.register_browser(_WORKER, active, "viewer")
+    third, fourth = await _pending(hub), await _pending(hub)
+    await hub.router.broadcast(_WORKER, _http(1), only=frozenset((first, third)))
+    for pending in (third, fourth):
+        await hub.activate_browser_broadcasts(_WORKER, pending)
+    assert _delivered(first) == _delivered(third) == ["/api/1"]
+    assert _delivered(second) == _delivered(fourth) == []

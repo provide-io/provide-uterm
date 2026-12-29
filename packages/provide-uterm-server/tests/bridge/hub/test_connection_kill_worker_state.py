@@ -30,9 +30,11 @@ positional args.
 from __future__ import annotations
 
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from provide.uterm.server.bridge.hub import TermHub
+import pytest
+
+from provide.uterm.server.bridge.hub import TermHub, connection
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
 _LOGGER_PATH = "provide.uterm.server.bridge.hub.connection.logger"
@@ -322,3 +324,18 @@ __all__ = [
     "TestSetWorkerTunnelFlag",
     "TestUpdateLastSnapshot",
 ]
+
+
+@pytest.mark.parametrize(
+    ("previous_tunnel", "next_tunnel", "same_socket", "keep"),
+    [(True, True, True, True), (False, False, False, True), (True, False, False, False), (False, True, False, False)],
+)
+def test_replacing_a_tunnel_worker_clears_the_screen(
+    previous_tunnel: bool, next_tunnel: bool, same_socket: bool, keep: bool
+) -> None:
+    previous = AsyncMock()
+    current = previous if same_socket else AsyncMock()
+    snapshot = {"type": "snapshot", "screen": "old"}
+    state = WorkerTermState(worker_ws=previous, is_tunnel_worker=previous_tunnel, last_snapshot=snapshot)
+    connection._let_stand(state, current, 2, is_tunnel_worker=next_tunnel)
+    assert state.last_snapshot is (snapshot if keep else None)
