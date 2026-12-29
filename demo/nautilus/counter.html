@@ -1,0 +1,154 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 provide.io llc. All rights reserved.
+SPDX-License-Identifier: AGPL-3.0-or-later -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uterm · Lunch rush</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#090d14;color:#fff4da;font:16px system-ui}
+main{width:min(100%,1600px,calc((100dvh - 92px)*16/9))}canvas{display:block;width:100%;cursor:pointer}
+nav{display:flex;align-items:center;gap:12px;padding:12px;flex-wrap:wrap}
+button,select{font:inherit;cursor:pointer;background:#162131;color:inherit;padding:8px 14px;border:1px solid #627089;border-radius:5px}button:hover,select:hover{border-color:#fbb347}
+input{flex:1;min-width:70px;accent-color:#ffb947}output{font:14px monospace}
+button:first-child{background:#ffbc4d;color:#12121c;font-weight:bold;min-width:92px}
+@media(max-width:800px){main{width:100%}nav{gap:5px;font-size:13px}input{flex-basis:50%}}
+</style>
+<main><canvas width="1600" height="900" aria-label="Two captured terminal views with animated scroll positions and SQLite order totals"></canvas>
+<nav><button id="toggle">Play</button><input aria-label="Seek" type="range" min="0" step=".05" value="0"><output></output><button id="prev" aria-label="Previous captured position">‹</button><button id="next" aria-label="Next captured position">›</button><select aria-label="Jump to chapter"></select><button id="expand">Fullscreen</button></nav></main>
+<script>
+const data=/*SHOT_DATA*/;
+const {case:c,shots,cues}=data, total=data.ticks/4, canvas=document.querySelector('canvas'),g=canvas.getContext('2d',{alpha:false});
+const cream='#fff3d8',ink='#10151e',gold='#ffbc4d',green='#80f2c9',pink='#e7afff',red='#ff795f',grey='#abc0ca';
+const rect=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(x,y,w,h)};
+function text(s,x,y,size,color=cream,weight=650,align='left',width=1570,face='Arial'){
+ g.fillStyle=color;g.font=weight+' '+size+'px '+face;g.textAlign=align;g.fillText(s,x,y,width)
+}
+const mono=(s,x,y,size=20,color=cream,align='left',width=1500)=>text(s,x,y,size,color,700,align,width,'monospace')
+function dot(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+function local(x,y,a,scale,fn){g.save();g.translate(x,y);g.rotate(a);g.scale(scale,scale);fn();g.restore()}
+function ticket(num,price,item){
+ rect(-147,-184,294,368,cream)
+ for(let i=-140;i<145;i+=14){dot(i,-184,4,ink);dot(i,184,4,ink)}
+ mono('KITCHEN    /    '+c.request,0,-137,19,ink,'center')
+ rect(-124,-116,248,3,ink)
+ text('0'+num,0,-21,100,ink,900,'center')
+ mono('1 × '+item.toUpperCase(),0,19,23,ink,'center')
+ rect(-122,44,244,2,ink)
+ text('$'+price+'.00',0,98,48,ink,800,'center')
+ for(let i=0;i<80;i++)if((i*i+num*i+1)%7<4)rect(-119+i*3,119,2,35,ink)
+}
+function logo(){
+ rect(34,26,60,44,gold);rect(38,30,52,36,ink);rect(44,36,18,24,gold);rect(66,36,18,24,gold)
+ rect(47,40,12,17,ink);rect(69,40,12,17,ink)
+ text('uterm',110,67,55,cream,900)
+}
+function food(i){
+ if(c.item==='donut'||c.item==='bagel'){
+  dot(0,0,100,'#ae5623');dot(0,-6,98,gold);dot(0,-9,87,c.item==='donut'?'#ff93ac':'#df8538')
+  dot(0,-6,30,'#a55a25');dot(0,-2,26,ink)
+  for(let k=0;k<39;k++)local(Math.cos(k*2.399)*(43+k%5*9),Math.sin(k*2.399)*(43+k%5*9)-8,k*1.7,1,()=>rect(-6,-2,13,5,[cream,green,gold][k%3]))
+ }else if(c.item==='waffle'){
+  rect(-90,-90,180,180,gold)
+  for(let x=-80;x<80;x+=34)for(let y=-80;y<80;y+=34)rect(x,y,24,24,'#c47225')
+  rect(-28,-28,56,56,cream)
+ }else ticket(i,c.price,c.item)
+}
+const ease=x=>1-(1-Math.max(0,Math.min(x,1)))**3;
+function poster(t,end){
+ rect(0,0,1600,900,ink);logo();
+ mono('DECKMUX     /     INCIDENT '+c.request,40,180,25,gold)
+ text(end?'One order.':'One '+c.item+'.',36,315,116,cream,900,'left',820)
+ text(end?'Three tries.':'Three orders.',36,432,116,end?green:gold,900,'left',770)
+ if(!end)text('One missing receipt. Two very helpful retries.',42,527,33,cream)
+ else text('Three rows → one. No payment was sent.',42,527,33,cream)
+ text(end?'$'+(3*c.price)+'   →   $'+c.price:c.lead+' + '+c.peer,40,656,75,end?green:pink,850)
+ mono(end?'SAME REQUEST ID    /    UNIQUE INDEX':'TWO VIEWS    /    ONE SHARED TERMINAL',43,707,22,grey)
+ for(let i=0;i<3;i++){
+   const phase=ease((t-.34*i)/.72)
+   if(!phase)continue
+   const out=end&&i>0?ease((t-1.2-i*.2)/.7):0
+   local(1070+i*150+(end&&i===0?150*ease((t-1.6)/.8):0),405+Math.abs(i-1)*28-(1-phase)*710+out*900,(i-1)*.21,1.02,()=>ticket(i+1,c.price,c.item))
+ }
+ local(1308,654,-.23+t*.12,c.item==='donut'||c.item==='waffle'||c.item==='bagel'?1.1:.38,()=>food(1))
+ mono('SQLITE + DECKMUX    /    SIMULATED TRANSPORT AND LOST REPLIES',42,840,20,grey)
+ mono('SEED '+c.seed,1550,840,21,gold,'right')
+}
+function draw(t){
+ const tick=Math.floor(t*4+1e-6),i=Math.max(0,shots.findLastIndex(s=>s.start<=tick)),s=shots[i],prev=shots[i-1]||s;
+ const cue=cues.findLast(x=>x.start<=tick),age=t-cue.start/4,phase=ease((t-s.start/4)*4)
+ const end=t>=total-5,opening=t<4.5;
+ if(opening||end){poster(end?t-total+5:t,end);return}
+ rect(0,0,1600,900,ink);logo()
+ mono('LUNCH RUSH   /   '+c.request,300,57,23,gold)
+ mono('SQLITE   +   DECKMUX   /   SIMULATED TRANSPORT',1562,57,20,grey,'right')
+ const n=s.orders;
+ for(let j=0;j<2;j++){
+  const x=20+j*800,color=j?pink:green,v=s.states[j];
+  text(j?c.peer:c.lead,x,136,48,color,800)
+  mono(j?(s.following?'FOLLOWING':'INDEPENDENT'):(s.sharing?'SHARING':'ON CALL'),x+168,133,22,cream)
+  mono('ROW '+String(v.top+1).padStart(3,'0'),x+757,133,29,color,'right')
+ }
+ g.drawImage(s.img,0,157,1600,430)
+ if(cue.chapter.startsWith('0')&&['01','05','06'].includes(cue.chapter.slice(0,2))){
+   const col=s.fixed?green:gold
+   for(let j=0;j<3;j++){
+    const x=27+j*250,active=j<n
+    rect(x,609,232,64,'#273242')
+    if(active)rect(x,609,232*(prev.orders<=j?ease(age/.55):1),64,col)
+    mono(active?'ORDER 0'+(j+1)+'   $'+c.price:(s.attempt>j?'IGNORED':'—'),x+116,650,22,active?ink:grey,'center')
+   }
+   mono(s.fixed?'UNIQUE INDEX':'SQLITE ROWS',850,651,24,col)
+   text(n+' × $'+c.price+'   =   $'+(n*c.price),1562,659,52,cream,850,'right')
+ }else{
+   const lens=s.sharing&&(cue.chapter.startsWith('03')||cue.chapter.startsWith('04'))
+   const match=s.states[0].top===s.states[1].top
+   for(let j=0;j<2;j++){
+    const v=s.states[j],old=prev.states[j],w=lens?520:1090,y=617+j*41,color=j?pink:green
+    mono(j?c.peer:c.lead,30,y+12,21,color)
+    rect(120,y,w,7,'#344455')
+    const at=z=>z.top/Math.max(z.total-z.rows,1)
+    const x=120+w*(at(old)+(at(v)-at(old))*phase)
+    rect(120,y,x-120,7,color);dot(x,y+3,12,color);dot(x,y+3,5,ink)
+   }
+   mono(match?'SAME ROW':Math.abs(s.states[0].top-s.states[1].top)+' ROWS APART',lens?960:1563,650,30,match?green:gold,'right')
+ }
+ if(s.sharing && (cue.chapter.startsWith('03')||cue.chapter.startsWith('04'))){
+   // Magnify the captured control strip, including the actual pressed state.
+   const scale=ease(age/.45);
+   const width=570*scale;
+   if(width>0)g.drawImage(s.img,1302,394,290,34,1560-width,672-64*scale,width,64*scale)
+ }
+ rect(29,700,1540,2,'#344455')
+ mono(cue.chapter,32,739,21,gold)
+ text(cue.title,30,803,52,cream,800,'left',1530)
+ text(cue.body,32,856,30,'#d8e2ec',500,'left',1530)
+ rect(0,892,1600*Math.floor(t*2)/2/total,8,gold)
+}
+const slider=document.querySelector('input'),clock=document.querySelector('output'),play=document.querySelector('#toggle'),jump=document.querySelector('select')
+let time=0,playing=false,base=0,last=-1
+function seek(t){
+ time=Math.max(0,Math.min(t,total));base=performance.now()-time*1000
+ slider.value=time;clock.textContent=Math.floor(time/60)+':'+String(Math.floor(time%60)).padStart(2,'0')+' / 2:22'
+ draw(time)
+}
+function run(now){if(!playing)return;const start=base;seek((now-start)/1000);base=start;if(time>=total)toggle();else raf=requestAnimationFrame(run)}
+let raf;function toggle(){cancelAnimationFrame(raf);playing=!playing;play.textContent=playing?'Pause':'Play';if(playing){seek(time>=total?0:time);raf=requestAnimationFrame(run)}}
+window.ready=Promise.all(shots.map(s=>{s.img=new Image();s.img.src='data:image/png;base64,'+s.image;return s.img.decode()})).then(()=>{
+ slider.max=total;slider.oninput=()=>seek(+slider.value);canvas.onclick=play.onclick=toggle
+ jump.add(new Option('Jump to…',''));for(const cue of cues)if(!['SCROLLBACK'].includes(cue.chapter)&&![...jump.options].some(o=>o.textContent===cue.chapter))jump.add(new Option(cue.chapter,cue.start/4))
+ jump.onchange=()=>{if(jump.value!=='')seek(+jump.value);jump.selectedIndex=0}
+ function step(direction){
+   if(playing)toggle()
+   const index=shots.findLastIndex(s=>s.start<=time*4)
+   seek(shots[Math.min(shots.length-1,Math.max(0,index+direction))].start/4)
+ }
+ document.querySelector('#prev').onclick=()=>step(-1)
+ document.querySelector('#next').onclick=()=>step(1)
+ document.querySelector('#expand').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.querySelector('main').requestFullscreen()
+ seek(0);return true
+})
+window.frame=t=>{
+ const age=t-shots.findLast(s=>s.start<=t*4).start/4
+ const key=Math.floor(t*2)
+ if(t>=4.5 && t<total-5 && age>.67 && key===last)return null
+ last=key;draw(t);return canvas.toDataURL('image/jpeg',.94).split(',')[1]}
+</script>

@@ -54,9 +54,9 @@ npm run build:frontend
 python3 demo/nautilus/check_director.py /tmp/director.png
 ```
 
-## The three burrito incident
+## Lunch rush · a shared scrollback investigation
 
-Mina orders one burrito. The database commits, the reply disappears, and two retries later the kitchen has three orders. Mina and Jo find the first commit in the same terminal without fighting over scrollback.
+One customer orders lunch. A receipt goes missing and the client retries twice. Two operators have to find the three commits in a flood of healthy status checks. Watch the row markers separate and converge as they investigate. At 0:39 the first operator shares a location. At 1:08 the second chooses **Follow**.
 
 **Try it with another person.** Open the same terminal in Panels with two distinct participants on a server that supplies DeckMux presence and a personal ID. In the first view, choose **Share view** and scroll back. In the second, choose the person in the menu.
 
@@ -66,13 +66,25 @@ Mina orders one burrito. The database commits, the reply disappears, and two ret
 
 Panels sends the visible range and history length while sharing. It sends no text or keyboard input as part of the location update. This shares a position in terminal scrollback, not a file location or a VNC pointer. Different history lengths and line wrapping can shift the match. A viewer following the bottom stays at the live edge. The location belongs to the participant, so use distinct accounts for two people. These controls do not change who can type.
 
-### Render the captioned walkthrough
+### Render or remix the walkthrough
 
-Run at the repository root with the Python package, Playwright Chromium, npm dependencies and FFmpeg installed. Omit the output path to run just the assertions.
+Run at the repository root with the Python package from this checkout, Playwright Chromium, npm dependencies and FFmpeg installed. Use an empty output directory. The renderer replaces files of the same name.
 
 ```sh
 npm run build:frontend
-python3 demo/nautilus/lunch.py /tmp/three-burritos.mp4
+out=$(mktemp -d)
+python3 demo/nautilus/lunch.py "$out/donut.mp4" --seed 42
+python3 demo/nautilus/lunch.py "$out/repeat.mp4" --seed 42
+python3 demo/nautilus/lunch.py "$out/waffle.mp4" --seed 17
+python3 demo/nautilus/verify_reel.py "$out/donut.mp4" "$out/repeat.mp4" "$out/waffle.mp4"
 ```
 
-The script renders two browser frames with the built Panels application. It uses the Python DeckMux presence service and two real in-memory SQLite runs. Playwright stands in for the network. The participants, lost receipts, prices and health checks are scripted. The film holds frames for reading and includes burned-in captions. A WebVTT sidecar carries the same narrative for accessible playback. The demo does not exercise a deployed server, a live payment processor or VNC.
+Open the generated HTML offline to play, scrub, jump chapters or step through the captured positions. The MP4 includes six chapters and on-screen narration. The WebVTT file carries the narration separately. The JSON file records the seed, cues, visible rows, sharing and follow states, and SQLite counts at each sample. Times are in quarter-second ticks. The FFmetadata file supplies chapter timings. Use `--no-video` to skip encoding or omit the output path for a quick interaction check.
+
+The seed chooses the participants, menu item, price, request ID, service, generated latencies and scroll targets. Seed 42 orders an $8 donut. Seed 17 orders a $9 waffle. Both run for 142 seconds. A new seed can repeat individual choices. The interaction sequence, timing and correctness checks stay fixed. No language model participates in regeneration.
+
+**What runs.** Playwright opens two frames of the built Panels UI. They use xterm, the Python DeckMux presence service and two in-memory SQLite runs. The demo checks independent scroll, a one-time jump, following, local release, withdrawal and the three-to-one row count. The transport, lost replies, people, prices and health messages are scripted. No orders or payments leave the machine. There is no VNC server in this example.
+
+**What the film adds.** Actual pane captures are cropped to the work area. Capture CSS freezes transitions, keeps scrollbars visible and squares corners to reduce rendering variation. The ticket animation, bill, magnifier and row markers are presentation graphics. They use the captured viewport and query results. HTML controls seek the recording and cannot control a live session.
+
+**Repeatability.** The verifier compares hashes of two independent MP4, HTML, JSON and WebVTT renders. It checks that the alternate seed changes the route while preserving the timeline and order counts. Use the same checkout, operating system, installed fonts, dependencies, Chromium and FFmpeg builds for byte comparisons. A browser or font change can affect pixels even if the same steps pass. Inspect the JSON first when investigating a mismatch.
