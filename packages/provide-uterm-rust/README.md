@@ -280,6 +280,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `uterm-manager` | The External Management Tier: spawns and supervises a fleet of workers |
 | `uterm-live-driver` | A test tool: this port's driver for the cross-language live conformance harness |
 
+The standalone `uterm-manager --log-level` sets the minimum severity for
+`uterm.manager` diagnostics. Choose `trace`, `debug`, `info`, `warn`, `error`
+or `critical`. Names ignore case and surrounding whitespace. `warning` and
+`fatal` are aliases for `warn` and `critical`. Omitting the flag preserves
+the provide-telemetry settings. Embedded managers use the host's logging
+configuration.
+
 ## Modules
 
 | Module | Contents |

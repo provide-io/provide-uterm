@@ -1,0 +1,44 @@
+{
+  "log_levels": [
+    {
+      "value": "trace",
+      "level": "TRACE"
+    },
+    {
+      "value": "Debug",
+      "level": "DEBUG"
+    },
+    {
+      "value": " INFO ",
+      "level": "INFO"
+    },
+    {
+      "value": "warn",
+      "level": "WARN"
+    },
+    {
+      "value": "  WaRnInG  ",
+      "level": "WARN"
+    },
+    {
+      "value": "error",
+      "level": "ERROR"
+    },
+    {
+      "value": "critical",
+      "level": "CRITICAL"
+    },
+    {
+      "value": "Fatal",
+      "level": "CRITICAL"
+    }
+  ],
+  "invalid_log_levels": [
+    "",
+    "   ",
+    "unknown",
+    "information",
+    "--port",
+    null
+  ]
+}

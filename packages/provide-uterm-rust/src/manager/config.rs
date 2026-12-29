@@ -244,14 +244,19 @@ impl ManagerConfig {
     ///
     /// # Errors
     ///
-    /// [`ConfigError::Invalid`] when `--port` is not a port number.
+    /// [`ConfigError::Invalid`] when `--port` is invalid or `--log-level` lacks a value.
     pub fn apply_args<S: AsRef<str>>(&mut self, args: &[S]) -> Result<(), ConfigError> {
         let mut args = args.iter().map(AsRef::as_ref);
         while let Some(flag) = args.next() {
             if !matches!(flag, "--host" | "--port" | "--log-level") {
                 continue;
             }
-            let Some(value) = args.next() else { break };
+            let Some(value) = args.next() else {
+                if flag == "--log-level" {
+                    return Err(invalid("log_level", "requires a value"));
+                }
+                break;
+            };
             match flag {
                 "--host" => value.clone_into(&mut self.host),
                 "--log-level" => value.clone_into(&mut self.log_level),

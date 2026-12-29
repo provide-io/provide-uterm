@@ -18,7 +18,7 @@ Spawns, supervises and reports on a fleet of agents.
 Options:
       --host <HOST>            Address to listen on
       --port <PORT>            Port to listen on (0 picks a free one)
-      --log-level <LEVEL>      Log level
+      --log-level <LEVEL>      Manager diagnostics (trace, debug, info, warn, error, critical)
   -h, --help                   Print this help and exit
       --version                Print the version and exit
 ";
@@ -45,6 +45,17 @@ fn serve() -> Result<(), String> {
     config
         .apply_args(&args)
         .map_err(|error| error.to_string())?;
+    if args.iter().any(|arg| arg == "--log-level") {
+        config.validate().map_err(|error| error.to_string())?;
+        let mut logging = provide_telemetry::TelemetryConfig::from_env()
+            .map_err(|_| "invalid telemetry configuration".to_owned())?
+            .logging;
+        logging.module_levels.insert(
+            "uterm.manager".to_owned(),
+            config.log_level.trim().to_ascii_uppercase(),
+        );
+        provide_telemetry::configure_logging(logging);
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
