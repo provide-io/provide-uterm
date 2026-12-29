@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
 dependencies = [
     "provide-telemetry>=0.12.0",
-    "provide-uterm>=0.6.0",
+    "provide-uterm>=0.6.1",
     # Base dependency, not an extra: `uterm-mcp` (below, [project.scripts]) is
     # an unconditional console script pointing at provide.uterm.ai, which
     # imports mcp at module scope. Gating mcp behind an extra would let

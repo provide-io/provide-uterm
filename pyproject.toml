@@ -5,13 +5,13 @@
 
 [project]
 name = "provide-uterm-workspace"
-version = "0.6.0"
+version = "0.6.1"
 requires-python = ">=3.11"
 dependencies = [
-    "provide-uterm[emulator,ssh]>=0.6.0",
-    "provide-uterm-annotation>=0.6.0",
-    "provide-uterm-server[all]>=0.6.0",
-    "provide-uterm-platform[all]>=0.6.0",
+    "provide-uterm[emulator,ssh]>=0.6.1",
+    "provide-uterm-annotation>=0.6.1",
+    "provide-uterm-server[all]>=0.6.1",
+    "provide-uterm-platform[all]>=0.6.1",
     "provide-telemetry>=0.12.0",
 ]
 

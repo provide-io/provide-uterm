@@ -13,8 +13,8 @@ requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
 dependencies = [
     "provide-telemetry>=0.12.0",
-    "provide-uterm>=0.6.0",
-    "provide-uterm-client>=0.6.0",
+    "provide-uterm>=0.6.1",
+    "provide-uterm-client>=0.6.1",
     # Imported directly by config.py, config_schema*.py and the bridge frame
     # builders — declared here rather than inherited from provide-uterm, since a
     # direct import belongs in the importing package's own dependencies.
@@ -30,11 +30,11 @@ gateway = ["asyncssh>=2.24.2", "websockets>=16.0", "httpx2>=2.10", "cryptography
 # separate provide-uterm-annotation package so deployments that don't need
 # pattern detection can ship a leaner wheel. The factory imports it lazily and
 # raises a friendly RuntimeError if it isn't installed.
-annotation = ["provide-uterm-annotation>=0.6.0"]
+annotation = ["provide-uterm-annotation>=0.6.1"]
 all = [
     "fastapi>=0.143.3", "uvicorn>=0.24", "pyjwt>=2.15.1", "websockets>=16.0",
     "textual>=0.50", "httpx2>=2.10", "asyncssh>=2.24.2", "cryptography>=44.0",
-    "provide-uterm-annotation>=0.6.0",
+    "provide-uterm-annotation>=0.6.1",
     # core's emulator deps — declared here so `uv sync --extra all` installs
     # them from the lock instead of a side-channel `uv pip install pyte` that
     # escapes UV_FROZEN (unpinned, hash-unverified). Kept in step with core's
@@ -70,7 +70,7 @@ dev = [
     "Pillow>=10.0",
     "pydantic>=2.0",
     "pyyaml>=6.0",
-    "provide-uterm-annotation>=0.6.0",
+    "provide-uterm-annotation>=0.6.1",
 ]
 
 [project.scripts]
