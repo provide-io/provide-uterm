@@ -8,6 +8,7 @@ import { SCREEN_QUESTION_LOST_S } from "../bridge/contracts.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, hijacked, hosted, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { BROWSER_FRAMES_PER_S, BROWSER_IDLE_S, configFromEnv, Session } from "./index.ts";
 
 const START = 1_800_000_000;
@@ -169,15 +170,16 @@ describe("what a worker says", () => {
   });
 
   it("is not passed on when it is more than may be buffered", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = sdkLogs();
     const { app, worker } = await hosted({ MAX_BUFFER_BYTES: "1024" });
     const browser = await app.browser();
     browser.take();
     await app.say(worker, "x".repeat(1024));
     await app.say(worker, "x".repeat(1025));
     expect(browser.take()).toHaveLength(1);
-    expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
+    expect(warn).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_frame_oversized", bytes: 1025 },
+    ]);
   });
 
   it("does not wait for a browser that is gone", async () => {
@@ -322,6 +324,23 @@ describe("who else is there", () => {
     await app.say(stale, { type: "queued_input", keys: "discard" });
     expect(stale.take().at(-1)).toMatchObject({ type: "presence_sync" });
     expect((await app.browser()).take()[1]?.owner_id).toBeUndefined();
+  });
+
+  it("resets the idle warning when the owner types directly", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "public", presence: true, auto_transfer_idle_s: 13 });
+    const first = await app.browser();
+    const next = await app.browser("admin", "next");
+    await app.say(first, { type: "control_request" });
+    await app.say(next, { type: "queued_input", keys: "x" });
+    later(2);
+    await app.say(first, { type: "input", data: "x" });
+    first.take();
+    later(1);
+    expect(first.takeTypes()).toEqual([]);
+    later(2);
+    expect(first.takeTypes()).toEqual(["auto_transfer_warning"]);
+    await app.hangUp(next);
   });
 
   it.each([true, false])("resets the owner's idle timer only for active typing: %s", async (typing) => {

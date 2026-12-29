@@ -157,6 +157,14 @@ describe("what the registry says of a session", () => {
     expect(asked).toHaveLength(3);
   });
 
+  it("discards invalid turn settings when reading a stored entry", async () => {
+    const { kv } = registry(() => JSON.stringify({ ...ENTRY, presence: "yes" }));
+    const entry = new SessionEntry(kv);
+    await entry.refresh("s1");
+    expect(entry.turns).toEqual({});
+    expect(entry.presence).toBe(false);
+  });
+
   it("is nothing where no registry is bound", async () => {
     const entry = new SessionEntry(undefined);
     await entry.refresh("s1");

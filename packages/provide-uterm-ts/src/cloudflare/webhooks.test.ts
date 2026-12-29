@@ -7,6 +7,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { isEncrypted, MAX_INFLIGHT_WEBHOOKS, WEBHOOK_TIMEOUT_MS, webhookUrlProblem } from "./index.ts";
 
 const START = 1_800_000_000;
@@ -31,7 +32,7 @@ beforeEach(async () => {
     posted.push({ url, init: init as (typeof posted)[number]["init"] });
     return await answer(init);
   });
-  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  warnings = sdkLogs();
   vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
 });
 afterEach(() => {
@@ -76,7 +77,7 @@ async function register(app: Deployment, body: Record<string, unknown> = {}): Pr
   return said.webhook_id as string;
 }
 
-const warnings = (): string[] => vi.mocked(console.warn).mock.calls.map(([text]) => String(text));
+let warnings: ReturnType<typeof sdkLogs>;
 
 describe("a webhook", () => {
   it("is registered, listed and taken away", async () => {
@@ -308,10 +309,10 @@ describe("a delivery", () => {
     const worker = await app.worker();
     await app.say(worker, { type: "snapshot", screen: "aa" });
     expect(posted.map(({ url }) => url)).toEqual([HOOK]);
-    expect(warnings()).toEqual([
-      expect.stringContaining("worker_webhook_delivery_failed"),
-      expect.stringContaining("worker_webhook_pattern_rejected"),
-      expect.stringContaining("worker_webhook_delivery_failed"),
+    expect(warnings).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_delivery_failed" },
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_pattern_rejected", error: "Error" },
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_delivery_failed" },
     ]);
   });
 
@@ -330,11 +331,11 @@ describe("a delivery", () => {
     answer = () => (outcomes.shift() as () => Promise<Response>)();
     await app.worker();
     expect(posted.map(({ url }) => url)).toEqual([`${HOOK}?token=abc`, `${HOOK}/other`]);
-    expect(warnings()).toEqual([
-      expect.stringContaining("worker_webhook_delivery_failed"),
-      expect.stringContaining("worker_webhook_delivery_failed"),
+    expect(warnings).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_delivery_failed" },
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_delivery_failed" },
     ]);
-    expect(warnings().join("")).not.toMatch(/https:|token|abc/);
+    expect(JSON.stringify(warnings)).not.toMatch(/https:|token|abc/);
     expect(browser.takeTypes()).toEqual(["worker_connected"]);
   });
 
@@ -363,9 +364,9 @@ describe("a delivery", () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(posted).toHaveLength(MAX_INFLIGHT_WEBHOOKS);
     expect(app.ctx.rows("session_events")).toBe(MAX_INFLIGHT_WEBHOOKS + 3);
-    expect(warnings()).toEqual([
-      expect.stringContaining("worker_webhook_backlog_full"),
-      expect.stringContaining("worker_webhook_backlog_full"),
+    expect(warnings).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_backlog_full" },
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_webhook_backlog_full" },
     ]);
     expect(timeout).toHaveBeenCalledWith(WEBHOOK_TIMEOUT_MS);
     finish();

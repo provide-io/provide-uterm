@@ -8,6 +8,7 @@ import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, hijacked, hosted, stubWorkerd } from "../testing/cf-session.ts";
 import { attachmentFields, Session } from "./index.ts";
+import { SqliteStateStore } from "./store.ts";
 
 const START = 1_800_000_000;
 
@@ -331,6 +332,25 @@ describe("coming back", () => {
     const [row] = app.ctx.db.prepare("SELECT token FROM resume_tokens").all();
     await app.say(after, { type: "resume", token: String(row?.token) });
     expect(after.take()).toEqual([]);
+  });
+
+  it("leaves records belonging to another worker alone", async () => {
+    const app = new Deployment();
+    const browser = await app.browser();
+    browser.take();
+    const rows = vi.spyOn(SqliteStateStore.prototype, "getResumeToken").mockReturnValueOnce({
+      token: "unused",
+      worker_id: "other",
+      role: "viewer",
+      was_hijack_owner: false,
+      created_at: START,
+      expires_at: START + 60,
+    });
+    const revoke = vi.spyOn(SqliteStateStore.prototype, "revokeResumeToken");
+    await app.say(browser, { type: "resume", token: "unused" });
+    expect(rows).toHaveBeenCalledOnce();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(browser.take()).toEqual([]);
   });
 
   it("says whether there is a worker", async () => {

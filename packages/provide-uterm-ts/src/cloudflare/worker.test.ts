@@ -328,7 +328,7 @@ describe("the sessions there are", () => {
   });
 
   it("are deleted as far as they can be asked", async () => {
-    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const log = sdkLogs();
     const edge = new Edge();
     edge.kv.entries.set("session:s1", "{}").set("session:s2", "{}");
     edge.answer = async (request) => {
@@ -338,8 +338,10 @@ describe("the sessions there are", () => {
       return Response.json({ ok: true });
     };
     expect(await remove(edge)).toEqual([200, { ok: false, deleted: 1, failed: ["s1"] }]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("worker_session_delete_failed"));
-    expect(log.mock.calls.join("")).not.toContain("overloaded");
+    expect(log).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_session_delete_failed", error: "Error" },
+    ]);
+    expect(JSON.stringify(log)).not.toContain("overloaded");
   });
 
   it("are deleted in the state that is asked for", async () => {
@@ -446,8 +448,14 @@ describe("a session that is asked for", () => {
       keystroke_replay_confirm: false,
     };
     expect(await connect(edge, options)).toMatchObject([200, options]);
-    for (const key of Object.keys(options))
-      expect(await connect(edge, { [key]: null })).toMatchObject([422, expect.anything()]);
+    for (const [key, error] of Object.entries({
+      presence: "presence must be a boolean",
+      auto_transfer_idle_s: "auto_transfer_idle_s must be a non-negative integer",
+      keystroke_queue: "keystroke_queue must be 'display' or 'replay'",
+      keystroke_replay_confirm: "keystroke_replay_confirm must be a boolean",
+    })) {
+      expect(await connect(edge, { [key]: null })).toEqual([422, { error }]);
+    }
   });
 
   it("is its caller's, and private", async () => {

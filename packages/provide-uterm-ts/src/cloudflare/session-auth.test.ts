@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import type { JwtConfig } from "./index.ts";
 import {
   defaultConfig,
@@ -237,14 +238,16 @@ describe("the role a caller acts with", () => {
   });
 
   it("is a link's when nobody can say whose the token is", async () => {
-    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const log = sdkLogs();
     const broken = async (): Promise<Principal> => {
       throw new Error("jwks unreachable");
     };
     const both = withCookie(golden.share_token, { Authorization: "Bearer t" });
     expect(await roleFor(both, context(), broken, NOW)).toBe("viewer");
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("worker_link_verification_failed"));
-    expect(log.mock.calls.join("")).not.toMatch(/worker_id|jwks unreachable/);
+    expect(log).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_link_verification_failed", error: "Error" },
+    ]);
+    expect(JSON.stringify(log)).not.toMatch(/worker_id|jwks unreachable/);
   });
 
   it("falls back to viewer with no token", async () => {
