@@ -195,8 +195,9 @@ class Visits:
             wait_s = self._until_next(visit, RECHECK_EVERY_S)
             if visit.changed.is_set() or self._judge.lost(visit) or self._judge.cut_off(visit):
                 wait_s = await self._look(visit, patience)
-            if visit.end is None:
-                visit.watch = asyncio.create_task(self._keep_watching(visit, patience, wait_s))
+            if visit.end is not None:
+                return
+            visit.watch = asyncio.create_task(self._keep_watching(visit, patience, wait_s))
 
     def look_again_in_time(self, visit: Visit) -> None:
         """It is known who is there, and they may wait for long before anything is said to them."""
