@@ -198,3 +198,16 @@ describe("portable layouts", () => {
     expect(vncHandles[0]?.disconnect).not.toHaveBeenCalled();
   });
 });
+
+it("keeps all views connected across splits in a terminal-only exhibit", () => {
+  const stage = document.getElementById("panels-stage") as HTMLElement;
+  const page = new PanelsPage(stage, "?term=lab&fill=terminal");
+  page.nautilus();
+  page.splitPane((stage.querySelector(".pane") as HTMLElement).dataset.leaf as string);
+  expect(stage.querySelectorAll("uterm-terminal")).toHaveLength(5);
+  expect(attachVnc).not.toHaveBeenCalled();
+  const saved = page.exportLayout();
+  page.restoreLayout(saved);
+  expect(stage.querySelectorAll("uterm-terminal")).toHaveLength(5);
+  expect(page.exportLayout()).toBe(saved);
+});

@@ -12,6 +12,7 @@
  * URL params:
  *   vnc  = comma list of `workerId~hijackId~targetId` triples (VNC pane pool)
  *   term = comma list of `workerId~role` pairs (terminal pane pool; role=browser)
+ *   fill=terminal also fills empty VNC slots when only terminal sources exist.
  *   Panes round-robin through each pool, so one entry = shared, many = fan-out.
  */
 
@@ -88,6 +89,7 @@ export class PanelsPage {
   private termCursor = 0;
   private readonly vncPool: VncSource[];
   private readonly termPool: TermSource[];
+  private readonly terminalFill: boolean;
 
   constructor(stage: HTMLElement, search: string = window.location.search) {
     this.stage = stage;
@@ -95,6 +97,8 @@ export class PanelsPage {
     const pools = readPools(search);
     this.vncPool = pools.vnc;
     this.termPool = pools.term;
+    this.terminalFill =
+      !pools.vnc.length && pools.term.length > 0 && new URLSearchParams(search).get("fill") === "terminal";
     this.layout = initialLayout(this.mkId);
     this.render();
     (window as unknown as { utermPanels?: PanelsPage }).utermPanels = this;
@@ -311,7 +315,8 @@ export class PanelsPage {
       // as a VNC-of-terminal (noVNC scale-viewport shrinks the desktop, so its
       // font shrinks with the pane) — used when every pane should show the same
       // live terminal through the relay.
-      const asVnc = leaf.pane === "vnc" || (this.termPool.length === 0 && this.vncPool.length > 0);
+      const asVnc =
+        !this.terminalFill && (leaf.pane === "vnc" || (this.termPool.length === 0 && this.vncPool.length > 0));
       mounted = asVnc ? this.mountVnc(leaf) : this.mountTerminal(leaf);
       this.panes.set(leaf.id, mounted);
     }
