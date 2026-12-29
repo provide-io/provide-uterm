@@ -11,17 +11,18 @@ interface Frame {
 }
 function sample(pane: HTMLElement): Sample {
   if (pane.dataset.state !== "connected") return null;
-  const terminal = pane.querySelector("uterm-terminal");
-  if (terminal) return { text: terminal.viewportText() };
-  const source = pane.querySelector("canvas");
-  if (!source?.width || !source.height) return null;
-  const scale = Math.min(1, 960 / source.width, 720 / source.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  // A single pane can disconnect while the other live sources are sampled.
   try {
+    const terminal = pane.querySelector("uterm-terminal");
+    if (terminal) return { text: terminal.viewportText() };
+    const source = pane.querySelector("canvas");
+    if (!source?.width || !source.height) return null;
+    const scale = Math.min(1, 960 / source.width, 720 / source.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(source.width * scale));
+    canvas.height = Math.max(1, Math.round(source.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
     ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     return { image: canvas.toDataURL("image/jpeg", 0.72) };
   } catch {
@@ -132,6 +133,7 @@ export class Director {
       const back = button("Return this pane to live", "Live", () => {
         this.pause();
         this.uncover(pane);
+        get("live").disabled = !this.stage.querySelector(".review:not([hidden])");
       });
       const footer = document.createElement("footer");
       footer.append(document.createElement("output"), seek, back);
@@ -222,13 +224,14 @@ export class Director {
     const screen = pane.querySelector<HTMLElement>(".pane-screen");
     const review = pane.querySelector<HTMLElement>(".review");
     if (!screen || !review) return;
-    screen.inert = true;
-    screen.style.visibility = "hidden";
-    review.hidden = false;
     const display = review.querySelector("div");
     const seek = review.querySelector("input");
     const stamp = review.querySelector("output");
     if (!display || !seek || !stamp) return;
+    screen.inert = true;
+    screen.style.visibility = "hidden";
+    review.hidden = false;
+    get("live").disabled = false;
     if (s && "image" in s) {
       const img = new Image();
       img.alt = "Desktop replay";
@@ -241,7 +244,6 @@ export class Director {
   }
   private show(index: number) {
     this.timeline.value = String(index);
-    get("live").disabled = false;
     for (const pane of this.panes) this.draw(pane, index);
   }
   private pause() {
@@ -317,7 +319,9 @@ function openLayouts(page: PanelsPage) {
     name.value = select.value;
     json.value = "";
     run(() => {
-      json.value = select.value ? (localStorage.getItem(prefix + select.value) ?? "") : page.exportLayout();
+      const value = select.value ? localStorage.getItem(prefix + select.value) : page.exportLayout();
+      if (value === null) throw new Error("This saved layout was removed. Choose another layout.");
+      json.value = value;
     });
   }
   select.onchange = load;

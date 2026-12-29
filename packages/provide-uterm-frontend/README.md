@@ -22,7 +22,34 @@ requires a configured desktop and a backend that supports it.
 | Connect | `/app/connect` | Quick-connect to new sessions |
 | Replay | `/app/replay/{id}` | Session replay viewer |
 | VNC console | `/_terminal/vnc.html` | noVNC browser client via the VNC relay |
-| Panels | `/_terminal/panels.html` | Arrange multiple desktop views |
+| Panels | `/_terminal/panels.html` | Arrange terminal and VNC views, share locations and replay visible output |
+
+## Review a session together
+
+Open `/_terminal/panels.html?term=build&fill=terminal` on your server, replacing
+`build` with a session you can access. Use a comma-separated list of session IDs
+to rotate through several terminals as you split. For VNC, start with a configured
+[desktop relay](../../README.md#remote-desktops-over-vnc). Treat any URL containing
+a desktop lease as private.
+
+1. **Find the source.** Matching codes and colors identify views of the same source.
+   Pane numbers identify individual views. Select **+ label** to name a view.
+   Use the focus button to enlarge one pane, **Tour** to cycle, and Escape to return.
+2. **Share a location.** When participant presence is available, scroll to a line
+   and select **Share view**. A second participant can **Jump** once or **Follow**
+   until they interact with their terminal. Different wrapping or scrollback
+   lengths can make the location approximate. Following leaves keyboard ownership
+   unchanged.
+3. **Review the output.** **Record** samples visible terminal text and VNC images
+   twice per second in this tab. Stop and drag the timeline to inspect every pane
+   together, or use a pane’s slider to inspect it independently. **Live** returns
+   to current output. Recording stops after three minutes or at the estimated
+   32 MiB sample limit. **Clear**, changing layout or reloading removes this local
+   replay. Use the server recording feature for persistent history.
+4. **Reuse the layout.** **Layouts** saves a named arrangement in this browser or
+   exports JSON. The JSON contains labels and numbered source positions. Open the
+   same sources in the same order before applying it. Leave private data out of
+   labels. Applying a layout reconnects the panes.
 
 ## Components
 

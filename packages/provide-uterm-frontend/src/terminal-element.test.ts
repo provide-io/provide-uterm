@@ -231,3 +231,52 @@ describe("TerminalElement", () => {
     ]);
   });
 });
+
+describe("Panels viewport transport", () => {
+  it("shares normalized rows only with an open transport, and clears the shared range", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    expect(el.viewport()).toBeNull();
+    expect(el.viewportText()).toBe("");
+    el.publishViewport(true);
+    document.body.appendChild(el);
+    await el.updateComplete;
+    el.connect();
+    const ws = mockSockets[0]!;
+    ws.open();
+    const term = MockXterm.instances[0]!;
+    const scroll = vi.fn();
+    Object.assign(term, { rows: 2, scrollToLine: scroll });
+    Object.assign(term.buffer.active, {
+      baseY: 8,
+      viewportY: 3,
+      getLine: (index: number) => ({ translateToString: () => `row ${index}` }),
+    });
+    expect(el.viewport()).toEqual({ top: 3, total: 10, rows: 2 });
+    expect(el.viewportText()).toBe("row 3\nrow 4");
+    el.moveViewport(4);
+    expect(scroll).toHaveBeenCalledWith(4);
+    ws.sent = [];
+    el.publishViewport(true);
+    el.publishViewport(false);
+    ws.readyState = 3;
+    el.publishViewport(true);
+    expect(ws.sent).toEqual([
+      encodeControlFrame({ type: "presence_update", scroll_line: 0.3, scroll_range: [0.3, 0.5], total_lines: 10 }),
+      encodeControlFrame({ type: "presence_update", scroll_line: 0, scroll_range: [0, 0], total_lines: 0 }),
+    ]);
+  });
+  it("retains the terminal on synchronous pane moves and disposes once on removal", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    const dispose = vi.spyOn(MockXterm.instances[0]!, "dispose");
+    const other = document.createElement("section");
+    document.body.appendChild(other);
+    other.appendChild(el);
+    await Promise.resolve();
+    expect(dispose).not.toHaveBeenCalled();
+    el.remove();
+    await Promise.resolve();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+});

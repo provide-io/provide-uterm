@@ -41,3 +41,89 @@ describe("shared scrollback", () => {
     expect(pane.querySelector("div")?.hidden).toBe(true);
   });
 });
+
+function fixture() {
+  const pane = document.createElement("section");
+  const move = vi.fn();
+  const publish = vi.fn();
+  const term = Object.assign(document.createElement("div"), {
+    moveViewport: move,
+    publishViewport: publish,
+    viewport: vi.fn(() => ({ top: 10, rows: 20, total: 100 })),
+  });
+  const location = new SharedLocation(term as unknown as TerminalElement, pane);
+  const [share, jump, follow] = pane.querySelectorAll("button");
+  const select = pane.querySelector("select")!;
+  location.receive({
+    type: "presence_sync",
+    your_id: "me",
+    users: [
+      null,
+      {},
+      { user_id: "missing" },
+      { user_id: "a", name: "Lea", scroll_range: [0.2, 0.4] },
+      { user_id: "b", name: "Sam", scroll_range: [0.8, 1] },
+    ],
+  });
+  return { pane, move, publish, term, location, select, share: share!, jump: jump!, follow: follow! };
+}
+
+describe("participant viewport lifecycle", () => {
+  it("sends the latest position once per burst and cancels queued sends on disconnect", () => {
+    vi.useFakeTimers();
+    try {
+      const { term, share, location, publish, pane } = fixture();
+      share.click();
+      expect(share.getAttribute("aria-pressed")).toBe("true");
+      const scroll = () => term.dispatchEvent(new Event("viewport-change"));
+      scroll();
+      term.viewport.mockReturnValue({ top: 80, rows: 20, total: 100 });
+      scroll();
+      vi.advanceTimersByTime(100);
+      expect(publish.mock.calls).toEqual([[true], [true]]);
+      expect(pane.querySelector("span")?.textContent).toBe("Live");
+      scroll();
+      share.click();
+      vi.advanceTimersByTime(100);
+      expect(publish.mock.calls).toEqual([[true], [true], [false]]);
+      share.click();
+      scroll();
+      location.reset();
+      vi.runAllTimers();
+      expect(publish).toHaveBeenCalledTimes(4);
+      expect(pane.querySelector(".shared-location")?.hasAttribute("hidden")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.each(["wheel", "pointerdown", "touchstart", "keydown"])("stops following after %s", (event) => {
+    const { term, location, move, follow, share, publish } = fixture();
+    share.click();
+    follow.click();
+    expect(publish.mock.calls).toEqual([[true], [false]]);
+    expect(move).toHaveBeenLastCalledWith(20);
+    location.receive({ type: "presence_update", user_id: "a", scroll_range: [0.3, 0.5] });
+    expect(move).toHaveBeenLastCalledWith(30);
+    term.dispatchEvent(new Event(event));
+    location.receive({ type: "presence_update", user_id: "a", scroll_range: [0.45, 0.65] });
+    expect(move).toHaveBeenCalledTimes(2);
+    expect(follow.getAttribute("aria-pressed")).toBe("false");
+  });
+  it("keeps a one-time jump independent and removes a withdrawn location", () => {
+    const { location, select, move, jump, follow } = fixture();
+    follow.click();
+    follow.click();
+    select.value = "b";
+    select.dispatchEvent(new Event("change"));
+    jump.click();
+    expect(move).toHaveBeenLastCalledWith(80);
+    location.receive({ type: "presence_update", user_id: "b", name: "Sam 2" });
+    expect(select.selectedOptions[0]?.textContent).toBe("Sam 2 · live");
+    expect(move).toHaveBeenCalledTimes(2);
+    location.receive({ type: "presence_update", user_id: "b", scroll_range: [0, 0] });
+    expect(select.value).toBe("a");
+    location.receive({ type: "presence_update", user_id: "a", scroll_range: null });
+    expect(jump.hidden).toBe(true);
+    expect(select.options).toHaveLength(0);
+  });
+});
