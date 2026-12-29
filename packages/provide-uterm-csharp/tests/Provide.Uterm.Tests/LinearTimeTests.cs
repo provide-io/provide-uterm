@@ -30,9 +30,11 @@ public sealed class LinearTimeTests
     /// Four times the text would take sixteen times as long, if every start read all the
     /// rest. A machine that is busy with something else is given more tries.
     /// </summary>
-    private static void AssertLinear(Action<string> read, string begin, string again, int chars)
+    private static void AssertLinear(Action<string> read, string begin, string again, int chars, string suffix = "")
     {
-        var (briefly, longer) = (begin + Repeated(again, chars), begin + Repeated(again, 4 * chars));
+        // Build both samples once so the timer measures the reader alone.
+        var briefly = begin + Repeated(again, chars) + suffix;
+        var longer = begin + Repeated(again, 4 * chars) + suffix;
         read(briefly);
         var (shortest, longest) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
         for (var tries = 0; tries < 20; tries++)
@@ -96,7 +98,7 @@ public sealed class LinearTimeTests
 
     [Fact]
     public void Looking_for_a_password_prompt_takes_as_long_as_the_screen_is() =>
-        AssertLinear(screen => Assert.False(SessionRecorder.AsksForPassword(screen + "!")), "", "password ", 400_000);
+        AssertLinear(screen => Assert.False(SessionRecorder.AsksForPassword(screen)), "", "password ", 400_000, suffix: "!");
 
     [Fact]
     public void The_longest_run_after_many_starts_is_read_a_few_times_only()
