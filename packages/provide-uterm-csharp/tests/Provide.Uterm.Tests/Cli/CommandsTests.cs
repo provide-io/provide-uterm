@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.ControlChannel;
@@ -159,11 +160,17 @@ public sealed class CliCommandsTests : IDisposable
         using var taken = new TcpListener(IPAddress.Loopback, 0);
         taken.Start();
         var port = $"{((IPEndPoint)taken.LocalEndpoint).Port}";
+        // Use this platform's localized socket message for the same endpoint.
+        using var other = new TcpListener((IPEndPoint)taken.LocalEndpoint);
+        var conflict = Assert.Throws<SocketException>(() => other.Start());
+        Assert.Equal(SocketError.AddressAlreadyInUse, conflict.SocketErrorCode);
         foreach (var args in new string[][] { ["proxy", "h", "23"], ["listen", "ws://h"] })
         {
             var (status, said, errors) = RunningCommand.Until("->", [.. args, "--bind", "127.0.0.1", "--port", port]);
             Assert.Equal((1, ""), (status, said));
-            Assert.Contains("address already in use", errors, StringComparison.OrdinalIgnoreCase);
+            // Kestrel wraps the socket error, while listen reports it directly.
+            var expected = args[0] == "proxy" ? "address already in use" : conflict.Message;
+            Assert.Contains(expected, errors, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -244,7 +251,7 @@ public sealed class CliCommandsTests : IDisposable
             await using var command = new RunningCommand("server", "--host", "127.0.0.1", "--port", "0", "--frontend-dir", _directory);
             await command.SaysAsync("development token in ");
             Assert.Equal("", command.Out);
-            Assert.Matches($@"\Auterm server listening on http://127\.0\.0\.1:[1-9]\d*\n(.*\n)*development token in {path}\n\z", command.Err);
+            Assert.Matches($@"\Auterm server listening on http://127\.0\.0\.1:[1-9]\d*\n(.*\n)*development token in {Regex.Escape(path)}\n\z", command.Err);
             var token = await File.ReadAllTextAsync(path);
             Assert.DoesNotContain(token, command.Err, StringComparison.Ordinal);
             var url = command.Err.Split('\n')[0].Split(' ')[^1];
