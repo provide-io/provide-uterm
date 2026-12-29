@@ -53,7 +53,8 @@ internal sealed class SshKeyExchange : KeyExchangeAlgorithm
             var half = (_own.KeySize + 7) / 8;
             if (said.Length != 1 + (2 * half) || said[0] != Uncompressed) throw new CryptographicException("the client's value is no point");
             // One that is not on the curve is refused here.
-            using var other = ECDiffieHellman.Create(new ECParameters { Curve = curve, Q = new ECPoint { X = said[1..(1 + half)], Y = said[(1 + half)..] } });
+            using var other = SshPeerKey.Import<ECDiffieHellman>(
+                new ECParameters { Curve = curve, Q = new ECPoint { X = said[1..(1 + half)], Y = said[(1 + half)..] } }, ECDiffieHellman.Create);
             var secret = _own.DeriveRawSecretAgreement(other.PublicKey);
             return SshBuffer.From(new BigInteger(secret, isUnsigned: true, isBigEndian: true).ToByteArray(isBigEndian: true));
         }
