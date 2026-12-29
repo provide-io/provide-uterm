@@ -2,6 +2,14 @@
 
 [How a session works](../README.md#how-a-session-works) · [Start locally](../README.md#quick-start) · [Compare languages](protocol-matrix.md) · [Watch a demo](../demo/README.md) · [Troubleshoot a server](operations/runbook.md)
 
+## Follow a session
+
+[Explore six interactive diagrams and recordings](https://uterm.io/docs/walkthroughs/) or [download the illustrated 0.6.0 candidate guide](https://uterm.io/guides/uterm-0.6.0-candidate.pdf).
+
+- [Open the dashboard](guides/dashboard.md), [share a keyboard](guides/sessions.md) or [review a recording](guides/recording.md).
+- [Choose an SSH workflow](guides/ssh.md) or [trace a click through the VNC relay](guides/vnc.md).
+- [Install the Python packages](guides/python.md), [use the CLI](guides/cli.md) or [embed a terminal](guides/integrate.md).
+
 ## Choose a runtime
 
 The [feature comparison](protocol-matrix.md) covers the five hosted servers,

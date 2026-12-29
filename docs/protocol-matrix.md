@@ -6,13 +6,18 @@ All five languages ship a server and a client library. You can mix client and
 server languages. Choose a runtime first, then check the platform constraints
 and integrations below.
 
+[![The same Python client checks the TypeScript server for a backup](images/watch-five-servers.png)](https://uterm.io/?demo=five-servers#recordings)
+[Watch · One Python client, five servers · 0:36](https://uterm.io/?demo=five-servers#recordings) — Watch one script restore a missing file on each server. The client and commands stay the same. Each server has its own files and shell.
+
+[Compare the commands and replies](https://uterm.io/evidence/five-servers.json). The example checks one shell workflow. Use the tables below to check platform requirements and feature differences.
+
 See the [architecture overview](ARCHITECTURE.md) and the [full Node route list](protocol/typescript.md#node-route-inventory).
 
 ## Compare hosted servers
 
 | Feature | Rust | Python | Go | C# | TypeScript |
 |---|---|---|---|---|---|
-| Install | [Crate](../packages/provide-uterm-rust/README.md) | [Package](../packages/provide-uterm/README.md) | [Module](../packages/provide-uterm-go/README.md) | [Library](../packages/provide-uterm-csharp/README.md) | [Node package](../packages/provide-uterm-ts/README.md) |
+| Install | [Crate](../packages/provide-uterm-rust/README.md) | [FastAPI server](../packages/provide-uterm/README.md) | [Module](../packages/provide-uterm-go/README.md) | [Library](../packages/provide-uterm-csharp/README.md) | [Node package](../packages/provide-uterm-ts/README.md) |
 | Hosted session types | 7 | 7 | 7 | 7 | 7 |
 | [MCP tools](protocol/sessions.md#mcp-tools) | 28 | 28 | 28 | 6 (lease only) | 28 |
 | Browser advertises MCP | Yes | Yes | Yes | No | Yes |
