@@ -568,7 +568,7 @@ reason = "...decode('ascii').rstrip('='->'XX=XX'); the digest is always a 32-byt
 # --- pty/connector.py — codec-name case flips + buffer-cap boundary (L7 hygiene) ---
 # test_connector_mutation_mocked{,_part2}.py kill every other mutant of this file.
 [[equivalent]]
-mutant = "provide.uterm.pty.connector.xǁPTYConnectorǁ__init____mutmut_123"
+mutant = "provide.uterm.pty.connector.xǁPTYConnectorǁ__init____mutmut_124"
 reason = "codecs.getincrementaldecoder('utf-8'->'UTF-8'); the codec registry lookup is case-insensitive (encodings.normalize_encoding folds 'UTF-8'->'utf-8'), so both select the identical incremental decoder and produce byte-identical output for every input. Verified: decoding b'\\xff' yields U+FFFD under both. Unobservable."
 
 [[equivalent]]

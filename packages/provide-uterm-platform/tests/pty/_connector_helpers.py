@@ -34,6 +34,15 @@ def fork_parent(pid: int = 4242, refused: bytes = b"") -> Any:
     )
 
 
+def _fork_child() -> Any:
+    """A simulated child never exits, so it must not allocate real pipe descriptors."""
+    return patch.multiple(
+        "provide.uterm.pty.connector.os",
+        fork=MagicMock(return_value=0),
+        pipe=MagicMock(return_value=(REFUSAL, REFUSED)),
+    )
+
+
 def _child_fork_patches(captured_env: dict[str, str]) -> list[Any]:
     """Return patches that simulate os.fork() returning 0 (child) and capture execve env.
 
@@ -54,7 +63,7 @@ def _child_fork_patches(captured_env: dict[str, str]) -> list[Any]:
         raise SystemExit(code)
 
     return [
-        patch("provide.uterm.pty.connector.os.fork", return_value=0),
+        _fork_child(),
         patch("provide.uterm.pty.connector.os.close"),
         patch("provide.uterm.pty.connector.os.setsid"),
         patch("provide.uterm.pty.connector.fcntl.ioctl"),
@@ -127,7 +136,7 @@ def _child_fork_patches_recording(
             tcsetattr_calls.append((fd, when, attrs))
 
     return [
-        patch("provide.uterm.pty.connector.os.fork", return_value=0),
+        _fork_child(),
         patch("provide.uterm.pty.connector.os.close", side_effect=_fake_close),
         patch("provide.uterm.pty.connector.os.setsid"),
         patch("provide.uterm.pty.connector.fcntl.ioctl", side_effect=_fake_ioctl),
