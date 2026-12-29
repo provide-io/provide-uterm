@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   BoundedDeque,
@@ -13,6 +13,7 @@ import {
   VALID_ROLES,
   WorkerTermState,
 } from "./index.ts";
+import { takeWhoWaits, waitForScreen } from "./screen-for-one.ts";
 
 interface HubModelsGolden {
   now: number;
@@ -331,4 +332,31 @@ describe("BoundedDeque", () => {
     // A zero-length log would silently discard every event it was handed.
     expect(() => new BoundedDeque<number>(0)).toThrow(RangeError);
   });
+});
+
+it("only asks a connected screen provider and forgets departed viewers", () => {
+  const state = new WorkerTermState();
+  state.browsers.set(WS, "viewer");
+  expect(waitForScreen(undefined, WS, 1)).toBe(false);
+  expect(waitForScreen(state, WS, 1)).toBe(false);
+  state.workerWs = { isTunnel: true, sendText: vi.fn() };
+  expect(waitForScreen(state, WS, 1)).toBe(false);
+  state.workerWs = { sendText: vi.fn() };
+  state.awaitingScreen.add({ id: "gone" });
+  expect(waitForScreen(state, WS, 2)).toBe(true);
+  expect(state.awaitingScreen).toEqual(new Set([WS]));
+});
+
+it("cancels the pending screen timeout when an answer arrives", () => {
+  vi.useFakeTimers();
+  try {
+    const state = new WorkerTermState();
+    const expired = vi.fn();
+    state.screenTimer = setTimeout(() => expired(), 5000);
+    takeWhoWaits(state);
+    vi.advanceTimersByTime(5000);
+    expect(expired).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

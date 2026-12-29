@@ -780,3 +780,11 @@ and return before drawing a frame or publishing a prompt. The caller discards th
 promise and drops the controller. Without resolve the unreachable wait can be collected, \
 with no timer, frame, prompt or change to the next animation. The stop and interrupt tests \
 check both the absence of extra output and the absence of pending timers."""
+
+[[equivalent]]
+file = "src/cloudflare/tunnel-socket.ts"
+mutator = "StringLiteral"
+code = 'throw new TunnelProtocolError("not about a request");'
+original = '"not about a request"'
+replacement = '""'
+reason = """The private httpMessage helper is called only inside handleFrame. Its only caller catches TunnelProtocolError by class and reports worker_tunnel_frame_invalid without the exception message. The same frame is discarded and the next one is handled in both cases."""
