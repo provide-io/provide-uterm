@@ -5,7 +5,14 @@
 
 import { LitElement, type PropertyValues, html } from "lit";
 import { property } from "lit/decorators.js";
-import { buildSettingsPanelHtml, DEFAULTS, loadSettings, saveSettings, type TerminalConfig, type TerminalSettings } from "./terminal-settings.js";
+import {
+  buildSettingsPanelHtml,
+  DEFAULTS,
+  loadSettings,
+  saveSettings,
+  type TerminalConfig,
+  type TerminalSettings,
+} from "./terminal-settings.js";
 import { applyColors, applyThemeClasses, asThemeName, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
@@ -21,6 +28,7 @@ interface XtermLine {
 
 interface XtermBuffer {
   active: {
+    viewportY?: number;
     baseY: number;
     cursorY: number;
     getLine(index: number): XtermLine | undefined;
@@ -28,6 +36,7 @@ interface XtermBuffer {
 }
 
 export interface XtermTerminal {
+  readonly rows?: number;
   options: {
     fontSize: number;
     theme?: Record<string, unknown>;
@@ -106,7 +115,11 @@ export class TerminalElement extends LitElement {
 
   override disconnectedCallback() {
     super.disconnectedCallback();
-    this.dispose();
+    // A panel split reparents the element synchronously. Keep its transport
+    // and xterm alive unless the element actually left the document.
+    queueMicrotask(() => {
+      if (!this.isConnected) this.dispose();
+    });
   }
 
   override firstUpdated() {
@@ -116,7 +129,7 @@ export class TerminalElement extends LitElement {
   }
 
   override updated(changedProperties: PropertyValues) {
-    if (changedProperties.has('connected')) {
+    if (changedProperties.has("connected")) {
       this.updateStatus(this.connected);
     }
   }
@@ -584,6 +597,16 @@ export class TerminalElement extends LitElement {
       return;
     }
     this.term.write(data);
+  }
+
+  public viewportText(): string {
+    if (!this.term) return "";
+    const active = this.term.buffer.active;
+    const start = active.viewportY ?? active.baseY;
+    return Array.from(
+      { length: this.term.rows ?? 0 },
+      (_, i) => active.getLine(start + i)?.translateToString(true) ?? "",
+    ).join("\n");
   }
 
   public getBufferText(maxLines = 200): string {

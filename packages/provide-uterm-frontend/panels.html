@@ -28,6 +28,31 @@
         </button>
       </div>
     </header>
+    <nav id="director" aria-label="Nautilus controls">
+      <button id="layouts">Layouts</button>
+      <button id="tour">Tour</button>
+      <button id="capture" title="Sample visible terminal text and VNC images in this tab for up to 60 seconds">Record</button>
+      <button id="play" disabled>Play</button>
+      <input type="range" id="timeline" aria-label="Replay all panes" min="0" max="0" value="0" disabled>
+      <button id="live" disabled>Live</button>
+      <button id="discard" disabled>Clear</button>
+      <output id="stats"></output>
+    </nav>
+    <dialog id="presets">
+      <form method="dialog">
+        <h2>Panel layouts</h2>
+        <p>Share this JSON or paste a layout. Slots follow your current source order, starting at 1. Labels are public.</p>
+        <label>Saved on this device <select id="saved"><option value="">Current layout</option></select></label>
+        <input id="preset-name" aria-label="Layout name" maxlength="48" placeholder="Layout name">
+        <textarea id="preset-json" aria-label="Layout JSON" spellcheck="false" maxlength="65536"></textarea>
+        <p>Applying reconnects panes and clears replay.</p>
+        <output id="problem" role="alert"></output>
+        <button type="button" id="save">Save locally</button>
+        <button type="button" id="remove">Delete saved</button>
+        <button type="button" id="apply">Apply</button>
+        <button>Close</button>
+      </form>
+    </dialog>
     <main id="panels-stage" class="panels-stage" aria-label="Tiled VNC and terminal panes"></main>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>

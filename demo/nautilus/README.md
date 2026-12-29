@@ -33,3 +33,23 @@ The repository recorder places each terminal in a separate browser desktop and m
 ```sh
 uv run python scripts/record_uterm_vnc_panels_demo.py --gifs /tmp/nautilus/gifs/reel-{1,2,3}.gif --splits 4
 ```
+
+## Compare a recovery across three live terminals
+
+Use the native Panels page to see whether a gateway recovered before its worker. The example needs three existing terminal sources. Open Panels with `?term=edge,queue,monitor`, replacing those names with your worker IDs in gateway, worker, observer order.
+
+1. Choose **Layouts**, paste [incident.json](incident.json) into the editor and select **Apply**. This reconnects panes. The language labels are examples you supply. Select a label to correct it. Each label is public to anyone you share the layout with.
+2. Choose **Record** before the event and **Stop** after recovery. The toolbar reports connected panes, elapsed time and estimated sample storage. The tab samples visible terminal text and VNC images twice per second for up to 60 seconds or 32 MiB of sample data. It omits terminal styling, audio and offscreen history. Only record screens you have permission to capture.
+3. Scrub the top slider to move every pane together. Drag a pane’s own slider to pause playback and inspect that pane independently. Compare the first healthy gateway response with the queue depth at the same instant. A pane’s **Live** button restores input there. The toolbar’s **Live** restores all panes. Live sessions continue during review.
+4. Use **Tour** to focus each pane for 3.5 seconds. Press Escape to return to the whole view. **Clear**, a layout change or a page reload discards the in-memory replay.
+
+To reuse the view, enter a layout name and choose **Save locally**. To share, copy the JSON. It includes the split tree, public labels and one-based source positions. The recipient supplies their own connections in the same order. Use `"pane": "vnc"` to bind a desktop from the separate VNC pool. Close empty placeholders before saving. Layouts support up to 24 panes and 12 split levels.
+
+### Reproduce the browser check
+
+From the repository root with npm dependencies and Playwright Chromium installed, run the following commands. The check uses the built UI with fixture WebSockets and a synthetic canvas. It exercises replay and split behavior without a running gateway or VNC server.
+
+```sh
+npm run build:frontend
+python3 demo/nautilus/check_director.py /tmp/director.png
+```

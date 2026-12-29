@@ -290,3 +290,43 @@ body {
 @container (max-width: 240px) {
   .pane-people { display: none; }
 }
+
+.panels-stage, .pane { position:relative; }
+.pane.spotlight { position:absolute; inset:0; z-index:10; }
+@media (prefers-reduced-motion:no-preference) {
+  .spotlight { animation: expand-pane 320ms ease-out; }
+  @keyframes expand-pane { from { opacity:.7; transform:scale(.95); } }
+}
+#director, .review footer { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; }
+#director button, #presets :is(button,input,select,textarea), .review button {
+  background:var(--panel-2); color:var(--text); border:1px solid var(--border); font:inherit;
+  padding:6px 10px; border-radius:6px;
+}
+:is(#director,#presets,.review) button:enabled { cursor:pointer; }
+:is(#director,#presets,.review) button:enabled:hover { border-color:var(--accent); color:var(--accent); }
+#director button:disabled { opacity:.48; }
+#director #capture.on { background:#9b201a; color:white; }
+#director input, .review input { flex:1; min-width:50px; accent-color:var(--accent); }
+#stats { color:var(--muted); font-variant-numeric:tabular-nums; }
+.runtime { font:inherit; font-weight:bold; color:var(--bg); border:1px dashed currentColor; border-radius:4px;
+  background:none; padding:2px 4px; cursor:pointer; min-width:1.5em; overflow:hidden; text-overflow:ellipsis; }
+.pane[data-label]:not([data-label=""]) .runtime { border:0; font-size:14px; }
+@container (max-width:340px) {
+  .pane-number, .pane-name, .pane-people { display:none; }
+  .pane-bar { overflow-x:auto; }
+  .runtime { flex:1 0 42px; }
+}
+.review:not([hidden]) { position:absolute; inset:34px 0 0; display:flex; flex-direction:column; background:var(--bg); }
+.review div { white-space:pre; overflow:auto; flex:1; font-size:clamp(9px,1.85cqw,16px); }
+.review img { display:block; width:100%; height:100%; object-fit:contain; }
+.review footer { padding:4px; color:var(--source); background:var(--panel-2); }
+#presets { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:12px; width:min(94vw,640px); font-size:13px; }
+#presets::backdrop { background:#020810bb; }
+#presets textarea { display:block; margin-top:12px; width:100%; height:38vh; }
+#presets output { display:block; color:var(--accent); margin-bottom:10px; }
+.pane-screen[inert] { opacity:0; }
+@media (max-width:680px) {
+  #director input { order:2; flex-basis:100%; }
+  #director button { padding:5px; }
+  #stats { flex-basis:100%; }
+}

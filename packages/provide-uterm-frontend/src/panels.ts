@@ -16,6 +16,8 @@
  */
 
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
+import { parseLayout, serializeLayout, type Binding } from "./panel-layout.js";
+import { Director } from "./panel-director.js";
 import { PanelPresence } from "./panel-presence.js";
 import { registerTerminalElement } from "./terminal-element.js";
 import {
@@ -118,6 +120,39 @@ export class PanelsPage {
     this.render();
   }
 
+  private bindings = new Map<string, Binding>();
+
+  normalizeLayout(text: string): string {
+    const { root, bindings } = this.decode(text, makeIdGen());
+    return serializeLayout(root, (id) => bindings.get(id) as Binding);
+  }
+
+  exportLayout(): string {
+    const text = serializeLayout(this.layout, (id) => {
+      const el = this.panes.get(id)?.el;
+      if (!el) throw new Error("Missing pane");
+      return {
+        pane: el.classList.contains("pane-vnc") ? "vnc" : "terminal",
+        slot: Number(el.dataset.slot),
+        label: el.dataset.label ?? "",
+      };
+    });
+    this.decode(text, makeIdGen());
+    return text;
+  }
+
+  private decode(text: string, next: IdGen) {
+    return parseLayout(text, next, { terminal: this.termPool.length, vnc: this.vncPool.length });
+  }
+
+  restoreLayout(text: string): void {
+    const { root, bindings } = this.decode(text, this.mkId);
+    this.layout = root;
+    this.bindings = bindings;
+    this.termCursor = this.vncCursor = this.nautilusStep = 0;
+    this.render();
+  }
+
   private nextVnc(): VncSource | null {
     if (this.vncPool.length === 0) return null;
     const s = this.vncPool[this.vncCursor % this.vncPool.length] ?? null;
@@ -136,7 +171,10 @@ export class PanelsPage {
     const el = document.createElement("div");
     el.className = "pane pane-vnc";
     el.dataset.leaf = leaf.id;
-    const src = this.nextVnc();
+    const binding = this.bindings.get(leaf.id);
+    el.dataset.slot = String(binding?.slot ?? (this.vncCursor % (this.vncPool.length || 1)) + 1);
+    el.dataset.label = binding?.label ?? "";
+    const src = binding ? (this.vncPool[binding.slot - 1] ?? null) : this.nextVnc();
     const { bar, status } = this.paneBar(el, leaf, "VNC", src);
     const screen = document.createElement("div");
     screen.className = "pane-screen";
@@ -157,7 +195,10 @@ export class PanelsPage {
     const el = document.createElement("div");
     el.className = "pane pane-term";
     el.dataset.leaf = leaf.id;
-    const src = this.nextTerm();
+    const binding = this.bindings.get(leaf.id);
+    el.dataset.slot = String(binding?.slot ?? (this.termCursor % (this.termPool.length || 1)) + 1);
+    el.dataset.label = binding?.label ?? "";
+    const src = binding ? (this.termPool[binding.slot - 1] ?? null) : this.nextTerm();
     const { bar, status } = this.paneBar(el, leaf, "TERM", src);
     const host = document.createElement("div");
     host.className = "pane-screen";
@@ -172,7 +213,7 @@ export class PanelsPage {
       w.config = {
         wsUrl: `/ws/${src.role}/${src.workerId}/term`,
         title: src.workerId,
-        onPresenceMessage: msg => people.receive(msg),
+        onPresenceMessage: (msg) => people.receive(msg),
       };
       w.addEventListener(UTERM_CONNECTION_EVENT, ({ detail }) => {
         if (!detail.connected) people.reset();
@@ -281,6 +322,7 @@ export class PanelsPage {
   }
 
   private render(): void {
+    this.stage.dispatchEvent(new Event("panels-reset"));
     // Dispose panes whose leaves no longer exist (moved-out DOM keeps live ones).
     const live = new Set(collectLeaves(this.layout).map((l) => l.id));
     for (const [id, pane] of this.panes) {
@@ -291,6 +333,7 @@ export class PanelsPage {
     }
     const tree = this.buildNode(this.layout);
     this.stage.replaceChildren(tree);
+    this.stage.dispatchEvent(new Event("panels-ready"));
     if (this.countEl) this.countEl.textContent = String(this.leafCount);
   }
 }
@@ -300,6 +343,8 @@ function boot(): void {
   const stage = document.getElementById("panels-stage");
   if (!stage) return;
   const page = new PanelsPage(stage);
+  const controls = document.getElementById("director");
+  if (controls) new Director(stage, controls, page);
   document.getElementById("panels-nautilus")?.addEventListener("click", () => page.nautilus());
 }
 
