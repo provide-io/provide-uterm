@@ -328,85 +328,66 @@ class TestIacEscapingInSubnegotiation:
 
 
 class TestNegotiateMutationKilling:
-    async def _run_negotiation(self, server_send: bytes) -> bytearray:
-        """Start server that sends negotiation bytes, collect what client sends back.
+    async def _run_negotiation(self, server_send: bytes, reply: bytes) -> bytes:
+        """Read through the expected response instead of treating a quiet socket as completion."""
+        peer = asyncio.get_running_loop().create_future()
 
-        TelnetTransport only parses IAC sequences when receive() is called, so
-        we must call t.receive() after connecting to trigger _negotiate tasks.
-        """
-        client_sent = bytearray()
-        ready = asyncio.Event()
+        def accept(reader, writer):
+            peer.set_result((reader, writer))
 
-        async def handler(reader, writer):
-            writer.write(server_send)
-            await writer.drain()
-            # Collect all bytes the client sends us (initial WILLs + negotiate responses)
-            for _ in range(10):
-                try:
-                    chunk = await asyncio.wait_for(reader.read(512), timeout=0.3)
-                    if not chunk:
-                        break
-                    client_sent.extend(chunk)
-                except TimeoutError:
-                    break
-            ready.set()
-            # Keep alive briefly so client can finish
-            await asyncio.sleep(0.2)
-            writer.close()
-
-        srv = await asyncio.start_server(handler, "127.0.0.1", 0)
-        port = srv.sockets[0].getsockname()[1]
-        try:
-            t = TelnetTransport()
-            await t.connect("127.0.0.1", port)
-            # Must call receive() to trigger IAC parsing and _negotiate tasks
-            import contextlib
-
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(t.receive(512, 200), timeout=0.5)
-            # Wait for negotiate tasks to complete
-            await asyncio.sleep(0.2)
-            await asyncio.wait_for(ready.wait(), timeout=2.0)
-            await t.disconnect()
-        finally:
-            srv.close()
-            await srv.wait_closed()
-
-        return client_sent
+        srv = await asyncio.start_server(accept, "127.0.0.1", 0)
+        transport = TelnetTransport()
+        async with srv:
+            try:
+                async with asyncio.timeout(5):
+                    await transport.connect("127.0.0.1", srv.sockets[0].getsockname()[1])
+                    reader, writer = await peer
+                    # A payload byte after the IAC lets receive parse fragmented requests too.
+                    writer.write(server_send + b".")
+                    await writer.drain()
+                    while not await transport.receive(512, 1000):
+                        pass
+                    return await reader.readuntil(reply)
+            finally:
+                await transport.disconnect()
+                if peer.done() and not peer.cancelled():
+                    _, writer = peer.result()
+                    writer.close()
+                    await writer.wait_closed()
 
     async def test_server_do_binary_client_responds_will(self):
         """Server DO OPT_BINARY → client must send WILL OPT_BINARY."""
-        data = await self._run_negotiation(bytes([IAC, DO, OPT_BINARY]))
+        data = await self._run_negotiation(bytes([IAC, DO, OPT_BINARY]), bytes([IAC, WILL, OPT_BINARY]))
         assert bytes([IAC, WILL, OPT_BINARY]) in data
 
     async def test_server_do_naws_client_responds_will_and_naws(self):
         """Server DO NAWS → client sends WILL NAWS + NAWS subnegotiation."""
-        data = await self._run_negotiation(bytes([IAC, DO, NAWS]))
+        data = await self._run_negotiation(bytes([IAC, DO, NAWS]), bytes([IAC, SE]))
         assert bytes([IAC, WILL, NAWS]) in data
         # Should also send NAWS subneg
         assert bytes([IAC, SB, OPT_NAWS]) in data
 
     async def test_server_do_ttype_client_responds_will(self):
         """Server DO TTYPE → client sends WILL TTYPE."""
-        data = await self._run_negotiation(bytes([IAC, DO, OPT_TTYPE]))
+        data = await self._run_negotiation(bytes([IAC, DO, OPT_TTYPE]), bytes([IAC, WILL, OPT_TTYPE]))
         assert bytes([IAC, WILL, OPT_TTYPE]) in data
 
     async def test_server_will_echo_client_responds_do(self):
         """Server WILL ECHO → client sends DO ECHO."""
-        data = await self._run_negotiation(bytes([IAC, WILL, ECHO]))
+        data = await self._run_negotiation(bytes([IAC, WILL, ECHO]), bytes([IAC, DO, ECHO]))
         assert bytes([IAC, DO, ECHO]) in data
 
     async def test_server_will_sga_client_responds_do(self):
         """Server WILL SGA → client sends DO SGA."""
-        data = await self._run_negotiation(bytes([IAC, WILL, SGA]))
+        data = await self._run_negotiation(bytes([IAC, WILL, SGA]), bytes([IAC, DO, SGA]))
         assert bytes([IAC, DO, SGA]) in data
 
     async def test_server_dont_causes_wont_response(self):
         """Server DONT X → client sends WONT X."""
-        data = await self._run_negotiation(bytes([IAC, DONT, 99]))
+        data = await self._run_negotiation(bytes([IAC, DONT, 99]), bytes([IAC, WONT, 99]))
         assert bytes([IAC, WONT, 99]) in data
 
     async def test_server_wont_causes_dont_response(self):
         """Server WONT X → client sends DONT X."""
-        data = await self._run_negotiation(bytes([IAC, WONT, 99]))
+        data = await self._run_negotiation(bytes([IAC, WONT, 99]), bytes([IAC, DONT, 99]))
         assert bytes([IAC, DONT, 99]) in data
