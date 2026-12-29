@@ -146,8 +146,10 @@ DEFAULT_COEFFICIENT = 100
 # These exist so the gate loses that race deliberately: it fails first, naming
 # the package it was in. The job's own timeout-minutes stays the backstop, not
 # the mechanism.
-DEFAULT_PACKAGE_TIMEOUT_S = 300
-DEFAULT_BUDGET_S = 900
+# The webhook group alone ran beyond five minutes on hosted runners.
+# Keep per-mutant limits separate from package and workflow budgets.
+DEFAULT_PACKAGE_TIMEOUT_S = 600
+DEFAULT_BUDGET_S = 1800
 
 # gremlins runs a plain `go test` per mutant, and `go test` runs a subset of
 # `go vet` first. That is wrong for a mutation gate twice over. A vet finding

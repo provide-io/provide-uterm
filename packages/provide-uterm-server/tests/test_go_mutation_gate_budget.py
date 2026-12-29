@@ -219,9 +219,7 @@ class TestGremlinsEnv:
 
 class TestBudgetIsBelowTheJobTimeout:
     def test_the_default_budget_leaves_the_job_room_to_report(self, gate: Any) -> None:
-        # The job is configured at timeout-minutes: 20. If the gate's budget
-        # were not comfortably below that, the job would still be the thing
-        # that kills the run and the diagnostic would still be lost.
+        # Leave time to print the stalled package before the workflow stops.
         ci = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml"
         text = ci.read_text(encoding="utf-8")
         marker = text.index("go-mutation-gate:")

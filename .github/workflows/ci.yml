@@ -708,7 +708,7 @@ jobs:
   # killed==100%-minus-documented-equivalents bar.
   go-mutation-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Go toolchain pinned by the module's go.mod (go directive).
@@ -722,7 +722,7 @@ jobs:
           python-version: "3.11"
       # Run gremlins over the perimeter; fails on any unexcused survivor,
       # NOT_COVERED, or TIMED_OUT mutant. gremlins is fetched via `go run`.
-      # The gate carries its own 900s budget, deliberately below the 20 minutes
+      # The gate carries its own 1800s budget, deliberately below the 35 minutes
       # above: a slow runner scales every mutant's derived timeout at once, and
       # on 2026-08-03 that took a normally-5-minute run past this limit, where
       # it was killed without reporting which package it was in. The gate now
