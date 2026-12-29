@@ -25,7 +25,9 @@ func TestAnAddressForOthersNeedsAToken(t *testing.T) {
 	t.Setenv("UTERM_MANAGER_ALLOW_UNAUTHENTICATED", "")
 	for _, host := range []string{"0.0.0.0", "::", "", "192.0.2.1"} {
 		cfg := manager.DefaultManagerConfig()
-		parseArgs(&cfg, []string{"--host", host, "--port", "0"})
+		if _, err := parseArgs(&cfg, []string{"--host", host, "--port", "0"}); err != nil {
+			t.Fatal(err)
+		}
 		if err := run(cfg); err == nil || !strings.Contains(err.Error(), "token is required") {
 			t.Errorf("%q: %v", host, err)
 		}
