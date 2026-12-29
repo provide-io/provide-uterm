@@ -201,3 +201,47 @@ def test_typescript_mutation_jobs_run_every_shard_once() -> None:
     prefix = "python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard"
     expected = [f"{prefix} {index}/{len(cells)}" for index in range(1, len(cells) + 1)]
     assert sorted(commands) == sorted(expected)
+
+
+def test_typescript_mutation_plan_covers_every_file_once() -> None:
+    import runpy
+
+    module = _ROOT / "packages/provide-uterm-ts"
+    gate = runpy.run_path(str(module / "ci/mutation_gate.py"))
+    count = len(ci_parity._matrix_of(ci_parity._load_jobs()["ts-mutation-gate"])["shard"])
+    assert count == gate["CI_SHARDS"]
+    files = sorted(
+        str(f.relative_to(module)) for f in (module / "src").rglob("*.ts") if not f.name.endswith(".test.ts")
+    )
+    sizes = {name: (module / name).stat().st_size for name in files}
+    groups = [gate["planned_files"](files, sizes, i, count) for i in range(1, count + 1)]
+    assert all(group for group, _part in groups)
+    for name in files:
+        parts = [part for group, part in groups if name in group]
+        if name in gate["RANGED_FILES"]:
+            assert parts == list(range(1, gate["RANGE_COUNT"] + 1))
+        else:
+            assert parts == [None]
+
+
+def test_range_reports_keep_the_occurrence_in_the_whole_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    import runpy
+
+    gate = runpy.run_path(str(_ROOT / "packages/provide-uterm-ts/ci/mutation_gate.py"))
+    report_keys = gate["report_keys"]
+
+    def mutation(line: int) -> dict[str, Any]:
+        return {
+            "id": str(line),
+            "location": {"start": {"line": line, "column": 0}, "end": {"line": line, "column": 1}},
+            "replacement": "y",
+            "mutatorName": "StringLiteral",
+        }
+
+    whole = {"mutants": [mutation(0), mutation(1)]}
+    monkeypatch.setitem(report_keys.__globals__, "range_plan", lambda _: whole)
+    second = mutation(2)
+    second["location"] = {"start": {"line": 2, "column": 1}, "end": {"line": 2, "column": 2}}
+    for _ in range(2):
+        keys = report_keys(gate["RANGED_FILES"][0], {"source": "x\nx", "mutants": [second]})
+        assert keys["2"][-1] == 2

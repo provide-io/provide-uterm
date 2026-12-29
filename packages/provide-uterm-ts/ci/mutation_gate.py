@@ -25,6 +25,7 @@ expect drift the first time this runs.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import subprocess
@@ -163,6 +164,48 @@ def shard_of(files: list[str], sizes: dict[str, int], index: int, count: int) ->
     return sorted(shard)
 
 
+# The initial sixteen groups are deterministic for a given tree. Keep their
+# membership stable when taking the expensive files out for independent jobs.
+FILE_GROUPS = 16
+SINGLE_FILES = (
+    "src/control-channel/nesting.ts",
+    "src/serverconfig/gateways.ts",
+    "src/serverconfig/posture.ts",
+    "src/redaction/redaction.ts",
+)
+RANGED_FILES = ("src/serverconfig/schema.ts", "src/serverconfig/validators.ts")
+RANGE_COUNT = 8
+CI_SHARDS = FILE_GROUPS + len(SINGLE_FILES) + RANGE_COUNT * len(RANGED_FILES)
+
+
+def planned_files(files: list[str], sizes: dict[str, int], index: int, count: int) -> tuple[list[str], int | None]:
+    """Select whole files or a single numbered range, never both."""
+    if count != CI_SHARDS:
+        return shard_of(files, sizes, index, count), None
+    special = set(SINGLE_FILES + RANGED_FILES)
+    if missing := special.difference(files):
+        raise ValueError(f"Missing mutation targets: {sorted(missing)}")
+    if index <= FILE_GROUPS:
+        return [f for f in shard_of(files, sizes, index, FILE_GROUPS) if f not in special], None
+    offset = index - FILE_GROUPS - 1
+    if offset < len(SINGLE_FILES):
+        return [SINGLE_FILES[offset]], None
+    file_index, part = divmod(offset - len(SINGLE_FILES), RANGE_COUNT)
+    return [RANGED_FILES[file_index]], part + 1
+
+
+@functools.cache
+def range_plan(name: str) -> dict:
+    result = subprocess.run(
+        ["node", "ci/mutation-ranges.mjs", name, str(RANGE_COUNT)],
+        cwd=MODULE_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
 def parse_shard(text: str) -> tuple[int, int]:
     index, _, count = text.partition("/")
     if not (index.isdecimal() and count.isdecimal() and 1 <= int(index) <= int(count)):
@@ -177,14 +220,58 @@ def run_stryker(shard: tuple[int, int] | None) -> None:
     # overrides that. With several, the test that kills a mutant ends the others
     # before any result is in, and a mutant without results counts as a survivor.
     env = {name: value for name, value in os.environ.items() if name != "VITEST_MAX_WORKERS"}
+    expected: tuple[str, int] | None = None
     command = ["npx", "stryker", "run"]
     if shard is not None:
         files = perimeter()
         sizes = {name: (MODULE_ROOT / name).stat().st_size for name in files}
-        chosen = shard_of(files, sizes, *shard)
+        chosen, part = planned_files(files, sizes, *shard)
+        if not chosen:
+            raise ValueError(f"Empty mutation shard: {shard}")
+        if part is not None:
+            plan = range_plan(chosen[0])
+            selected = plan["ranges"][part - 1]
+            expected = chosen[0], selected["size"]
+            chosen = [selected["pattern"]]
         print(f"shard {shard[0]} of {shard[1]}: {', '.join(chosen)}", flush=True)
         command += ["--mutate", ",".join(chosen)]
-    subprocess.run(command, cwd=MODULE_ROOT, check=False, env=env)
+    subprocess.run(command, cwd=MODULE_ROOT, check=True, env=env)
+    if expected:
+        path, size = expected
+        found = json.loads(REPORT_FILE.read_text())["files"]
+        if set(found) != {path} or len(found[path]["mutants"]) != size:
+            raise ValueError(f"Expected the full range of {size} mutations in {path}")
+
+
+def report_keys(path: str, entry: dict) -> dict[str, AllowKey]:
+    """Keep duplicate numbering stable for a partial report, including --skip-run."""
+    if path not in RANGED_FILES:
+        return file_keys(path, entry)
+    from copy import deepcopy
+
+    whole = deepcopy(range_plan(path)["mutants"])
+    for mutant in whole:
+        for point in mutant["location"].values():
+            # The instrumenter counts from zero, the report from one.
+            point["line"] += 1
+            point["column"] += 1
+    keys = file_keys(path, {"source": entry["source"], "mutants": whole})
+
+    def identity(item: dict) -> tuple:
+        loc = item["location"]
+        return (
+            loc["start"]["line"],
+            loc["start"]["column"],
+            loc["end"]["line"],
+            loc["end"]["column"],
+            item["mutatorName"],
+            item.get("replacement", ""),
+        )
+
+    indexed = {identity(m): keys[str(m["id"])] for m in whole}
+    if len(indexed) != len(whole):
+        raise ValueError(f"Ambiguous mutation identity in {path}")
+    return {str(m["id"]): indexed[identity(m)] for m in entry["mutants"]}
 
 
 def collect_survivors() -> tuple[list[dict[str, object]], set[str]]:
@@ -201,7 +288,7 @@ def collect_survivors() -> tuple[list[dict[str, object]], set[str]]:
     report = json.loads(REPORT_FILE.read_text())
     survivors: list[dict[str, object]] = []
     for path, entry in report.get("files", {}).items():
-        keys_by_id = file_keys(path, entry)
+        keys_by_id = report_keys(path, entry)
         for mutant in entry.get("mutants", []):
             if mutant.get("status") in SURVIVING_STATUSES:
                 survivors.append(
@@ -230,7 +317,7 @@ def main() -> int:
         "--shard",
         type=parse_shard,
         metavar="INDEX/COUNT",
-        help="Mutate only this part of the perimeter, which is split by files.",
+        help="Run one part of the perimeter, split by file and by verified ranges in CI.",
     )
     args = parser.parse_args()
 
