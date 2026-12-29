@@ -274,3 +274,19 @@ body {
   .pane-count { text-align: center; }
   .topbar-btn { font-size: 12px; padding: 6px; }
 }
+
+.pane-term .pane-screen { position: relative; }
+.pane-people {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #101928;
+  color: white;
+  padding: 3px 6px;
+  border-inline-start: 5px solid var(--participant);
+  border-radius: 4px;
+  unicode-bidi: isolate;
+}
+@container (max-width: 240px) {
+  .pane-people { display: none; }
+}

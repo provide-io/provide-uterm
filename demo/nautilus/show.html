@@ -131,10 +131,15 @@ function draw(){
 function paint(){
  stage.querySelectorAll('canvas').forEach((c,i)=>{
   const im=images[i%3];
-  if(im?.naturalWidth){const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;const scene=drill?(solved?[20,20,20]:[20,16,15])[i%3]:-1;
+  if(im?.naturalWidth){const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;const scene=drill?(solved?[20,4,20]:[20,16,15])[i%3]:-1;
   const src=drill?images[scene%3]:im;
   const idx=drill?32*Math.floor(scene/3)+(scene===16?7:tick%32):(pick.value<0?tick:32*Number(pick.value)+tick%32);
-  if(src.naturalWidth)ctx.drawImage(src,(idx%8)*192,Math.floor(idx/8)*120,192,120,0,0,192,120)}
+  if(src.naturalWidth)ctx.drawImage(src,(idx%8)*192,Math.floor(idx/8)*120,192,120,0,0,192,120);
+  if(drill&&solved&&i%3===2){
+   ctx.fillStyle='#0b1020';ctx.fillRect(0,98,192,22);
+   ctx.font='bold 16px monospace';ctx.textAlign='center';ctx.fillStyle='#ffda74';
+   ctx.fillText('PUBLISHED',96,114);
+  }}
  })
 }
 function motion(stop){

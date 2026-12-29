@@ -16,6 +16,7 @@
  */
 
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
+import { PanelPresence } from "./panel-presence.js";
 import { registerTerminalElement } from "./terminal-element.js";
 import {
   closeLeaf,
@@ -167,11 +168,18 @@ export class PanelsPage {
       // scales down and the whole transcript stays visible — no CSS transform
       // (which breaks xterm's canvas measurement).
       const w = document.createElement("uterm-terminal");
-      w.config = { wsUrl: `/ws/${src.role}/${src.workerId}/term`, title: src.workerId };
+      const people = new PanelPresence(bar, host);
+      w.config = {
+        wsUrl: `/ws/${src.role}/${src.workerId}/term`,
+        title: src.workerId,
+        onPresenceMessage: msg => people.receive(msg),
+      };
       w.addEventListener(UTERM_CONNECTION_EVENT, ({ detail }) => {
+        if (!detail.connected) people.reset();
         status(detail.connected ? "connected" : "disconnected");
       });
       w.addEventListener(UTERM_CLOSE_EVENT, ({ detail }) => {
+        people.reset();
         status(detail.willReconnect ? "connecting" : "disconnected");
       });
       host.appendChild(w);

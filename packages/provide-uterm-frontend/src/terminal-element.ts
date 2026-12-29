@@ -521,9 +521,9 @@ export class TerminalElement extends LitElement {
           this.writeData(snapshotRows(screen));
           const restore = snapshotCursorRestore(screen, msg.cursor);
           if (restore) this.writeData(restore);
+        } else if (["presence_sync", "presence_update", "presence_leave", "control_transfer"].includes(mtype)) {
+          this.config.onPresenceMessage?.(msg);
         }
-        // hello / hijack_state / presence / etc. — intentionally ignored here;
-        // this widget is terminal-only (no chrome).
       }
     };
     ws.onclose = (event?: CloseEvent) => {

@@ -128,4 +128,33 @@ describe("PanelsPage", () => {
     expect(badge?.textContent).toBe("Connecting");
     expect(terms[0]?.querySelector(".pane-name")?.textContent).toBe("lab");
   });
+
+  it("distinguishes turns from connection state and clears stale pins", () => {
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    new PanelsPage(stage, "?term=lab~browser");
+    const pane = stage.querySelector(".pane-term") as HTMLElement;
+    const terminal = pane.querySelector("uterm-terminal")!;
+    const receive = terminal.config.onPresenceMessage!;
+    const label = pane.querySelector(".pane-people") as HTMLElement;
+    const overlay = pane.querySelector("uterm-cursor-overlay")!;
+    receive({ type: "presence_sync", users: [
+      { user_id: "x", name: "Sam", color: "#aabbcc", is_owner: true, pin: { line: 3 } },
+      { user_id: "y", name: "Lee", color: "invalid" },
+    ] });
+    expect(label.textContent).toBe("Turn · Sam");
+    expect(label.title).toContain("Lee");
+    expect(overlay.users[0]?.pin?.line).toBe(3);
+    receive({ type: "control_transfer", to_user_id: "y", queued_keys: "private" });
+    expect(label.textContent).toBe("Turn · Lee");
+    expect(overlay.ownerId).toBe("y");
+    expect(stage.innerHTML).not.toContain("private");
+    receive({ type: "presence_leave", user_id: "y" });
+    expect(label.textContent).toBe("Sam");
+    receive({ type: "presence_update", user_id: "x", pin: null });
+    expect(overlay.users).toHaveLength(0);
+    terminal.dispatchEvent(new CustomEvent("uterm:close", { detail: { willReconnect: true } }));
+    expect(label.hidden).toBe(true);
+    expect(label.title).toBe("");
+    expect(pane.querySelector(".pane-badge")?.textContent).toBe("Connecting");
+  });
 });
