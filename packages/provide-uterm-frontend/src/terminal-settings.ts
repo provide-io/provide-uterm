@@ -46,10 +46,10 @@ export const DEFAULTS: TerminalSettings = {
   cols: 80,
   rows: 25,
   fontSize: 14,
-  pageBg: "#0a0a0a",
-  termBg: "#0a0a0a",
-  scanlines: true,
-  vignette: true,
+  pageBg: "#091219",
+  termBg: "#091219",
+  scanlines: false,
+  vignette: false,
   glow: false,
   storageKey: "provide-uterm-settings",
   title: null,
@@ -68,7 +68,7 @@ export function loadSettings(config: TerminalConfig): TerminalSettings {
     const parsed = JSON.parse(raw) as Partial<TerminalSettings>;
     return {
       ...base,
-      ...parsed,
+      ...appearance({ ...base, ...parsed }),
       theme: asThemeName(parsed.theme ?? base.theme),
     };
   } catch {
@@ -77,7 +77,17 @@ export function loadSettings(config: TerminalConfig): TerminalSettings {
 }
 
 export function saveSettings(settings: TerminalSettings): void {
-  localStorage.setItem(settings.storageKey, JSON.stringify(settings));
+  try {
+    localStorage.setItem(settings.storageKey, JSON.stringify(appearance(settings)));
+  } catch {
+    // Storage can be disabled. Keep applying preferences for this session.
+  }
+}
+
+// A new session owns its own connection and title, even with legacy preferences.
+function appearance(settings: TerminalSettings) {
+  const { theme, cols, rows, fontSize, pageBg, termBg, scanlines, vignette, glow } = settings;
+  return { theme, cols, rows, fontSize, pageBg, termBg, scanlines, vignette, glow };
 }
 
 import { html, type TemplateResult } from "lit";
@@ -93,46 +103,47 @@ export const GEAR_SVG: TemplateResult =
  */
 export function buildSettingsPanelHtml(uid: number): TemplateResult {
   return html`
-      <button type="button" class="gear-btn" id="gearBtn-${uid}" title="Settings" aria-label="Open terminal settings">${GEAR_SVG}</button>
+      <button type="button" class="gear-btn" id="gearBtn-${uid}" aria-controls="settingsPanel-${uid}" aria-expanded="false" title="Settings" aria-label="Open terminal settings">${GEAR_SVG}</button>
       <div class="settings-overlay" id="settingsOverlay-${uid}"></div>
       <div class="settings-panel" id="settingsPanel-${uid}" role="dialog" aria-label="Terminal settings">
+        <div class="preferences-title">Terminal settings<button type="button" id="closeSettings-${uid}">Done</button></div>
         <h3>Theme</h3>${buildThemeButtonsHtml()}
-        <h3>Terminal Size</h3>
+        <h3>Fit to window</h3>
         <div class="setting-row">
-          <label>Columns</label>
+          <label for="setCols-${uid}">Columns</label>
           <input type="range" id="setCols-${uid}" min="80" max="120" value="80">
           <span class="val" id="valCols-${uid}">80</span>
         </div>
         <div class="setting-row">
-          <label>Rows</label>
+          <label for="setRows-${uid}">Rows</label>
           <input type="range" id="setRows-${uid}" min="25" max="40" value="25">
           <span class="val" id="valRows-${uid}">25</span>
         </div>
         <div class="setting-row">
-          <label>Font Size</label>
+          <label for="setFontSize-${uid}">Font size</label>
           <input type="range" id="setFontSize-${uid}" min="11" max="18" value="14">
           <span class="val" id="valFontSize-${uid}">14px</span>
         </div>
         <h3>Colors</h3>
         <div class="setting-row">
-          <label>Page Background</label>
-          <input type="color" id="setPageBg-${uid}" value="#0a0a0a">
+          <label for="setPageBg-${uid}">Page background</label>
+          <input type="color" id="setPageBg-${uid}" value="#091219">
         </div>
         <div class="setting-row">
-          <label>Terminal Background</label>
-          <input type="color" id="setTermBg-${uid}" value="#0a0a0a">
+          <label for="setTermBg-${uid}">Terminal background</label>
+          <input type="color" id="setTermBg-${uid}" value="#091219">
         </div>
         <h3>Effects</h3>
         <div class="setting-row">
-          <label>Scanlines</label>
+          <label for="fxScanlines-${uid}">Scanlines</label>
           <input type="checkbox" id="fxScanlines-${uid}">
         </div>
         <div class="setting-row">
-          <label>Vignette</label>
+          <label for="fxVignette-${uid}">Vignette</label>
           <input type="checkbox" id="fxVignette-${uid}">
         </div>
         <div class="setting-row">
-          <label>Glow</label>
+          <label for="fxGlow-${uid}">Glow</label>
           <input type="checkbox" id="fxGlow-${uid}">
         </div>
       </div>`;

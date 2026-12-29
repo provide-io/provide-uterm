@@ -187,6 +187,18 @@ def check(browser: Browser, base: str, lease: str, cid: str) -> None:
         match(live, [2, 2])
         page.click("#discard")
         assert page.locator("#play").is_disabled()
+        page.set_viewport_size({"width": 390, "height": 850})
+        page.goto(
+            f"{base}/_terminal/vnc.html?worker_id={lab.SERVER_SESSION}&hijack_id={lease}"
+            f"&target_id={lab.TARGET_PLAIN}&view_only=1"
+        )
+        match("#vnc-screen canvas", [2])
+        assert "View only" in page.locator("#vnc-detail").inner_text()
+        disconnect = page.locator("#vnc-disconnect")
+        bounds = disconnect.bounding_box()
+        assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 390
+        disconnect.click()
+        page.locator('#vnc-status[data-state="disconnected"]').wait_for()
         assert not errors, errors
     finally:
         page.close()
@@ -201,7 +213,10 @@ def main() -> None:
             try:
                 with server(name, port) as (base, lease):
                     check(browser, base, lease, cid)
-                print(f"PASS {name}: two VNC canvases, record, local/global scrub, live and clear", flush=True)
+                print(
+                    f"PASS {name}: two VNC canvases, record, local/global scrub, live, clear and phone disconnect",
+                    flush=True,
+                )
             except Exception as e:
                 detail = str(e).replace(lease, "[lease]") if lease else str(e)
                 print(name, "FAIL", detail[:300], flush=True)

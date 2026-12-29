@@ -11,13 +11,6 @@
   background: var(--bg-danger);
 }
 
-.meta {
-  padding: 8px 16px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  border-bottom: 0.5px solid var(--border-primary);
-}
-
 .terminal {
   flex: 1;
   background: var(--bg-terminal);
@@ -30,8 +23,8 @@
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  border-top: 0.5px solid var(--border-primary);
+  border-top: 1px solid var(--border-primary);
   background: var(--bg-secondary);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }

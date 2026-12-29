@@ -2,20 +2,18 @@ import { LitElement, html, css } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { styleMap } from "lit/directives/style-map.js";
+import { repeat } from "lit/directives/repeat.js";
 import type { DeckMuxUser } from "./types.js";
 
 export type PresenceUser = DeckMuxUser & { idle?: boolean; requesting?: boolean };
-
-const ROLE_COLORS: Record<string, string> = {
-  admin: "#f97316",
-  operator: "#3b82f6",
-  viewer: "#6b7280",
-};
 
 @customElement("uterm-presence-bar")
 export class PresenceBar extends LitElement {
   @property({ type: Array }) users: PresenceUser[] = [];
   @property({ type: String }) ownerId: string | null = null;
+
+  @property({ type: String }) localId: string | null = null;
+  @property({ type: Boolean }) viewportsAvailable = true;
 
   @state() private _namesVisible = false;
   @state() private _cursorsVisible = true;
@@ -24,191 +22,200 @@ export class PresenceBar extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      width: 100%;
-      flex-shrink: 0;
+      container-type: inline-size;
+      font: 12px/1.3 var(--ut-ui, system-ui, sans-serif);
+      color: var(--ut-text, #eef6f4);
     }
-    .dm-presence-bar {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 6px 12px;
-      background: #0d1117;
-      border-bottom: 1px solid #30363d;
-      min-height: 44px;
-      box-sizing: border-box;
-      user-select: none;
-      position: relative;
-      z-index: 10;
-    }
-    .dm-avatar-row {
+    .dm-presence-bar, .dm-avatar-row, .dm-avatar-wrap, .dm-toggles,
+    .dm-toggle-btn, .dm-count-badge {
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: nowrap;
-      overflow: hidden;
+    }
+    .dm-presence-bar {
+      padding: 3px 10px;
+      min-height: 40px;
+      border-bottom: 1px solid var(--ut-line, #304653);
+      background: var(--ut-panel, #101e27);
+    }
+    .dm-avatar-row {
+      overflow-x: auto;
+      scrollbar-width: thin;
+      padding: 2px;
+      gap: 3px;
+    }
+    button {
+      appearance: none;
+      background: none;
+      color: inherit;
+      font: inherit;
+      padding: 0;
+      border: 0;
+      border-radius: 6px;
+      flex: none;
+      cursor: pointer;
+    }
+    [hidden] { display: none; }
+    button:hover { background: var(--ut-raised, #182b36); }
+    button:focus-visible {
+      outline: 2px solid var(--ut-info, #8acaff);
+      outline-offset: 0;
     }
     .dm-avatar-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
-      cursor: pointer;
+      padding: 3px 5px;
+      min-height: 36px;
       position: relative;
-      transition: opacity 0.2s ease;
-    }
-    .dm-avatar-wrap--owner .dm-avatar {
-      animation: dm-owner-pulse 2s ease-in-out infinite;
-    }
-    .dm-avatar-wrap--requesting .dm-avatar {
-      box-shadow: 0 0 0 2px #eab308, 0 0 6px 2px rgba(234, 179, 8, 0.4);
-      animation: none;
-    }
-    .dm-avatar--idle {
-      opacity: 0.35;
     }
     .dm-avatar {
-      width: 32px;
-      height: 32px;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
       border-radius: 50%;
-      background: color-mix(in srgb, var(--dm-user-color, #6b7280) 80%, #161b22);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      flex-shrink: 0;
-      transition: box-shadow 0.2s ease, opacity 0.2s ease;
-    }
-    .dm-avatar-wrap:hover .dm-avatar {
-      filter: brightness(1.15);
-    }
-    .dm-avatar-initials {
+      font-weight: 650;
       font-size: 11px;
+      border: 2px solid var(--dm-user-color);
+      background: color-mix(in srgb, var(--dm-user-color) 22%, var(--ut-bg, #091219));
+      color: var(--ut-text, #eef6f4);
+      position: relative;
+      box-sizing: border-box;
+    }
+    .dm-local {
+      color: var(--ut-accent, #86efc1);
       font-weight: 600;
-      color: #fff;
-      line-height: 1;
-      letter-spacing: 0.02em;
-      pointer-events: none;
     }
-    .dm-role-dot {
+    .dm-avatar--idle .dm-avatar { border-style: dashed; }
+    .dm-avatar-wrap--owner { background: var(--ut-raised, #182b36); }
+    .dm-avatar-wrap--requesting { box-shadow: inset 0 -2px var(--ut-warn, #ffca78); }
+    .dm-avatar-wrap--typing .dm-typing-dot {
       position: absolute;
-      bottom: 1px;
-      right: 1px;
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      border: 1.5px solid #0d1117;
-      pointer-events: none;
-    }
-    .dm-typing-dot {
-      position: absolute;
-      top: 1px;
-      right: 1px;
+      top: -3px;
+      right: -3px;
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #22c55e;
-      border: 1.5px solid #0d1117;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
+      border: 2px solid var(--ut-panel, #101e27);
+      background: var(--ut-accent, #86efc1);
     }
-    .dm-avatar-wrap--typing .dm-typing-dot {
-      opacity: 1;
-      animation: dm-typing-pulse 1s ease-in-out infinite;
-    }
-    .dm-avatar-name {
-      font-size: 10px;
-      color: #8b949e;
+    .dm-avatar-details.empty { display: none; }
+    .dm-avatar-details {
+      display: grid;
+      text-align: left;
+      max-width: 12ch;
       white-space: nowrap;
-      max-width: 56px;
+    }
+    .dm-avatar-name, .dm-count-badge span {
       overflow: hidden;
       text-overflow: ellipsis;
-      line-height: 1;
+      white-space: nowrap;
     }
     .dm-avatar-dims {
-      font-size: 9px;
-      color: #8b949e;
-      white-space: nowrap;
-      line-height: 1;
-      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font: 11px/1.3 var(--ut-mono, monospace);
+      color: var(--ut-muted, #adc2ca);
     }
     .dm-count-badge {
-      font-size: 11px;
-      color: #8b949e;
-      white-space: nowrap;
-      margin-left: 4px;
+      max-width: 30%;
+      color: var(--ut-muted, #adc2ca);
+      font-weight: 550;
+      flex-shrink: 0;
     }
+    .dm-count-badge.active { color: var(--ut-accent, #86efc1); }
     .dm-toggles {
-      display: flex;
-      gap: 4px;
       margin-left: auto;
+      gap: 2px;
       flex-shrink: 0;
     }
     .dm-toggle-btn {
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 4px;
-      border: 1px solid #30363d;
-      background: transparent;
-      color: #8b949e;
-      cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-      line-height: 1.4;
-    }
-    .dm-toggle-btn:hover {
-      background: #161b22;
-      color: #e6edf3;
-      border-color: #484f58;
+      justify-content: center;
+      min-height: 32px;
+      padding: 0 9px;
+      color: var(--ut-muted, #adc2ca);
     }
     .dm-toggle-btn--active {
-      background: #161b22;
-      color: #e6edf3;
-      border-color: #58a6ff;
+      color: var(--ut-accent, #86efc1);
+      background: color-mix(in srgb, currentColor 10%, transparent);
+      box-shadow: inset 0 -2px currentColor;
     }
-
-    @keyframes dm-owner-pulse {
-      0%, 100% {
-        box-shadow: 0 0 0 2px var(--dm-user-color, #f97316), 0 0 0 4px transparent;
-      }
-      50% {
-        box-shadow: 0 0 0 2px var(--dm-user-color, #f97316), 0 0 6px 4px color-mix(in srgb, var(--dm-user-color, #f97316) 40%, transparent);
-      }
+    svg {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
-    @keyframes dm-typing-pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.7); }
+    @container (max-width: 610px) {
+      .dm-presence-bar { gap: 4px; padding-inline: 5px; }
+      .dm-toggle-btn { width: 34px; min-height: 36px; }
+      .dm-toggle-btn span, .dm-avatar-dims { display: none; }
+      .dm-avatar-wrap { padding-inline: 3px; }
+      .dm-avatar-details.compact { display: none; }
+    }
+    @container (max-width: 310px) {
+      .dm-count-badge:not(.active) { display: none; }
+      .dm-toggle-btn { width: 28px; }
     }
   `;
 
+  private _moveFocus(event: KeyboardEvent) {
+    const group = event.currentTarget as HTMLElement;
+    const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>("button:not([hidden])"));
+    const i = buttons.indexOf(event.target as HTMLButtonElement);
+    if (i < 0) return;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = i - 1; break;
+      case "ArrowRight": next = i + 1; break;
+      case "Home": next = 0; break;
+      case "End": next = buttons.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    buttons[(next + buttons.length) % buttons.length]?.focus();
+  }
+
   override render() {
+    const owner = this.users.find((u) => u.userId === this.ownerId);
+    const status = owner ? (owner.userId === this.localId ? "Your turn" : `Turn · ${owner.name}`)
+      : `${this.users.length} online`;
     return html`
       <div class="dm-presence-bar">
-        <div class="dm-avatar-row">
-          ${this.users.map((u) => this._renderAvatar(u))}
+        <div class="dm-count-badge ${owner ? "active" : ""}" role="status" title=${status}>
+          ${owner ? html`<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="4" width="18" height="12" rx="2"/><path d="M5 8h.1M8 8h.1M11 8h.1M14 8h.1M6 12h8"/></svg>` : ""}
+          <span>${status}</span>
         </div>
-        ${this.users.length > 0 ? html`<span class="dm-count-badge">${this.users.length} watching</span>` : ""}
-        <div class="dm-toggles" role="toolbar" aria-label="Presence display options">
+        <div class="dm-avatar-row" role="group" aria-label="Participants" @keydown=${this._moveFocus}>
+          ${repeat(this.users, (u) => u.userId, (u) => this._renderAvatar(u))}
+        </div>
+        <div class="dm-toggles" role="toolbar" @keydown=${this._moveFocus} aria-label="Presence display options">
           <button
             type="button"
             class="dm-toggle-btn ${this._namesVisible ? "dm-toggle-btn--active" : ""}"
             aria-pressed="${this._namesVisible}"
             aria-label="Toggle participant names"
             @click="${this._toggleNames}"
-          >Names</button>
+            title="Show participant names"
+          ><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="6" r="3"/><path d="M3 17a7 6 0 0 1 14 0Z"/></svg><span>Names</span></button>
           <button
             type="button"
             class="dm-toggle-btn ${this._cursorsVisible ? "dm-toggle-btn--active" : ""}"
             aria-pressed="${this._cursorsVisible}"
             aria-label="Toggle participant cursors"
             @click="${this._toggleCursors}"
-          >Cursors</button>
+            title="Show cursors and selections"
+          ><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 2l14 8-6 1-3 6Z"/></svg><span>Cursors</span></button>
           <button
             type="button"
             class="dm-toggle-btn ${this._ghostBoxVisible ? "dm-toggle-btn--active" : ""}"
+            ?hidden=${!this.viewportsAvailable}
             aria-pressed="${this._ghostBoxVisible}"
             aria-label="Toggle participant viewport dimensions"
             @click="${this._toggleDims}"
-          >Dims</button>
+            title="Show viewport outlines and sizes"
+          ><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M5 10V6h4m2 8h4v-4"/></svg><span>Sizes</span></button>
         </div>
       </div>
     `;
@@ -224,25 +231,30 @@ export class PresenceBar extends LitElement {
       "dm-avatar--idle": !!user.idle,
     };
     
-    const roleColor = ROLE_COLORS[user.role] ?? ROLE_COLORS.viewer;
-    const hasDims = user.cols > 0 && user.rows > 0;
+    const self = user.userId === this.localId;
+    const description = [user.name, self && "you", user.role, isOwner && "current turn",
+      user.requesting && "requested control", user.typing && "typing", user.idle && "idle",
+      user.cols && user.rows && `${user.cols} columns by ${user.rows} rows`].filter(Boolean).join(", ");
+    const showDims = user.cols > 0 && user.rows > 0 && (this._ghostBoxVisible || !this.viewportsAvailable);
 
     return html`
-      <div
+      <button type="button" title=${description} aria-label=${description}
         class=${classMap(wrapClasses)}
         data-user-id=${user.userId}
         @mouseenter=${() => this.dispatchEvent(new CustomEvent("presence:hover-avatar", { detail: user.userId }))}
         @mouseleave=${() => this.dispatchEvent(new CustomEvent("presence:hover-out-avatar", { detail: user.userId }))}
         @click=${() => this.dispatchEvent(new CustomEvent("presence:click-avatar", { detail: user.userId }))}
       >
-        <div class="dm-avatar" style=${styleMap({ "--dm-user-color": user.color })}>
+        <span class="dm-avatar" style=${styleMap({ "--dm-user-color": user.color })}>
           <span class="dm-avatar-initials">${user.initials.slice(0, 2)}</span>
-          <span class="dm-role-dot" style=${styleMap({ background: roleColor })}></span>
           <span class="dm-typing-dot"></span>
-        </div>
+        </span>
+        ${self ? html`<span class="dm-local">You</span>` : ""}
+        <span class="dm-avatar-details ${this._namesVisible ? "" : showDims ? "compact" : "empty"}">
         <span class="dm-avatar-name" style=${styleMap({ display: this._namesVisible ? "" : "none" })}>${user.name}</span>
-        <span class="dm-avatar-dims" style=${styleMap({ display: hasDims ? "" : "none" })}>${hasDims ? `${user.rows}×${user.cols}` : ""}</span>
-      </div>
+        <span class="dm-avatar-dims" style=${styleMap({ display: showDims ? "" : "none" })}>${showDims ? `${user.cols}×${user.rows}` : ""}</span>
+        </span>
+      </button>
     `;
   }
 

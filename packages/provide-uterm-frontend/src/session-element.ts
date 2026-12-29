@@ -41,242 +41,156 @@ const XTERM_STYLESHEET = 'link[rel~="stylesheet"][href*="/xterm.css"]';
 
 const hijackStyles = css`
   :host {
+    --bg: var(--ut-bg, #091219);
+    --panel: var(--ut-panel, #101e27);
+    --raised: var(--ut-raised, #182b36);
+    --line: var(--ut-line, #304653);
+    --text: var(--ut-text, #eef6f4);
+    --muted: var(--ut-muted, #adc2ca);
+    --accent: var(--ut-accent, #86efc1);
+    --error: var(--ut-error, #ff9791);
+    --mono: var(--ut-mono, ui-monospace, monospace);
     width: 100%;
     height: 100%;
+    min-width: 0;
     position: relative;
     display: flex;
     flex-direction: column;
-    background: #0b0f14;
-    color: #e2e8f0;
-    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-    font-size: 13px;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.4 var(--ut-ui, system-ui, sans-serif);
     overflow: hidden;
   }
   * { box-sizing: border-box; }
-
-  /* ── Toolbar ── */
-  .hijack-toolbar {
+  .hijack-toolbar, .hijack-controls, .hijack-status {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 8px;
-    background: #141920;
-    border-bottom: 1px solid #1e2530;
-    flex-shrink: 0;
-    flex-wrap: nowrap;
-    height: 30px;
+    flex-wrap: wrap;
+    gap: 6px;
   }
-
-  .hijack-title {
-    font-family: 'Fira Code', monospace;
-    font-size: 11px;
-    color: #7a9ab8;
+  .hijack-toolbar {
+    gap: 6px 12px;
+    padding: 7px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .hijack-title, .hijack-prompt {
+    font: 12px/1.5 var(--mono);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    min-width: 0;
-    flex-shrink: 1;
   }
-
-  .hijack-status {
-    font-size: 12px;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
+  .hijack-title { font-weight: 600; max-width: 24ch; }
+  .hijack-prompt { color: var(--muted); max-width: 21ch; }
+  .hijack-prompt:empty { display: none; }
+  .hijack-status { flex-wrap: nowrap; font-weight: 550; overflow-wrap: anywhere; }
+  .hijack-status.live { color: var(--accent); }
+  .hijack-status.warn { color: var(--ut-warn, #ffca78); }
+  .hijack-status.bad { color: var(--error); }
   .hijack-status-dot {
-    display: inline-block;
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #444;
+    background: currentColor;
     flex-shrink: 0;
   }
-  .hijack-status-dot.live { background: #22c55e; box-shadow: 0 0 4px #22c55e; animation: live-pulse 2s ease-in-out infinite; }
-
-  @keyframes live-pulse {
-    0%, 100% { box-shadow: 0 0 2px #22c55e; }
-    50%       { box-shadow: 0 0 7px #22c55e; }
+  @media (prefers-reduced-motion: no-preference) {
+    .activity-flash { box-shadow: 0 0 6px currentColor; }
   }
-  .hijack-status-dot.warn { background: #f59e0b; box-shadow: 0 0 4px #f59e0b; }
-  .hijack-status-dot.bad  { background: #ef4444; box-shadow: 0 0 4px #ef4444; }
-
-  /* ── Activity indicator animations ── */
-  .hijack-status-dot.activity-flash {
-    background: #22c55e;
-    box-shadow: 0 0 8px #22c55e;
-    animation: activity-flash 200ms ease-out;
-  }
-
-  @keyframes activity-flash {
-    0% {
-      box-shadow: 0 0 12px #22c55e;
-    }
-    100% {
-      box-shadow: 0 0 2px #22c55e;
-    }
-  }
-
-  .hijack-controls {
-    display: flex;
-    gap: 3px;
-    align-items: center;
-    flex-wrap: nowrap;
-    border-left: 1px solid #1e2530;
-    margin-left: 4px;
-    padding-left: 6px;
-  }
-
-  .hbtn {
-    padding: 2px 8px;
-    border-radius: 4px;
-    border: 1px solid #2a3040;
-    background: #1e2530;
-    color: #ccc;
-    font-family: 'Fira Code', monospace;
-    font-size: 11px;
+  .hijack-controls { margin-left: auto; gap: 4px; }
+  .hbtn, .mkey, .hijack-input-send {
+    padding: 5px 9px;
+    min-height: 30px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--text);
+    font: 600 12px/1.4 var(--ut-ui, system-ui, sans-serif);
     cursor: pointer;
-    transition: all 0.15s;
-    white-space: nowrap;
-    line-height: 1.5;
+    touch-action: manipulation;
   }
-  .hbtn:hover:not(:disabled) { border-color: #3a4555; background: #253040; color: #fff; }
-  .hbtn:disabled { opacity: 0.35; cursor: not-allowed; }
-  .hbtn.primary { border-color: #22c55e55; color: #22c55e; }
-  .hbtn.primary:hover:not(:disabled) { background: #22c55e22; border-color: #22c55e; }
-  .hbtn.danger { border-color: #ef444455; color: #ef4444; }
-  .hbtn.danger:hover:not(:disabled) { background: #ef444422; border-color: #ef4444; }
-
-  .hijack-prompt {
-    margin-left: auto;
-    font-size: 11px;
-    color: #4a6080;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 220px;
+  .hbtn.primary:enabled, .hijack-input-send {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--ut-on-accent, #082219);
   }
-
-  /* ── Terminal area ── */
-  .hijack-terminal {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    position: relative;
+  .hbtn.danger:enabled { color: var(--ut-warn, #ffca78); }
+  .hbtn:disabled { color: var(--muted); background: transparent; cursor: not-allowed; }
+  .hbtn[aria-expanded="true"], .mkey:active { color: var(--accent); border-color: var(--accent); }
+  button:enabled:hover { border-color: var(--text); }
+  button:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--ut-info, #8acaff);
+    outline-offset: 1px;
   }
-
-  /* ── Text input row (visible when hijacked by me) ── */
-  .hijack-input-row {
+  .hijack-terminal { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  .hijack-input-row, .mobile-keys {
     display: none;
     align-items: center;
-    gap: 6px;
-    padding: 5px 8px;
-    background: #141920;
-    border-top: 1px solid #1e2530;
+    gap: 5px;
+    padding: 6px 10px;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
     flex-shrink: 0;
   }
-  .hijack-input-row.visible { display: flex; }
-  .hijack-input-row::before {
-    content: '$';
-    font-family: 'Fira Code', monospace;
-    font-size: 12px;
-    color: #22c55e;
-    padding: 0 4px 0 8px;
-    flex-shrink: 0;
-  }
+  .hijack-input-row.visible, .mobile-keys.visible { display: flex; }
   .hijack-input-field {
     flex: 1;
-    background: #0d1117;
-    border: 1px solid #2a3040;
-    border-radius: 4px;
-    color: #e2e8f0;
-    font-family: 'Fira Code', 'Cascadia Code', monospace;
-    font-size: 13px;
-    padding: 3px 8px;
-    outline: none;
+    min-width: 0;
+    text-overflow: ellipsis;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--text);
+    font: 13px/1.5 var(--mono);
+    padding: 5px 8px;
   }
-  .hijack-input-field:focus { border-left: 2px solid #22c55e; border-color: #22c55e66; }
-  .hijack-input-send {
-    padding: 3px 10px;
-    border-radius: 4px;
-    border: 1px solid #22c55e55;
-    background: #22c55e22;
-    color: #22c55e;
-    font-size: 12px;
-    cursor: pointer;
-    white-space: nowrap;
+  .hijack-input-row > .hbtn { flex: 0 0 36px; }
+  .send-help {
+    width: min(320px, 90vw);
+    padding: 16px;
+    background: var(--raised);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font: 14px/1.6 var(--ut-ui, system-ui, sans-serif);
   }
-  .hijack-input-send:hover { background: #22c55e33; border-color: #22c55e; }
-
-  /* ── Analysis panel ── */
+  .send-help::backdrop { background: #02081066; }
+  .send-help code { display: block; margin: 10px 0; color: var(--accent); }
+  .hijack-input-field::placeholder { color: var(--muted); }
+  .mobile-keys { flex-wrap: wrap; gap: 4px; }
+  .mkey { font-family: var(--mono); min-width: 34px; flex: auto; }
   .hijack-analysis {
-    border-top: 1px solid #1e2530;
+    border-top: 1px solid var(--line);
     flex-shrink: 0;
-    max-height: 130px;
-    overflow-y: auto;
-    background: #0d1117;
+    max-height: min(160px, 30%);
+    overflow: auto;
+    color: var(--muted);
+    scrollbar-color: var(--line) transparent;
   }
   .hijack-analysis summary {
-    padding: 4px 10px;
-    font-size: 11px;
-    color: #4a6080;
+    padding: 6px 10px;
+    font-weight: 550;
     cursor: pointer;
-    user-select: none;
-    background: #141920;
-    border-bottom: 1px solid #1e2530;
-    list-style: none;
+    background: var(--panel);
+    outline-offset: -3px;
   }
-  .hijack-analysis summary::-webkit-details-marker { display: none; }
-  .hijack-analysis summary::before { content: '▶ '; font-size: 9px; }
-  .hijack-analysis[open] summary::before { content: '▼ '; font-size: 9px; }
-  .hijack-analysis summary:hover { color: #8899aa; }
+  .hijack-analysis summary:hover { color: var(--text); }
   .hijack-analysis pre {
     margin: 0;
     padding: 8px 12px;
-    font-size: 12px;
-    color: #99aabb;
+    font: 12px/1.5 var(--mono);
     white-space: pre-wrap;
-    word-break: break-all;
-    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    overflow-wrap: anywhere;
   }
-
-  /* ── Scrollbar ── */
-  .hijack-analysis::-webkit-scrollbar { width: 5px; }
-  .hijack-analysis::-webkit-scrollbar-track { background: transparent; }
-  .hijack-analysis::-webkit-scrollbar-thumb { background: #2a3040; border-radius: 3px; }
-
-  .hijack-terminal::-webkit-scrollbar { width: 4px; }
-  .hijack-terminal::-webkit-scrollbar-track { background: transparent; }
-  .hijack-terminal::-webkit-scrollbar-thumb { background: rgba(100,120,150,0.3); border-radius: 2px; }
-
-  /* ── Mobile key toolbar ── */
-  .mobile-keys {
-    display: none;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 5px 8px;
-    background: #141920;
-    border-top: 1px solid #1e2530;
-    flex-shrink: 0;
+  @media (max-width: 520px) {
+    .hijack-controls { margin-left: 0; }
+    .hbtn { padding-inline: 5px; flex: auto; }
+    .mkey { padding-inline: 3px; min-width: 28px; }
   }
-  .mobile-keys.visible { display: flex; }
-  .mkey {
-    padding: 4px 9px;
-    border-radius: 4px;
-    border: 1px solid #2a3040;
-    background: #1e2530;
-    color: #ccd6e8;
-    font-family: 'Fira Code', 'Cascadia Code', monospace;
-    font-size: 11px;
-    cursor: pointer;
-    white-space: nowrap;
-    line-height: 1.4;
-    transition: background 0.1s, border-color 0.1s;
-    -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
+  @media (pointer: coarse) {
+    .hbtn, .mkey, .hijack-input-send { min-height: 38px; }
+    .hijack-input-field { font-size: 16px; }
   }
-  .mkey:hover { background: #253040; border-color: #3a4555; color: #fff; }
-  .mkey:active { background: #22c55e22; border-color: #22c55e66; }
 `;
 
 type ValidatedHelloFrame = {
@@ -371,7 +285,7 @@ export class UtermSessionElement extends LitElement {
   @state() private _statusText = "Connecting…";
   @state() private _mobileKeysVisible = false;
   @state() private _promptId = "";
-  @state() private _analysisText = "(no analysis)";
+  @state() private _analysisText = "";
   @state() private _analysisOpen = false;
   @state() private _pendingApproval: { id: string; command: string; expiresAt: number } | null = null;
   @state() private _connected = false;
@@ -571,9 +485,9 @@ export class UtermSessionElement extends LitElement {
     const term = new terminalCtor({
       convertEol: false,
       cursorBlink: true,
-      fontFamily: "'Fira Code', 'Cascadia Code', 'Consolas', monospace",
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: { background: "#0b0f14" },
+      theme: { background: "#091219", foreground: "#eef6f4", cursor: "#86efc1", selectionBackground: "#304653" },
       allowTransparency: true,
       scrollback: 10000,
       scrollOnUserInput: true,
@@ -864,9 +778,9 @@ export class UtermSessionElement extends LitElement {
         this._handlers.setStatus("warn", "Waking…");
       }
     } else if (state.hijackedByMe) {
-      this._handlers.setStatus("live", "Hijacked (you)");
+      this._handlers.setStatus("live", "You have control");
     } else if (state.hijacked) {
-      this._handlers.setStatus("warn", "Hijacked (other)");
+      this._handlers.setStatus("warn", "Someone else has control");
     } else if (state.inputMode === "open") {
       this._handlers.setStatus("live", "Connected (shared)");
     } else {
@@ -995,7 +909,7 @@ export class UtermSessionElement extends LitElement {
   }
 
   private _onInputKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       this._sendInput();
     }
@@ -1027,9 +941,9 @@ export class UtermSessionElement extends LitElement {
       ${
         chrome
           ? html`
-      <div class="hijack-toolbar">
-        <span class="hijack-title">${title}</span>
-        <span class="hijack-status">
+      <div class="hijack-toolbar" role="group" aria-label="Session controls">
+        <span class="hijack-title" title=${title}>${title}</span>
+        <span class="hijack-status ${this._statusLevel}" role="status">
           <span class="hijack-status-dot ${this._statusLevel}" id="dot"></span>
           <span id="statustext">${this._statusText}</span>
         </span>
@@ -1037,7 +951,7 @@ export class UtermSessionElement extends LitElement {
           <button class="hbtn primary" id="hijack"
             .disabled=${!connected || hideHijack || state.hijacked || !state.workerOnline}
             style=${hideHijack ? "display: none" : ""}
-            @click=${this._doHijack} title="Take exclusive control">Hijack</button>
+            @click=${this._doHijack} title="Take exclusive control">Take control</button>
           <button class="hbtn" id="step"
             .disabled=${!connected || hideHijack || !state.hijackedByMe || !state.hijackStepSupported}
             style=${hideHijack ? "display: none" : ""}
@@ -1045,15 +959,17 @@ export class UtermSessionElement extends LitElement {
           <button class="hbtn danger" id="release"
             .disabled=${!connected || hideHijack || !state.hijackedByMe}
             style=${hideHijack ? "display: none" : ""}
-            @click=${this._doRelease} title="Release hijack control">Release</button>
+            @click=${this._doRelease} title="Release exclusive control">Release</button>
           <button class="hbtn" id="resync"
             .disabled=${!connected || !state.workerOnline}
             @click=${this._doResync} title="Request full screen snapshot">⟳ Resync</button>
-          <button class="hbtn" id="analyze"
+          <button class="hbtn" id="analyze" ?hidden=${hideHijack || !this._resolvedConfig.showAnalysis}
             .disabled=${!connected || hideHijack || !state.hijackedByMe}
             @click=${this._doAnalyze} title="AI-readable screen description">Analyze</button>
           <button class="hbtn" id="kbdtoggle"
-            @click=${() => (this._mobileKeysVisible = !this._mobileKeysVisible)} title="Toggle mobile key toolbar">⌨</button>
+            ?hidden=${!this._resolvedConfig.mobileKeys || !canInput || !connected}
+            aria-expanded=${String(this._mobileKeysVisible)} aria-controls="mobilekeys"
+            @click=${() => (this._mobileKeysVisible = !this._mobileKeysVisible)} title="Toggle mobile key toolbar">Keys</button>
         </div>
         <span class="hijack-prompt" id="prompt" title="Current prompt ID">${this._promptId ? `prompt: ${this._promptId}` : ""}</span>
       </div>`
@@ -1064,11 +980,17 @@ export class UtermSessionElement extends LitElement {
         chrome
           ? html`
       <div class="hijack-input-row ${connected && canInput && this._resolvedConfig.showInput ? "visible" : ""}" id="inputrow">
-        <input class="hijack-input-field" id="inputfield"
-          placeholder=${`Send keys… (Enter to send; ${SEND_KEYS_HELP})`}
+        <input class="hijack-input-field" id="inputfield" aria-label="Send keystrokes" autocapitalize="off" autocorrect="off"
+          placeholder="Type keys to send" aria-describedby="sendhelp"
           title=${`Escapes: ${SEND_KEYS_HELP}. Anything else is sent as typed.`}
           autocomplete="off" spellcheck="false"
           @keydown=${this._onInputKeydown}>
+        <button class="hbtn" type="button" popovertarget="sendhelp" aria-label="Special key reference">?</button>
+        <div id="sendhelp" class="send-help" popover>
+          Send types the text exactly as entered. Add <strong>&#92;r</strong> to press Return in the terminal.
+          <code>${SEND_KEYS_HELP}</code>
+          <button type="button" class="hbtn" popovertarget="sendhelp" popovertargetaction="hide">Done</button>
+        </div>
         <button class="hijack-input-send" id="inputsend" @click=${this._sendInput}>Send</button>
       </div>`
           : ""
@@ -1076,7 +998,7 @@ export class UtermSessionElement extends LitElement {
       ${
         chrome && this._resolvedConfig.mobileKeys
           ? html`
-        <div class="mobile-keys ${connected && canInput && this._mobileKeysVisible ? "visible" : ""}" id="mobilekeys">
+        <div class="mobile-keys ${connected && canInput && this._mobileKeysVisible ? "visible" : ""}" id="mobilekeys" role="group" aria-label="Special keys">
           ${MOBILE_KEYS.map((k) => html`<button class="mkey" @click=${() => this._sendMkey(k.data)}>${k.label}</button>`)}
         </div>
       `
@@ -1085,7 +1007,7 @@ export class UtermSessionElement extends LitElement {
       ${
         chrome && this._resolvedConfig.showAnalysis
           ? html`
-        <details class="hijack-analysis" id="analysis" ?open=${this._analysisOpen} @toggle=${(e: Event) => (this._analysisOpen = (e.target as HTMLDetailsElement).open)}>
+        <details class="hijack-analysis" id="analysis" ?hidden=${!this._analysisText && !this._analysisOpen} ?open=${this._analysisOpen} @toggle=${(e: Event) => (this._analysisOpen = (e.target as HTMLDetailsElement).open)}>
           <summary>Analysis</summary>
           <pre id="analysistext">${this._analysisText}</pre>
         </details>

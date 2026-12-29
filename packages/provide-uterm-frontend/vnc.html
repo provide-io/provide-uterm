@@ -2,64 +2,35 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>provide-uterm · VNC</title>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600;700&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>uTerm · Remote desktop</title>
+  <link rel="stylesheet" href="static/uterm-ui.css">
   <link rel="stylesheet" href="static/vnc-page.css">
 </head>
 <body>
-  <div class="page">
-    <aside class="panel sidebar">
-      <div>
-        <div class="brand-row">
-          <div class="brand-mark" aria-hidden="true"></div>
-          <div>
-            <div class="eyebrow">provide-uterm</div>
-            <h1>Graphical console</h1>
-          </div>
-        </div>
-      </div>
-      <p class="lede">
-        First-party desktop session — same product chrome as the terminal
-        hijack console, with a real RFB client over the human VNC relay.
-      </p>
-
-      <div class="control-group">
-        <div class="label">Session status</div>
-        <div id="vnc-status" class="status-chip" data-state="idle">Ready</div>
-        <div class="meta" id="vnc-detail">
-          Waiting for <code>worker_id</code>, <code>hijack_id</code>, and
-          <code>target_id</code>.
-        </div>
-      </div>
-
-      <div class="control-group">
-        <div class="label">Controls</div>
-        <div class="btn-row">
-          <button type="button" id="vnc-connect" class="primary">Connect</button>
-          <button type="button" id="vnc-disconnect" class="danger" disabled>Disconnect</button>
-        </div>
-      </div>
-
-      <div class="control-group">
-        <div class="label">Session params</div>
-        <ul class="param-list">
-          <li><code>worker_id</code> <span>session / worker</span></li>
-          <li><code>hijack_id</code> <span>REST lease</span></li>
-          <li><code>target_id</code> <span>graphical target</span></li>
-          <li><code>view_only</code> <span>block inject when set</span></li>
-        </ul>
-      </div>
-    </aside>
-
-    <main class="panel widget-panel">
-      <div class="viewport-chrome">
-        <div class="title">Remote desktop</div>
-        <div class="dims" id="vnc-dims">—</div>
-      </div>
-      <div id="vnc-screen" class="vnc-screen" aria-label="Remote desktop"></div>
-    </main>
-  </div>
+  <header>
+    <h1>Remote desktop</h1>
+    <span id="vnc-status" role="status" data-state="idle">Waiting for a session</span>
+    <div class="controls">
+      <button type="button" id="vnc-connect">Connect</button>
+      <button type="button" id="vnc-disconnect" disabled>Disconnect</button>
+    </div>
+  </header>
+  <main>
+    <div id="vnc-screen" class="vnc-screen" aria-label="Remote desktop"></div>
+    <section class="handoff">
+      <h2>Open a desktop session</h2>
+      <p>Use the VNC link from your active session. It tells uTerm which desktop to open and what you can control.</p>
+      <details>
+        <summary>What does the link need?</summary>
+        <p>Include the session (<code>worker_id</code>), active lease (<code>hijack_id</code>) and desktop (<code>target_id</code>).</p>
+      </details>
+    </section>
+  </main>
+  <footer>
+    <span id="vnc-detail"></span>
+    <span id="vnc-dims">—</span>
+  </footer>
   <script type="module" src="src/vnc-page.ts"></script>
 </body>
 </html>

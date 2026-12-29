@@ -38,8 +38,8 @@ export function ReplayPage({ bootstrap }: ReplayPageProps) {
           { label: "Replay" },
         ]}
         right={
-          <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
-            {entries.length} events
+          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+            {entries.length} {entries.length === 1 ? "event" : "events"}
           </span>
         }
       />

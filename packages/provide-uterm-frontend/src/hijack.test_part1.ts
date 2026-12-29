@@ -692,8 +692,9 @@ describe("button clicks", () => {
     const toggleBtn = q(container, "kbdtoggle") as HTMLButtonElement;
     toggleBtn.click(); // show
     const mkRow = q(container, "mobilekeys");
-    // visibility depends on connected+canInput+mobileKeysVisible — just check no throw
-    expect(mkRow).toBeTruthy();
+    flushLit(container);
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(mkRow?.classList.contains("visible")).toBe(true);
   });
 
   it("mobile key buttons send input when hijackedByMe", () => {
@@ -734,6 +735,9 @@ describe("text input field", () => {
     sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "hello";
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }));
+    expect(field.value).toBe("hello");
+    expect(getWs().sent).not.toContain("hello");
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(getWs().sent.some((f) => f === "hello")).toBe(true);
     expect(field.value).toBe(""); // cleared after send
@@ -761,13 +765,13 @@ describe("text input field", () => {
     expect(getWs().sent.some((f) => f.includes("\r\n\t\x1b"))).toBe(true);
   });
 
-  it("sends \\x1b as ESC rather than typing it, and says so in the box", () => {
+  it("sends \\x1b as ESC rather than typing it, and explains the escape in the field help", () => {
     const { container } = makeWidget();
     getWs().open();
     sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
     const field = q(container, "inputfield") as HTMLInputElement;
-    expect(field.placeholder).toContain("\\x1b");
-    expect(field.placeholder).toContain("\\xHH (00–7F)");
+    expect(q(container, "sendhelp")?.textContent).toContain("\\x1b");
+    expect(q(container, "sendhelp")?.textContent).toContain("\\xHH (00–7F)");
     expect(field.title).toContain("\\\\");
     field.value = "\\x1b[A\\\\";
     (q(container, "inputsend") as HTMLButtonElement).click();

@@ -82,7 +82,8 @@ describe("AppHeader", () => {
     const { container } = render(<AppHeader bootstrap={BOOTSTRAP} />);
     const header = container.querySelector("header");
     // Only the nav element, no right div
-    expect(header?.children).toHaveLength(1);
+    expect(header?.children).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "uTerm home" })).toHaveAttribute("href", "/app/");
   });
 
   it("renders the sole crumb as a span (not a link) when only Dashboard exists", () => {

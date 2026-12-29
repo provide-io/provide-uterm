@@ -91,8 +91,8 @@ describe("DeckMuxControlPanel", () => {
     vi.stubGlobal("innerWidth", 100);
     vi.stubGlobal("innerHeight", 100);
     frames.shift()?.(0);
-    expect(menu.style.left).toBe("-80px");
-    expect(menu.style.top).toBe("-50px");
+    expect(menu.style.left).toBe("8px");
+    expect(menu.style.top).toBe("12px");
     expect(menu.actions).toHaveLength(1);
     menu.actions[0]?.onClick();
     expect(action).toHaveBeenCalledOnce();
@@ -213,5 +213,57 @@ describe("DeckMuxPresenceBar", () => {
     bar.removeUser("missing");
     expect(element.users).toEqual([]);
     bar.destroy();
+  });
+});
+
+describe("DeckMux keyboard interaction", () => {
+  it("keeps identities stable and announces who has control", async () => {
+    const bar = new DeckMuxPresenceBar(container, config);
+    bar.setLocalUser("u1");
+    bar.addUser(user);
+    bar.addUser({ ...user, userId: "u2", name: "Mina", initials: "MI" });
+    bar.setOwner("u1");
+    const el = container.querySelector("uterm-presence-bar") as PresenceBar;
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    const alice = bar.getAvatarElement("u1")!;
+    const mina = bar.getAvatarElement("u2")!;
+    expect(alice.tagName).toBe("BUTTON");
+    expect(alice.getAttribute("aria-label")).toContain("Alice Smith, you, operator, current turn");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Your turn");
+    alice.focus();
+    const press = (key: string) => root.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    press("ArrowLeft");
+    expect(root.activeElement).toBe(mina);
+    press("ArrowRight");
+    expect(root.activeElement).toBe(alice);
+    press("End");
+    expect(root.activeElement).toBe(mina);
+    press("Home");
+    expect(root.activeElement).toBe(alice);
+    bar.setOwner("u2");
+    bar.removeUser("u1");
+    await el.updateComplete;
+    expect(bar.getAvatarElement("u2")).toBe(mina);
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Turn · Mina");
+    bar.destroy();
+  });
+
+  it("opens actions in focus and restores the avatar on Escape", async () => {
+    const panel = new DeckMuxControlPanel(container);
+    const avatar = document.createElement("button");
+    container.appendChild(avatar);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    panel.showContextMenu("u1", user, { x: 10, y: 12 }, [{ icon: "", label: "Jump", onClick: vi.fn() }], avatar);
+    const menu = container.querySelector("uterm-context-menu") as ContextMenu;
+    await menu.updateComplete;
+    frames.shift()?.(0);
+    const button = menu.shadowRoot!.querySelector("button")!;
+    expect(menu.shadowRoot!.activeElement).toBe(button);
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    expect(menu.isConnected).toBe(false);
+    expect(document.activeElement).toBe(avatar);
+    panel.destroy();
   });
 });

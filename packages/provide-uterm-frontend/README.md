@@ -24,6 +24,22 @@ requires a configured desktop and a backend that supports it.
 | VNC console | `/_terminal/vnc.html` | noVNC browser client via the VNC relay |
 | Panels | `/_terminal/panels.html` | Arrange terminal and VNC views, share locations and replay visible output |
 
+## Who can type?
+
+In a shared session, select your initials in the operator view to take, request
+or release a turn when the server offers that option. The turn marker tells
+teammates who plans to type. Other participants still have their usual access.
+Select a teammate and **Jump to view** to find their position in the output.
+
+In exclusive mode, **Take control** gives one authorized operator the keyboard.
+Other windows show **Someone else has control**. Select **Release** when you're
+done so another operator can take over.
+
+The standalone terminal shows the session name, connection and fitted size
+(columns × rows). The gear opens appearance settings. Press Escape or **Done**
+to return to the settings button. In Panels, look for the gear in each pane’s
+title bar.
+
 ## Review a session together
 
 Open `/_terminal/panels.html?term=build&fill=terminal` on your server, replacing
@@ -33,7 +49,7 @@ to rotate through several terminals as you split. For VNC, start with a configur
 a desktop lease as private.
 
 1. **Find the source.** Matching codes and colors identify views of the same source.
-   Pane numbers identify individual views. Select **+ label** to name a view.
+   On wider screens, pane numbers identify individual views. Select **+ label** to name a view.
    Use the focus button to enlarge one pane, **Tour** to cycle, and Escape to return.
 2. **Share a location.** When participant presence is available, scroll to a line
    and select **Share view**. A second participant can **Jump** once or **Follow**

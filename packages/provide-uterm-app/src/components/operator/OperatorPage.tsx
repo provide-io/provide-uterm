@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { AppBootstrap } from "../../api/types";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useTerminalStore } from "../../stores/terminalStore";
+import { TerminalStatus } from "../common/TerminalStatus";
 import { StatusBadge } from "../common/StatusBadge";
 import { AppHeader } from "../layout/AppHeader";
 import { PageShell } from "../layout/PageShell";
@@ -23,6 +24,7 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
   if (!sessionId) throw new Error("operator bootstrap missing session_id");
 
   const { summary, loading, error, load } = useSessionStore();
+  const [controlsOpen, setControlsOpen] = useState(false);
   const termError = useTerminalStore((s) => s.error);
 
   useEffect(() => {
@@ -42,7 +44,15 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
               </StatusBadge>
             )}
             {summary?.recordingEnabled && <StatusBadge tone="warning">recording</StatusBadge>}
-            {summary?.connected && <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>connected</span>}
+            <button
+              className={styles.toggle}
+              type="button"
+              aria-expanded={controlsOpen}
+              aria-controls="operator-controls"
+              onClick={() => setControlsOpen((open) => !open)}
+            >
+              Controls
+            </button>
           </>
         }
       />
@@ -51,7 +61,7 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
       {termError && <div className={styles.error}>{termError}</div>}
 
       <div className={styles.layout}>
-        <div className={styles.sidebar}>
+        <div id="operator-controls" className={styles.sidebar} data-open={controlsOpen}>
           <OperatorSidebar sessionId={sessionId} bootstrap={bootstrap} />
         </div>
         <div className={styles.main}>
@@ -59,36 +69,10 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
             <HijackHost sessionId={sessionId} surface="operator" />
           </div>
           <div className={styles.statusBar}>
-            <TerminalStatusDot />
+            <TerminalStatus />
           </div>
         </div>
       </div>
     </PageShell>
-  );
-}
-
-function TerminalStatusDot() {
-  const mounted = useTerminalStore((s) => s.mounted);
-  const cols = useTerminalStore((s) => s.cols);
-  const rows = useTerminalStore((s) => s.rows);
-  return (
-    <>
-      <div
-        className="status-dot"
-        style={{
-          background: mounted ? "var(--success)" : "var(--text-tertiary)",
-          boxShadow: mounted ? "0 0 4px var(--success)" : undefined,
-        }}
-      />
-      <span>{mounted ? "Connected" : "Disconnected"}</span>
-      {cols > 0 && rows > 0 && (
-        <>
-          <span>·</span>
-          <span style={{ fontFamily: "var(--font-mono)" }}>
-            {rows}×{cols}
-          </span>
-        </>
-      )}
-    </>
   );
 }

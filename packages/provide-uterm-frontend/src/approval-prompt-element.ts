@@ -20,142 +20,77 @@ export class ApprovalPromptElement extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      color: var(--ut-text, #eef6f4);
+      font: 14px/1.5 var(--ut-ui, system-ui, sans-serif);
     }
-    :host([hidden]) {
-      display: none;
-    }
-    
+    :host([hidden]) { display: none; }
+    * { box-sizing: border-box; }
     .hijack-approval-modal {
       position: absolute;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(2px);
+      inset: 0;
+      background: rgb(0 0 0 / 70%);
       display: flex;
-      align-items: center;
-      justify-content: center;
+      overflow: auto;
+      padding: 12px;
       z-index: 1000;
-      padding: 20px;
     }
-
     .hijack-approval-card {
-      background: #1a1f26;
-      border: 1px solid #ffab40;
+      margin: auto;
+      width: min(450px, 100%);
+      min-width: 0;
+      padding: 18px;
+      background: var(--ut-panel, #101e27);
+      border: 1px solid var(--ut-line, #304653);
+      border-top: 3px solid var(--ut-warn, #ffca78);
       border-radius: 8px;
-      padding: 24px;
-      max-width: 450px;
-      width: 100%;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 15px rgba(255, 171, 64, 0.15);
-      animation: hijack-fade-in 0.2s ease-out;
     }
-
-    @keyframes hijack-fade-in {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
     .hijack-approval-title {
-      color: #ffab40;
-      font-weight: bold;
-      font-size: 15px;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      color: var(--ut-warn, #ffca78);
+      font-size: 17px;
+      font-weight: 650;
+      margin-bottom: 6px;
     }
-
-    .hijack-approval-body {
-      font-size: 13px;
-      color: #ccd6e8;
-      line-height: 1.5;
-    }
-
     .hijack-approval-command {
-      background: #0d1117;
-      border: 1px solid #2d333b;
-      border-radius: 4px;
+      background: var(--ut-bg, #091219);
+      border: 1px solid var(--ut-line, #304653);
+      border-radius: 5px;
       padding: 10px;
-      margin: 15px 0;
-      font-family: "Fira Code", monospace;
-      font-size: 12px;
-      color: #fff;
-      word-break: break-all;
+      margin: 12px 0;
+      font: 13px/1.5 var(--ut-mono, monospace);
+      overflow-wrap: anywhere;
       white-space: pre-wrap;
     }
-
     .hijack-approval-timer {
-      font-size: 12px;
-      color: #8b949e;
-      margin-top: 10px;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      color: var(--ut-muted, #adc2ca);
     }
-
-    .hijack-approval-timer span {
-      color: #ffab40;
-      font-weight: bold;
-    }
-
-    .hijack-approval-actions {
-      display: flex;
-      gap: 12px;
-      margin-top: 20px;
-    }
-
+    .hijack-approval-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
     .hijack-btn {
-      flex: 1;
-      padding: 8px;
-      border-radius: 4px;
-      font-weight: bold;
+      flex: auto;
+      padding: 9px;
+      border-radius: 5px;
+      font: inherit;
+      font-weight: 600;
       cursor: pointer;
-      border: 1px solid transparent;
-      transition: all 0.1s;
+      background: var(--ut-raised, #182b36);
+      border: 1px solid var(--ut-line, #304653);
     }
-
-    .hijack-btn-approve {
-      background: #238636;
-      color: #fff;
-    }
-    .hijack-btn-approve:hover:not(:disabled) { background: #2ea043; }
-    .hijack-btn-reject {
-      background: #da3633;
-      color: #fff;
-    }
-    .hijack-btn-reject:hover:not(:disabled) { background: #f85149; }
-    .hijack-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
+    .hijack-btn-approve { color: var(--ut-accent, #86efc1); }
+    .hijack-btn-reject { color: var(--ut-error, #ff9791); }
+    .hijack-btn:hover { border-color: currentColor; }
+    .hijack-btn:focus-visible { outline: 2px solid var(--ut-info, #8acaff); outline-offset: 2px; }
     .hijack-approval-statusbar {
       position: absolute;
       bottom: 0; left: 0; right: 0;
-      background: #ffab40;
-      color: #000;
-      padding: 6px 15px;
-      font-size: 12px;
-      font-weight: bold;
+      background: var(--ut-panel, #101e27);
+      color: var(--ut-warn, #ffca78);
+      border-top: 1px solid currentColor;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
       z-index: 900;
-      display: flex;
-      align-items: center;
-      box-shadow: 0 -2px 10px rgba(0,0,0,0.3);
-      animation: hijack-slide-up 0.2s ease-out;
-    }
-
-    @keyframes hijack-slide-up {
-      from { transform: translateY(100%); }
-      to { transform: translateY(0); }
-    }
-
-    .hijack-approval-status {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      width: 100%;
-    }
-
-    .hijack-approval-spinner {
-      animation: hijack-spin 2s linear infinite;
-      display: inline-block;
-    }
-
-    @keyframes hijack-spin {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
     }
   `;
 
@@ -219,13 +154,13 @@ export class ApprovalPromptElement extends LitElement {
     if (this.mode === "modal") {
       return html`
         <div class="hijack-approval-modal">
-          <div class="hijack-approval-card">
-            <div class="hijack-approval-title">⚠️ APPROVAL REQUIRED</div>
+          <div class="hijack-approval-card" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-command">
+            <div class="hijack-approval-title" id="approval-title">Command awaiting approval</div>
             <div class="hijack-approval-body">
-              Your command is being held for administrative review.
-              <div class="hijack-approval-command">${this.pendingApproval.command}</div>
+              ${this.isAdmin ? "Review this command before allowing it to run." : "An administrator must approve this command before it can run."}
+              <div class="hijack-approval-command" id="approval-command">${this.pendingApproval.command}</div>
               <div class="hijack-approval-timer">
-                Expires in <span id="h-${this.uid}-approval-timer">${this._remainingSeconds}</span>s...
+                Expires in <span id="h-${this.uid}-approval-timer">${this._remainingSeconds}</span>s
               </div>
             </div>
             ${this.isAdmin
@@ -256,8 +191,7 @@ export class ApprovalPromptElement extends LitElement {
     return html`
       <div class="hijack-approval-statusbar">
         <div class="hijack-approval-status">
-          <span class="hijack-approval-spinner">⏳</span>
-          PAUSED: Command pending approval (<span id="h-${this.uid}-approval-timer">${this._remainingSeconds}</span>s)
+          <span role="status">Paused · Waiting for command approval</span> (<span id="h-${this.uid}-approval-timer">${this._remainingSeconds}</span>s)
         </div>
       </div>
     `;

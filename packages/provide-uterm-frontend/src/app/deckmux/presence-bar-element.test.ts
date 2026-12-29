@@ -19,7 +19,7 @@ describe("PresenceBar (uterm-presence-bar)", () => {
     el.remove();
   });
 
-  function getToggle(name: "Names" | "Cursors" | "Dims"): HTMLButtonElement {
+  function getToggle(name: "Names" | "Cursors" | "Sizes"): HTMLButtonElement {
     // Buttons are in Shadow DOM
     const buttons = el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".dm-toggle-btn");
     for (const btn of buttons) {
@@ -47,8 +47,8 @@ describe("PresenceBar (uterm-presence-bar)", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Dims toggle has aria-label and aria-pressed", () => {
-    const btn = getToggle("Dims");
+  it("Sizes toggle has aria-label and aria-pressed", () => {
+    const btn = getToggle("Sizes");
     expect(btn.getAttribute("aria-label")).toBe("Toggle participant viewport dimensions");
     expect(btn.getAttribute("aria-pressed")).toBe("true");
   });
@@ -82,11 +82,11 @@ describe("PresenceBar (uterm-presence-bar)", () => {
     expect(spy.mock.calls[0][0].detail).toBe(false);
   });
 
-  it("Dims toggle flips aria-pressed when clicked and dispatches event", async () => {
+  it("Sizes toggle flips aria-pressed when clicked and dispatches event", async () => {
     const spy = vi.fn();
     el.addEventListener("presence:toggle-ghost-box", spy);
 
-    const btn = getToggle("Dims");
+    const btn = getToggle("Sizes");
     btn.click();
     
     await el.updateComplete;
@@ -140,7 +140,7 @@ describe("PresenceBar (uterm-presence-bar)", () => {
     expect(u1Name.style.display).toBe("none"); // Because names are hidden by default
 
     const u1Dims = u1.querySelector(".dm-avatar-dims") as HTMLElement;
-    expect(u1Dims.textContent).toBe("24×80");
+    expect(u1Dims.textContent).toBe("80×24");
     expect(u1Dims.style.display).not.toBe("none");
 
     // Check Bob (not owner, typing, idle, no dims)

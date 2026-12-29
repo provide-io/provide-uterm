@@ -106,9 +106,9 @@ class TestFrontendV8Coverage:
         page.goto(f"{example_server}/hijack/hijack.html?worker=provide-shell", wait_until="domcontentloaded")
 
         expect(page.locator("#demo-session-status")).to_contain_text("provide-shell", timeout=5000)
-        expect(page.get_by_role("button", name="Hijack")).to_be_enabled(timeout=5000)
-        page.get_by_role("button", name="Hijack").click()
-        expect(page.locator("#statustext")).to_have_text("Hijacked (you)", timeout=5000)
+        expect(page.get_by_role("button", name="Take control")).to_be_enabled(timeout=5000)
+        page.get_by_role("button", name="Take control").click()
+        expect(page.locator("#statustext")).to_have_text("You have control", timeout=5000)
         page.locator("button[title='Toggle mobile key toolbar']").click()
         expect(page.locator(".mobile-keys")).to_be_visible(timeout=5000)
         page.locator("#inputfield").fill("/status")

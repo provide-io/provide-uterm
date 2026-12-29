@@ -57,6 +57,7 @@ export type StreamFrame = StreamDataFrame | StreamControlFrame;
 
 /** Minimal interface for xterm.js Terminal (loaded via CDN). */
 export interface XTerminal {
+  scrollToLine?(line: number): void;
   readonly cols: number;
   readonly rows: number;
   readonly options: { fontFamily: string };

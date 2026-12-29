@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppBootstrap, RecordingEntryView, SessionSummary } from "../api/types";
 import { useReplayStore } from "../stores/replayStore";
@@ -32,7 +32,7 @@ const entry: RecordingEntryView = { ts: 1, event: "read", payload: { data: "hell
 
 beforeEach(() => {
   useSessionStore.setState({ summary, loading: false, error: null, load: vi.fn() });
-  useTerminalStore.setState({ mounted: true, cols: 120, rows: 40, error: null });
+  useTerminalStore.setState({ mounted: true, connectionStatus: "connected", cols: 120, rows: 40, error: null });
   useReplayStore.setState({ entries: [entry], index: 0, loading: false, error: null, load: vi.fn() });
 });
 
@@ -41,7 +41,7 @@ describe("operational pages", () => {
     render(<SessionPage bootstrap={base} />);
     expect(useSessionStore.getState().load).toHaveBeenCalledWith("session-1");
     expect(screen.getByTestId("hijack-host")).toHaveTextContent("session-1:user");
-    expect(screen.getByText("40×120")).toBeInTheDocument();
+    expect(screen.getByText("120×40")).toBeInTheDocument();
     expect(screen.getByText("Shared")).toBeInTheDocument();
   });
 
@@ -53,10 +53,28 @@ describe("operational pages", () => {
     expect(screen.getAllByText("Connected").length).toBeGreaterThan(0);
   });
 
+  it("keeps the terminal mounted when toggling operator controls", () => {
+    render(<OperatorPage bootstrap={{ ...base, page_kind: "operator" }} />);
+    const terminal = screen.getByTestId("hijack-host");
+    const controls = screen.getByRole("button", { name: "Controls" });
+    expect(controls).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(controls);
+    expect(controls).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(controls);
+    expect(controls).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("hijack-host")).toBe(terminal);
+  });
+
+  it("distinguishes a mounted terminal from a connected session", () => {
+    useTerminalStore.setState({ connectionStatus: "disconnected" });
+    render(<SessionPage bootstrap={base} />);
+    expect(screen.getByText("Disconnected")).toBeInTheDocument();
+  });
+
   it("loads and renders replay details and event count", () => {
     render(<ReplayPage bootstrap={{ ...base, page_kind: "replay" }} />);
     expect(useReplayStore.getState().load).toHaveBeenCalledWith("session-1");
-    expect(screen.getByText("1 events")).toBeInTheDocument();
+    expect(screen.getByText("1 event")).toBeInTheDocument();
     expect(screen.getAllByText("hello", { exact: false })).toHaveLength(2);
     expect(screen.getByTestId("timeline")).toBeInTheDocument();
   });

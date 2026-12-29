@@ -212,7 +212,7 @@ export class VncConsolePage {
       this.disconnect();
     });
 
-    this.setStatus("idle", this.describeParams());
+    this.setStatus("idle", "Waiting for a session");
     // Auto-connect when all required ids are present (bookmarkable URL).
     if (params.workerId && params.hijackId && params.targetId) {
       void this.connect();
@@ -237,7 +237,7 @@ export class VncConsolePage {
   setStatus(state: VncStatusState, message: string): void {
     this.statusEl.dataset.state = state;
     this.statusEl.textContent = message;
-    this.detailEl.textContent = this.describeParams();
+    this.detailEl.textContent = `${this.params.viewOnly ? "View only" : "Interactive"} · ${this.params.workerId}`;
   }
 
   private setDims(text: string): void {

@@ -61,9 +61,9 @@ describe("replay workflow", () => {
 
   it("connects playback navigation, speed, filter, and limit controls to the store", () => {
     render(<PlaybackControls sessionId="session-1" />);
-    fireEvent.click(screen.getByRole("button", { name: ">" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next event" }));
     expect(useReplayStore.getState().index).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "|<" }));
+    fireEvent.click(screen.getByRole("button", { name: "First event" }));
     expect(useReplayStore.getState().index).toBe(0);
 
     const selects = screen.getAllByRole("combobox");
@@ -72,6 +72,20 @@ describe("replay workflow", () => {
     fireEvent.change(selects[2] as HTMLSelectElement, { target: { value: "25" } });
     expect(useReplayStore.getState()).toMatchObject({ speed: 2, filter: "read", limit: 25 });
     expect(useReplayStore.getState().load).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts over at the end and disables playback without events", () => {
+    const setPlaying = useReplayStore.getState().setPlaying;
+    const toggle = vi.fn();
+    useReplayStore.setState({ index: 1, setPlaying: toggle });
+    const view = render(<PlaybackControls sessionId="session-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(useReplayStore.getState().index).toBe(0);
+    expect(toggle).toHaveBeenCalledWith(true);
+    view.unmount();
+    useReplayStore.setState({ entries: [], setPlaying });
+    render(<PlaybackControls sessionId="session-1" />);
+    expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
   });
 
   it("draws event density and seeks by click position", () => {
@@ -86,6 +100,8 @@ describe("replay workflow", () => {
 
     const { container } = render(<TimelineCanvas />);
     expect(ctx.fillRect).toHaveBeenCalled();
+    // The final bar in a short recording sits at the end of the seek track.
+    expect(ctx.roundRect).toHaveBeenLastCalledWith(294, expect.any(Number), 2, expect.any(Number), 1);
     expect(ctx.fillText).toHaveBeenCalledWith("0:00:01.250", 4, 44);
     expect(ctx.fillText).toHaveBeenCalledWith("0:01:02.000", 296, 44);
     fireEvent.click(container.querySelector("canvas") as HTMLCanvasElement, { clientX: 300 });

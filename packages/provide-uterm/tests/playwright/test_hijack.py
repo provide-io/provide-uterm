@@ -57,7 +57,7 @@ from playwright.sync_api import Locator
 
 
 def _hijack_btn(page: Page) -> Locator:
-    return page.get_by_role("button", name="Hijack")
+    return page.get_by_role("button", name="Take control")
 
 
 def _step_btn(page: Page) -> Locator:
@@ -89,7 +89,7 @@ class TestWidgetInitialState:
         expect(_release_btn(page)).to_be_visible()
         expect(_resync_btn(page)).to_be_visible()
         expect(page.get_by_role("button", name="Analyze")).to_be_visible()
-        expect(page.locator("button[title='Toggle mobile key toolbar']")).to_be_visible()
+        expect(page.locator("#kbdtoggle")).to_be_hidden()
 
     def test_hijack_button_disabled_when_no_worker(self, page: Page, hijack_server: tuple[str, object]) -> None:
         """Hijack button must be disabled until a worker comes online."""
@@ -119,7 +119,7 @@ class TestWidgetInitialState:
         worker_id = f"mkeys-{_uid()}"
         _navigate(page, base_url, worker_id)
 
-        page.locator("button[title='Toggle mobile key toolbar']").click()
+        expect(page.locator("#kbdtoggle")).to_be_hidden()
         assert not page.locator(".mobile-keys").is_visible()
 
 
@@ -218,7 +218,7 @@ class TestHijackAcquireRelease:
             ctrl.stop()
 
     def test_status_hijacked_you_after_acquire(self, page: Page, hijack_server: tuple[str, object]) -> None:
-        """Status shows 'Hijacked (you)' after successful hijack acquire."""
+        """Status shows 'You have control' after successful hijack acquire."""
         base_url, _ = hijack_server
         worker_id = f"acq-status-{_uid()}"
         ctrl = WorkerController(base_url, worker_id).start()
@@ -227,8 +227,8 @@ class TestHijackAcquireRelease:
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
 
-            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
-            assert _status_text(page) == "Hijacked (you)"
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'You have control'")
+            assert _status_text(page) == "You have control"
         finally:
             ctrl.stop()
 
@@ -288,6 +288,10 @@ class TestInputSend:
             _hijack_btn(page).click()
             expect(_step_btn(page)).to_be_enabled(timeout=5000)
 
+            page.locator("#kbdtoggle").click()
+            expect(page.locator(".mobile-keys")).to_be_visible()
+            page.locator("#kbdtoggle").click()
+            expect(page.locator(".mobile-keys")).to_be_hidden()
             # .hijack-input-row must have class "visible"
             wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
         finally:
@@ -361,8 +365,8 @@ class TestHeartbeat:
             time.sleep(1.2)  # let heartbeat fire at least twice
 
             # Verify the hub still considers the session active (lease extended).
-            # Checked indirectly: browser status is still "Hijacked (you)".
-            assert _status_text(page) == "Hijacked (you)"
+            # Checked indirectly: browser status is still "You have control".
+            assert _status_text(page) == "You have control"
         finally:
             ctrl.stop()
 
@@ -376,7 +380,7 @@ class TestTwoBrowsers:
     def test_second_browser_sees_hijacked_other(
         self, page: Page, browser: object, hijack_server: tuple[str, object]
     ) -> None:
-        """A second browser connecting during an active hijack sees 'Hijacked (other)'."""
+        """A second browser connecting during an active hijack sees 'Someone else has control'."""
         base_url, _ = hijack_server
         worker_id = f"2br-{_uid()}"
         ctrl = WorkerController(base_url, worker_id).start()
@@ -385,7 +389,7 @@ class TestTwoBrowsers:
             _navigate(page, base_url, worker_id)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
-            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'You have control'")
 
             # Browser 2 opens in a new context
 
@@ -393,12 +397,12 @@ class TestTwoBrowsers:
             page2 = ctx2.new_page()
             try:
                 _navigate(page2, base_url, worker_id)
-                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
-                assert page2.locator("#statustext").text_content() == "Hijacked (other)", (
-                    "Second browser should see 'Hijacked (other)'"
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Someone else has control'")
+                assert page2.locator("#statustext").text_content() == "Someone else has control", (
+                    "Second browser should see 'Someone else has control'"
                 )
                 # Hijack button should be disabled for the second browser
-                expect(page2.get_by_role("button", name="Hijack")).to_be_disabled(timeout=2000)
+                expect(page2.get_by_role("button", name="Take control")).to_be_disabled(timeout=2000)
             finally:
                 page2.close()
                 ctx2.close()
@@ -422,13 +426,13 @@ class TestTwoBrowsers:
             page2 = ctx2.new_page()
             try:
                 _navigate(page2, base_url, worker_id)
-                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Someone else has control'")
 
                 # Browser 1 releases
                 _release_btn(page).click()
 
                 # Browser 2 should now be able to hijack
-                expect(page2.get_by_role("button", name="Hijack")).to_be_enabled(timeout=5000)
+                expect(page2.get_by_role("button", name="Take control")).to_be_enabled(timeout=5000)
             finally:
                 page2.close()
                 ctx2.close()
@@ -438,7 +442,7 @@ class TestTwoBrowsers:
     def test_second_browser_can_take_over_after_release(
         self, page: Page, browser: object, hijack_server: tuple[str, object]
     ) -> None:
-        """Browser 2 can hijack after browser 1 releases, and browser 1 updates to 'Hijacked (other)'."""
+        """Browser 2 can hijack after browser 1 releases, and browser 1 updates to 'Someone else has control'."""
         base_url, _ = hijack_server
         worker_id = f"2br-xfer-{_uid()}"
         ctrl = WorkerController(base_url, worker_id).start()
@@ -446,22 +450,22 @@ class TestTwoBrowsers:
             _navigate(page, base_url, worker_id)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
-            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
+            wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'You have control'")
 
             ctx2 = browser.new_context()  # type: ignore[attr-defined]
             page2 = ctx2.new_page()
             try:
                 _navigate(page2, base_url, worker_id)
-                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Someone else has control'")
 
                 _release_btn(page).click()
-                expect(page2.get_by_role("button", name="Hijack")).to_be_enabled(timeout=5000)
-                page2.get_by_role("button", name="Hijack").click()
+                expect(page2.get_by_role("button", name="Take control")).to_be_enabled(timeout=5000)
+                page2.get_by_role("button", name="Take control").click()
 
-                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (you)'")
-                wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Hijacked (other)'")
-                assert _status_text(page) == "Hijacked (other)"
-                assert page2.locator("#statustext").text_content() == "Hijacked (you)"
+                wait_for_state(page2, "window.__deepQuery('#statustext')?.textContent === 'You have control'")
+                wait_for_state(page, "window.__deepQuery('#statustext')?.textContent === 'Someone else has control'")
+                assert _status_text(page) == "Someone else has control"
+                assert page2.locator("#statustext").text_content() == "You have control"
             finally:
                 page2.close()
                 ctx2.close()

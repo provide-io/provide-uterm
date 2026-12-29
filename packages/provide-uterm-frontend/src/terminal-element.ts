@@ -36,6 +36,7 @@ interface XtermBuffer {
 }
 
 export interface XtermTerminal {
+  readonly cols?: number;
   readonly rows?: number;
   options: {
     fontSize: number;
@@ -59,7 +60,7 @@ interface XtermCtor {
 
 export interface FitAddonInstance {
   fit(): void;
-  proposeDimensions(): { cols: number } | undefined;
+  proposeDimensions(): { cols: number; rows?: number } | undefined;
 }
 
 interface FitAddonCtor {
@@ -145,12 +146,13 @@ export class TerminalElement extends LitElement {
   }
 
   private buildFrame(): import("lit").TemplateResult {
-    const title = (this.config.title || "Warp Agent Runtime Platform").toUpperCase();
-    const label = this.config.title || "Warp Agent Runtime Platform";
+    const title = (this.config.title || "uTerm").toUpperCase();
+    const label = this.config.title || "uTerm";
     return html`
       <div class="terminal-frame">
         <div class="frame-header">
-          <span class="frame-header-title">${title}</span>
+          <span class="frame-header-title">${label}</span>
+          <span class="frame-geometry" data-connection-info="1"></span>
           <div class="frame-status">
             <span class="status-dot" data-status-dot="1" role="status" aria-label="Connecting"></span>
             <span data-status-text="1">Connecting...</span>
@@ -193,7 +195,7 @@ export class TerminalElement extends LitElement {
         <div class="loading" id="loadingScreen-${this.uid}">
           <div>
             <div class="loading-spinner"></div>
-            Initializing Terminal Connection...
+            Starting terminal…
           </div>
         </div>
       </div>
@@ -203,7 +205,9 @@ export class TerminalElement extends LitElement {
   private applySettingsToUi(): void {
     this.querySelectorAll(".theme-btn").forEach((node) => {
       if (node instanceof HTMLElement) {
-        node.classList.toggle("active", node.dataset.theme === this.settings.theme);
+        const selected = node.dataset.theme === this.settings.theme;
+        node.classList.toggle("active", selected);
+        node.setAttribute("aria-pressed", String(selected));
       }
     });
     this.q<HTMLInputElement>("setCols").value = String(this.settings.cols);
@@ -226,11 +230,7 @@ export class TerminalElement extends LitElement {
     saveSettings(this.settings);
     if (this.term !== null) {
       this.term.options.fontSize = this.settings.fontSize;
-      this.term.options.theme = {
-        ...(this.term.options.theme || {}),
-        background: this.settings.termBg,
-        cursorAccent: this.settings.termBg,
-      };
+      this.term.options.theme = this.terminalColors();
     }
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
   }
@@ -239,10 +239,28 @@ export class TerminalElement extends LitElement {
     const overlay = this.q<HTMLElement>("settingsOverlay");
     const panel = this.q<HTMLElement>("settingsPanel");
     const gear = this.q<HTMLButtonElement>("gearBtn");
+    const done = this.q<HTMLButtonElement>("closeSettings");
     const togglePanel = (open: boolean): void => {
       panel.classList.toggle("open", open);
       overlay.classList.toggle("open", open);
+      gear.setAttribute("aria-expanded", String(open));
+      const trigger = this.closest(".pane")?.querySelector<HTMLButtonElement>(".pane-preferences") ?? gear;
+      trigger.setAttribute("aria-expanded", String(open));
+      (open ? done : trigger).focus();
     };
+    done.addEventListener("click", () => togglePanel(false));
+    panel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        togglePanel(false);
+      } else if (event.key === "Tab") {
+        const last = this.q<HTMLInputElement>("fxGlow");
+        if (event.target === (event.shiftKey ? done : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : done).focus();
+        }
+      }
+    });
     gear.addEventListener("click", () => togglePanel(!panel.classList.contains("open")));
     overlay.addEventListener("click", () => togglePanel(false));
 
@@ -336,10 +354,30 @@ export class TerminalElement extends LitElement {
     const proposed = this.fitAddon.proposeDimensions();
     if (!proposed || proposed.cols <= 0) return;
     // A split can shrink the type. Restore it as space returns on zoom or close.
-    const fitted = Math.floor((this.term.options.fontSize * proposed.cols) / minCols);
-    const size = Math.max(6, Math.min(this.settings.fontSize, fitted));
+    const scale = Math.min(proposed.cols / minCols, (proposed.rows ?? Infinity) / this.settings.rows);
+    const fitted = Math.floor(this.term.options.fontSize * scale);
+    const tiled = this.closest(".pane:not(.spotlight)") && !window.matchMedia?.("(max-width: 600px)").matches;
+    const size = Math.max(tiled ? 6 : 11, Math.min(this.settings.fontSize, fitted));
     if (size !== this.term.options.fontSize) this.term.options.fontSize = size;
     this.fitAddon.fit();
+    this.updateGeometry();
+  }
+
+  private terminalColors() {
+    const background = this.settings.termBg;
+    const rgb = Number.parseInt(background.slice(1), 16);
+    const channel = (shift: number) => {
+      const value = ((rgb >> shift) & 255) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const light = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) > 0.18;
+    return {
+      background,
+      foreground: light ? "#000000" : "#ffffff",
+      cursor: light ? "#07543f" : "#86efc1",
+      cursorAccent: background,
+      selectionBackground: light ? "#07543f44" : "#86efc144",
+    };
   }
 
   private createTerminal(): void {
@@ -354,15 +392,8 @@ export class TerminalElement extends LitElement {
     applyColors(this, this.settings.pageBg, this.settings.termBg);
 
     this.term = new window.Terminal({
-      theme: {
-        background: this.settings.termBg,
-        foreground: "#e2e8f0",
-        cursor: "#22c55e",
-        cursorAccent: this.settings.termBg,
-        selection: "rgba(34, 197, 94, 0.15)",
-        black: "#000000",
-      },
-      fontFamily: "'Fira Code', 'DejaVu Sans Mono', 'Consolas', monospace",
+      theme: this.terminalColors(),
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: this.settings.fontSize,
       fontWeight: "normal",
       letterSpacing: 0,
@@ -421,8 +452,12 @@ export class TerminalElement extends LitElement {
     this.querySelectorAll<HTMLElement>("[data-status-text='1']").forEach((text) => {
       text.textContent = statusText;
     });
+    this.updateGeometry();
+  }
+
+  private updateGeometry(): void {
     this.querySelectorAll<HTMLElement>("[data-connection-info='1']").forEach((info) => {
-      info.textContent = `${this.settings.cols}×${this.settings.rows}`;
+      info.textContent = `${this.term?.cols ?? this.settings.cols}×${this.term?.rows ?? this.settings.rows}`;
     });
   }
 

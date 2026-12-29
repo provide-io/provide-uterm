@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import type { AppBootstrap, SessionSummary } from "../../api/types";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useTerminalStore } from "../../stores/terminalStore";
+import { TerminalStatus } from "../common/TerminalStatus";
 import { StatusBadge } from "../common/StatusBadge";
 import { AppHeader } from "../layout/AppHeader";
 import { PageShell } from "../layout/PageShell";
@@ -17,39 +18,14 @@ export interface SessionPageProps {
   bootstrap: AppBootstrap;
 }
 
-function SessionMeta({ summary }: { summary: SessionSummary | null }) {
-  if (!summary) return null;
-  return (
-    <div className={styles.meta}>
-      Mode: {summary.inputMode} · {summary.connectorType} · {summary.lifecycleState}
-    </div>
-  );
-}
-
 function SessionStatusBar({ summary }: { summary: SessionSummary | null }) {
-  const mounted = useTerminalStore((s) => s.mounted);
-  const cols = useTerminalStore((s) => s.cols);
-  const rows = useTerminalStore((s) => s.rows);
   return (
     <div className={styles.statusBar}>
-      <div
-        className="status-dot"
-        style={{
-          background: mounted ? "var(--success)" : "var(--text-tertiary)",
-          boxShadow: mounted ? "0 0 4px var(--success)" : undefined,
-        }}
-      />
-      <span>{mounted ? "Connected" : "Disconnected"}</span>
-      {cols > 0 && rows > 0 && (
-        <>
-          <span>·</span>
-          <span style={{ fontFamily: "var(--font-mono)" }}>
-            {rows}×{cols}
-          </span>
-        </>
-      )}
+      <TerminalStatus />
       {summary && (
         <>
+          <span>·</span>
+          <span className="text-mono">{summary.connectorType.toUpperCase()}</span>
           <span>·</span>
           <span>{summary.inputMode === "open" ? "Shared" : "Exclusive"}</span>
         </>
@@ -86,8 +62,6 @@ export function SessionPage({ bootstrap }: SessionPageProps) {
       {loading && <div className={styles.loading}>Loading session…</div>}
       {error && <div className={styles.error}>{error}</div>}
       {termError && <div className={styles.error}>{termError}</div>}
-
-      <SessionMeta summary={summary} />
 
       <div className={styles.terminal}>
         <HijackHost sessionId={sessionId} surface="user" />

@@ -16,6 +16,7 @@ export function FilterInput({ value, onChange, placeholder = "Filter..." }: Filt
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
+      aria-label={placeholder}
       className="filter-input"
     />
   );

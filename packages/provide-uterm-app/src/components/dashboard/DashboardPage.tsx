@@ -27,7 +27,6 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
   const live = sessions.filter((s) => s.connected && s.lifecycleState === "running");
   const errors = sessions.filter((s) => s.lifecycleState === "error" || s.lastError !== null);
   const recording = sessions.filter((s) => s.recordingEnabled);
-  const healthy = errors.length === 0;
 
   return (
     <PageShell>
@@ -48,19 +47,7 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
       />
       <div className={styles.content}>
         <div className={styles.headerRow}>
-          <div className={styles.titleArea}>
-            <div className={styles.healthDot} data-healthy={healthy ? "" : undefined} />
-            <span className={styles.title}>Provide Terminal</span>
-            {!loading && (
-              <span style={{
-                fontSize: 12, padding: "3px 10px", borderRadius: "var(--radius-pill)",
-                background: healthy ? "var(--bg-success)" : "var(--bg-danger)",
-                color: healthy ? "var(--text-success)" : "var(--text-danger)",
-              }}>
-                {healthy ? "All systems healthy" : `${errors.length} error(s)`}
-              </span>
-            )}
-          </div>
+          <h1 className={styles.title}>Session overview</h1>
           <button type="button" onClick={() => void refresh()} disabled={loading}>
             {loading ? "Loading…" : "Refresh"}
           </button>
@@ -71,12 +58,12 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
         <div className={styles.metricGrid}>
           <MetricCard label="Sessions" value={sessions.length} />
           <MetricCard label="Live" value={live.length} color="var(--success)" />
-          <MetricCard label="Errors" value={errors.length} color="var(--danger)" />
+          <MetricCard label="Errors" value={errors.length} color={errors.length ? "var(--danger)" : undefined} />
           <MetricCard label="Recording" value={recording.length} />
         </div>
 
         <div className={styles.listHeader}>
-          <span style={{ fontSize: 14, fontWeight: 500 }}>Sessions</span>
+          <h2>Sessions</h2>
           <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>sorted by status</span>
           <div className="flex-spacer" />
           <FilterInput value={filter} onChange={setFilter} placeholder="Filter sessions..." />

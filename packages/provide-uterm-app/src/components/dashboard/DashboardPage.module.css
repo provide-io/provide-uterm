@@ -1,5 +1,8 @@
 .content {
-  padding: 1.25rem;
+  padding: clamp(16px, 3vw, 40px);
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
   flex: 1;
   overflow-y: auto;
   min-height: 0;
@@ -14,28 +17,15 @@
   flex-wrap: wrap;
 }
 
-.titleArea {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.healthDot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--danger);
-  flex-shrink: 0;
-}
-
-.healthDot[data-healthy] {
-  background: var(--success);
-}
-
 .title {
-  font-weight: 500;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: clamp(21px, 3vw, 28px);
+  letter-spacing: -0.03em;
+}
+
+.listHeader h2 {
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .error {
@@ -50,8 +40,16 @@
 .metricGrid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: 1px;
+  margin-bottom: 28px;
+  border: 1px solid var(--border-primary);
+  background: var(--border-primary);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.metricGrid > div {
+  border-radius: 0;
 }
 
 @media (max-width: 640px) {

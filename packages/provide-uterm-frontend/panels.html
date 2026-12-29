@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>uterm · Panels</title>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css" integrity="sha384-n2n7twoohnW+d3myBKaUgl7DSiwidw6MkQy9oesGzkPpMjejKRR3XlnD+5yCdtBD" crossorigin="anonymous">
   <!-- Terminal component styles (scoped under .provide-uterm): hides each pane's
        settings drawer by default and themes the embedded xterm. -->
@@ -16,15 +15,12 @@
     <header class="panels-topbar">
       <div class="brand-row">
         <div class="brand-mark" aria-hidden="true"></div>
-        <div>
-          <div class="eyebrow">uterm</div>
-          <h1>Nautilus panels</h1>
-        </div>
+        <h1>Panels</h1>
       </div>
       <div class="topbar-actions">
-        <span class="pane-count">panes <b id="panels-count">0</b></span>
+        <span class="pane-count"><b id="panels-count">0</b> panes</span>
         <button type="button" id="panels-nautilus" class="topbar-btn" title="Spiral a fresh VNC + terminal unit">
-          ◈ split (nautilus)
+          + Split layout
         </button>
       </div>
     </header>

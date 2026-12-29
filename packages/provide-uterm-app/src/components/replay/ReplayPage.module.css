@@ -7,7 +7,7 @@
 
 .controls {
   padding: 16px;
-  border-bottom: 0.5px solid var(--border-primary);
+  border-bottom: 1px solid var(--border-primary);
 }
 
 .controlBar {
@@ -26,8 +26,9 @@
 .legend {
   display: flex;
   gap: 12px;
+  flex-wrap: wrap;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 
@@ -41,8 +42,8 @@
 
 @media (max-width: 768px) {
   .splitPane {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
   .controlBar {
@@ -55,13 +56,13 @@
   padding: 16px;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: #22c55e;
+  color: var(--text-primary);
   line-height: 1.6;
   overflow: auto;
 }
 
 .detailPane {
-  border-left: 0.5px solid var(--border-primary);
+  border-left: 1px solid var(--border-primary);
   display: flex;
   flex-direction: column;
   background: var(--bg-secondary);
@@ -69,8 +70,10 @@
 
 @media (max-width: 768px) {
   .detailPane {
+    max-height: 30dvh;
+    overflow-y: auto;
     border-left: none;
-    border-top: 0.5px solid var(--border-primary);
+    border-top: 1px solid var(--border-primary);
   }
 }
 

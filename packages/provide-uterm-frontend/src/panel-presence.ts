@@ -69,7 +69,15 @@ export class PanelPresence {
     this.overlay.ownerId = this.owner || null;
     const lead = this.users.get(this.owner);
     this.label.hidden = !users.length;
-    this.label.textContent = lead ? `Turn · ${lead.name}` : users.map(user => user.name).join(", ");
+    this.label.replaceChildren();
+    if (lead) this.label.append("Turn · ");
+    (lead ? [lead] : users).forEach((user, index) => {
+      if (index) this.label.append(", ");
+      const name = document.createElement("bdi");
+      name.style.setProperty("--participant", user.color);
+      name.textContent = user.name;
+      this.label.append(name);
+    });
     this.label.title = users.map(user => user.name + (user === lead ? " (current turn)" : "")).join(", ");
     this.label.style.setProperty("--participant", lead?.color ?? "#91a7bd");
   }

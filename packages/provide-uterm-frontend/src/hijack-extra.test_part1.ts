@@ -175,13 +175,13 @@ describe("hijack.ts additional branch coverage - activity flash timer", () => {
 });
 
 describe("hijack.ts additional branch coverage", () => {
-  it("shows 'Hijacked (other)' when hijacked but not by me", () => {
+  it("shows 'Someone else has control' when hijacked but not by me", () => {
     const { container } = makeWidget();
     getWs().open();
     // Connected, hijacked by someone else (not me)
     sendMessage({ type: "hello", worker_online: true, can_hijack: true });
     sendMessage({ type: "hijack_state", hijacked: true, owner: "someone-else", input_mode: "hijack" });
-    expect(q(container, "statustext")?.textContent).toBe("Hijacked (other)");
+    expect(q(container, "statustext")?.textContent).toBe("Someone else has control");
   });
 
   it("step button with rest control calls _restHijack('step') after acquiring", async () => {

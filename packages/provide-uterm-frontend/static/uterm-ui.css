@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+:root {
+  --ut-bg: #091219;
+  --ut-panel: #101e27;
+  --ut-raised: #182b36;
+  --ut-line: #304653;
+  --ut-text: #eef6f4;
+  --ut-muted: #adc2ca;
+  --ut-accent: #86efc1;
+  --ut-on-accent: #082219;
+  --ut-warn: #ffca78;
+  --ut-error: #ff9791;
+  --ut-info: #8acaff;
+  --ut-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ut-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --ut-logo: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2240%22%20height%3D%2234%22%20viewBox%3D%220%200%2040%2034%22%3E%0A%20%20%3Ctitle%3Euterm%20%C2%B7%20two%20shells%20in%20one%20terminal%3C/title%3E%0A%20%20%3Crect%20x%3D%221.25%22%20y%3D%222.25%22%20width%3D%2237.5%22%20height%3D%2229.5%22%20rx%3D%224%22%20fill%3D%22%23071310%22%20stroke%3D%22%2386efc1%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%3Cpath%20fill%3D%22%2386efc1%22%20d%3D%22M1%2010V6q0-5%205-5h28q5%200%205%205v4H21v21h-2V10Z%22/%3E%0A%20%20%3Cg%20fill%3D%22%23071310%22%3E%0A%20%20%20%20%3Ccircle%20cx%3D%226%22%20cy%3D%225.6%22%20r%3D%221.35%22/%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2210.5%22%20cy%3D%225.6%22%20r%3D%221.35%22/%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2215%22%20cy%3D%225.6%22%20r%3D%221.35%22/%3E%0A%20%20%3C/g%3E%0A%20%20%3Cg%20fill%3D%22none%22%20stroke-width%3D%222.35%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%3E%0A%20%20%20%20%3Cpath%20stroke%3D%22%2386efc1%22%20d%3D%22m6.5%2016%204%204-4%204M12%2025h3%22/%3E%0A%20%20%20%20%3Cpath%20stroke%3D%22%23f5f6ee%22%20d%3D%22m25%2016%204%204-4%204m5.5%201h3%22/%3E%0A%20%20%3C/g%3E%0A%3C/svg%3E%0A");
+}

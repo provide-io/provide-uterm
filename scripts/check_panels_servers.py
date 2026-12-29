@@ -19,6 +19,11 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect, sync_playwright
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.check_hosted_turns import check_hosted_turns
+
 if TYPE_CHECKING:
     from collections.abc import Generator
 
@@ -204,6 +209,23 @@ def check_layout(page: Page) -> None:
     expect(page.locator(".runtime").first).to_have_text("Proofreader")
 
 
+def check_preferences(page: Page) -> None:
+    page.set_viewport_size({"width": 390, "height": 850})
+    panes = page.locator(".pane")
+    first = panes.first.bounding_box()
+    second = panes.nth(1).bounding_box()
+    if not first or not second or second["y"] < first["y"] + first["height"] - 1:
+        raise AssertionError("Expected stacked panes on mobile")
+    expect(page.locator(".frame-header").first).to_be_hidden()
+    trigger = page.locator(".pane-preferences").first
+    trigger.click()
+    expect(page.get_by_role("button", name="Done")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(page.locator(".settings-panel").first).to_be_hidden()
+    page.set_viewport_size({"width": 1600, "height": 1050})
+
+
 def check(browser: Browser, base: str) -> None:
     errors: list[str] = []
     try:
@@ -217,7 +239,9 @@ def check(browser: Browser, base: str) -> None:
             await_output(page, "first")
         check_replay(a, b)
         check_location(a, b)
+        check_preferences(a)
         check_layout(a)
+        check_hosted_turns(a, b)
         if errors:
             raise RuntimeError(str(errors))
     finally:
@@ -238,7 +262,10 @@ def main() -> None:
                 print(f"FAIL {name}: {exc}", flush=True)
                 failed.append(name)
             else:
-                print(f"PASS {name}: two users, PTY, replay, jump/follow, layout and focus", flush=True)
+                print(
+                    f"PASS {name}: two users, PTY, replay, jump/follow, layout, mobile settings, turn and operator jump",
+                    flush=True,
+                )
         browser.close()
     if failed:
         raise SystemExit(f"Failed: {', '.join(failed)}")

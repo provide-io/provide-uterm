@@ -4,6 +4,7 @@
 //
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSessionStore } from "../../stores/sessionStore";
 import { useTerminalStore } from "../../stores/terminalStore";
 
 // HijackHost side-effect-imports the real session-element (to register
@@ -19,6 +20,7 @@ const deckMuxInstances = vi.hoisted(() => [] as Array<{
 vi.mock("provide-uterm-frontend/deckmux", () => ({
   DeckMux: class {
     enable = vi.fn();
+    disable = vi.fn();
     setOwnDimensions = vi.fn();
     handleMessage = vi.fn();
     constructor() {
@@ -46,6 +48,8 @@ const instances: StubSession[] = [];
 class StubSession extends HTMLElement {
   config: SessionConfig | null = null;
   connect = vi.fn();
+  connected = false;
+  terminal = { buffer: { active: { length: 120 } }, scrollToLine: vi.fn() };
   sendControlMessage = vi.fn();
   terminalElement: HTMLElement = document.createElement("div");
   constructor() {
@@ -145,7 +149,24 @@ describe("HijackHost", () => {
     });
 
     const deckMux = deckMuxInstances[0];
-    expect(deckMux?.enable).toHaveBeenCalledWith({ autoTransferIdleS: 12, keystrokeQueue: "replay", ghostBox: false });
+    expect(deckMux?.enable).toHaveBeenCalledWith({
+      hostedTurns: true, canRequestControl: expect.any(Function),
+      autoTransferIdleS: 12, keystrokeQueue: "replay", ghostBox: false,
+    });
+    const check = deckMux?.enable.mock.calls[0]?.[0].canRequestControl;
+    expect(check()).toBe(false);
+    const session = {
+      sessionId: "s1", displayName: "Shell", connectorType: "ssh", lifecycleState: "running",
+      inputMode: "open" as const, connected: true, autoStart: false, tags: [], recordingEnabled: false,
+      recordingAvailable: false, owner: null, visibility: "public" as const, lastError: null,
+    };
+    useSessionStore.setState({ summary: session });
+    expect(check()).toBe(true);
+    useSessionStore.setState({ summary: { ...session, inputMode: "hijack" } });
+    expect(check()).toBe(false);
+    useSessionStore.setState({ summary: { ...session, sessionId: "another" } });
+    expect(check()).toBe(false);
+    useSessionStore.setState({ summary: null });
     expect(deckMux?.setOwnDimensions).toHaveBeenCalledWith(100, 30);
     expect(deckMux?.handleMessage).toHaveBeenCalledWith({ type: "dm_owner_change", user_id: "u1" });
 
@@ -239,20 +260,54 @@ describe("HijackHost", () => {
     expect(deckMuxInstances[0]?.handleMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "dm_hello" }));
   });
 
+  it("tracks the socket separately from whether the terminal is mounted", () => {
+    const { unmount } = render(<HijackHost sessionId="s1" />);
+    const widget = instances[0];
+    if (!widget) throw new Error("session missing");
+    expect(useTerminalStore.getState().connectionStatus).toBe("connecting");
+    widget.connected = true;
+    widget.dispatchEvent(new Event("uterm:connection"));
+    expect(useTerminalStore.getState().connectionStatus).toBe("connected");
+    widget.connected = false;
+    widget.dispatchEvent(new Event("uterm:close"));
+    expect(useTerminalStore.getState().connectionStatus).toBe("disconnected");
+    unmount();
+    expect(useTerminalStore.getState().mounted).toBe(false);
+  });
+
+  it("navigates to a peer's fractional scroll position in local history", () => {
+    const { unmount } = render(<HijackHost sessionId="s1" />);
+    const widget = instances[0];
+    const jump = (scrollLine: number) => widget?.dispatchEvent(
+      new CustomEvent("deckmux:jump_to_view", { detail: { scrollLine } }),
+    );
+    jump(0.25);
+    expect(widget?.terminal.scrollToLine).toHaveBeenCalledWith(30);
+    jump(Number.NaN);
+    unmount();
+    jump(0.75);
+    expect(widget?.terminal.scrollToLine).toHaveBeenCalledTimes(1);
+  });
+
   it("forwards terminal scroll, control requests, and keepalive dimensions", () => {
     vi.useFakeTimers();
     render(<HijackHost sessionId="s1" />);
     const widget = instances[0];
     widget?.config?.onResize?.(80, 24);
+    for (let viewportY = 0; viewportY < 20; viewportY++) {
+      widget?.dispatchEvent(new CustomEvent("uterm:scroll", { detail: { viewportY, rows: 20, totalLines: 100 } }));
+    }
     widget?.dispatchEvent(new CustomEvent("uterm:scroll", { detail: { viewportY: 20, rows: 20, totalLines: 100 } }));
     widget?.dispatchEvent(new Event("deckmux:request_control"));
+    expect(widget?.sendControlMessage).toHaveBeenLastCalledWith({ type: "control_request" });
     widget?.dispatchEvent(new Event("deckmux:hand_off"));
+    expect(widget?.sendControlMessage).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(15_000);
 
     expect(widget?.sendControlMessage).toHaveBeenCalledWith({
-      type: "presence_update", scroll_line: 0.2, scroll_range: [0.2, 0.4],
+      type: "presence_update", cols: 80, rows: 24, scroll_line: 0.2, scroll_range: [0.2, 0.4],
     });
-    expect(widget?.sendControlMessage).toHaveBeenCalledTimes(5);
+    expect(widget?.sendControlMessage).toHaveBeenCalledTimes(3);
     expect(widget?.sendControlMessage).toHaveBeenCalledWith({ type: "control_request" });
     vi.useRealTimers();
   });

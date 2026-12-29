@@ -96,7 +96,8 @@ describe("DeckMux avatar lookup", () => {
     const edges = terminalContainer.querySelector("uterm-edge-indicators") as EdgeIndicatorsElement;
     expect(presence.users[0]).toMatchObject({ userId: "me", name: "Myself", typing: true, cols: 100, rows: 30 });
     expect(cursors.users[0]).toMatchObject({ userId: "me", pin: { line: 8 } });
-    expect(edges.users[0]?.options.selection).toBeDefined();
+    expect(edges.users[0]?.options.selection).toEqual({ top: 0.02, height: 0.03 });
+    expect(edges.users[0]?.options.pin).toBe(0.08);
     expect(terminalContainer.textContent).toContain("ls -la");
 
     dm.handleMessage({ type: "dm_owner_change", user_id: "me" });
@@ -347,5 +348,56 @@ describe("DeckMux for a terminal at the top of a shadow root", () => {
     expect(root.lastElementChild).toBe(terminal);
     shadowed.destroy();
     host.remove();
+  });
+});
+
+describe("hosted advisory turns", () => {
+  async function setup(role: string, open = false, idle = 30) {
+    dm.destroy();
+    dm = new DeckMux(terminalContainer, null);
+    dm.enable({ ...CONFIG, hostedTurns: true, canRequestControl: () => open, autoTransferIdleS: idle });
+    dm.handleMessage({ type: "dm_hello", user_id: "me" });
+    dm.handleMessage({ type: "dm_join", user_id: "me", name: "Mina", role, color: "#f00" });
+    dm.handleMessage({ type: "dm_join", user_id: "peer", name: "Jules", scroll_line: 0.43, color: "#0ff" });
+    await parent.querySelector("uterm-presence-bar")!.updateComplete;
+  }
+
+  function openActions(id: string) {
+    clickAvatar(id);
+    return (terminalContainer.querySelector("uterm-context-menu") as ContextMenu).actions;
+  }
+
+  it("offers only supported turn actions, never a targeted handoff or kick", async () => {
+    await setup("admin");
+    const request = vi.fn();
+    const jump = vi.fn();
+    terminalContainer.addEventListener("deckmux:request_control", request);
+    terminalContainer.addEventListener("deckmux:jump_to_view", jump);
+    const take = openActions("me");
+    expect(take.map((a) => a.label)).toEqual(["Take turn"]);
+    take[0]?.onClick();
+    dm.handleMessage({ type: "dm_owner_change", user_id: "me" });
+    expect(openActions("me").map((a) => a.label)).toEqual(["Release turn"]);
+    const peer = openActions("peer");
+    expect(peer.map((a) => a.label)).toEqual(["Jump to view"]);
+    peer[0]?.onClick();
+    expect(jump.mock.calls[0][0].detail).toEqual({ userId: "peer", scrollLine: 0.43 });
+    expect(request).toHaveBeenCalledOnce();
+    dm.handleMessage({ type: "dm_owner_change", user_id: "peer" });
+    expect(openActions("peer").map((a) => a.label)).toEqual(["Jump to view", "Request turn"]);
+    dm.handleMessage({ type: "dm_control_transfer", to_user_id: "me", to_name: "Mina", to_color: "#f00" });
+    expect(terminalContainer.querySelector("uterm-context-menu")).toBeNull();
+    expect(terminalContainer.textContent).toContain("Turn · Mina");
+  });
+
+  it.each([
+    ["viewer", true, 30, []],
+    ["operator", false, 30, []],
+    ["operator", true, 30, ["Request turn"]],
+    ["admin", true, 0, []],
+  ] as const)("handles %s open=%s idle=%s", async (role, open, idle, labels) => {
+    await setup(role, open, idle);
+    dm.handleMessage({ type: "dm_owner_change", user_id: "peer" });
+    expect(openActions("me").map((a) => a.label)).toEqual(labels);
   });
 });

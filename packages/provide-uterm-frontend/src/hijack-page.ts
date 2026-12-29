@@ -52,11 +52,16 @@ class HijackDemoPage {
     try {
       const data = await apiJson<SessionStatus>(`/api/sessions/${encodeURIComponent(this.workerId)}`);
       this.modeElement.value = data.input_mode || "hijack";
-      const state = data.lifecycle_state === "paused" ? "paused" : "live";
-      this.statusElement.textContent = `${data.display_name || "Session"} | ${data.input_mode || "hijack"} | ${state}`;
+      const state = data.input_mode === "open" ? "Input open to everyone" : "Exclusive input";
+      const commands = document.getElementById("demo-commands");
+      if (commands) commands.hidden = this.workerId !== "provide-shell" && this.workerId !== "demo-session";
+      this.statusElement.textContent = `${data.display_name || "Session"} · ${this.workerId} · ${state}${data.lifecycle_state === "paused" ? " · paused" : ""}`;
       this.statusElement.classList.remove("error");
-      this.noteElement.textContent = "The demo worker accepts input while hijacked.";
+      this.noteElement.textContent = data.input_mode === "open"
+        ? "Everyone can type. Switch to one person at a time to pass control between windows."
+        : "Select Take control to type. Select Release to let someone else type.";
     } catch (error) {
+      this.noteElement.textContent = "Check the session name in the URL or ask the host to start the session.";
       this.statusElement.textContent = `Session load failed: ${String(error)}`;
       this.statusElement.classList.add("error");
     }

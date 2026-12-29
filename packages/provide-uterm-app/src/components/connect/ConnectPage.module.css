@@ -1,6 +1,7 @@
 .content {
-  padding: 20px;
-  max-width: 720px;
+  width: 100%;
+  padding: clamp(16px, 3vw, 36px);
+  max-width: 820px;
   margin: 0 auto;
   flex: 1;
   overflow-y: auto;
@@ -12,11 +13,10 @@
 }
 
 .sectionLabel {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-tertiary);
-  margin-bottom: 10px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-bottom: 14px;
 }
 
 .presetGrid {
@@ -31,15 +31,15 @@
   }
 }
 
-.divider {
-  border-top: 0.5px solid var(--border-primary);
+.section + .divider {
+  border-top: 1px solid var(--border-primary);
   padding-top: 20px;
   margin-top: 20px;
 }
 
 .formGrid {
   display: grid;
-  grid-template-columns: 1fr 120px 80px;
+  grid-template-columns: minmax(0, 1fr) 120px 80px;
   gap: 8px;
   align-items: end;
 }
@@ -61,7 +61,7 @@
 .shortcutGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 16px;
+  gap: 12px 24px;
   font-size: 12px;
 }
 
@@ -79,9 +79,9 @@
 
 .kbd {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 4px;
-  border: 0.5px solid var(--border-primary);
-  background: transparent;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
 }

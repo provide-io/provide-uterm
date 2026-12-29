@@ -67,7 +67,7 @@ describe("DashboardPage", () => {
 
   it("renders the title", () => {
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
-    expect(screen.getByText("Provide Terminal")).toBeInTheDocument();
+    expect(screen.getByText("Session overview")).toBeInTheDocument();
   });
 
   it("leads to the SSH keys only where they are good for something", () => {
@@ -89,16 +89,16 @@ describe("DashboardPage", () => {
     expect(link).toHaveAttribute("href", "/app/connect");
   });
 
-  it("shows healthy status when no errors", () => {
+  it("shows zero session errors without claiming global system health", () => {
     resetStore([makeSession()]);
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
-    expect(screen.getByText("All systems healthy")).toBeInTheDocument();
+    expect(screen.getByText("Errors").parentElement).toHaveTextContent("Errors0");
   });
 
   it("shows error count when sessions have errors", () => {
     resetStore([makeSession({ lastError: "timeout" })]);
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
-    expect(screen.getByText("1 error(s)")).toBeInTheDocument();
+    expect(screen.getByText("Errors").parentElement).toHaveTextContent("Errors1");
   });
 
   it("renders metric cards", () => {

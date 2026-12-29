@@ -27,11 +27,11 @@ export class DeckMuxPresenceBar {
   onAvatarHover: ((userId: string) => void) | null = null;
   onAvatarHoverOut: ((userId: string) => void) | null = null;
 
-  // config is reserved for future feature flags (e.g. autoTransferIdleS display)
-  constructor(container: HTMLElement, _config: DeckMuxConfig) {
+  constructor(container: HTMLElement, config: DeckMuxConfig) {
     this._container = container;
     this._el = document.createElement("uterm-presence-bar") as PresenceBar;
 
+    this._el.viewportsAvailable = config.ghostBox !== false;
     this._el.addEventListener("presence:toggle-names", (e: Event) => {
       const customEvent = e as CustomEvent<boolean>;
       this.onToggleNames?.(customEvent.detail);
@@ -92,6 +92,10 @@ export class DeckMuxPresenceBar {
     Object.assign(entry.user, fields);
     this._resetIdleTimer(userId);
     this._syncLitElement();
+  }
+
+  setLocalUser(userId: string): void {
+    this._el.localId = userId;
   }
 
   setOwner(userId: string): void {

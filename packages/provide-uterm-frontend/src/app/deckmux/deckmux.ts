@@ -60,7 +60,7 @@ export class DeckMux {
     this._presenceBar = new DeckMuxPresenceBar(barContainer, config);
     this._edgeIndicators = new DeckMuxEdgeIndicators(this._terminalContainer);
     this._cursorOverlay = new DeckMuxCursorOverlay(this._terminalContainer);
-    this._controlPanel = new DeckMuxControlPanel(this._terminalContainer);
+    this._controlPanel = new DeckMuxControlPanel(this._terminalContainer, config.hostedTurns);
 
     if (config.ghostBox !== false) {
       this._ghostOverlay = new DeckMuxGhostOverlay(this._terminalContainer);
@@ -140,6 +140,7 @@ export class DeckMux {
     this._ghostOverlay = null;
     this._controlPanel = null;
     this._users.clear();
+    this._myUserId = null;
   }
 
   private _handleAvatarHover(userId: string): void {
@@ -154,7 +155,10 @@ export class DeckMux {
 
   private _handleHello(msg: Record<string, unknown>): void {
     const userId = msg.user_id;
-    if (typeof userId === "string") this._myUserId = userId;
+    if (typeof userId === "string") {
+      this._myUserId = userId;
+      this._presenceBar?.setLocalUser(userId);
+    }
   }
 
   private _handleJoin(msg: Record<string, unknown>): void {
@@ -168,6 +172,7 @@ export class DeckMux {
   private _handleLeave(msg: Record<string, unknown>): void {
     const userId = msg.user_id;
     if (typeof userId !== "string") return;
+    this._controlPanel?.hideContextMenu();
     this._users.delete(userId);
     this._presenceBar?.removeUser(userId);
     this._edgeIndicators?.removeUser(userId);
@@ -293,6 +298,7 @@ export class DeckMux {
   }
 
   private _reconcileOwner(ownerId: string | null): void {
+    this._controlPanel?.hideContextMenu();
     if (ownerId === null) {
       this._presenceBar?.clearOwner();
     } else {
@@ -385,11 +391,12 @@ export class DeckMux {
       name?: string;
       idle?: boolean;
     } = { isOwner: user.isOwner, name: user.name, idle: false };
-    if (user.pin !== null) edgeOptions.pin = user.pin.line;
+    const lines = user.totalLines || Math.max(user.rows, total);
+    if (user.pin !== null) edgeOptions.pin = user.pin.line / lines;
     if (user.selection !== null) {
       edgeOptions.selection = {
-        top: user.selection.start.line / 1000,
-        height: (user.selection.end.line - user.selection.start.line + 1) / 1000,
+        top: user.selection.start.line / lines,
+        height: (user.selection.end.line - user.selection.start.line + 1) / lines,
       };
     }
     this._edgeIndicators?.setUser(user.userId, user.color, { top, height }, edgeOptions);
@@ -408,6 +415,39 @@ export class DeckMux {
     this._terminalContainer.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
   }
 
+  private _hostedActions(user: DeckMuxUser): ContextAction[] {
+    const actions: ContextAction[] = [];
+    const me = this._myUserId ? this._users.get(this._myUserId) : undefined;
+    if (user !== me) {
+      actions.push({
+        icon: "↗",
+        label: "Jump to view",
+        onClick: () => {
+          // Hosted browsers exchange a fraction of the scrollback, not a line number.
+          const scrollLine = Math.min(1, Math.max(0, user.scrollLine));
+          if (Number.isFinite(scrollLine)) {
+            this._announce("deckmux:jump_to_view", { userId: user.userId, scrollLine });
+          }
+        },
+      });
+    }
+    const eligible = () => me?.role === "admin" || (me?.role === "operator" && this._config?.canRequestControl?.());
+    if (me && eligible() && (user === me || user.isOwner)) {
+      const waiting = !me.isOwner && Array.from(this._users.values()).some((u) => u.isOwner);
+      if (!waiting || (this._config?.autoTransferIdleS ?? 0) > 0) {
+        actions.push({
+          icon: me.isOwner ? "↩" : "↳",
+          label: me.isOwner ? "Release turn" : waiting ? "Request turn" : "Take turn",
+          sublabel: waiting ? "Join the queue for an idle turn" : "Turns don’t change typing permissions",
+          onClick: () => {
+            if (eligible()) this._announce("deckmux:request_control", {});
+          },
+        });
+      }
+    }
+    return actions;
+  }
+
   private _handleAvatarClick(userId: string): void {
     const user = this._users.get(userId);
     if (!user) return;
@@ -415,6 +455,11 @@ export class DeckMux {
     const avatarEl = this._presenceBar?.getAvatarElement(userId);
     const rect = avatarEl?.getBoundingClientRect();
     const pos = rect ? { x: rect.left, y: rect.bottom + 4 } : { x: 0, y: 0 };
+
+    if (this._config?.hostedTurns) {
+      this._controlPanel?.showContextMenu(userId, user, pos, this._hostedActions(user), avatarEl);
+      return;
+    }
 
     const actions: ContextAction[] = [
       {
@@ -440,7 +485,7 @@ export class DeckMux {
 
     if (!myUser?.isOwner && user.isOwner) {
       actions.push({
-        icon: "⚡",
+        icon: "↰",
         label: "Request control",
         onClick: () => {
           this._announce("deckmux:request_control", {});
@@ -451,7 +496,7 @@ export class DeckMux {
     const noOwner = !Array.from(this._users.values()).some((u) => u.isOwner);
     if (noOwner && userId === this._myUserId) {
       actions.push({
-        icon: "👑",
+        icon: "↳",
         label: "Claim control",
         onClick: () => {
           this._announce("deckmux:request_control", {});
@@ -470,7 +515,7 @@ export class DeckMux {
       });
     }
 
-    this._controlPanel?.showContextMenu(userId, user, pos, actions);
+    this._controlPanel?.showContextMenu(userId, user, pos, actions, avatarEl);
   }
 
   private _initials(name: string): string {

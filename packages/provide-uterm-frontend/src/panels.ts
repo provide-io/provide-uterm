@@ -214,6 +214,13 @@ export class PanelsPage {
       // scales down and the whole transcript stays visible — no CSS transform
       // (which breaks xterm's canvas measurement).
       const w = document.createElement("uterm-terminal");
+      const preferences = document.createElement("button");
+      preferences.className = "pane-preferences";
+      preferences.textContent = "⚙";
+      preferences.title = `Terminal settings for ${src.workerId}`;
+      preferences.setAttribute("aria-label", preferences.title);
+      preferences.onclick = () => w.querySelector<HTMLButtonElement>(".gear-btn")?.click();
+      bar.insertBefore(preferences, bar.querySelector(".pane-btn"));
       const people = new PanelPresence(bar, host);
       const location = new SharedLocation(w, el);
       w.config = {

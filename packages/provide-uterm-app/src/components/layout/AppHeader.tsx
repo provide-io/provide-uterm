@@ -25,7 +25,10 @@ export function AppHeader({ bootstrap, crumbs, right }: AppHeaderProps) {
 
   return (
     <header className={styles.header}>
-      <nav className={styles.nav}>
+      <a href={`${bootstrap.app_path}/`} className={styles.brand} aria-label="uTerm home">
+        <span>uterm</span>
+      </a>
+      <nav className={styles.nav} aria-label="Breadcrumb">
         {allCrumbs.map((crumb, i) => (
           <span key={crumb.label} className={styles.crumbWrap}>
             {i > 0 && <span className={styles.separator}>/</span>}

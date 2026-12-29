@@ -32,8 +32,9 @@ function initTerminalPage(): void {
   const widget = document.createElement("uterm-terminal") as TerminalElement;
   widget.config = {
     wsUrl: resolveWsPath(),
-    title: "Provide Terminal Cloudflare",
+    title: sanitizeWorkerId(new URLSearchParams(window.location.search).get("worker_id")),
   };
+  document.title = `uTerm · ${widget.config.title}`;
   container.appendChild(widget);
   // Exposed for e2e/Playwright tests (handleTerminalInput/getBufferText).
   window.demoTerminal = widget;
