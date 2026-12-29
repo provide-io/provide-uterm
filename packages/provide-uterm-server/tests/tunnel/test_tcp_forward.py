@@ -11,6 +11,7 @@ import contextlib
 import socket
 import struct
 from collections.abc import AsyncIterator, Callable
+from unittest.mock import Mock
 
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
@@ -280,3 +281,16 @@ async def test_a_tunnel_that_has_ended_takes_and_gives_nothing() -> None:
                 await tunnel.recv()
             with pytest.raises(ConnectionError):
                 await tunnel.send(b"more")
+
+
+async def test_a_local_connection_accepted_after_tunnel_shutdown_is_closed_without_reading() -> None:
+    far = _FarEnd()
+    far.gives(None)
+    await far.forward.run()
+    reader = Mock(spec=asyncio.StreamReader)
+    writer = Mock(spec=asyncio.StreamWriter)
+    await far.forward.serve(reader, writer)
+    reader.read.assert_not_called()
+    writer.close.assert_called_once_with()
+    writer.wait_closed.assert_awaited_once_with()
+    assert not far.sent
