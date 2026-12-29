@@ -217,4 +217,5 @@ test-batches: built
 	@python3 ci/check_test_batches.py Makefile < $(LIST_TESTS_LOG)
 
 quality-gate: audit build test-batches conformance-test test cover build-binaries
+	$(PYTHON) ci/manager_logging.py bin/uterm-manager.dll
 	@echo "csharp quality gate passed"
