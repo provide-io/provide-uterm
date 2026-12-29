@@ -20,9 +20,12 @@
  * is over budget on any machine, however loaded. Nothing here sleeps.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildConnector } from "../connectors/index.ts";
+import * as plane from "../controlplane/index.ts";
+import { InMemoryResumeStore } from "../hub/resume.ts";
 import type { Logger } from "../telemetry/index.ts";
+import * as telemetry from "../telemetry/index.ts";
 import { loadSpec } from "../testing/golden.ts";
 import { sdkLogs } from "../testing/sdk-logs.ts";
 import { bootstrapServer } from "./bootstrap.ts";
@@ -172,4 +175,36 @@ describe("a session that trusts whatever answers", () => {
       }),
     );
   });
+});
+
+it("passes the memory backend explicitly and uses a dedicated in-memory resume store", () => {
+  const build = vi.spyOn(plane, "bootstrapControlPlane");
+  try {
+    const { hub } = hosted({ document: { control_plane: { backend: "memory" } } });
+    expect(build).toHaveBeenCalledWith({ backend: "memory" });
+    expect(hub.resume.store).toBeInstanceOf(InMemoryResumeStore);
+  } finally {
+    build.mockRestore();
+  }
+});
+
+it("uses distinct SDK loggers for configured services unless the host supplies one", () => {
+  const document = {
+    governance: { authz_webhook_url: "https://policy.invalid/", telemetry_webhook_url: "https://events.invalid/" },
+  };
+  const log = vi.spyOn(telemetry, "getLogger");
+  const names = [
+    "provide.uterm.server.authorization",
+    "provide.uterm.server.telemetry",
+    "provide.uterm.server.recording",
+  ];
+  try {
+    hosted({ document });
+    for (const name of names) expect(log).toHaveBeenCalledWith(name);
+    log.mockClear();
+    hosted({ document, logger: recording().logger });
+    for (const name of names) expect(log).not.toHaveBeenCalledWith(name);
+  } finally {
+    log.mockRestore();
+  }
 });
