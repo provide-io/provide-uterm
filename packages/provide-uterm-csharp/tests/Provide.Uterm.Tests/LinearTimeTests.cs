@@ -30,11 +30,11 @@ public sealed class LinearTimeTests
     /// Four times the text would take sixteen times as long, if every start read all the
     /// rest. A machine that is busy with something else is given more tries.
     /// </summary>
-    private static void AssertLinear(Action<string> read, string begin, string again, int chars, string suffix = "")
+    private static void AssertLinear(Action<string> read, string begin, string again, int chars)
     {
         // Build both samples once so the timer measures the reader alone.
-        var briefly = begin + Repeated(again, chars) + suffix;
-        var longer = begin + Repeated(again, 4 * chars) + suffix;
+        var briefly = begin + Repeated(again, chars);
+        var longer = begin + Repeated(again, 4 * chars);
         read(briefly);
         var (shortest, longest) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
         for (var tries = 0; tries < 20; tries++)
@@ -97,8 +97,39 @@ public sealed class LinearTimeTests
         50_000);
 
     [Fact]
-    public void Looking_for_a_password_prompt_takes_as_long_as_the_screen_is() =>
-        AssertLinear(screen => Assert.False(SessionRecorder.AsksForPassword(screen)), "", "password ", 400_000, suffix: "!");
+    public void Looking_for_a_password_prompt_takes_as_long_as_the_screen_is()
+    {
+        // The newline scan is fast enough for a short screen to stay in cache
+        // while a long one spills out. Rotate through equal working sets and
+        // compare per-screen times. Allocate every string before timing.
+        static string[] Screens(int count, int length) =>
+            Enumerable.Range(0, count).Select(_ => Repeated("password ", length) + "!").ToArray();
+
+        static TimeSpan Measure(string[] screens)
+        {
+            var watch = Stopwatch.StartNew();
+            foreach (var screen in screens) Assert.False(SessionRecorder.AsksForPassword(screen));
+            return watch.Elapsed / screens.Length;
+        }
+
+        var small = Screens(16, 400_000);
+        var large = Screens(4, 1_600_000);
+        Measure(small);
+        Measure(large);
+        var ratios = new double[9];
+        for (var i = 0; i < ratios.Length; i++)
+        {
+            var first = Measure(i % 2 == 0 ? small : large);
+            var second = Measure(i % 2 == 0 ? large : small);
+            var (brief, longer) = i % 2 == 0 ? (first, second) : (second, first);
+            Assert.True(longer < TimeSpan.FromSeconds(2));
+            ratios[i] = longer / brief;
+        }
+
+        Array.Sort(ratios);
+        var median = ratios[ratios.Length / 2];
+        Assert.True(median < 8, $"Four times the screen took {median:F2} times as long");
+    }
 
     [Fact]
     public void The_longest_run_after_many_starts_is_read_a_few_times_only()
