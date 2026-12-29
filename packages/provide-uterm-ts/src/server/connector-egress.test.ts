@@ -16,6 +16,7 @@ import { type AddressInfo, createServer } from "node:net";
 import ssh2 from "ssh2";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
+import { generateHostKey } from "../gateway/host-key.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { serveApp } from "./node-http.ts";
@@ -33,7 +34,7 @@ beforeAll(async () => {
     socket.on("error", () => undefined);
     stops.push(() => socket.destroy());
   });
-  const ssh = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync("ed25519").private] }, (connection) => {
+  const ssh = new ssh2.Server({ hostKeys: [generateHostKey()] }, (connection) => {
     connection.on("error", () => undefined);
     connection.on("authentication", (context) => context.accept());
     connection.on("session", (accept) => {
