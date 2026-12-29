@@ -1,0 +1,168 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 provide.io llc. All rights reserved.
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>uTerm / Nautilus • GIF theatre</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080d1a;color:#eff6ff;font:16px/1.45 system-ui}
+main{margin:auto;padding:0 3%;max-width:1700px}header,nav,.row,.bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header{padding:22px 0}header b{font-size:23px;letter-spacing:-1px}em{font-style:normal;color:#64f7c6}header span{color:#a9b8d0}header a{margin-left:auto}
+h1{font-size:clamp(28px,3.3vw,54px);letter-spacing:-.045em;margin:0;line-height:1.15}p{color:#afc0da;margin:8px 0 16px}button,select,a{color:inherit;font:inherit;cursor:pointer}
+a{color:#79eccc;text-underline-offset:4px}button,select{border-radius:6px;padding:9px 13px;border:1px solid #465575;background:#172039;font-weight:550}
+button:hover,a:hover,select:hover{color:#7dffd4}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+nav{gap:8px;padding:10px 0 18px}#split{background:#63ffc7;color:#081b1a;border-color:#63ffc7}
+#stage{aspect-ratio:2.55;display:flex;gap:9px;min-height:350px;max-height:66vh;width:100%}
+.branch{display:flex;gap:9px;min-height:0;min-width:0;flex:1}
+.pane{flex:1;min-width:0;min-height:0;overflow:hidden;border-radius:5px;background:#0a0d19;border:none;border:2px solid var(--accent);padding:0;display:flex;flex-direction:column;container-type:inline-size}
+.pane[aria-pressed=true]{outline:2px solid white;outline-offset:2px}
+.pane canvas{height:0;flex:1;width:100%;object-fit:contain;image-rendering:pixelated;padding:3px}
+.bar{color:#080d1a;background:var(--accent);white-space:nowrap;width:100%;padding:6px 10px;gap:10px;font:600 14px/1.25 ui-monospace,monospace;flex-wrap:nowrap}
+.bar i{font-style:normal;color:#182639;margin-left:auto}
+@container(max-width:260px){.bar{font-size:11px;padding:4px;gap:4px}.bar strong{display:none}}
+@container(max-width:96px){.bar i{display:none}}
+.row{justify-content:space-between;padding:15px 0}.row small{font:14px ui-monospace,monospace;color:#c2d1e1}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:14px;margin:16px 0 50px}
+#cards a{display:grid;gap:6px;text-decoration:none;font-size:14px}#cards img{width:100%;border-radius:7px;image-rendering:pixelated}#cards a:hover img{outline:2px solid #7dffd4}
+body.still #cards{display:none}
+details{border-top:1px solid #323f59;padding:18px 0}
+summary{font-weight:600;cursor:pointer}
+:fullscreen main{max-width:none;height:100vh;display:flex;flex-direction:column}
+:fullscreen #stage{flex:1;max-height:none;min-height:0}
+:fullscreen header,:fullscreen details,:fullscreen h1,:fullscreen p{display:none}
+@media(max-width:760px){#stage{aspect-ratio:auto;min-height:58vh;max-height:unset}header span{display:none}nav{gap:6px}button,select{font-size:14px;padding:9px}header b{font-size:19px}.row{gap:6px}header a{font-size:14px}}
+#brief{padding:10px 14px;background:#fff4c4;color:#102233;border-radius:6px;margin-bottom:14px}
+#retry{margin-left:15px;color:white}
+#drill[aria-pressed=true]{background:#fff4c4;color:#101b2d}
+.pane[aria-pressed=true] .bar:before{content:"◆"}
+#stage.practice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1fr;max-height:62vh;aspect-ratio:2.15}
+@media(max-width:760px){#stage.practice{grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr)}.bar{font-size:12px}}
+@container(max-width:124px){.pane[aria-pressed=true] .bar:before{display:none}}
+.job{width:100%;padding:4px 0;font:600 clamp(11px,4.2cqw,15px)/1.3 ui-monospace,monospace;color:var(--accent);background:#17223c}
+.practice .bar strong{display:block}
+@container(max-width:136px){.practice .bar strong{display:none}}
+#split:disabled{opacity:.55;cursor:default}
+</style>
+<main>
+<header><b><em>u</em>term / Nautilus</b><span>Offline GIF presentation</span><a href="comparison.html">Compare 12 tools ↗</a></header>
+<h1>How many desktops do you see?</h1>
+<p>Three animated sources. Split the view, then follow the matching source codes. This preview runs locally without a VNC connection.</p>
+<nav aria-label="Presentation controls">
+<select id="set" aria-label="Scene set"><option value="-1">All eight sets</option></select>
+<button id="drill">Incident drill</button><button id="split">Split inward +</button><button id="reset">Reset</button>
+<button id="pause">Pause</button><button id="full">Full screen</button>
+</nav>
+<div id="brief" hidden><strong role="status"></strong><button hidden id="retry">Retry test</button></div><div id="stage"></div>
+<div class="row"><small id="count" role="status"></small><small id="focus"></small></div>
+<details id="library"><summary>Save individual GIFs · 24 loops</summary>
+<p>Choose a GIF to download it. Play to see the gallery.</p><div id="cards"></div></details>
+<details><summary>Presenter notes</summary>
+<p>Start with the three feeds, then press S to add a view. Ask the audience whether the number of desktops changed. Select two V1 panes and point out that the white outline moves while the mint headers and animation stay together. In the simulated incident, select a waiting Publish view, follow its dependency to V2 and retry once. Both copies of the same job update together. White means local selection only. It does not grant permission to type. Use ← / → for scene sets, Space for pause, R to reset and F for full screen.</p>
+</details>
+</main>
+<script>
+const data = __MANIFEST__;
+const get = id => document.getElementById(id);
+const pick=get('set'),stage=get('stage'),colors=['#61ffc9','#f6a1fb','#ffd663'];
+let selected=0,views=3,paused=false,images=[],tick=0;
+let drill=false,solved=false;
+const taskNames=['Build','Test','Publish'];
+function brief(){
+ const copy=get('brief').querySelector('strong');
+ get('retry').hidden=solved||selected%3!==1;
+ copy.textContent=solved?'Recovered · All 432 tests passed. Publish resumed. Two V2 views, one retry.':selected%3===1?'V2 · Test 432 timed out. Views #2 and #5 show the same run. Retry once.':selected%3===2?'Publish is waiting for a test result. Select the stalled job.':'Simulation · Build passed. Which job is holding up the release? Select its pane.';
+}
+get('drill').onclick=()=>{
+ drill=!drill;solved=false;selected=0;views=drill?6:3;
+ stage.classList.toggle('practice',drill);
+ get('drill').setAttribute('aria-pressed',String(drill));
+ get('drill').textContent=drill?'Leave drill':'Incident drill';
+ get('brief').hidden=!drill;
+ get('split').hidden=pick.hidden=drill;
+ document.querySelector('h1').textContent=drill?'One release. Which job is stuck?':'How many desktops do you see?';
+ document.querySelector('main > p').textContent=drill?'Simulated release · Six windows follow three jobs. Inspect a pane to find the failed dependency.':'Three animated sources. Split the view, then follow the matching source codes. This preview runs locally without a VNC connection.';
+ draw()
+};
+get('retry').onclick=()=>{solved=true;draw()};
+function file(name){return data.files[name]}
+data.sets.forEach((name,i)=>pick.add(new Option((i+1)+' · '+name,i)));
+function load(){
+ tick=0;
+ if(!images.length)images=[0,1,2].map(i=>{
+  const im=new Image();
+  im.src=file('frames-'+(i+1)+'.png');
+  im.onload=paint;return im;
+ });
+ draw();
+}
+function focusPane(index){
+ selected=index;if(drill)brief();
+ stage.querySelectorAll('button').forEach((e,i)=>e.setAttribute('aria-pressed',String(i===index)));
+ get('focus').textContent='Selected #'+(index+1)+' · V'+(1+index%3)+' · preview only';
+}
+function branch(index=0){
+ const node=document.createElement('div');node.className='branch';
+ const narrow=innerWidth<760;
+ node.style.flexDirection=['row','column','row-reverse','column-reverse'][(index+(narrow?1:0))%4];
+ const btn=document.createElement('button'),source=index%3;
+ const name=drill?taskNames[source]:pick.value<0?'Reel '+(source+1):data.labels[Number(pick.value)*3+source];
+ btn.className='pane';btn.style.setProperty('--accent',colors[source]);btn.onclick=()=>focusPane(index);
+ btn.innerHTML='<span class="bar">V'+(1+source)+'<strong>'+name+'</strong><i>#'+(index+1)+'</i></span><canvas width="192" height="120"></canvas>';
+ btn.title='View '+(index+1)+' · '+name;
+ btn.setAttribute('aria-label',btn.title+' · source V'+(source+1));
+ if(drill){
+  const status=document.createElement('span');
+  status.className='job';
+  status.textContent=(solved?['Build · 42 s','432/432 passed','Published · 12 s']:['Build · 42 s','431/432 · timeout','Waiting on V2'])[source];
+  btn.append(status);btn.setAttribute('aria-label',btn.title+' · '+status.textContent);return btn;
+ }
+ node.append(btn);
+ if(index<views-1){const next=branch(index+1);btn.style.flex=".67";if(index===0)btn.style.flex=narrow?'.75':'1.05';node.append(next)}
+ return node;
+}
+function draw(){
+ stage.replaceChildren(...(drill?Array.from({length:6},(_,j)=>branch(j)):[branch()]));
+ get('count').textContent=views+' views / 3 sources';get('split').disabled=views>=10;
+ focusPane(selected);paint()
+}
+function paint(){
+ stage.querySelectorAll('canvas').forEach((c,i)=>{
+  const im=images[i%3];
+  if(im?.naturalWidth){const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;const scene=drill?(solved?[20,20,20]:[20,16,15])[i%3]:-1;
+  const src=drill?images[scene%3]:im;
+  const idx=drill?32*Math.floor(scene/3)+(scene===16?7:tick%32):(pick.value<0?tick:32*Number(pick.value)+tick%32);
+  if(src.naturalWidth)ctx.drawImage(src,(idx%8)*192,Math.floor(idx/8)*120,192,120,0,0,192,120)}
+ })
+}
+function motion(stop){
+ paused=stop;
+ get('pause').textContent=stop?'Play':'Pause';
+ document.body.classList.toggle('still',paused);
+}
+get('split').onclick=()=>{if(!drill&&views<10){views++;draw()}};
+get('reset').onclick=()=>{solved=false;views=drill?6:3;selected=0;draw()};
+get('pause').onclick=()=>motion(!paused);
+get('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+if(!document.fullscreenEnabled)get('full').hidden=true;
+pick.onchange=load;
+get('library').ontoggle=()=>{
+ if(get('library').open&&!get('cards').children.length)data.scenes.forEach((f,i)=>{
+ const link=document.createElement('a');link.href=file(f);link.download=f;
+ const img=new Image();img.src=link.href;img.alt='';img.loading='lazy';
+ link.append(img,document.createTextNode(data.labels[i]+' ↓'));get('cards').append(link)
+ })
+};
+window.onkeydown=e=>{
+ if(e.target.matches('select,input')||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.key===' '&&e.target.matches('button,summary'))return;
+ const id={s:'split',r:'reset',f:'full',' ':'pause'}[e.key.toLowerCase()];
+ if(id){e.preventDefault();get(id).click()}
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();pick.selectedIndex=(pick.selectedIndex+(e.key==='ArrowLeft'?8:1))%9;load()}
+};
+matchMedia('(max-width:759px)').onchange=draw;
+load();motion(matchMedia('(prefers-reduced-motion:reduce)').matches);
+setInterval(()=>{if(!paused&&!document.hidden){tick=(tick+1)%256;paint()}},100);
+</script></html>

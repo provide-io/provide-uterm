@@ -12,7 +12,7 @@
   --muted: #8ea2b8;
   --accent: #31c48d;
   --accent-dim: rgba(49, 196, 141, 0.14);
-  --border: #213247;
+  --border: #7088a4;
   --danger: #f97352;
   --gap: 8px;
 }
@@ -133,47 +133,45 @@ body {
 }
 
 /* A live pane: VNC canvas or terminal, with a slim chrome bar. */
+/* A source keeps its color across views. Only the focused view has a white outline. */
 .pane {
   container-type: inline-size;
-  --source: hsl(var(--source-hue, 213) 78% 76%);
+  --source: hsl(var(--source-hue, 213) 82% 77%);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 2px solid var(--source);
+  border-radius: 8px;
   overflow: hidden;
   background: var(--panel);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
 }
-.pane[data-state="connected"] {
-  border-color: rgba(49, 196, 141, 0.5);
+.pane:focus-within {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
-.pane[data-state="error"] {
-  border-color: rgba(249, 115, 82, 0.6);
-}
-
 .pane-bar {
   display: flex;
   align-items: center;
   gap: 7px;
   padding: 3px 6px;
-  border-inline-start: 4px solid var(--source);
-  background: rgba(11, 15, 20, 0.6);
-  border-bottom: 1px solid var(--border);
+  background: var(--source);
+  color: var(--bg);
+  border-bottom: 1px solid var(--bg);
   flex: 0 0 auto;
   font-size: 12px;
   white-space: nowrap;
 }
 .pane-kind, .pane-number, .pane-badge {
-  color: #adbed1;
+  color: #172237;
+  font-weight: 600;
 }
 .pane-code {
   padding: 2px 5px;
-  background: var(--source);
+  background: var(--bg);
   border-radius: 4px;
-  color: var(--bg);
+  color: var(--source);
   font-weight: 700;
 }
 .pane-name, .pane-badge {
@@ -187,9 +185,9 @@ body {
 .pane-badge {
   margin-inline-start: auto;
 }
-.pane[data-state="connected"] .pane-badge { color: #71e5ba; }
+.pane[data-state="connected"] .pane-badge { color: #103828; }
 .pane:is([data-state="error"], [data-state="denied"], [data-state="unavailable"]) .pane-badge {
-  color: #ffac94;
+  color: #681432;
 }
 .pane-btn {
   font: inherit;
@@ -197,16 +195,16 @@ body {
   flex: 0 0 26px;
   min-height: 26px;
   line-height: 1;
-  color: var(--muted);
+  color: var(--bg);
   background: transparent;
-  border: 1px solid var(--border);
+  border: 1px solid #263448;
   border-radius: 6px;
   padding: 0;
   cursor: pointer;
 }
-.pane-btn:hover {
-  color: var(--text);
-  border-color: var(--accent);
+.pane-btn:hover, .pane-btn:focus-visible {
+  background: var(--ink, #0b0f14);
+  color: white;
 }
 
 @container (max-width: 400px) {
