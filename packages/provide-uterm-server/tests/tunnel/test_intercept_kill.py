@@ -7,10 +7,8 @@
 ``test_intercept_gate.py`` exercises the decision flow but never asserts the
 *content* of the two ``logger.warning`` calls (the denylisted-header drop and
 the invalid-body-b64 notice), nor the ``not fut.done()`` guard / ``timeout_s``
-wiring — leaving those mutants unbound. ``intercept`` logs through the stdlib
-``logging`` module (not structlog), so an exact ``getMessage()`` assertion
-cleanly pins the format string + every arg, and any ``"XX…XX"`` wrap or
-dropped/None arg makes the message differ (or ``getMessage()`` raise).
+wiring. The telemetry SDK adds a timestamp and source fields. Match the full
+event name and its arguments independently of that formatting.
 """
 
 from __future__ import annotations
@@ -33,7 +31,7 @@ def test_invalid_body_b64_warns_without_request_data(caplog: pytest.LogCaptureFi
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
         decision = parse_action_message({"action": "modify", "body_b64": "!!not-base64!!", "id": "req-42"})
     assert decision["body"] is None  # validate=True ⇒ rejected (kills validate=True→False)
-    assert any(r.name == _LOGGER and "intercept_invalid_body_b64" in r.getMessage() for r in caplog.records)
+    assert any(r.name == _LOGGER and "intercept_invalid_body_b64" in r.getMessage().split() for r in caplog.records)
     assert "req-42" not in caplog.text
     assert "!!not-base64!!" not in caplog.text
 
@@ -43,7 +41,10 @@ def test_denylisted_headers_warn_with_sorted_names(caplog: pytest.LogCaptureFixt
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
         decision = parse_action_message({"action": "modify", "headers": {"Authorization": "Bearer x"}})
     assert decision["headers"] == {}  # the denylisted header was stripped
-    assert any("intercept_headers_denylisted dropped=['Authorization']" in r.getMessage() for r in caplog.records)
+    assert any(
+        r.name == _LOGGER and " intercept_headers_denylisted dropped=['Authorization'] " in f" {r.getMessage()} "
+        for r in caplog.records
+    )
     assert "Bearer x" not in caplog.text
 
 
