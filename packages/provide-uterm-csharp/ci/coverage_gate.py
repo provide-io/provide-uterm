@@ -50,7 +50,12 @@ EXCLUDE_SUBSTR = (
 
 def _normalize_path(name: str) -> str:
     """Coverlet on Windows emits backslashes; residual substrings use '/'."""
-    return name.replace("\\", "/")
+    path = name.replace("\\", "/")
+    # The isolated test image has only the published assembly and PDB. Its
+    # deterministic source root differs from the checkout on the build host.
+    package = "packages/provide-uterm-csharp/src/Provide.Uterm/"
+    _, marker, source = path.rpartition("/" + package)
+    return package + source if marker else path
 
 
 def _excluded(name: str) -> bool:
@@ -67,8 +72,10 @@ def _merge_hits(results: Path) -> tuple[dict[tuple[str, str], int], list[Path]]:
     for path in files:
         # Local coverlet output only — not untrusted network XML.
         root = ET.parse(path).getroot()  # noqa: S314
+        sources = root.findall("./sources/source")
+        prefix = (sources[0].text or "").rstrip("/\\") + "/" if len(sources) == 1 else ""
         for cls in root.findall(".//class"):
-            fname = _normalize_path(cls.attrib.get("filename") or "")
+            fname = _normalize_path(prefix + (cls.attrib.get("filename") or ""))
             cname = cls.attrib.get("name") or ""
             if _excluded(fname + " " + cname):
                 continue

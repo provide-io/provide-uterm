@@ -159,6 +159,7 @@ cover:
 	  echo "=== cover batch: 3d pty/live SKIPPED on CI/Windows ==="; \
 	fi
 	$(call DOTNET_COVER_BATCH,4,$(TEST_BATCH_4))
+	@if [ "$$RUNNER_OS" = Linux ] && [ "$$GITHUB_ACTIONS" = true ]; then bash ci/cover_isolated.sh "$(CONFIGURATION)"; fi
 	@python3 ci/coverage_gate.py coverage-out $(COVER_THRESHOLD)
 
 .PHONY: _cover_batch_3d
