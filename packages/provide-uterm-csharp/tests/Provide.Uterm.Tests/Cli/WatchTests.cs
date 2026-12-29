@@ -23,7 +23,7 @@ public sealed class CliWatchTests : IDisposable
 
     public void Dispose()
     {
-        ShareCommand.OwnTerminal = () => LocalUnixTerminal.IsTerminal(0) ? new() : null;
+        ShareCommand.OwnTerminal = () => LocalUnixTerminal.IsTerminal(0) ? new LocalUnixTerminal() : null;
         Environment.SetEnvironmentVariable("HOME", _home);
         Directory.Delete(_directory, recursive: true);
     }
@@ -479,5 +479,41 @@ public sealed class CliWatchTests : IDisposable
             await own.TypeAsync("\u0003");
             Assert.Equal(0, (await command.EndAsync()).Status);
         }
+    }
+
+    [Fact]
+    public async Task Watch_renders_live_and_final_frames_and_restores_the_terminal()
+    {
+        using var terminal = new MemoryTerminal();
+        ShareCommand.OwnTerminal = () => terminal;
+        await using var desk = await TunnelDesk.OpenAsync();
+        await using var command = new RunningCommand("watch", "t1", "--server", desk.Url, "--token", "x");
+        var far = await desk.Opened;
+        await terminal.UntilAsync(Entered);
+        await terminal.UntilAsync("Connected  0 requests");
+        await far.SendAsync([1, 2]);
+        await far.SayAsync(Asked("1", "/a"));
+        await terminal.UntilAsync("> GET     /a ");
+        terminal.Type("l");
+        await terminal.UntilAsync("layout=vertical");
+        await far.CloseAsync("finished");
+        await terminal.UntilAsync("Disconnected (finished)  1 requests");
+        terminal.Type("q");
+        Assert.Equal(0, (await command.EndAsync()).Status);
+        await terminal.UntilAsync(Left);
+        Assert.False(terminal.Active);
+    }
+
+    [Fact]
+    public async Task Watch_reports_refusal_and_exits_on_interrupt()
+    {
+        using var terminal = new MemoryTerminal();
+        ShareCommand.OwnTerminal = () => terminal;
+        await using var desk = await TunnelDesk.OpenAsync();
+        desk.SocketRefusal = (403, """{"detail":"not for you"}""");
+        await using var command = new RunningCommand("watch", "t1", "-s", desk.Url, "--token", "x");
+        await terminal.UntilAsync("Disconnected (not for you)");
+        terminal.Type("\u0003");
+        Assert.Equal(0, (await command.EndAsync()).Status);
     }
 }

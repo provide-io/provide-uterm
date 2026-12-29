@@ -67,7 +67,7 @@ internal sealed class SpawnedTerminal : ISharedTerminal
 /// The terminal that this program was started in: others see what is typed here, and this
 /// terminal shows what they type. Ctrl-C ends it.
 /// </summary>
-internal sealed class AttachedTerminal(LocalUnixTerminal terminal) : ISharedTerminal
+internal sealed class AttachedTerminal(ILocalTerminal terminal) : ISharedTerminal
 {
     private const byte CtrlC = 3;
 

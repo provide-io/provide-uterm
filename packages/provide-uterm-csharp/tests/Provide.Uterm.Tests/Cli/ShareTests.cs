@@ -23,7 +23,7 @@ public sealed class CliShareTests : IDisposable
 
     public void Dispose()
     {
-        ShareCommand.OwnTerminal = () => LocalUnixTerminal.IsTerminal(0) ? new() : null;
+        ShareCommand.OwnTerminal = () => LocalUnixTerminal.IsTerminal(0) ? new LocalUnixTerminal() : null;
         Directory.Delete(_directory, recursive: true);
     }
 
@@ -488,5 +488,26 @@ public sealed class CliShareTests : IDisposable
     {
         var (status, _, errors) = await command.EndAsync(TimeSpan.FromSeconds(10));
         return (status, errors);
+    }
+
+    [Fact]
+    public async Task Attached_terminal_stops_at_interrupt_and_releases_a_pending_read()
+    {
+        using var terminal = new MemoryTerminal();
+        terminal.Start();
+        await using var attached = new AttachedTerminal(terminal);
+        var buffer = new byte[8];
+        await attached.WriteAsync("hello"u8.ToArray(), CancellationToken.None);
+        await terminal.UntilAsync("hello");
+        terminal.Type("abc\u0003def");
+        Assert.Equal(3, await attached.ReadAsync(buffer, CancellationToken.None));
+        Assert.Equal("abc", Encoding.UTF8.GetString(buffer, 0, 3));
+        Assert.Equal(0, await attached.ReadAsync(buffer, CancellationToken.None));
+
+        using var waiting = new MemoryTerminal();
+        await using var blocked = new AttachedTerminal(waiting);
+        var pending = blocked.ReadAsync(buffer, CancellationToken.None);
+        blocked.HangUp();
+        Assert.Equal(0, await pending.WaitAsync(RunningCommand.Soon));
     }
 }
