@@ -11,8 +11,43 @@ button,select{font:inherit;cursor:pointer;background:#162131;color:inherit;paddi
 input{flex:1;min-width:70px;accent-color:#ffb947}output{font:14px monospace}
 button:first-child{background:#ffbc4d;color:#12121c;font-weight:bold;min-width:92px}
 @media(max-width:800px){main{width:100%}nav{gap:5px;font-size:13px}input{flex-basis:50%}}
+
+#compact{display:none}
+main:fullscreen{background:#090d14;overflow:auto}
+main:fullscreen>canvas{max-height:calc(100dvh - 90px);object-fit:contain}
+@media(max-width:760px){
+ body{display:block}
+ main{width:100%;padding:12px 0}
+ #compact{display:block;padding:0 12px}
+ #compact strong{display:block;font-size:clamp(20px,5vw,26px);margin:6px 0}
+ #compact p{font-size:16px;line-height:1.35;color:#cbd8ee;min-height:4em;margin:0 0 10px}
+ #compact small{color:#ffbc4d;font:600 13px monospace}
+ #compact .people{display:flex;gap:8px;margin-top:8px}
+ #compact button{flex:1;min-width:0;color:#80f2c9;border-color:transparent;text-align:left;padding:8px;font:600 14px monospace}
+ #compact button:last-child{color:#e7afff}
+ #compact button[aria-pressed=true]{border-color:currentColor}
+ #compact i{display:block;background:#344455;height:5px;margin:8px 0}
+ #compact i:after{content:"";display:block;width:9px;height:9px;border-radius:50%;background:currentColor;transform:translate(-50%,-2px);margin-left:var(--row)}
+ #compact .pane{overflow-x:auto;margin:8px 0;scrollbar-color:#8898ad transparent}
+ #compact canvas{width:max(100%,540px);cursor:auto}
+ #compact .hint{color:#b8c6d4;font:13px system-ui}
+ main>canvas{display:none}
+ main.cover>canvas{display:block}
+ main.cover .pane,main.cover .people,main.cover .hint{display:none!important}
+ nav{padding:12px;gap:7px}nav input{min-width:0;flex:1 1 55%}nav button,nav select{padding:9px;min-height:42px}
+ #prev,#next{width:40px;font-size:18px}
+ nav select{min-width:0;max-width:48%}
+ nav output{flex-basis:100%}
+ #expand{display:none}
+}
 </style>
-<main><canvas width="1600" height="900" aria-label="Two captured terminal views with animated scroll positions and SQLite order totals"></canvas>
+<main class="cover"><canvas width="1600" height="900" aria-label="Two captured terminal views with animated scroll positions and SQLite order totals"></canvas>
+<section id="compact">
+<small></small><strong></strong><p></p>
+<div class="people"><button type="button"><span></span><i></i></button><button type="button"><span></span><i></i></button></div>
+<div class="pane"><canvas width="800" height="430" aria-label="Selected participant’s terminal"></canvas></div>
+<div class="hint">Tap a name to switch views. Swipe the terminal to read across.</div>
+</section>
 <nav><button id="toggle">Play</button><input aria-label="Seek" type="range" min="0" step=".05" value="0"><output></output><button id="prev" aria-label="Previous captured position">‹</button><button id="next" aria-label="Next captured position">›</button><select aria-label="Jump to chapter"></select><button id="expand">Fullscreen</button></nav></main>
 <script>
 const data=/*SHOT_DATA*/;
@@ -125,10 +160,33 @@ function draw(t){
 }
 const slider=document.querySelector('input'),clock=document.querySelector('output'),play=document.querySelector('#toggle'),jump=document.querySelector('select')
 let time=0,playing=false,base=0,last=-1
+const compact=document.querySelector('#compact'), narrow=matchMedia('(max-width:760px)')
+const people=[...compact.querySelectorAll('button')], detail=compact.querySelector('canvas').getContext('2d')
+let person=0,previousShot=null
+function phone(t){
+ if(!narrow.matches)return
+ const s=shots.findLast(x=>x.start<=t*4)
+ const cue=cues.findLast(x=>x.start<=t*4)
+ if(previousShot===s && document.querySelector("main").classList.contains("cover")===(t<4.5||t>=total-5))return
+ previousShot=s
+ document.querySelector('main').classList.toggle('cover',t<4.5||t>=total-5)
+ compact.querySelector('small').textContent=cue.chapter+'  ·  '+s.orders+' × $'+c.price+' = $'+(s.orders*c.price)
+ compact.querySelector('strong').textContent=cue.title
+ compact.querySelector('p').textContent=cue.body
+ people.forEach((button,i)=>{
+   const v=s.states[i]
+   button.setAttribute('aria-pressed',String(i===person))
+   button.querySelector('span').textContent=(i?c.peer:c.lead)+' · row '+(v.top+1)
+   button.style.setProperty('--row',(100*v.top/Math.max(1,v.total-v.rows))+'%')
+ })
+ detail.drawImage(s.img,person*800,0,800,430,0,0,800,430)
+}
+people.forEach((button,i)=>button.onclick=()=>{person=i;previousShot=null;phone(time);compact.querySelector('.pane').scrollLeft=0})
+narrow.onchange=()=>{previousShot=null;if(shots[0].img.complete)phone(time)}
 function seek(t){
  time=Math.max(0,Math.min(t,total));base=performance.now()-time*1000
  slider.value=time;clock.textContent=Math.floor(time/60)+':'+String(Math.floor(time%60)).padStart(2,'0')+' / 2:22'
- draw(time)
+ draw(time);phone(time)
 }
 function run(now){if(!playing)return;const start=base;seek((now-start)/1000);base=start;if(time>=total)toggle();else raf=requestAnimationFrame(run)}
 let raf;function toggle(){cancelAnimationFrame(raf);playing=!playing;play.textContent=playing?'Pause':'Play';if(playing){seek(time>=total?0:time);raf=requestAnimationFrame(run)}}
