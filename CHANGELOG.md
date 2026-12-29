@@ -4,7 +4,7 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [Unreleased]
 
-## [0.6.1] — Pending
+## [0.6.1] — 2026-12-29
 
 ### Fixed
 
@@ -14,6 +14,7 @@ All notable changes to provide-uterm are documented in this file.
   when the platform wraps a cryptographic error.
 - Python avoids redundant JSON encoding for ordinary integer scroll positions
   and ranges. Invalid updates still leave the stored presence unchanged.
+- Editable Python installs refresh package metadata when the version changes.
 
 ## [0.6.0] — 2026-12-27
 
