@@ -24,6 +24,8 @@ import {
 import { type Logger, noopLogger } from "../telemetry/index.ts";
 import { sdkLogs } from "../testing/sdk-logs.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
+import { refuseUnservedSettings } from "./setting-support.ts";
+import * as support from "./setting-support-table.ts";
 import { SETTING_SUPPORT, type SettingHandling } from "./setting-support-table.ts";
 
 type Document = Record<string, unknown>;
@@ -237,4 +239,17 @@ describe("the README", () => {
     const readme = readFileSync(join(import.meta.dirname, "..", "..", "README.md"), "utf8");
     expect(named("refused").filter((name) => !readme.includes(`\`${name}\``))).toEqual([]);
   });
+});
+
+it("reports each refused top-level setting on a separate line", () => {
+  const table = vi.spyOn(support, "SETTING_SUPPORT", "get").mockReturnValue({
+    max_workers: { handling: "refused", reason: "one" },
+    session_retention_s: { handling: "refused", reason: "two" },
+  });
+  try {
+    const message = refuseUnservedSettings({ max_workers: 77, session_retention_s: 83 }, noopLogger);
+    expect(message?.split("\n").map((line) => line.split(":")[0])).toEqual(["max_workers", "session_retention_s"]);
+  } finally {
+    table.mockRestore();
+  }
 });
