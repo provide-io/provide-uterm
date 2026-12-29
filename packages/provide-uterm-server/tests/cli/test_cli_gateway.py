@@ -321,3 +321,28 @@ def test_a_key_that_is_not_good_any_more_says_so(capsys: pytest.CaptureFixture[s
 def test_ssh_key_says_which_package_is_missing(capsys: pytest.CaptureFixture[str]) -> None:
     with mock.patch.dict(sys.modules, {"provide.uterm.gateway.server_client": None}):
         assert "pip install 'provide-uterm-server[gateway]'" in _failed(capsys, "ssh-key", "list")
+
+
+def test_interrupt_during_startup_closes_the_client(tmp_path: Path) -> None:
+    create_keys(tmp_path)
+    with (
+        mock.patch.object(
+            server_client.ServerClient, "is_known", autospec=True, side_effect=KeyboardInterrupt
+        ) as probe,
+        mock.patch.object(ssh_server, "listen") as listen,
+    ):
+        main(["gateway", "run", "--server", "https://h", "--id", "office", "--keys", str(tmp_path)])
+    assert probe.await_args is not None
+    assert probe.await_args.args[0]._http.is_closed
+    listen.assert_not_called()
+
+
+async def test_remove_quotes_the_fingerprint_as_one_path_segment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fingerprint = "SHA256:a/b+c"
+    with mock.patch.object(server_client, "ask", return_value=(200, {})) as ask:
+        account = Account("https://h/base/", tmp_path, capsys, "tok")
+        assert await account.run("remove", fingerprint) == f"removed {fingerprint}\n"
+    assert ask.await_args is not None
+    assert ask.await_args.args[1:] == ("DELETE", "https://h/base/api/ssh-keys/SHA256%3Aa%2Fb%2Bc", "Bearer tok")
