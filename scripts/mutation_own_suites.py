@@ -98,6 +98,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_lifecycle_kill.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_ownership_kill.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_reads_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_screen_for_one.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_redact_texts_kill.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_behavioral_kill.py",
         "packages/provide-uterm-server/tests/bridge/test_heuristics.py",
