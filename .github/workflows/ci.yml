@@ -301,6 +301,11 @@ jobs:
 
   rust-quality:
     runs-on: ubuntu-latest
+    # Hundreds of test executables share the runner with the coverage build.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     timeout-minutes: 60
     steps:
       # The Rust tests replay the CPython goldens committed under the Go and

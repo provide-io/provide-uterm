@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -159,13 +160,28 @@ func TestInputsCorpus(t *testing.T) {
 		if row.Paused {
 			c.HandleControl("pause")
 		}
+		// The keyboard stops typing before its disconnect callback runs.
+		var disconnected chan struct{}
 		if row.WritesFail {
+			disconnected = make(chan struct{})
+			gone := c.keyboard.gone
+			c.keyboard.gone = func() {
+				gone()
+				close(disconnected)
+			}
 			_ = c.master.Close()
 		}
 		if got := asJSON(t, c.HandleInput(t.Context(), row.Data)); !reflect.DeepEqual(got, row.Messages) {
 			t.Errorf("%s: %v, want %v", row.Name, got, row.Messages)
 		}
 		typedAll(t, c.keyboard)
+		if disconnected != nil {
+			select {
+			case <-disconnected:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s: disconnect callback did not finish", row.Name)
+			}
+		}
 		if got := c.IsConnected(); got != row.Connected {
 			t.Errorf("%s: connected %t", row.Name, got)
 		}

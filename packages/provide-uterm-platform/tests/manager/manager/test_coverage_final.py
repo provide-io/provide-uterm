@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -393,7 +393,9 @@ class TestClearWithRunningProcesses:
         proc.poll.return_value = None
         manager.processes["agent_000"] = proc
         manager.agents["agent_000"] = AgentStatusBase(agent_id="agent_000", state="running")
-        resp = client.post("/swarm/clear")
+        with patch.object(manager.agent_process_manager, "_stop_process_tree", new_callable=AsyncMock) as stop:
+            resp = client.post("/swarm/clear")
+        stop.assert_awaited_once_with(agent_id="agent_000", process=proc, timeout_s=ANY)
         assert resp.status_code == 200
         assert len(manager.agents) == 0
 

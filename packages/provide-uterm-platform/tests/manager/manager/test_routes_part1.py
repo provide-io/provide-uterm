@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -500,7 +500,9 @@ class TestKillAll:
         mock_proc.poll.return_value = None
         manager.processes["agent_000"] = mock_proc
         manager.agents["agent_000"] = AgentStatusBase(agent_id="agent_000", state="running")
-        resp = client.post("/swarm/kill-all")
+        with patch.object(manager.agent_process_manager, "_stop_process_tree", new_callable=AsyncMock) as stop:
+            resp = client.post("/swarm/kill-all")
+        stop.assert_awaited_once_with(agent_id="agent_000", process=mock_proc, timeout_s=ANY)
         assert resp.status_code == 200
 
 

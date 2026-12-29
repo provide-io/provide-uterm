@@ -42,7 +42,7 @@ public sealed class PrivateFileTests : IDisposable
         foreach (var name in new[] { "new.db", "old.db" })
         {
             if (name == "old.db") OpenToAll(name);
-            var engine = new SqliteEngine("sqlite:///" + At(name));
+            await using var engine = new SqliteEngine("sqlite:///" + At(name));
             await engine.OpenAsync();
             await engine.MigrateAsync();
             foreach (var end in new[] { "", "-wal", "-shm" }) AssertPrivate(At(name) + end);
@@ -50,11 +50,9 @@ public sealed class PrivateFileTests : IDisposable
 
             // A server that died has left them, and somebody has opened them to all.
             foreach (var end in new[] { "", "-wal", "-shm" }) File.SetUnixFileMode(At(name) + end, Everybody);
-            var second = new SqliteEngine("sqlite:///" + At(name));
+            await using var second = new SqliteEngine("sqlite:///" + At(name));
             await second.OpenAsync();
             foreach (var end in new[] { "", "-wal", "-shm" }) AssertPrivate(At(name) + end);
-            await second.CloseAsync();
-            await engine.CloseAsync();
         }
     }
 
