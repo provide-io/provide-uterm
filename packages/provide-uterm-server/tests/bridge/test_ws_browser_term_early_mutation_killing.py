@@ -644,3 +644,34 @@ async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, r
     await _run(hub, ws)
     assert hub.activate_broadcasts_calls == [(WORKER_ID, ws)]
     assert ["waits-here" in str(text) for text in ws.sent_texts].count(True) == shown
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_presence_greeting_uses_the_workers_setting(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
+    hello = _patch_hello_and_frame(monkeypatch)
+    _patch_tracer(monkeypatch)
+    _patch_span_attrs(monkeypatch)
+    hub = _FakeHub()
+    connect = AsyncMock(return_value=None)
+    monkeypatch.setattr(hub, "presence_enabled", lambda worker: worker == WORKER_ID and enabled, raising=False)
+    monkeypatch.setattr(hub, "deckmux_on_browser_connect", connect, raising=False)
+    await _run(hub, _FakeWebSocket())
+    assert hello[0].get("presence_enabled", False) is enabled
+    assert connect.await_count == int(enabled)
+
+
+async def test_browser_cleanup_waits_for_the_periodic_task_before_pruning(monkeypatch: pytest.MonkeyPatch) -> None:
+    hub = _FakeHub()
+    timer = asyncio.create_task(asyncio.sleep(60))
+    pruned = []
+
+    async def prune(worker_id: str) -> None:
+        pruned.append((worker_id, timer.cancelled()))
+
+    monkeypatch.setattr(hub, "prune_if_idle", prune)
+    try:
+        await websockets_impl._browser_left(hub, _FakeWebSocket(), WORKER_ID, False, timer)
+        assert pruned == [(WORKER_ID, True)]
+    finally:
+        timer.cancel()
+        await asyncio.gather(timer, return_exceptions=True)
