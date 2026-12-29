@@ -123,6 +123,9 @@ public sealed class ManagerAuthEdgeTests
                 manager.RequestShutdown();
                 idle.TrySetResult();
             };
+            // Keep one client until the periodic save has recovered. A pending
+            // timer tick can run immediately after the failed save.
+            manager.Clients = 1;
             manager.HadClient = true;
             manager.Spawn(agentId: "quiet");
             manager.Begin(_ => null, null);
@@ -136,12 +139,21 @@ public sealed class ManagerAuthEdgeTests
                     await Task.Delay(10, timeout.Token);
                 }
                 Assert.False(idle.Task.IsCompleted);
+                Assert.False(File.Exists(path));
                 File.Delete(blocked);
+                while (!File.Exists(path)) await Task.Delay(10, timeout.Token);
+                Assert.False(idle.Task.IsCompleted);
+                Interlocked.Decrement(ref manager.Clients);
                 await idle.Task.WaitAsync(timeout.Token);
                 Assert.Equal("error", manager.Get("quiet")!.State);
                 Assert.Contains("HeartbeatTimeout", await File.ReadAllTextAsync(path), StringComparison.Ordinal);
             }
-            finally { await manager.CloseAsync(); }
+            finally
+            {
+                // Close also saves. Preserve an earlier assertion or timeout.
+                if (File.Exists(blocked)) File.Delete(blocked);
+                await manager.CloseAsync();
+            }
             if (!OperatingSystem.IsWindows())
             {
                 var link = Path.Combine(root.FullName, "linked.json");
