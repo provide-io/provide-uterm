@@ -441,3 +441,16 @@ def test_the_listing_copy_keeps_everything_but_the_screen(session_id: str) -> No
     copy = cs._without_screen(record)
     assert (copy.screen, copy.scrollback) == (None, [])
     assert (copy.recording_instance, copy.cols, copy.rows, copy.saved_at, copy.ended_at) == ("inst", 80, 24, 5.0, 6.0)
+
+
+async def test_size_error_reports_the_bytes_after_dropping_scrollback(tmp_path: Path) -> None:
+    s = store(tmp_path)
+    record = s.track(definition(), "i")
+    record.screen, record.cols, record.rows, record.scrollback = "é", 80, 24, ["row"]
+    size = len(cs._encode({**record.to_json(), "scrollback": []}))
+    with (
+        patch.object(cs, "MAX_RECORD_BYTES", size - 1),
+        pytest.raises(cs.RecordError, match=f"^{size} bytes is too large$"),
+    ):
+        await s._write(tmp_path, record)
+    assert not (tmp_path / f"{SID}.json").exists()
