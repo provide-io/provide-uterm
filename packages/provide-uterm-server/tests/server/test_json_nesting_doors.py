@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import HTTPException, Request
 
-from provide.uterm.server.json_bodies import JsonBodyNesting
+from provide.uterm.server.json_bodies import JsonBodyNesting, NoJsonObjectError, json_in
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -141,3 +142,27 @@ async def test_half_a_surrogate_pair_is_not_counted(encoding: str) -> None:
     body = ('["' + "\ud800" + '",' + "[" * 63).encode(encoding, "surrogatepass")
     assert await _through([body]) == body
     assert await _through([body + "[".encode(encoding + "-le" if encoding != "utf-8" else encoding)]) == b"\x01"
+
+
+def _request(content_type: bytes | None) -> Request:
+    headers = [] if content_type is None else [(b"content-type", content_type)]
+    return Request({"type": "http", "headers": headers})
+
+
+def test_vendor_json_with_a_charset_is_read_as_json() -> None:
+    assert json_in(_request(b"application/vnd.example+json; charset=utf-8"), b'{"n":7}') == {"n": 7}
+
+
+@pytest.mark.parametrize("content_type", [None, b"text/json", b"application/xml"])
+def test_a_non_json_media_type_has_a_consistent_error(content_type: bytes | None) -> None:
+    with pytest.raises(NoJsonObjectError) as error:
+        json_in(_request(content_type), b"{}")
+    assert error.value.status_code == 422
+    assert error.value.detail == "request body must be a JSON object"
+
+
+def test_a_decoding_error_reports_a_bad_request() -> None:
+    with pytest.raises(HTTPException) as error:
+        json_in(_request(b"application/json"), b'"\xff"')
+    assert error.value.status_code == 400
+    assert error.value.detail == "There was an error parsing the body"

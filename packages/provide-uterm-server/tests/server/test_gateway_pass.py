@@ -251,3 +251,21 @@ def test_a_pass_that_was_used_before_a_restart_is_not_good_after_it(
         return "pass" in answer
 
     assert not (takes(NOW - 1000, used_at) and takes(restarted_at, asked_at))
+
+
+def test_the_lowest_explicit_port_is_preserved() -> None:
+    assert gp.pass_audience("https://example.test:1/page") == "https://example.test:1"
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("example.test", "must be an http(s) URL without a user, a query or a fragment"),
+        ("https://[1234]", "holds an IPv6 address that is none"),
+        ("https://example.test:0", "holds a port that is none"),
+    ],
+)
+def test_origin_errors_explain_the_invalid_part(url: str, message: str) -> None:
+    with pytest.raises(ValueError, match="must be|holds") as error:
+        gp.pass_audience(url)
+    assert str(error.value) == message

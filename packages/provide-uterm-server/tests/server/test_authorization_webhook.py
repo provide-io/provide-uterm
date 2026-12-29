@@ -15,7 +15,7 @@ from unittest import mock
 import httpx2
 import pytest
 
-from provide.uterm.server import _http
+from provide.uterm.server import _http, authorization_webhook
 from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider, unanswered
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config_schema_session import SessionDefinition
@@ -108,3 +108,85 @@ async def test_everybody_listens_for_themselves() -> None:
         assert mine == []
         await away.is_admin(ALICE)
     assert len(mine) == 1
+
+
+async def test_each_policy_question_sends_its_action_and_context() -> None:
+    provider = _engine((200, b'{"allow":true}'))
+    profile = mock.Mock(profile_id="p1")
+    with mock.patch.object(provider, "_check", new_callable=mock.AsyncMock, return_value=True) as check:
+        assert await provider.has_capability(ALICE, "session.read") is True
+        assert await provider.is_owner(ALICE, SESSION) is True
+        assert await provider.can_read_session(ALICE, SESSION) is True
+        assert await provider.can_read_recording(ALICE, SESSION) is True
+        assert await provider.can_create_session(ALICE) is True
+        assert await provider.can_mutate_session(ALICE, SESSION, "session.control.delete") is True
+        assert await provider.can_read_profile(ALICE, profile) is True
+        assert await provider.can_mutate_profile(ALICE, profile) is True
+        assert check.await_args_list == [
+            mock.call(ALICE, "session.read"),
+            mock.call(ALICE, "session.owner", session_id="s1"),
+            mock.call(ALICE, "session.read", session_id="s1"),
+            mock.call(ALICE, "session.recording.read", session_id="s1"),
+            mock.call(ALICE, "session.control.create"),
+            mock.call(ALICE, "session.control.delete", session_id="s1"),
+            mock.call(ALICE, "profile.read", profile_id="p1"),
+            mock.call(ALICE, "profile.mutate", profile_id="p1"),
+        ]
+
+
+async def test_capability_and_browser_role_questions_have_distinct_payloads() -> None:
+    provider = _engine((200, b'{"capabilities":["session.read"],"role":"Operator"}'))
+    with mock.patch.object(provider, "_post", wraps=provider._post) as post:
+        assert await provider.capabilities_for(ALICE) == frozenset({"session.read"})
+        assert await provider.resolve_browser_role(ALICE, SESSION) == "operator"
+        assert [json.loads(call.args[0]) for call in post.await_args_list] == [
+            {"action": "capabilities", "subject_id": "alice", "tenant_id": "acme"},
+            {
+                "action": "resolve_role",
+                "principal": {"subject_id": "alice", "tenant_id": "acme", "roles": ["operator"]},
+                "session_id": "s1",
+            },
+        ]
+
+
+async def test_the_policy_transport_sends_compact_json_with_the_configured_client() -> None:
+    url, proxy = "https://policy.invalid/", "https://proxy.invalid/"
+    with (
+        mock.patch.object(_http, "async_client") as client,
+        mock.patch.object(_http, "send_checked", new_callable=mock.AsyncMock) as send,
+        mock.patch.object(authorization_webhook, "build_webhook_signature", return_value="fixture") as sign,
+    ):
+        plain = WebhookAuthorizationProvider(url)
+        assert plain.require_signed_response is False
+        assert plain.timeout == 2.0
+        provider = WebhookAuthorizationProvider(url, KEY, timeout_s=7.0, egress_proxy_url=proxy)
+        client.assert_called_with(timeout=7.0, route=authorization_webhook.EgressRoute())
+        send.return_value = _http.Answer(503, b"", httpx2.Headers())
+        assert await provider.can_read_session(ALICE, SESSION) is False
+        payload = {
+            "principal": {
+                "subject_id": "alice",
+                "tenant_id": "acme",
+                "roles": ["operator"],
+                "scopes": ["*"],
+                "claims": ALICE.claims,
+            },
+            "action": "session.read",
+            "context": {"session_id": "s1"},
+        }
+        body = json.dumps(payload, separators=(",", ":")).encode()
+        timestamp = sign.call_args.args[2]
+        sign.assert_called_once_with(KEY, body, timestamp)
+        send.assert_awaited_once_with(
+            "POST",
+            url,
+            timeout=7.0,
+            egress_proxy_url=proxy,
+            client=client.return_value,
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Uterm-Timestamp": timestamp,
+                "X-Uterm-Signature": "fixture",
+            },
+        )

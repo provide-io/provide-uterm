@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import quote
 
 import pytest
+from fastapi import Request
 
 from provide.uterm.server import ssh_keys
+from provide.uterm.server.routes.ssh_keys import list_ssh_keys
 
 from .gateway_helpers import DAY, KEYS, NOW, Server, fingerprint, key_line, person
 
@@ -96,6 +99,7 @@ def test_an_admin_gives_somebody_a_key(server: Server) -> None:
         "root",
         NOW + 3600,
     )
+    assert server.audited[0]["detail"]["expires_at"] == row["expires_at"]
     assert server.audited[0]["principal"] == "root"
     assert server.audited[0]["detail"]["subject"] == "deploy"
     assert server.audited[0]["detail"]["tenant_id"] == "acme"
@@ -227,6 +231,17 @@ def test_a_server_has_an_end(server: Server, monkeypatch: pytest.MonkeyPatch) ->
     assert (answer.status_code, answer.json()) == (409, {"detail": "this server has no room for another key"})
 
 
+async def test_listing_without_a_query_requests_only_the_callers_rows() -> None:
+    # Exercise the callable default as well as FastAPI's query default.
+    store = Mock(list_for=AsyncMock(return_value=[]))
+    app = Mock()
+    app.state.uterm_gateway_logins.keys = store
+    request = Request({"type": "http", "app": app})
+    request.state.uterm_principal = Mock()
+    assert await list_ssh_keys(request) == []
+    store.list_for.assert_awaited_once_with(request.state.uterm_principal, as_admin=False)
+
+
 def test_who_sees_which_keys(server: Server) -> None:
     server.add_key(ALICE, "a")
     server.add_key(BOB, "b")
@@ -253,7 +268,9 @@ def test_who_sees_which_keys(server: Server) -> None:
 @pytest.mark.parametrize("who", [ALICE, ROOT, SYSTEM], ids=["the person", "an admin of the tenant", "a system admin"])
 def test_who_removes_a_key(server: Server, who: dict[str, str]) -> None:
     server.add_key(ALICE)
-    answer = _remove(server, who)
+    with patch.object(server.logins, "recheck", wraps=server.logins.recheck) as recheck:
+        answer = _remove(server, who)
+    recheck.assert_awaited_once_with([fingerprint("laptop")])
     assert (answer.status_code, answer.json()) == (200, {"ok": True, "fingerprint": fingerprint("laptop")})
     assert _list(server, ALICE) == []
     assert server.events("ssh_key.remove") == [
@@ -286,7 +303,9 @@ def test_who_does_not_even_learn_that_there_is_a_key(server: Server, who: dict[s
 
 
 def test_a_share_link_removes_nothing(server: Server) -> None:
-    assert _remove(server, person("share:public:guest")).status_code == 403
+    answer = _remove(server, person("share:public:guest"))
+    assert answer.status_code == 403
+    assert answer.json() == {"detail": "sign in yourself to remove an SSH key"}
 
 
 def test_a_fingerprint_with_a_slash_in_it_can_be_removed(server: Server) -> None:

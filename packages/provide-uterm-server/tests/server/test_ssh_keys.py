@@ -178,3 +178,10 @@ async def test_many_keys_are_looked_up_at_once() -> None:
         added.fingerprint: added,
         "SHA256:none": None,
     }
+
+
+async def test_the_default_listing_is_personal() -> None:
+    keys, _clock = _keys()
+    await _add(keys, _person("alice"), "key1")
+    await _add(keys, _person("bob"), "key2")
+    assert [item.subject_id for item in await keys.list_for(_person("alice"))] == ["alice"]
