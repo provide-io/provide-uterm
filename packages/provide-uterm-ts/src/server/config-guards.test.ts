@@ -6,8 +6,10 @@
 /** The configurations that validate and are still not safe to start. */
 
 import { describe, expect, it } from "vitest";
+import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
+import { type GuardedAuthSettings, unsignedIdentityComplaint } from "./config-guards.ts";
 
 describe("the relaxed response headers", () => {
   const serve = (host: string, security: Record<string, unknown>) =>
@@ -57,4 +59,25 @@ describe("the response headers", () => {
       expect(answer.headers.has("strict-transport-security")).toBe(false);
     }
   });
+});
+
+it("identifies the unsigned webhook setting only for the provider that uses it", () => {
+  const auth = {
+    ...(SERVER_CONFIG_DEFAULTS.auth as GuardedAuthSettings),
+    identity_provider: "webhook",
+    webhook_idp_require_signed_response: false,
+  };
+  expect(unsignedIdentityComplaint(auth, "production", "example.test")).toBe(
+    "environment='production' on a non-loopback bind refuses " +
+      "auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: " +
+      "an unsigned IdP response can be forged in transit to mint any principal. Set " +
+      "auth.webhook_idp_require_signed_response=true (with auth.webhook_idp_secret), or set " +
+      "environment='dev' to intentionally accept the unverified-response behaviour.",
+  );
+  expect(
+    unsignedIdentityComplaint({ ...auth, identity_provider: "local" }, "production", "example.test"),
+  ).toBeUndefined();
+  expect(
+    unsignedIdentityComplaint({ ...auth, webhook_idp_require_signed_response: true }, "production", "example.test"),
+  ).toBeUndefined();
 });
